@@ -17,7 +17,7 @@
 //!   for the session's data judge it exactly as they judge the command.
 //!
 //! **The wall** is `config.show`'s (`config_change::wall`): the owner's own turn, in a private
-//! place (a guild channel they bound private is one; another participant's turn in it is not); refused to a job, a task, the self loop, a session an MCP client
+//! place (a guild channel they bound private is one; another participant's turn in it is not); refused to a job, a task, a session an MCP client
 //! opened and a shared place. A turn gets no new power: asking costs what a model call of
 //! the turn costs and sends the question where the provider layer already lets this session's
 //! data go, and a hold is the owner's own act, taken only in a turn the owner's own message

@@ -10,8 +10,7 @@
 //!   runs in a task of its own beside the turn's other early steps, so the
 //!   load is under way (or done) when recall asks. A first keystroke sends
 //!   the same call earlier (`rpc/typing.rs`). Only a turn that arrives with a
-//!   message sends it here, as for Jev: a person's, or a self-improvement
-//!   run's objective, whose recall asks for the model anyway. The tender's
+//!   message sends it here, as for Jev: a person's. The tender's
 //!   idle clock restarts on it, so nothing that does not recall keeps the
 //!   model loaded.
 //! - **Recall's wait covers a load, up to [`LOAD_BOUND`].** A recall's whole

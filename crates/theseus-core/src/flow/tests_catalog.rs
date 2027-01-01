@@ -3,12 +3,10 @@
 //! it is unloaded.
 
 use serde_json::{json, Value};
-use theseus_protocol::rsi::SelfRevertParams;
 
 use super::spec::repo_id;
 use super::tests::land;
 use super::tests_run::{git, load, result, Repo};
-use crate::approval::Answerer;
 use crate::catalog::CatalogRow;
 use crate::provider::{ProviderRequest, Scripted};
 use crate::routing::model::SONNET;
@@ -154,19 +152,7 @@ async fn no_flow_loaded_changes_nothing() {
     let loaded = r.requests().pop().unwrap();
     assert!(tool(&loaded, FLOW).is_some());
 
-    r.core
-        .self_revert(
-            &SelfRevertParams {
-                merge: "flow:repo_land".into(),
-                author: None,
-                discord: None,
-                from_job: None,
-            },
-            &Answerer::from("the CLI"),
-            &Default::default(),
-        )
-        .await
-        .unwrap();
+    r.core.flow_retire("repo_land", "the CLI", "cli").unwrap();
     let s3 = session(&r.core, None);
     turn(&r.core, &s3, "hello").await;
     let after = r.requests().pop().unwrap();

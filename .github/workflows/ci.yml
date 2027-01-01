@@ -1,15 +1,15 @@
 name: ci
-# What GitHub's own machines check of a change (issue 180; docs/design/taking-in.md). They cost this project nothing: standard
+# What GitHub's own machines check of a change (issue 180; docs/development.md). They cost this project nothing: standard
 # runners are free for a public repository. Nothing here is given a secret, and nothing may write: a pull request from a
 # fork runs code of anybody's. So: `pull_request`, never `pull_request_target`; no secret is named; the token reads; no
 # job keeps the token in the checkout; every job has an end; a new push ends the run before it.
 #
-# A pull request, and a branch `take/…` (the merge of one with main, made when the maintainer said yes to it), have the whole
+# A pull request has the whole
 # gate: `check`, `guard`, the suite in parts, and `the fix taken out`. `full gate` is the one to read. A push to main has
 # `check` as before, and builds the tests once more only to keep the cache that the others start from.
 on:
   push:
-    branches: [main, 'take/**']
+    branches: [main]
   pull_request:
     branches: [main]
 permissions:

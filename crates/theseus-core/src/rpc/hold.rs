@@ -32,8 +32,6 @@ use crate::toolrun::TurnCtx;
 pub(super) const KEY: &str = "work.held";
 /// All work, as the one thing named.
 pub const ALL: &str = "everything";
-/// New builds of self-improvement alone (`rsi/pause.rs`).
-const SELF: &str = "self";
 pub const TOOL: &str = "work.hold";
 const DO: &str = "pause, resume and stop work";
 
@@ -188,7 +186,7 @@ impl Core {
             };
             let ends = self.finishing(&self.kernel.open_executions()?, asking);
             return Ok(Some(format!(
-                "⏸️ Everything is paused. {held} Self-improvement stands still, no wake, routine or join begins, and \
+                "⏸️ Everything is paused. {held} No wake, routine or landing begins, and \
                  nothing is posted until you resume but your own reminders and a serious alert.{ends}\n`resume` lets it all go on."
             )));
         }
@@ -200,7 +198,6 @@ impl Core {
                 ..was
             };
             self.write_held(&gone, &go, &who.label)?;
-            self.rsi.pipeline.kick();
             let held = |e: &Execution| self.runner.task_paused(&e.session_id);
             let (more, goes) = go.into_iter().partition(held);
             go = goes;
@@ -307,25 +304,11 @@ impl Core {
         self.admission.notify_waiters();
     }
 
-    /// Whether self-improvement's own turns stand still: he holds everything, or its kill switch is halted.
-    pub(crate) fn self_still(&self) -> bool {
-        self.kernel.held_since().is_some() || self.self_halted()
-    }
-
-    /// Whether somebody halted self-improvement. A switch nobody moved yet starts nothing, and has nothing to hold.
-    pub(crate) fn self_halted(&self) -> bool {
-        matches!(self.rsi.current(&self.store), Ok(Some(r)) if r.halted)
-    }
-
     /// Whether the driver leaves `e` where it is: a held task, whatever woke it; while everything is held a conversation
     /// too, but for what he asked or answered there since.
     pub(crate) fn held_back(&self, e: &Execution) -> bool {
         if e.kind == SessionKind::Task {
             return self.runner.task_paused(&e.session_id);
-        }
-        // Self-improvement's own: nothing in it is his word.
-        if e.authority.principal == crate::rsi::SELF_PRINCIPAL {
-            return self.self_still();
         }
         let Some(at) = self.kernel.held_since() else {
             return false;
@@ -392,8 +375,7 @@ impl Core {
                     _ => {}
                 }
             }
-            let own = e.authority.principal == crate::rsi::SELF_PRINCIPAL;
-            if e.kind != SessionKind::Task && e.state == ExecState::Running && !own {
+            if e.kind != SessionKind::Task && e.state == ExecState::Running {
                 says.push(format!(
                     "the answer in \"{}\" (`/stop` there ends it)",
                     self.title(e)
@@ -408,8 +390,8 @@ impl Core {
             jobs.dedup_by(|a, b| a.id == b.id);
             says.push(format!("{n} job(s) of {}", self.names_of(&jobs)));
         }
-        if self.rsi.pipeline.joins.try_lock().is_err() {
-            says.push("a self-improvement review or join that had begun".into());
+        if self.landing.runs() {
+            says.push("a landing that had begun".into());
         }
         match says.is_empty() {
             true => String::new(),
@@ -428,7 +410,7 @@ impl HoldTool {
     fn ask(input: &Value) -> Result<Ask, String> {
         let ask: Ask =
             serde_json::from_value(input.clone()).map_err(|e| format!("invalid input: {e}"))?;
-        match ask.act == Act::Stop && [ALL, SELF].contains(&&*ask.what) {
+        match ask.act == Act::Stop && ask.what == ALL {
             true => Err("stop takes one task, in `what`".into()),
             false => Ok(ask),
         }
@@ -442,8 +424,7 @@ impl Tool for HoldTool {
 
     fn description(&self) -> &str {
         "Pause, resume or stop work at once, when the owner asks for it in his own private conversation. `what` is \
-         \"everything\" (the default: all tasks, wakes, routines and self-improvement), a task's id or whole title, or \
-         \"self\" (only new self-improvement builds). Theseus answers him itself."
+         \"everything\" (the default: all tasks, wakes and routines), or a task's id or whole title. Theseus answers him itself."
     }
 
     fn input_schema(&self) -> Value {
@@ -492,24 +473,13 @@ pub fn run(core: Option<Arc<Core>>, tc: &TurnCtx<'_>, input: &Value) -> AsyncMed
     Box::pin(async move {
         let (ask, core) = (ask.map_err(ToolFailure::new)?, core);
         let core = core.ok_or_else(|| ToolFailure::new("the core is not there"))?;
-        let said = match (ask.what.as_str(), ask.act) {
-            (SELF, act) => {
-                let r = core.self_pause_apply(act == Act::Resume, None, crate::turn::OPERATOR);
-                let held = r
-                    .words
-                    .map(|w| format!("New self-improvement builds are {w}."));
-                Ok(held.or_else(|| Some("New self-improvement builds may start.".into())))
-            }
-            _ => {
-                let who = Answerer {
-                    label: crate::turn::OPERATOR.into(),
-                    surface: crate::approval::Surface::Cli,
-                    discord: None,
-                    agent: None,
-                };
-                core.steer(&ask, &who, Some(&exec)).await
-            }
+        let who = Answerer {
+            label: crate::turn::OPERATOR.into(),
+            surface: crate::approval::Surface::Cli,
+            discord: None,
+            agent: None,
         };
+        let said = core.steer(&ask, &who, Some(&exec)).await;
         let said = said
             .map_err(|e| ToolFailure::new(format!("nothing changed: {e:#}")))?
             .ok_or_else(|| {

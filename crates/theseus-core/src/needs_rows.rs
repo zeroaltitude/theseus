@@ -3,9 +3,7 @@
 //!
 //! A row is a question that is open, a task of his that asks by how it stands, or a run that ended badly and was not dismissed;
 //! and **each has an answer he can press where it is shown** (build 318; `theseus_protocol::work::waiting`). What has none is no
-//! row: a project is not one beside the thing in it that waits, a change whose card is over waits for nothing, and what the self
-//! loop holds is the loop's to go on with, until it asks him by a card of its own ([`own_held`] says why such a one stands
-//! still, wherever it is opened, and is counted nowhere). A thing asked about on a card is that card's row, and not a second
+//! row: a project is not one beside the thing in it that waits, and a change whose card is over waits for nothing. A thing asked about on a card is that card's row, and not a second
 //! one.
 //!
 //! **This is the one list**: the badge on every page, the Ops page and the Work page show these ids and this number.
@@ -18,14 +16,13 @@ use std::collections::{BTreeMap, HashSet};
 use anyhow::Result;
 use theseus_protocol::needs_reason::{self as why, Fell, NeedsReason};
 use theseus_protocol::stage::TaskStage;
-use theseus_protocol::tasks::{TaskProposal, TaskRecord, TaskState};
+use theseus_protocol::tasks::{TaskProposal, TaskRecord};
 use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::work::waiting::answers_on;
 use theseus_protocol::work::{QuestionKind, WorkKind, WorkView};
 use theseus_protocol::{ConfirmRequest, Level, TaskInfo};
 
 use crate::rpc::Core;
-use crate::rsi::backlog::{filed_as, filed_by_loop};
 
 /// One thing that waits for the owner.
 #[derive(Debug, Clone)]
@@ -54,25 +51,6 @@ impl Core {
             (shelves, stages),
             &mask,
         ))
-    }
-
-    /// What stands still on the self loop's own list, by its record: why, and what can be done about it.
-    pub(crate) fn own_held(&self, records: &[TaskRecord]) -> Result<Vec<NeedsRow>> {
-        let mask = |t: &str| self.tools.scrubber.scrub(t).0;
-        let held = crate::rsi::backlog::held(&self.store)?;
-        Ok((records.iter())
-            .filter(|t| t.state == TaskState::WaitingHuman && filed_by_loop(t))
-            .map(|t| {
-                let mut m = t.clone();
-                for e in &mut m.evidence {
-                    e.note = e.note.as_deref().map(mask);
-                }
-                NeedsRow {
-                    id: t.id.clone(),
-                    reason: why::of_waiting(&m, filed_as(t, &held)),
-                }
-            })
-            .collect())
     }
 }
 
@@ -213,14 +191,14 @@ fn rows(
     out
 }
 
-/// A task of his that asks: why, by how it stands; one that an old mark holds, by its evidence.
+/// A task of his that asks: why, by how it stands; else by its evidence.
 fn of_record(t: &TaskRecord, stage: &TaskStage, mask: &dyn Fn(&str) -> String) -> NeedsReason {
     (stage.reason.clone()).unwrap_or_else(|| {
         let mut m = t.clone();
         for e in &mut m.evidence {
             e.note = e.note.as_deref().map(mask);
         }
-        why::of_waiting(&m, None)
+        why::of_waiting(&m)
     })
 }
 

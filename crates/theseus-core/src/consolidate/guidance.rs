@@ -95,8 +95,7 @@ pub const TEXT_CHARS: usize = 300;
 ///   on what a short call's thinking spends, not an allowance: at 250 the
 ///   thinking took all of it (theseus-050g2). The one place in this tree that
 ///   budgets for thinking on purpose is the exam reviewer — 4096 tokens for a
-///   verdict of "a few dozen tokens" behind Fable 5.1's thinking
-///   (`rsi::exams::review::MAX_TOKENS`, theseus-j06y6).
+///   verdict of "a few dozen tokens" behind Fable 5.1's thinking (theseus-j06y6).
 /// - **So 2048**: 134 for the answer and 1914 for thinking, half the one
 ///   measured allowance for a prompt a fraction of that one's size, and eight
 ///   times the old cap. The worst case is reserved before the call, so a

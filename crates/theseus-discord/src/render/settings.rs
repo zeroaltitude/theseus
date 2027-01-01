@@ -1,7 +1,7 @@
 //! A settings question's card, drawn as what it is (issue 22).
 //!
-//! A change to Theseus's own settings, an undo, an attached or removed server, a
-//! restart and an install each carry the daemon's own whole words in their plain
+//! A change to Theseus's own settings, an undo, an attached or removed server and a
+//! restart each carry the daemon's own whole words in their plain
 //! words (`PlainWords::detail`, built by `config_change::words`). This form
 //! draws those words first and whole: no tool name, no raw arguments, and never
 //! cut. A card longer than one message goes as several, the buttons on the
@@ -15,7 +15,7 @@
 use serde_json::Value;
 use theseus_protocol::ConfirmRequest;
 
-use super::{approval, ask, code, heldquestion, split_text, CardText, Route, PART_LIMIT};
+use super::{approval, ask, heldquestion, split_text, CardText, Route, PART_LIMIT};
 
 /// The key prefix of a card's earlier messages: its last carries the buttons
 /// under the card's own key, and its settle leaves these as they are, so the
@@ -25,22 +25,6 @@ pub const PART_KEY: &str = "confirmpart:";
 /// Whether the daemon worded this question whole (a settings question).
 pub fn is_settings(req: &ConfirmRequest) -> bool {
     req.plain.as_ref().is_some_and(|p| !p.detail.is_empty())
-}
-
-/// For a card whose yes counts nowhere else (`work::ask::press_alone`).
-pub const HERE_ALONE: &str = "only your press here counts as a yes";
-
-/// Whether a yes to it counts only as his press on its card.
-pub fn alone(req: &ConfirmRequest) -> bool {
-    theseus_protocol::work::ask::press_alone(&req.tool, &req.input)
-}
-
-/// The other place to read and answer a question that is too long for this one: none for a card whose yes counts there alone.
-pub fn or_answer(req: &ConfirmRequest) -> &'static str {
-    match alone(req) {
-        true => " in this conversation",
-        false => ", or with `theseus answer`",
-    }
 }
 
 /// Whether the daemon offers this question no yes (a secret to keep takes a
@@ -137,7 +121,6 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
         _ => String::new(),
     };
     let also = match elsewhere {
-        _ if alone(req) => format!(" · {HERE_ALONE}"),
         "" => String::new(),
         e => format!(" · you can also answer {e}"),
     };
@@ -145,14 +128,9 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
         true => String::new(),
         false => approval::proof_clause(req),
     };
-    // A merge's and an install's code and long list are behind the card's button (`render/code.rs`).
-    let detail = match code::folds(&req.tool) {
-        true => code::fold(&p.detail).0,
-        false => p.detail.clone(),
-    };
     let text = format!(
         "{}{proof}\n-# {asked_for}{}{also}",
-        md(&detail),
+        md(&p.detail),
         heldquestion::footer_clause(req)
     );
     let mut parts = messages(&text);
@@ -177,10 +155,6 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
 pub fn needs_you(body: &Value) -> Option<(Vec<String>, String)> {
     let s = body["settings"].as_object().filter(|s| !s.is_empty())?;
     let detail = s.get("detail")?.as_str().filter(|d| !d.is_empty())?;
-    let detail = match s.get("folds") == Some(&Value::Bool(true)) {
-        true => code::fold(detail).0,
-        false => detail.to_string(),
-    };
     let short = s.get("short").and_then(Value::as_str).unwrap_or("");
     let proof = approval::proof_clause_of(
         s.get("needs_proof") == Some(&Value::Bool(true)),
@@ -194,7 +168,6 @@ pub fn needs_you(body: &Value) -> Option<(Vec<String>, String)> {
         true => {
             "tap Decline, or type the value in your terminal with `theseus vault keep`".to_string()
         }
-        false if body["press_alone"] == true => format!("tap Approve or Decline: {HERE_ALONE}"),
         false => format!("tap Approve or Decline, or `theseus answer {short} approve`"),
     };
     let proof = match s.get("no_yes") == Some(&Value::Bool(true)) {
@@ -203,7 +176,7 @@ pub fn needs_you(body: &Value) -> Option<(Vec<String>, String)> {
     };
     let text = format!(
         "{}{proof}\n-# Needs you{} · {how}",
-        md(&detail),
+        md(detail),
         ask::when_clause(body)
     );
     let mut parts = messages(&text);
@@ -257,9 +230,8 @@ pub fn details(req: &ConfirmRequest) -> String {
         Some(whole) => format!("**Details**\n{whole}{id}"),
         None => format!(
             "**Details**\n{}\nThe whole question is longer than one message: read it on its own \
-             message{}.{id}",
-            req.plain.as_ref().map_or_else(String::new, |p| md(&p.what)),
-            or_answer(req)
+             message, or with `theseus answer`.{id}",
+            req.plain.as_ref().map_or_else(String::new, |p| md(&p.what))
         ),
     }
 }

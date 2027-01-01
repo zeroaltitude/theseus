@@ -55,7 +55,6 @@ pub mod hands;
 pub mod inventory;
 pub mod logs;
 pub mod month_warn;
-pub mod narrow;
 pub mod offer;
 pub mod policy_keys;
 pub mod presigned;
@@ -776,8 +775,7 @@ impl Account {
                             .into_iter()
                             .find_map(|(n, s)| match s {
                                 Some(SecretState::Failed(e)) => Some(format!(
-                                    "its secret {n} did not resolve ({e}); {}",
-                                    crate::secrets::apart::then(&e, "the vault is asked again")
+                                    "its secret {n} did not resolve ({e}); the vault is asked again"
                                 )),
                                 _ => None,
                             });

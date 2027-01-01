@@ -55,7 +55,7 @@ voice = false                      # true for a voice channel: /join from a priv
                                    # tool lines and replies go and the channel gets one linking line;
                                    # false: they interleave in the channel, as before
 # notify = true                    # this channel is the announcement place, `theseus-notify`: the
-                                   # morning note, the digests, the self-improvement notices, the AWS
+                                   # morning note, the digests, the AWS
                                    # month warning, the Google upkeep note and every async FYI note
                                    # come here instead of the owner's DM; a note born of his own turn
                                    # stays in the DM. Anything that needs him (an approval, a question, a

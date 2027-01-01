@@ -53,11 +53,9 @@ async fn a_dm_question_is_a_card_in_plain_words() {
     assert!(text.contains("theseus answer"), "{text}");
 }
 
-/// A self task's question is asked by "Theseus's self-repair: <the backlog
-/// item's title>", from its task record, never the objective's "Fix the
-/// cause" text a session takes for its title; a user task keeps its own title.
+/// A task's question is asked by the title on its record, never by the text a session takes for its title.
 #[tokio::test]
-async fn a_self_tasks_question_names_its_backlog_title() {
+async fn a_tasks_question_names_its_title() {
     let r = owned_rig(vec![], false);
     let put = |id: &str, session: &str, title: &str, principal: &str| {
         let t = theseus_protocol::tasks::TaskRecord {
@@ -75,11 +73,10 @@ async fn a_self_tasks_question_names_its_backlog_title() {
             .append(&[crate::task_graph::record(&t).unwrap()])
             .unwrap();
     };
-    put("tsk_1", "ses_self", "Calls from harness fail", "self");
     put("tsk_2", "ses_mine", "Chart the harbour", "owner");
     let mut rec = SessionRecord::new(SessionKind::Task, None);
-    rec.session_id = "ses_self".into();
-    rec.title = Some("Fix the cause `action.failed:harness`: Calls from harness fail.".into());
+    rec.session_id = "ses_mine".into();
+    rec.title = Some("Go over the harbour: Chart the harbour.".into());
     r.core.store.put_session(&rec.session_id, &rec).unwrap();
     let asks = |session: &str| theseus_protocol::ConfirmRequest {
         session_id: session.into(),
@@ -90,13 +87,6 @@ async fn a_self_tasks_question_names_its_backlog_title() {
         }),
         ..Default::default()
     };
-    // The locked needs-you card's item text, in plain words: the owner approved
-    // this line, 2026-10-22 23:2x, theseus-jsdj5. The item was filed under the
-    // old words ("Calls from harness fail") and reads plain all the same.
-    assert_eq!(
-        r.core.asker_name(&asks("ses_self")),
-        "Theseus's self-repair: Harness tool calls failing"
-    );
     assert_eq!(r.core.asker_name(&asks("ses_mine")), "Chart the harbour");
     assert_eq!(r.core.asker_name(&asks("ses_none")), "task 7f3a2c");
 }

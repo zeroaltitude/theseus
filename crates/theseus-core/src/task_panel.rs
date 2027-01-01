@@ -30,7 +30,7 @@ use theseus_tools::{
 use crate::task_message::Sent;
 use crate::task_wait::{self, TurnRef, WaitAsk};
 use crate::toolrun::TurnCtx;
-use crate::verdict_form::{given, Form, Owed};
+use crate::verdict_form::{given, Form};
 use crate::Core;
 
 /// The most roles a panel takes.
@@ -899,7 +899,7 @@ fn judge_wave(store: &crate::store::Store, kernel: &theseus_kernel::Kernel, p: &
         // One that was stopped, or failed, has not voted, whatever its form says.
         let done = (kernel.execution(&r.execution).ok().flatten())
             .is_some_and(|e| e.state == theseus_kernel::ExecState::Complete);
-        let form = given(store, &r.session, Owed::PanelCheck).filter(|_| done);
+        let form = given(store, &r.session).filter(|_| done);
         let (pass, line) = verdict_of(form.as_ref());
         p.verdicts.push(Verdict {
             role: r.role.clone(),
@@ -1349,11 +1349,8 @@ mod tests {
     #[test]
     fn a_verdict_is_what_the_form_says_and_none_is_no_pass() {
         let form = |v: &str, why: &[&str]| Form {
-            lines: None,
             verdict: v.into(),
             reasons: why.iter().map(|w| (*w).to_string()).collect(),
-            checked: None,
-            tests: vec![],
         };
         assert_eq!(
             verdict_of(Some(&form("pass", &[]))),

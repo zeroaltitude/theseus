@@ -1,7 +1,7 @@
 //! The removal of an unused build folder of Theseus's own (`toolrun::own_builds`), through a whole core. Jev holds
 //! every call here, so what each test reads is whether code let it run.
 
-use super::self_own::{drive, drive_says, nothing};
+use super::drive::{drive, drive_says, nothing};
 use super::*;
 use crate::disk::{FixedSpace, Probe, Space};
 use crate::toolrun::own_builds::tests::{build, Machine};
@@ -74,9 +74,9 @@ async fn any_other_removal_there_is_held() {
     }
 }
 
-/// One direction: what waits for the owner still waits, and the self loop's own rule is not widened.
+/// One direction: what waits for the owner still waits.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_final_verdict_and_a_self_session_are_as_they_were() {
+async fn a_final_verdict_is_as_it_was() {
     let m = Machine::new();
     m.known();
     let (r, sid) = drive_says(FINAL, "operator", "proc_run", |_| rm(&m), rooted(&m));
@@ -84,10 +84,6 @@ async fn a_final_verdict_and_a_self_session_are_as_they_were() {
     let _ = tokio::time::timeout(Duration::from_secs(2), turn).await;
     assert_eq!(r.rows("tool.raised").len(), 1);
     assert!(m.heron().exists());
-
-    let (r, sid) = drive("self", "proc_run", |_| rm(&m), rooted(&m));
-    r.turn(&sid).await;
-    assert!(r.was_held(&sid) && m.heron().exists());
 }
 
 const GB: u64 = 1024 * 1024 * 1024;

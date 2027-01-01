@@ -28,7 +28,6 @@ use super::live::elapsed;
 use super::state::{call, Chat, Effect, Purpose, AUTHOR};
 use super::style::{hard_wrap, one, span, wrap_words, Line, Sty};
 use super::tasks::TaskQ;
-use theseus_protocol::work::ask::{press_alone, PRESS_ALONE};
 use theseus_protocol::work::QuestionKind;
 
 /// The most rows of a call's preview the dock shows beyond what the terminal
@@ -153,11 +152,6 @@ impl Chat {
 
     fn own_key(&mut self, q: &ConfirmRequest, key: char, which: Ask) -> Option<Vec<Effect>> {
         match which {
-            // The daemon refuses this yes from here.
-            Ask::Yes | Ask::Grant if press_alone(&q.tool, &q.input) => {
-                self.say_words(Sty::Yellow, PRESS_ALONE);
-                Some(Vec::new())
-            }
             // A settings question is answered with a yes only after its whole
             // card has been put in front of the person: the dock holds a line.
             Ask::Yes if is_settings(q) && !self.ask.read => {
@@ -463,7 +457,6 @@ pub fn rows(chat: &Chat, ctx: &DockCtx) -> Vec<Line> {
     // (theseus-cudar); the gate's own reason stands in for a daemon without.
     let said = match &q.plain {
         // The whole card is a key away: the dock holds a line, not a card.
-        _ if press_alone(&q.tool, &q.input) => PRESS_ALONE.to_string(),
         Some(p) if !p.detail.is_empty() && !chat.ask.read => {
             "v: read the whole card first; y is taken after it".to_string()
         }
@@ -543,9 +536,6 @@ fn more_words(more: usize) -> String {
 fn keys_line(q: &ConfirmRequest, more: usize) -> String {
     let raise = q.budget.as_ref().is_some_and(|b| b.go_on_usd.is_some());
     let mut line = match (raise, q.budget.is_some()) {
-        _ if press_alone(&q.tool, &q.input) => {
-            "  n no, say what instead · v whole call".to_string()
-        }
         (true, _) if q.task.is_some() => "  y go on · n stop the task · v whole call".to_string(),
         (true, _) => "  y go on · n keep waiting · v whole call".to_string(),
         (false, true) => "  y reset · n no, say what instead · v whole call".to_string(),

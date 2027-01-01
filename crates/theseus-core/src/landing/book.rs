@@ -1,0 +1,88 @@
+//! Every landing and how far it is, in one record of the store's: written as each step ends, and before one that cannot be done twice.
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use theseus_store::{kinds, NewRecord};
+
+use crate::store::Store;
+
+const KEY: &str = "landing.book";
+/// How many that are over are kept.
+const KEPT: usize = 50;
+/// One writer at a time.
+static WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// One finished piece of work on its way from a commit to the running program.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Landing {
+    /// The call that asked for it, whose wake brings its caller the word of how it ended.
+    pub call: String,
+    pub session: String,
+    pub execution: String,
+    /// What it changes, in one line. It is public.
+    pub title: String,
+    /// Which review it had, or why it needed none: the caller's words.
+    pub review: String,
+    pub commit: String,
+    pub at_ms: u64,
+    pub step: Step,
+    /// The merge that main is about to be moved to, or was: written before the push.
+    pub merge: Option<String>,
+    /// The guarded files it changes: the owner hears them with its end.
+    pub guarded: Vec<String>,
+    /// The commit whose every line Jev found fit to be public, or that the owner said yes to in spite of a finding.
+    pub cleared: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    /// To be merged.
+    #[default]
+    Waits,
+    /// Main holds it, and the program that runs does not yet.
+    Merged,
+    /// The program that runs holds it.
+    Live,
+    /// Main holds it, it does not run, and why.
+    NotLive(String),
+    /// It was not merged, and why.
+    Stopped(String),
+}
+
+impl Landing {
+    /// Something of it is still to do.
+    pub fn goes_on(&self) -> bool {
+        matches!(self.step, Step::Waits | Step::Merged)
+    }
+}
+
+/// Oldest first.
+pub fn read(store: &Store) -> Result<Vec<Landing>> {
+    Ok(store.get_meta(KEY)?.unwrap_or_default())
+}
+
+/// Change the book as it stands now.
+pub fn update(store: &Store, change: impl FnOnce(&mut Vec<Landing>)) -> Result<()> {
+    let _one = (WRITES.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut all = read(store)?;
+    change(&mut all);
+    let mut drop = (all.iter().filter(|l| !l.goes_on()).count()).saturating_sub(KEPT);
+    all.retain(|l| {
+        let goes = drop > 0 && !l.goes_on();
+        drop -= usize::from(goes);
+        !goes
+    });
+    store.append(&[NewRecord::json(kinds::META, Some(KEY), &all)?])?;
+    Ok(())
+}
+
+/// Change what the book has of the landing that `call` asked for.
+pub fn of(store: &Store, call: &str, change: impl FnOnce(&mut Landing)) -> Result<()> {
+    update(store, |all| {
+        if let Some(l) = all.iter_mut().find(|l| l.call == call) {
+            change(l);
+        }
+    })
+}

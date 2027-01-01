@@ -41,7 +41,7 @@ pub(crate) enum Target {
 pub(crate) fn kind_of(req: &ConfirmRequest) -> QuestionKind {
     if req.budget.is_some() {
         QuestionKind::Budget
-    } else if theseus_protocol::work::ask::by_number(&req.tool, &req.input) {
+    } else if req.tool == crate::ask::OWNER_ASK {
         QuestionKind::Ask
     } else if req.tool == crate::extend::ACK {
         QuestionKind::Extension
@@ -176,12 +176,10 @@ impl Core {
         self.with_proof_standing(&mut confirms, &who);
         for c in &mut confirms {
             // An agent draws no button for what spends money or changes AWS (theseus-5rvss), nor for a card that
-            // changes Theseus's own settings, attaches a server or installs a build (issue 22): its yes is refused.
+            // changes Theseus's own settings or attaches a server (issue 22): its yes is refused.
             let agent_barred = who.agent.is_some()
                 && (crate::approval::owners_alone_call(&c.tool, &c.input)
-                    || c.tool == crate::config_change::ACK
-                    || c.tool == crate::rsi::join::root_install::ACK
-                    || crate::rsi::join::contribute::card::is(&c.tool));
+                    || c.tool == crate::config_change::ACK);
             c.may_answer = Some(may && !agent_barred);
         }
         let cards = (confirms.iter().filter(|c| c.may_answer == Some(true)))
@@ -484,15 +482,9 @@ impl Core {
         if n == 0 {
             return Err(invalid("this question's options could not be read"));
         }
-        let own = a.tool == theseus_protocol::work::ask::OWN_CARD;
         let note = p.note.as_deref().map(str::trim).filter(|t| !t.is_empty());
         let (option, text) = match choice_of(&p.option, n) {
             Some(Choice::Pick(i)) => (choice_id(i), note),
-            Some(Choice::Other) if own => {
-                return Err(invalid(format!(
-                    "this card takes one of its own answers, 1 to {n}: what would be public stands on it"
-                )))
-            }
             Some(Choice::Other) => match note {
                 Some(t) => ("choice:other".to_string(), Some(t)),
                 None => {
@@ -503,9 +495,8 @@ impl Core {
             },
             None => {
                 return Err(invalid(format!(
-                    "`{}` is not an answer to this question; the answers are: 1 to {n}{}",
-                    p.option,
-                    if own { "" } else { ", or other with a note" }
+                    "`{}` is not an answer to this question; the answers are: 1 to {n}, or other with a note",
+                    p.option
                 )))
             }
         };
@@ -533,7 +524,6 @@ impl Core {
                     code: p.code.as_ref(),
                     typed: p.typed,
                     on_card: false,
-                    grant: None,
                 },
             )
             .map_err(|e| match e.downcast::<Refusal>() {

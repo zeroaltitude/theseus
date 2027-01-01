@@ -23,18 +23,16 @@ use theseus_store::Store as _;
 pub(crate) const EXPIRY: &str = "expiry";
 
 /// Whether a question is a tool call's, with a `ToolCall` node that holds its input and the gate's record. The rest
-/// are asked by the daemon itself and carry all they show: a budget's, an extension's, a promotion's, a change of
-/// settings, an install and a publish.
+/// are asked by the daemon itself and carry all they show: a budget's, an extension's, a promotion's and a change
+/// of settings.
 pub(super) fn has_call(a: &Action) -> bool {
     ![
         BUDGET_TOOL,
         crate::extend::ACK,
         super::packs::PROMOTE,
         crate::config_change::ACK,
-        crate::rsi::join::root_install::ACK,
     ]
     .contains(&a.tool.as_str())
-        && !crate::rsi::join::contribute::card::is(&a.tool)
 }
 
 /// The resolution an expiry writes, before its reason (`Kernel::
@@ -69,8 +67,6 @@ pub struct Rides<'a> {
     /// And the words are a person's reply to the question's own card in Discord,
     /// never the model's answer tool (`judge_typed_settings`).
     pub on_card: bool,
-    /// The offer taken, on a card of a change to contribute (issue 160): checked against what the card offered.
-    pub grant: Option<&'a theseus_protocol::grants::GrantAnswer>,
 }
 
 /// Why a question that no answer can help any more goes by itself (`wake::moot_at`).
@@ -113,18 +109,6 @@ impl Core {
         if a.tool == crate::config_change::ACK {
             let ttl = self.kernel.config().confirm_ttl_ms;
             return Some(crate::config_change::confirm_request(a, session, ttl));
-        }
-        if a.tool == crate::rsi::join::root_install::ACK {
-            let ttl = self.kernel.config().confirm_ttl_ms;
-            return Some(crate::rsi::join::root_install::confirm_request(
-                a, session, ttl,
-            ));
-        }
-        if crate::rsi::join::contribute::card::is(&a.tool) {
-            let ttl = self.kernel.config().confirm_ttl_ms;
-            return Some(crate::rsi::join::contribute::card::confirm_request(
-                a, session, ttl,
-            ));
         }
         let (tool, input, gate, turn_id) = nodes.iter().find_map(|(_, n)| match &n.body {
             Body::ToolCall {
@@ -438,7 +422,6 @@ impl Core {
             code,
             typed,
             on_card,
-            grant,
         } = rides;
         let who = by.into();
         let a = self
@@ -469,22 +452,6 @@ impl Core {
         self.judge_owner_act_card(&who, &a, approve)?;
         // And typing into a Rex pane (issue 83).
         self.judge_rex_card(&who, &a, approve)?;
-        // And a change to main, before its code is looked at (build 307): a wrong place or hand spends none.
-        if crate::rsi::join::contribute::card::is(&a.tool) {
-            self.judge_contribute(&a, &who, approve, typed)?;
-        }
-        // An answer to a question whose self build ended is late: recorded, and nothing else.
-        if let Some(r) = crate::rsi::pipeline::parked::late(&a, &who) {
-            self.refused(
-                Act::Answer {
-                    action: &a,
-                    approve,
-                },
-                &who,
-                &r,
-            )?;
-            return Err(r.into());
-        }
         let by = who.label.as_str();
         if a.state != theseus_kernel::ActionState::Planned {
             anyhow::bail!(
@@ -527,13 +494,9 @@ impl Core {
         // A question with options is answered with one of them (theseus-j7cje):
         // a plain yes chooses nothing.
         if approve && ask.is_none() && self.kind_of_action(&a) == QuestionKind::Ask {
-            let other = match a.tool == theseus_protocol::work::ask::OWN_CARD {
-                true => "",
-                false => " (or `other --note <words>`)",
-            };
             anyhow::bail!(
                 "{correlation_id} is a question with options: answer it with `theseus answer \
-                 {correlation_id} <number>`{other}"
+                 {correlation_id} <number>` (or `other --note <words>`)"
             );
         }
         let kind = self.kind_of_action(&a);
@@ -581,39 +544,6 @@ impl Core {
                 false => crate::config_change::answer::Answer::No(note),
             };
             let done = self.answer_config_change(&a, answer, by, &via)?;
-            self.admission.notify_waiters();
-            return Ok(done);
-        }
-        // A joined change the owner is asked to install (issue 22): the helper
-        // and the restart run off this path; nothing wakes.
-        if a.tool == crate::rsi::join::root_install::ACK {
-            // An agent's process on the CLI or the web socket is not the owner at this card: only the owner's own
-            // hand installs a change into what Theseus runs.
-            if approve && who.agent.is_some() {
-                let r = Refusal {
-                    who: who.who(),
-                    via: who.via(),
-                    why: crate::rsi::join::root_install::AGENT_REFUSAL.to_string(),
-                };
-                self.refused(
-                    Act::Answer {
-                        action: &a,
-                        approve,
-                    },
-                    &who,
-                    &r,
-                )?;
-                return Err(r.into());
-            }
-            let done = self.answer_root_install(&a, approve, note, by, &via)?;
-            self.admission.notify_waiters();
-            return Ok(done);
-        }
-        // A change of Theseus's own to send and merge, to use here, or a fault to report (issues 53, 160, 172): the answer
-        // is kept, and the loop's next pass reads it; nothing is sent from here.
-        if crate::rsi::join::contribute::card::is(&a.tool) {
-            let chosen = ask.map(|(_, record)| record);
-            let done = self.answer_contribute(&a, approve, note, (by, &via), grant, chosen)?;
             self.admission.notify_waiters();
             return Ok(done);
         }
@@ -816,12 +746,10 @@ impl Core {
         self.forget_noticed(&pending);
         let mut next = u64::MAX;
         let mut expired = 0;
-        // A budget question holds until it is answered; so does a self change waiting to be
-        // published (issue 53), and one to contribute (issue 160): nothing answers it by time.
-        let holds = |t: &str| t == BUDGET_TOOL || crate::rsi::join::contribute::card::is(t);
+        // A budget question holds until it is answered: nothing answers it by time.
         // The time he held everything is no question's time: one from before has an hour more.
         let held = self.work_held().until_ms;
-        for a in pending.iter().filter(|a| !holds(&a.tool)) {
+        for a in pending.iter().filter(|a| a.tool != BUDGET_TOOL) {
             // A routine's run waits its run deadline, not the confirm lifetime
             // (theseus-52tut).
             let ttl = self.ask_ttl_ms(&a.session_id, self.is_task_session(&a.session_id));
@@ -895,11 +823,6 @@ impl Core {
             let why = format!("nobody answered within {}", fact::answer::within(ttl_ms));
             let answer = crate::config_change::answer::Answer::Expired(&why);
             self.answer_config_change(a, answer, EXPIRY, EXPIRY)?;
-            return Ok(());
-        }
-        if a.tool == crate::rsi::join::root_install::ACK {
-            let why = format!("nobody answered within {}", fact::answer::within(ttl_ms));
-            self.answer_root_install(a, false, Some(&why), EXPIRY, EXPIRY)?;
             return Ok(());
         }
         let why = format!("nobody answered within {}", fact::answer::within(ttl_ms));
@@ -1015,55 +938,7 @@ impl Core {
     /// changes.
     pub(crate) fn judge_act(&self, who: &Answerer, act: Act<'_>) -> Result<()> {
         let verdict = match act {
-            Act::Tighten { .. } => {
-                who.unknown().map_or(Ok(()), Err)
-            }
-            Act::SelfResume {
-                from_job: Some(job),
-            } => Err(format!(
-                "it came from a Theseus job's shell (THESEUS_SESSION={job}), and only the owner \
-                 resumes self-improvement, from their own shell, the web UI, or their own account \
-                 on a bound transport"
-            )),
-            // Only the owner, from any place (theseus-pw1q.2, the owner's call
-            // of 2026-10-10): a halt is anyone's, anywhere; a resume the owner's.
-            Act::SelfResume { from_job: None } => {
-                crate::places::owner_anywhere(who, &self.runner.place_rule, &self.cfg).map(|_| ())
-            }
-            // The backlog's drop and move (theseus-pw1q.7): the owner's word, as the resume is.
-            Act::SelfBacklog {
-                from_job: Some(job),
-                ..
-            } => Err(format!(
-                "it came from a Theseus job's shell (THESEUS_SESSION={job}), and only the owner \
-                 reorders, drops, retries or unpauses the self backlog, from their own shell, the web UI, or their \
-                 own account on a bound transport"
-            )),
-            Act::SelfBacklog { from_job: None, .. } => {
-                crate::places::owner_anywhere(who, &self.runner.place_rule, &self.cfg).map(|_| ())
-            }
-            // A narrower policy for the hands (theseus-pw1q.15): an IAM change,
-            // the owner's from a private place, as an answer is.
-            Act::SelfNarrow {
-                from_job: Some(job),
-                ..
-            } => Err(format!(
-                "it came from a Theseus job's shell (THESEUS_SESSION={job}), and only the owner \
-                 changes a hand role's policy, from their own shell, the web UI, or their own \
-                 account in a private place"
-            )),
-            // The owner's veto of a self-join (theseus-pw1q.10): the resume's rule.
-            Act::SelfRevert {
-                from_job: Some(job),
-                ..
-            } => Err(format!(
-                "it came from a Theseus job's shell (THESEUS_SESSION={job}), and only the owner \
-                 vetoes a self-join, from their own shell, the web UI, or their own account on a \
-                 bound transport"
-            )),
-            Act::SelfRevert { from_job: None, .. } => {
-                crate::places::owner_anywhere(who, &self.runner.place_rule, &self.cfg).map(|_| ())
-            }
+            Act::Tighten { .. } => who.unknown().map_or(Ok(()), Err),
             // A repository's instruction files (theseus-me9fc): this act
             // widens who can widen reach, so it takes the narrower rule —
             // the owner in person, with no agent's process behind the
@@ -1484,35 +1359,6 @@ pub(crate) enum Act<'a> {
     /// made one would schedule its own work. Only the owner, from a private
     /// place. `what` names it: `the watch "PR 123 merged?"`.
     Watch { method: &'static str, what: &'a str },
-    /// The release of self-improvement's kill switch (theseus-pw1q.2,
-    /// `self.resume`): only the owner turns it back on (the CLI, the web UI,
-    /// or an author holding an owner handle, in any bound place:
-    /// `places::owner_anywhere`), so a job's shell (`from_job`, the
-    /// `THESEUS_SESSION` the CLI sends) never counts.
-    SelfResume { from_job: Option<&'a str> },
-    /// The self backlog's drop, move or retry (theseus-pw1q.7, `self.drop`,
-    /// `self.move`, `self.retry`): the owner's word from any place, never a job's shell.
-    /// `what` names the item the owner typed.
-    SelfBacklog {
-        method: &'static str,
-        what: &'a str,
-        from_job: Option<&'a str>,
-    },
-    /// A hand role's narrower policy (theseus-pw1q.15, `self.narrow`): an
-    /// IAM change, the owner's alone from a private place, never a job's
-    /// shell. `what` names the proposal or the role the owner typed.
-    SelfNarrow {
-        method: &'static str,
-        what: &'a str,
-        from_job: Option<&'a str>,
-    },
-    /// The owner's veto of a self-join (theseus-pw1q.10, `self.revert`): it
-    /// reverts a change on main, so only the owner, from any place, and never
-    /// a job's shell. `what` names the merge the owner typed.
-    SelfRevert {
-        what: &'a str,
-        from_job: Option<&'a str>,
-    },
     /// The owner's start of a task with no model turn (theseus-7oq0w,
     /// `task.start`): it spends money and runs a session, so a job's process
     /// or a shared place that started one would spend the owner's budget.
@@ -1569,10 +1415,6 @@ impl Act<'_> {
             Act::Owners { method, .. } | Act::Trust { method, .. } => method,
             Act::Routine { method, .. } => method,
             Act::Watch { method, .. } => method,
-            Act::SelfResume { .. } => theseus_protocol::method::SELF_RESUME,
-            Act::SelfBacklog { method, .. } => method,
-            Act::SelfNarrow { method, .. } => method,
-            Act::SelfRevert { .. } => theseus_protocol::method::SELF_REVERT,
             Act::Retract { .. } => theseus_protocol::method::FACT_RETRACT,
             Act::Task { .. } => theseus_protocol::method::TASK_START,
             Act::Stop { .. } => theseus_protocol::method::JOB_STOP,

@@ -46,8 +46,7 @@ DelegateSubgroup=daemon
 
 systemd then starts the daemon in `<unit>/daemon`, and the daemon keeps its jobs beside it, in `<unit>/jobs`, L1's too.
 Jobs at the bound give back their own page cache first. When that is not enough the kernel kills a process among
-them, as a rule the largest, never the daemon, and the job's result says that the memory ran out and what the bound is; a self build cut
-so counts as not run, not as red. Heavy compiles wait for room under the bound as they wait for free memory. Where the
+them, as a rule the largest, never the daemon, and the job's result says that the memory ran out and what the bound is. Heavy compiles wait for room under the bound as they wait for free memory. Where the
 disk's scheduler weighs groups (`bfq`, or `io.cost` turned on by root), jobs weigh a quarter there too; elsewhere the
 line has no effect on the disk. No unit the installer writes has it yet: put it in as a drop-in
 (`systemctl --user edit theseusd`).

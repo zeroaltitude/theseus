@@ -11,7 +11,6 @@
 //! - the pool gets at most `BOUND`, then the stop goes on, and says what was left.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -76,12 +75,6 @@ pub fn end_runtime<T>(rt: tokio::runtime::Runtime, then: T) -> T {
             "stop: the runtime's work did not end within its bound; the stop goes on without it"
         );
     }
-    // A join the runtime's end cut keeps its lock: released now, by the lock's own release, so the next start's
-    // join can take it; waited for at most its own bound, and said in fixed words.
-    {
-        use theseus_core::rsi::join::lock;
-        lock::release_cut_by_stop_within(lock::STOP_RELEASE_BOUND);
-    }
     then
 }
 
@@ -135,76 +128,29 @@ impl Watch {
     }
 }
 
-/// A test's plant (a debug build's `THESEUS_TEST_SELF_JOB`): a self build's command, the variable's shell text,
-/// started at serving through the gate's own launcher (`Launcher::run`, on the machine, bare, waited for on
-/// the blocking pool), as
-/// the self pipeline starts its gate; serving waits until its run is going (at most 10 s). With
-/// `THESEUS_TEST_SELF_JOB_LOCK`, a join lock at that directory is taken first and released after, as the join holds
-/// its lock across its gate. What it does not hold: the pipeline before the gate (its tree, its trees lock,
-/// may-build). Whether its result came back is logged, and nothing of the result. A release build has no plant.
-pub async fn planted_self_job(core: &Arc<theseus_core::Core>, state_dir: &std::path::Path) {
+/// A test's plant (a debug build's `THESEUS_TEST_OWN_JOB`, a shell text): a command that runs as a landing's gate does
+/// (`machine_run::run_logged`, waited for on the blocking pool), started at serving, which waits until it is going (at most
+/// 10 s). A release build has no plant.
+pub async fn planted_own_job(state_dir: &std::path::Path) {
     #[cfg(debug_assertions)]
-    if let Ok(body) = std::env::var("THESEUS_TEST_SELF_JOB") {
-        use std::ffi::OsString;
-        use theseus_core::rsi::join::lock;
-        use theseus_core::rsi::launch::{Job, Launcher};
-        use theseus_core::rsi::tree::{Place, Tree};
-        let root = state_dir.join("planted-self-job");
-        let launcher = Launcher::new();
-        let lock_dir = std::env::var_os("THESEUS_TEST_SELF_JOB_LOCK").map(std::path::PathBuf::from);
-        tokio::spawn(async move {
-            for d in ["repo", "state", "tree", "target"] {
-                let _ = std::fs::create_dir_all(root.join(d));
-            }
-            let held = match lock_dir.map(|d| lock::try_take(&d, "theseus self-join planted")) {
-                Some(Ok(Ok(h))) => {
-                    tracing::info!("planted self job: took the join lock");
-                    Some(h)
-                }
-                Some(_) => {
-                    tracing::info!("planted self job: the join lock is held");
-                    None
-                }
-                None => None,
-            };
-            let tree = Tree {
-                slug: "planted".into(),
-                branch: "self/planted".into(),
-                dir: root.join("tree"),
-                target: root.join("target"),
-            };
-            let place = Place {
-                repo: root.join("repo"),
-                state: root.join("state"),
-                env: Vec::new(),
-                launcher: None,
-                notify: None,
-                stop: None,
-                owner: None,
-            };
-            let log = root.join(format!("gate-{}.log", theseus_protocol::now_unix_ms()));
-            let job = Job {
-                kind: "planted",
-                tree: &tree,
-                argv: ["sh", "-c", body.as_str()].map(OsString::from).to_vec(),
-                env: Vec::new(),
-                log: &log,
-                limit: Duration::from_secs(3600),
-            };
-            tracing::info!("planted self job: started");
-            let _ = launcher.run(&place, job).await;
-            tracing::info!("planted self job: its result came back");
-            if let Some(h) = held {
-                let _ = h.release("planted");
+    if let Ok(body) = std::env::var("THESEUS_TEST_OWN_JOB") {
+        let dir = state_dir.join("planted-own-job");
+        let log = dir.join(format!("gate-{}.log", theseus_protocol::now_unix_ms()));
+        let _ = std::fs::create_dir_all(&dir);
+        tracing::info!("planted own job: started");
+        tokio::task::spawn_blocking(move || {
+            let argv = ["sh", "-c", body.as_str()].map(str::to_string);
+            let path = std::env::var("PATH").unwrap_or_default();
+            if let Ok(out) = std::fs::File::create(&log) {
+                let env = vec![("PATH".to_string(), path)];
+                theseus_kernel::machine_run::run_logged(&argv, &dir, env, out, 3_600_000);
             }
         });
-        let t0 = std::time::Instant::now();
+        let t0 = Instant::now();
         while own_runs::running().is_empty() && t0.elapsed() < Duration::from_secs(10) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
-    // The plant's launcher is bare and unwatched (issue 99); the core is the caller's.
-    let _ = core;
     #[cfg(not(debug_assertions))]
     let _ = state_dir;
 }
@@ -213,7 +159,7 @@ pub async fn planted_self_job(core: &Arc<theseus_core::Core>, state_dir: &std::p
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     const FAST: Timing = Timing {
         look: Duration::from_millis(2),

@@ -206,10 +206,9 @@ pub fn by_press_only(q: &theseus_protocol::ConfirmRequest) -> Option<&'static st
     }
 }
 
-/// Whether `a` is a settings question (a change, an undo, a server, a restart or
-/// an install).
+/// Whether `a` is a settings question (a change, an undo, a server or a restart).
 pub fn is_settings_action(a: &theseus_kernel::Action) -> bool {
-    a.tool == super::ACK || a.tool == crate::rsi::join::root_install::ACK
+    a.tool == super::ACK
 }
 
 /// The first line of a card's question, as the line for a question asked
@@ -276,7 +275,7 @@ pub fn plain_of(args: &Value) -> Option<PlainWords> {
 /// question: what was approved or declined, in the daemon's own words. None
 /// for a question of any other kind.
 pub fn echo(a: &theseus_kernel::Action, approved: bool) -> Option<String> {
-    if a.tool != super::ACK && a.tool != crate::rsi::join::root_install::ACK {
+    if a.tool != super::ACK {
         return None;
     }
     let p = plain_of(&a.proposal.as_ref()?.args)?;

@@ -68,7 +68,7 @@ the design spends its complexity on. Four principles follow.
 ## The 1.0.3 plan (historical)
 
 - **1.0.3:** the lane's last two rows, one gate of the merged lane, one merge, the install, and the tag.
-- **1.0.4:** the self-gates inventory applied across every stop rule ([It fixes itself](self-improvement.md)).
+- **1.0.4:** an inventory of every stop rule, applied.
 
 Related: [Durable tasks](durable-tasks.md) (a task that notifies rather than asks),
 [Jev in the core](jev-in-the-core.md) (the content judgment).

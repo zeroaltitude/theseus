@@ -68,8 +68,8 @@ start by itself, and then starts Theseus as your service, on a yes.
    command goes on from there. It is done when all four are there, and starts nothing before.
 4. **Tasks**: when you give Theseus a task, it asks before it starts, each time, unless you say here that it may start by
    itself. The setting is `[tasks] start`, `"ask"` or `"auto"`, and you can change it later by asking Theseus to.
-5. **The rest**: self-improvement ([self-improvement.md](self-improvement.md)), the service, and language servers
-   ([lsp-service.md](lsp-service.md)) are offered in a sentence each. The first and the last can wait.
+5. **The rest**: the service and language servers ([lsp-service.md](lsp-service.md)) are offered in a sentence each. The last
+   can wait.
 
 `theseus init --keys` is only your own part of it, 1 to 4. An agent that sets Theseus up asks you to run that, and does the
 rest with `theseus init --plan` and `--apply ID`. Run it again to change a key: it changes what you answer, and nothing else
@@ -226,17 +226,12 @@ Its config must keep off your daemon's places: `[discord] enabled = false` (one 
 
 Some machines keep the service's program where only an administrator can write: the unit's `ExecStart` names
 `/usr/local/lib/theseus/<commit>/theseusd` (a directory for each build), or the one `/usr/local/lib/theseus/theseusd`
-that `theseusd install --separate` makes. Theseus's own loop can build a change, join it to `main` and, with
-`[self] install = "auto"` or the `true` of an older file, install it, but only where it can write the directory the service runs from (`true` never installs into a root-owned directory by itself: there it asks, as `"ask"` does). It reads that
-directory from the unit (`systemctl --user show -p ExecStart theseusd.service`) and, where it cannot write it, **copies
-nothing and restarts nothing**: a restart that changed nothing would cost the owner a turn in flight for no gain, and new
-command-line programs beside an old daemon are a mismatch of their own. It records `self.install.not_installed` and
-tells the owner once, in a note that says the change is joined to `main` and not installed, with the one step that
-installs it. `theseus self pipeline` and `theseus self log` say it too (`Last join: joined at <commit>; joined but not
-installed ...`), and `theseus health` names the commit in a `joined, not running` line.
+that `theseusd install --separate` makes. Theseus can install there what it landed on `main`, once the administrator has set up a
+helper ([root-install.md](root-install.md)) and `[landing] install` is true. It works for the first layout alone, a directory for each
+build. Everywhere else Theseus installs nothing: a change lands on `main`, you are told once that it is not live and why, and you
+install it by hand.
 
-The step the note quotes is this one, filled in for the machine. The build waits in the loop's own build folder until
-you run it:
+The step by hand, for a build made with `scripts/build.sh --profile release` from a clean `main`:
 
 ```bash
 # a service whose program sits in a directory named for a commit
@@ -246,9 +241,7 @@ PATH=/usr/local/lib/theseus/<commit8>:$PATH scripts/user-service.sh install --ye
 scripts/user-service.sh restart
 ```
 
-For a service that runs one fixed directory, the step is the second command with that directory, then the last one. When
-the service comes back on the build, Theseus sees that its own commit is the join's, writes `self.installed`, and says
-"installed and running".
+For a service that runs one fixed directory, the step is the second command with that directory, then the last one.
 
 **The commands in your terminal** (`theseus`, `theseusd`, `theseus-tui`, `theseus-index`) are most easily links in
 `~/.local/bin` to the build the service runs. When Theseus installs a build itself, it points such links at it once the build
@@ -256,14 +249,6 @@ has come up healthy, and back when it did not. It touches links into `/usr/local
 of yours, or a link that leads elsewhere, stays, and the note about the install names it. After an install by hand the links are
 yours to move: `theseus health` ends with a `command:` line while the command and the service are not of one build, with the
 command that mends it.
-
-Where the loop can write the service's directory (the user's own `~/.local/bin`, as [user-service.md](user-service.md)
-sets up), it installs there, restarts, and the unit leaves a marker naming the commit it installed. The new daemon checks
-its own `build.commit` against the marker once it is serving: equal, it writes `self.install.verified` with
-`self.installed`; not equal (or a build that names no commit), it writes `self.install.mismatch` and tells the owner that
-the change is joined and not what runs. Doing the administrator's step itself, after the owner's yes on a card, is the job of a one-purpose helper the
-administrator installs once: [root-install.md](root-install.md) says what it is, what it gives up, and how to remove it;
-`[self] install = "ask"` (the default) puts the card, `"auto"` makes none, `"off"` never installs.
 
 ## By hand
 

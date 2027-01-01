@@ -47,7 +47,7 @@ fn a_setting_says_its_value_its_source_its_weight_and_its_restart() {
     );
     assert!(!said.contains("no value"), "{said}");
     // A budget line takes the owner's own press, not the code (D-A).
-    let said = read(FILE, &["self.budget.day_usd"]);
+    let said = read(FILE, &["route_bench.whole_usd"]);
     assert!(
         said.contains("a sensitive change (") && said.contains("own press of Approve"),
         "{said}"
@@ -80,7 +80,7 @@ fn a_name_that_is_no_setting_says_so() {
     );
     let said = read(FILE, &["policy.allow_argv"]);
     assert!(said.contains("it was retired: no security"), "{said}");
-    let said = read(FILE, &["self.repo"]);
+    let said = read(FILE, &["landing.repo"]);
     assert!(
         said.contains("not set, and it has no default value") && !said.contains("no such setting"),
         "{said}"

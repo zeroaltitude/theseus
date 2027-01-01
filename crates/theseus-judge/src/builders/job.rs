@@ -30,46 +30,23 @@ pub enum JobKind {
         sources: u32,
         owner_material: bool,
     },
-    SelfBuilder {
-        brief: String,
-        private: bool,
-    },
-    SelfReviewer {
-        diff_summary: String,
-        builder_model: Option<String>,
-        private: bool,
-    },
     /// The owner's card: statements about how the owner works, from clusters
     /// of recent activity (`card/run.rs`).
-    Card {
-        clusters: u32,
-    },
+    Card { clusters: u32 },
     /// The card's observation of what the owner wrote in a session
     /// (`card/observe.rs`): short observations about how the owner works.
-    CardObserve {
-        lines: u32,
-    },
+    CardObserve { lines: u32 },
     /// A message the assistant speaks first, in its own voice
     /// (`initiative/speak.rs`).
-    Initiative {
-        kind: String,
-    },
+    Initiative { kind: String },
     /// The names of the people a conversation mentions (`[people]`).
-    People {
-        lines: u32,
-    },
+    People { lines: u32 },
     /// The card of an imported conversation (`[threads] import_profile`).
-    Threads {
-        episodes: u32,
-    },
+    Threads { episodes: u32 },
     /// A rewrite of one judge pack's wording (`[judge.learn]`).
-    Learn {
-        pack: String,
-    },
+    Learn { pack: String },
     /// The name of a new ontology category (`[ontology] name_profile`).
-    OntologyName {
-        kind: String,
-    },
+    OntologyName { kind: String },
     /// The things a message of the owner's names, put into words (`[tasks] notes_profile`, issue 167).
     Todo,
 }
@@ -130,14 +107,6 @@ impl JobKind {
                     part(subject, PART_CHARS)
                 )
             }
-            JobKind::SelfBuilder { brief, .. } => format!(
-                "Write a change to the assistant's own code from this motif: {}",
-                part(brief, PART_CHARS)
-            ),
-            JobKind::SelfReviewer { diff_summary, .. } => format!(
-                "Review this change to the assistant's own code before it merges: {}",
-                part(diff_summary, PART_CHARS)
-            ),
             JobKind::Card { clusters } => format!(
                 "Read {clusters} clusters of the owner's recent activity and state, for each, \
                  what it shows about how the owner works, as short statements for the owner's \
@@ -178,24 +147,13 @@ impl JobKind {
 }
 
 /// The job's `inbound` input: its paragraph as the message, `job` as the
-/// place, and the facts as the daemon gives them. A reviewer's state names the
-/// builder's model beside the task's.
+/// place, and the facts as the daemon gives them.
 pub fn job_input(i: &JobInput) -> InboundInput {
-    let mut facts = i.facts.clone();
-    if let JobKind::SelfReviewer {
-        builder_model: Some(m),
-        ..
-    } = &i.kind
-    {
-        if !facts.task_models.contains(m) {
-            facts.task_models.insert(0, m.clone());
-        }
-    }
     InboundInput {
         message: i.kind.message(),
         author: "daemon".into(),
         place_kind: "job".into(),
-        route: Some(facts),
+        route: Some(i.facts.clone()),
         ..InboundInput::default()
     }
 }

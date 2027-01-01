@@ -175,10 +175,6 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "mcp-restart",
         "start an MCP server again that failed or is stuck, on the owner's word, and see whether it came up; it changes no setting",
     ),
-    (
-        "self",
-        "propose and inspect changes to Theseus itself, and list what is open on its own development",
-    ),
     // Issue 102: deferred everywhere; the owner asks for it in his own words.
     (
         "defcon",
@@ -197,7 +193,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     // The owner's acts that were his terminal's alone (`owner_acts`), each on his own press.
     (
         "owner-acts",
-        "the owner's own acts, each on his press of a card that names the exact item: end a standing grant early, reopen work that stopped at its dollar limit, settle or forgive a call whose spend is unknown, let self-improvement go on after a halt, try one of Theseus's own changes again, let a paused task go on",
+        "the owner's own acts, each on his press of a card that names the exact item: end a standing grant early, reopen work that stopped at its dollar limit, settle or forgive a call whose spend is unknown, let a paused task go on",
     ),
 ];
 
@@ -231,9 +227,7 @@ pub fn of_wire(wire: &str) -> String {
         // Importing agent notes, the owner's press each time (issue 127): deferred everywhere.
         "import_notes" => "owner-runs",
         // The owner's acts by his own press of a card: deferred everywhere.
-        "grant_end" | "budget_reopen" | "spend_settle" | "self_resume" | "self_retry" => {
-            "owner-acts"
-        }
+        "grant_end" | "budget_reopen" | "spend_settle" => "owner-acts",
         // Work is mostly tasks, and the menu says so beside them.
         "work_hold" | "work_land" => "tasks",
         "owner_ask" => "ask",
@@ -275,7 +269,6 @@ pub fn of_wire(wire: &str) -> String {
             "profile" => "profile",
             crate::draft::FAMILY => crate::draft::FAMILY,
             "vault" => "vault",
-            "self" => "self",
             "rex" => "rex",
             _ => OTHER,
         },
@@ -458,8 +451,6 @@ mod tests {
             ("grant_end", "owner-acts"),
             ("budget_reopen", "owner-acts"),
             ("spend_settle", "owner-acts"),
-            ("self_resume", "owner-acts"),
-            ("self_retry", "owner-acts"),
             ("work_hold", "tasks"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
@@ -500,7 +491,6 @@ mod tests {
             ("daemon_restart", "settings"),
             ("mcp_attach", "settings"),
             ("mcp_detach", "settings"),
-            ("self_propose_change", "self"),
             ("work_land", "tasks"),
             ("mcp__docs__search", "mcp:docs"),
             ("tools_find", TOOLS),

@@ -90,7 +90,6 @@ impl TurnRunner {
             placed: t.route.steer.is_some(),
             joined: steered,
             task: t.tc.task.is_some(),
-            own: super::defer_step::is_self(author),
             persona: match steered {
                 true => PersonaCtx::default(),
                 false => self.persona_asked(t, text, class),

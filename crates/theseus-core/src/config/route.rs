@@ -1,5 +1,5 @@
 //! `[route_bench]` (theseus-pw1q.12): the caps of a replay of a whole past
-//! turn (`theseus model replay --whole`, and a minted flow's A/B), each a
+//! turn (`theseus model replay --whole`), each a
 //! ceiling on one replay: `whole_loops` model calls (24), `whole_seconds` of
 //! wall clock (300), `whole_usd` of model spend (0.50), `whole_tree_mb` for
 //! the scratch copy of the directory (256).

@@ -1,4 +1,4 @@
-//! A self build's command on the machine (issue 96; bare since issue 99), on real children: it sees
+//! A command on the machine (issue 96; bare since issue 99), on real children: it sees
 //! the machine's own processes and files as the daemon does, root's files as root's, in the daemon's
 //! own user namespace, and nothing it started outlives it.
 
@@ -27,6 +27,13 @@ fn sh(script: &str) -> Vec<String> {
 
 fn env() -> Vec<(String, String)> {
     vec![("PATH".into(), "/usr/local/bin:/usr/bin:/bin".into())]
+}
+
+/// `argv` to its end: what it came to, and what it printed.
+fn logged(r: &Rig, argv: &[String], limit_ms: u64) -> (Logged, String) {
+    let at = r.base.join("out.log");
+    let got = run_logged(argv, &r.base, env(), File::create(&at).unwrap(), limit_ms);
+    (got, std::fs::read_to_string(&at).unwrap())
 }
 
 fn gone(pid: u32) -> bool {
@@ -91,7 +98,7 @@ fn what_the_command_leaves_in_its_session_is_ended_with_it() {
     let r = rig();
     let pidfile = r.base.join("left.pid");
     let script = format!("sleep 300 & echo $! > {}; exit 0", pidfile.display());
-    let (run, _) = run_with(&sh(&script), (&r.base, env()), 30_000, 4096);
+    let (run, _) = logged(&r, &sh(&script), 30_000);
     assert_eq!(run.code, Some(0), "{run:?}");
     let left: u32 = std::fs::read_to_string(&pidfile)
         .unwrap()
@@ -125,29 +132,16 @@ fn a_silent_command_is_stopped_with_its_tree() {
     assert!(gone(child), "pid {child} outlived the stop");
 }
 
-/// A clocked command's streams are kept to their bound, and each one cut says so.
-#[test]
-fn a_clocked_commands_streams_are_kept_to_their_bound() {
-    let r = rig();
-    let script = "head -c 10000 /dev/zero | tr '\\0' a; echo short >&2";
-    let (run, kept) = run_with(&sh(script), (&r.base, env()), 30_000, 100);
-    assert_eq!(run.code, Some(0), "{run:?}");
-    assert_eq!(run.stdout.len(), 100);
-    assert!(kept.stdout && !kept.stderr, "{kept:?}");
-    assert_eq!(run.stderr, "short\n");
-}
-
 /// An argv with no program is no run.
 #[test]
 fn no_program_is_no_run() {
     let r = rig();
-    let (run, _) = run_with(&[], (&r.base, env()), 1_000, 100);
+    let (run, _) = logged(&r, &[], 1_000);
     assert!(run.code.is_none() && run.failed.is_some(), "{run:?}");
 }
 
 /// Review r1's B3: a daemonizing helper (a double fork into a session of its own, its parent gone) has left the
-/// command's tree, group and session, and is ended all the same: it carries the run's mark. The same at a stop by the
-/// clock.
+/// command's tree, group and session, and is ended all the same: it carries the run's mark. The same at a stop.
 #[test]
 fn a_helper_that_left_the_tree_and_the_session_is_ended_with_the_run() {
     let r = rig();
@@ -158,7 +152,7 @@ fn a_helper_that_left_the_tree_and_the_session_is_ended_with_the_run() {
             pidfile.display(),
             if name == "limit" { 300 } else { 0 }
         );
-        let (run, _) = run_with(&sh(&script), (&r.base, env()), limit, 4096);
+        let (run, _) = logged(&r, &sh(&script), limit);
         assert!(run.code == Some(0) || name == "limit", "{run:?}");
         let helper: u32 = std::fs::read_to_string(&pidfile)
             .unwrap()
@@ -171,7 +165,7 @@ fn a_helper_that_left_the_tree_and_the_session_is_ended_with_the_run() {
 
 /// Review r2's B3, KEY: where the daemon's cgroup is delegated, a run owns every process it started whatever it did:
 /// one that left the tree, the session and its environment (`setsid env -i`, a double fork) and kept the output open
-/// is gone once the run returns, at its exit and at its limit, and the run returns within `DRAIN` of its end. Skipped,
+/// is gone once the run returns, at its exit and at its limit. Skipped,
 /// saying so, where this test process's cgroup cannot be readied (no delegation: a shell, an unprivileged runner);
 /// nextest runs each test in a process of its own, so readying it touches no other test.
 #[test]
@@ -196,20 +190,20 @@ fn with_a_delegated_cgroup_nothing_of_a_run_outlives_it() {
         // It leaves the command's tree, group and session and clears its environment, staying in the
         // run's cgroup: the cgroup's end stops it. (Bare since issue 99, nothing shows a run the
         // cgroups read-only, so a process that moves itself out of the run's cgroup is not found
-        // there: `docs/design/self-open-world.md` names it among what the watch does not see.)
+        // there.)
         let script = format!(
             "echo before; setsid env -i /bin/sh -c 'echo $$ > {}; exec sleep 300' & sleep 0.3; sleep {}; exit 0",
             pidfile.display(),
             if name == "limit" { 300 } else { 0 }
         );
         let t0 = Instant::now();
-        let (run, _) = run_with(&sh(&script), (&r.base, env()), limit, 4096);
+        let (_, said) = logged(&r, &sh(&script), limit);
         assert!(
-            t0.elapsed() < DRAIN + Duration::from_secs(20),
+            t0.elapsed() < Duration::from_secs(25),
             "{name}: {:?}",
             t0.elapsed()
         );
-        assert!(run.stdout.contains("before"), "{name}: {run:?}");
+        assert!(said.contains("before"), "{name}: {said}");
         let escaped: u32 = std::fs::read_to_string(&pidfile)
             .unwrap()
             .trim()
@@ -217,32 +211,4 @@ fn with_a_delegated_cgroup_nothing_of_a_run_outlives_it() {
             .unwrap();
         assert!(gone(escaped), "{name}: pid {escaped} outlived the run");
     }
-}
-
-/// Review r1's B3, without a delegated cgroup: a process that kept a copy of the output and escaped every other way
-/// to find it (it cleared its environment) never holds a clocked run open: the run returns within `DRAIN` of its end,
-/// with what it read, and its readers have ended (the pipe is closed on the run's side). The escaped process is this
-/// test's to end: without a cgroup nothing finds it, which `with_a_delegated_cgroup_nothing_of_a_run_outlives_it`
-/// covers where one is.
-#[test]
-fn an_escaped_process_holding_the_output_does_not_hold_the_run() {
-    let r = rig();
-    let pidfile = r.base.join("escaped.pid");
-    let script = format!(
-        "echo before; setsid env -i /bin/sh -c 'echo $$ > {}; exec sleep 300' & sleep 0.3; exit 0",
-        pidfile.display()
-    );
-    let t0 = Instant::now();
-    let (run, _) = run_with(&sh(&script), (&r.base, env()), 30_000, 4096);
-    let took = t0.elapsed();
-    let escaped: Option<u32> = std::fs::read_to_string(&pidfile)
-        .ok()
-        .and_then(|p| p.trim().parse().ok());
-    if let Some(p) = escaped {
-        // SAFETY: the test's own escaped child.
-        unsafe { libc::kill(p as libc::pid_t, libc::SIGKILL) };
-    }
-    assert_eq!(run.code, Some(0), "{run:?}");
-    assert!(run.stdout.contains("before"), "{run:?}");
-    assert!(took < DRAIN + Duration::from_secs(20), "{took:?}");
 }

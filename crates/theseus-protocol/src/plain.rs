@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PlainWords {
-    /// Who asks: a self-repair item's title, a task's title, or a short tag.
+    /// Who asks: a task's title, or a short tag.
     pub who: String,
     /// What the call does: a verb and a friendly object, never an elided path.
     pub what: String,

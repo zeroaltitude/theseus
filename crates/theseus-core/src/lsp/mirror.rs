@@ -1,5 +1,5 @@
 //! One warm server answers for every other checkout of the repository it serves (issues 143, 144): a lane, a
-//! worktree, a self task's tree, the owner's working checkout. Each is main plus its own changes.
+//! worktree, a landing's tree, the owner's working checkout. Each is main plus its own changes.
 //!
 //! **Which checkouts** (`Board::serves`): a configured `mirrors` pattern, or, with no config, any git working tree that
 //! holds the served checkout's first commit (`overlay`, `theseus_tools::worktree`).

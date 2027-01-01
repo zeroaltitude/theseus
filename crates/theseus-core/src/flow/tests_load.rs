@@ -5,13 +5,11 @@
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
-use theseus_protocol::rsi::SelfRevertParams;
 
 use super::load::Board;
 use super::spec::{repo_id, Spec};
 use super::tests::land;
 use super::tests_run::{git, load, result, Repo};
-use crate::approval::Answerer;
 use crate::provider::{ProviderRequest, Scripted};
 use crate::tests_places::{answers_a_call, rig_knowing, session, turn, Rig};
 
@@ -53,15 +51,6 @@ fn rows_by_kind(r: &Rig) -> BTreeMap<String, usize> {
         *out.entry(row.kind).or_default() += 1;
     }
     out
-}
-
-fn revert(name: &str) -> SelfRevertParams {
-    SelfRevertParams {
-        merge: name.into(),
-        author: None,
-        discord: None,
-        from_job: None,
-    }
 }
 
 /// A flow's steps are ordinary calls: each writes the rows any call of the
@@ -182,86 +171,22 @@ async fn a_token_shaped_constant_the_vault_never_gave_loads() {
     assert_eq!(r.core.flow_list().len(), 1);
 }
 
-/// `theseus self revert flow:<name>` unloads it with `flow.retired` by the
-/// owner, keeps the frozen copy, and answers; a flow not loaded is refused.
+/// A flow that is retired is unloaded with `flow.retired`, and its frozen copy is kept; one that is not loaded is refused.
 #[tokio::test]
-async fn the_owners_revert_unloads_a_flow_and_keeps_its_copy() {
+async fn a_retired_flow_is_unloaded_and_its_copy_kept() {
     let (r, _repo) = rig();
     let info = load(&r, &land(&repo_id(&r.root)));
-    assert_eq!(r.core.flow_list().len(), 1);
-    let done = r
-        .core
-        .self_revert(
-            &revert("flow:repo_land"),
-            &Answerer::from("the CLI"),
-            &Default::default(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        (done.merge.as_str(), done.revert.as_str(), done.changed),
-        ("flow:repo_land", info.digest.as_str(), true)
-    );
+    let gone = r.core.flow_retire("repo_land", "the CLI", "cli").unwrap();
+    assert_eq!(gone.digest, info.digest);
     assert!(r.core.flow_list().is_empty());
-    assert!(
-        std::path::Path::new(&info.frozen)
-            .join("spec.json")
-            .exists(),
-        "never deleted"
-    );
+    let copy = std::path::Path::new(&info.frozen).join("spec.json");
+    assert!(copy.exists(), "never deleted");
     let rows = rows_by_kind(&r);
     assert_eq!((rows["flow.loaded"], rows["flow.retired"]), (1, 1));
-    assert!(super::load::LoadedSet::read(&r.core.store)
-        .unwrap()
-        .loaded
-        .is_empty());
-    let again = r
-        .core
-        .self_revert(
-            &revert("flow:repo_land"),
-            &Answerer::from("the CLI"),
-            &Default::default(),
-        )
-        .await
-        .unwrap_err();
-    assert!(format!("{again:#}").contains("no flow named"), "{again:#}");
-    // A job's shell is refused as any revert is.
-    load(&r, &land(&repo_id(&r.root)));
-    let job = SelfRevertParams {
-        from_job: Some("ses_job".into()),
-        ..revert("flow:repo_land")
-    };
-    assert!(r
-        .core
-        .self_revert(&job, &Answerer::from("the CLI"), &Default::default())
-        .await
-        .is_err());
-    assert_eq!(r.core.flow_list().len(), 1, "still loaded");
-}
-
-/// A load or retire by the self principal is a self step: with the mode off
-/// (the default) or the switch halted it reads and writes nothing.
-#[tokio::test]
-async fn a_self_minted_load_asks_the_gate_first() {
-    let (r, _repo) = rig();
-    let path = r.root.parent().unwrap().join("land.flow.json");
-    std::fs::write(&path, land(&repo_id(&r.root)).to_string()).unwrap();
-    let before = rows_by_kind(&r);
-    let e = r
-        .core
-        .flow_load(&path, "self", "self")
-        .unwrap_err()
-        .to_string();
-    assert!(e.contains("self-improvement is off"), "{e}");
-    assert_eq!(rows_by_kind(&r), before, "nothing written");
-    assert!(r.core.flow_list().is_empty());
-    assert!(!r.core.tools.flows.root().exists(), "nothing frozen");
-    assert!(r
-        .core
-        .flow_retire("repo_land", "self", "self")
-        .unwrap_err()
-        .to_string()
-        .contains("off"));
+    let kept = super::load::LoadedSet::read(&r.core.store).unwrap();
+    assert!(kept.loaded.is_empty());
+    let again = r.core.flow_retire("repo_land", "the CLI", "cli");
+    assert!(format!("{:#}", again.unwrap_err()).contains("no flow named"));
 }
 
 /// A flow called outside its repository is refused at the call, whatever

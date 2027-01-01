@@ -31,7 +31,6 @@ pub const ASK_CHARS: usize = 4000;
 /// Family names that are everyday words: saying one is no ask for the tools.
 const PLAIN: &[&str] = &[
     "code",
-    "self",
     "tasks",
     "reminders",
     "web",

@@ -80,8 +80,7 @@ fn cut_for_memory(detail: &serde_json::Value, code: Option<i32>) -> Option<Strin
     Some(crate::cgroup::out_of_memory(killed, max))
 }
 
-/// `run_in` with `env` as the command's whole environment (a self build's, whose view names its own `PATH` and
-/// `HOME`: issue 45's count, bounded by the clock where a build is bounded by its silence), and which of its streams
+/// `run_in` with `env` as the command's whole environment (issue 45's count, bounded by the clock), and which of its streams
 /// were cut at `max_bytes`.
 pub fn run_with(
     l1: &L1,
@@ -203,90 +202,4 @@ pub struct Logged {
     /// How long it had printed nothing when its limit stopped it; none for a
     /// job stopped at the ceiling, still printing.
     pub silent_ms: Option<u64>,
-}
-
-/// Run `argv` in L1 with `env` as its whole environment, its output on
-/// `log`, for at most `deadline_ms` (a self build's gate, theseus-pw1q.21.1:
-/// hours long, so its output is a file, not a head kept in memory). The same
-/// path as `run_in`: from the calling thread, no job record, and the whole
-/// job stopped at the deadline. Nothing falls back to L0.
-pub fn run_logged(
-    l1: &L1,
-    argv: &[String],
-    cwd: &std::path::Path,
-    env: Vec<(String, String)>,
-    log: std::fs::File,
-    deadline_ms: u64,
-) -> Logged {
-    let args = WrapperArgs {
-        spool_dir: PathBuf::new(),
-        correlation_id: "self-build".into(),
-        deadline_ms,
-        notify_socket: None,
-        argv: argv.to_vec(),
-        cwd: Some(cwd.to_path_buf()),
-        env,
-        umask: None,
-        redact: vec![],
-        output_max_bytes: 0,
-        sandbox: None,
-        cgroup: crate::cgroup::ready_jobs().cloned(),
-        mask: None,
-    };
-    let err = match log.try_clone() {
-        Ok(f) => f,
-        Err(e) => {
-            return Logged {
-                code: None,
-                timed_out: false,
-                failed: Some(format!("could not open the command's output: {e}")),
-                ran_past_limit_ms: None,
-                silent_ms: None,
-            }
-        }
-    };
-    let mut detail = json!({});
-    // The log's length is the job's sign of life: stopped when it has grown
-    // by nothing for the limit, with the clock's ceiling past it
-    // (theseus-x1zz8).
-    let sized = match log.try_clone() {
-        Ok(f) => f,
-        Err(e) => {
-            return Logged {
-                code: None,
-                timed_out: false,
-                failed: Some(format!("could not open the command's output: {e}")),
-                ran_past_limit_ms: None,
-                silent_ms: None,
-            }
-        }
-    };
-    let mut patience = Patience::silence(deadline_ms, Instant::now(), move || {
-        sized.metadata().map_or(0, |m| m.len())
-    });
-    let (outcome, note) = job_l1::run(
-        &args,
-        l1,
-        Reap::Command,
-        (log.into(), err.into()),
-        &mut patience,
-        &mut detail,
-    );
-    patience.note(&mut detail);
-    let code = detail["exit_code"].as_i64().map(|c| c as i32);
-    let timed_out = detail["timed_out"].as_bool().unwrap_or(false);
-    let failed = cut_for_memory(&detail, code).or_else(|| match (&outcome, code) {
-        (Outcome::Succeeded, _) => None,
-        (_, Some(_)) if !timed_out && detail.pointer("/sandbox/error").is_none() => None,
-        _ => Some(note),
-    });
-    Logged {
-        code,
-        timed_out,
-        failed,
-        ran_past_limit_ms: detail
-            .pointer("/ran_past_limit_ms/noticed_at_ms")
-            .and_then(|v| v.as_u64()),
-        silent_ms: detail["silent_ms"].as_u64(),
-    }
 }

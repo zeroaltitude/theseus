@@ -69,9 +69,8 @@ const DISCORD: &str =
                        the status line and the bot's own emojis on (issue 46)";
 const STEER: &str =
     "a message sent while a turn runs always joins that turn at its next loop (issue 46)";
-const SEALED: &str =
-    "the sealed holdout sets are gone (issue 124): no set was ever written, so they \
-                      scored nothing, and no self branch is scored on one";
+const LOOP: &str = "Theseus no longer works on himself by a way of his own (build 326): what he finds is a task like any other, and \
+                    `[landing]` says where finished work on him goes";
 const BACKFILL: &str = "judging recorded history is the owner's own press each run (issue 125): the \
                         judge_backfill tool's card, or `theseus judge backfill` from his own terminal, so \
                         there is no standing consent to set";
@@ -171,12 +170,16 @@ pub const RETIRED: &[Retired] = &[
     r("discord", "status_line", DISCORD),
     r("discord", "app_emojis", DISCORD),
     r("kernel", "steer_queued", STEER),
-    // The sealed holdout sets (issue 124), and the key's older place.
-    r("self", "sealed_dir", SEALED),
-    r("self.sealed", "dir", SEALED),
-    r("self.sealed", "every_branch", SEALED),
-    r("self.sealed", "item_usd", SEALED),
-    r("self.sealed", "drift_every_days", SEALED),
+    // The loop that Theseus changed himself by (build 326): its sections whole, and the postures of its tools.
+    r("", "self", LOOP),
+    r("", "self_issues", LOOP),
+    r("", "self_fix", LOOP),
+    r("", "contribute", LOOP),
+    r("policy.tools", "self.propose_change", LOOP),
+    r("policy.tools", "self.evidence", LOOP),
+    r("policy.tools", "self.hand_in", LOOP),
+    r("policy.tools", "self.resume", LOOP),
+    r("policy.tools", "self.retry", LOOP),
     // The standing consent to a backfill (issue 125): each run is the owner's press now.
     r("judge", "backfill_consent", BACKFILL),
     // The agent-notes import's switches (issue 127): each import is the owner's own act now.

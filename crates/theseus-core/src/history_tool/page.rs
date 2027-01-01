@@ -243,9 +243,6 @@ pub struct Lens<'a> {
     /// The asking session's cut, when it is a fork (`fork::cut`): an exchange the fork point falls in, or one
     /// an ancestor began after it, is not in the fork's history, by position. Empty for any other session.
     pub cut: crate::fork::cut::Cut,
-    /// The self loop's scope, for a self-loop session that does not build ([`SelfScope`]); none for every other asker
-    /// (a builder and a fixer among them), which reads every place.
-    pub scope: Option<SelfScope>,
     /// Where a line's words may be cut.
     pub cuts: Cuts,
     /// The exchanges a page holds (`[context] history_page_exchanges`); the read steps ([`STEP`], [`READ_MOST`])
@@ -291,20 +288,6 @@ impl Calls {
 /// A line's calls, at most (characters).
 pub const RAN_CHARS: usize = 320;
 
-/// What a self-loop session that does not build reads of history (`view_gate::Verified::own_place_only`), as
-/// its view lays it: the exchanges it ran itself at its verified anchor (`view_gate::own_exchange`), and the run it was
-/// handed as a fork (`fork::window::inherited`, by turn id). Nothing else: no other place, and no other
-/// session at its own place.
-#[derive(Debug, Clone, Default)]
-pub struct SelfScope {
-    /// The asking session.
-    pub session: String,
-    /// Its verified anchor (`view_gate::Verified`).
-    pub anchor: String,
-    /// The turn ids of the run it was handed as a fork; empty for a session that is no fork.
-    pub handed: HashSet<String>,
-}
-
 /// A walk's page, where a walk stopped by its bound would resume (kept by the tool, never shown), and whether
 /// it read every place.
 pub struct Walked {
@@ -316,8 +299,7 @@ pub struct Walked {
 impl Lens<'_> {
     /// The timeline a call reads, whether a bare call's start applies to it, and the one place it keeps (a
     /// label beside a place: that place's exchanges of the label's timeline). Only a bare look-back stays here:
-    /// a span or words with no place, or the place [`EVERY`], read every place, except for a session the self
-    /// loop opened, which keeps to its own anchor.
+    /// a span or words with no place, or the place [`EVERY`], read every place.
     pub fn root(&self, a: &HistoryArgs) -> Result<(Walks, bool, Option<String>)> {
         let some = |s: &Option<String>| {
             s.as_deref()
@@ -337,7 +319,7 @@ impl Lens<'_> {
                 (Walks::One(TimelineRoot::Place(p)), bare, None)
             }
             (None, Some(l)) => (label(&l), false, None),
-            (None, None) if narrows && self.scope.is_none() => (Walks::EveryPlace, false, None),
+            (None, None) if narrows => (Walks::EveryPlace, false, None),
             (None, None) => (
                 Walks::One(TimelineRoot::Place(self.here.clone())),
                 true,
@@ -361,8 +343,7 @@ impl Lens<'_> {
             .is_some_and(|f| at_ms < f)
     }
 
-    /// The exchange `r` names, when the asker's scope admits it ([`Lens::in_scope`]) and a fork's cut does not
-    /// hold it ([`Lens::forked`]): both, the cut never replaced. Every page, every count and every words
+    /// The exchange `r` names, when a fork's cut does not hold it ([`Lens::forked`]). Every page, every count and every words
     /// search's scope reads exchanges through here.
     pub(super) fn admitted(&self, r: &ExchangeRef) -> Result<Option<Exchange>> {
         let Some(ex) = exchange::exchange(self.store, &r.turn_id)? else {
@@ -371,27 +352,10 @@ impl Lens<'_> {
         Ok(self.opens(&ex)?.then_some(ex))
     }
 
-    /// Whether `ex` is read through this lens: the asker's scope admits it ([`Lens::in_scope`]) and a fork's cut
-    /// does not hold it ([`Lens::forked`]). The one test of a page, an open (`open::open_marked`), and a
+    /// Whether `ex` is read through this lens: a fork's cut does not hold it ([`Lens::forked`]). The one test of a page, an open (`open::open_marked`), and a
     /// recalled note's handle (`turn::view_step::recall`).
     pub fn opens(&self, ex: &Exchange) -> Result<bool> {
-        Ok(self.in_scope(ex) && !self.forked(ex)? && !self.exclude.exchange(self.store, ex))
-    }
-
-    /// Whether the asker's scope admits `ex`: every exchange for an asker without a [`SelfScope`]; for one with
-    /// it, its own exchange at its verified anchor, or one of the run it was handed.
-    pub fn in_scope(&self, ex: &Exchange) -> bool {
-        self.scope.as_ref().is_none_or(|s| {
-            crate::view_gate::own_exchange(ex, &s.session, &s.anchor)
-                || s.handed.contains(&ex.turn_id)
-        })
-    }
-
-    /// Whether the asker's scope admits opening session `id` whole (`history_tool::session`): any session for
-    /// an asker without a [`SelfScope`]; for one with it, its own session only. The run it
-    /// was handed is read by its exchanges' handles, through [`Lens::in_scope`].
-    pub fn in_scope_session(&self, id: &str) -> bool {
-        self.scope.as_ref().is_none_or(|s| s.session == id)
+        Ok(!self.forked(ex)? && !self.exclude.exchange(self.store, ex))
     }
 
     /// Whether a fork's cut holds `ex` out of its history: any ancestor's exchange not PROVEN wholly before the

@@ -22,7 +22,7 @@
 //! server cards, only an attach given a secret, an environment, an address or a
 //! network keeps the code; a plain attach and a removal keep their card alone
 //! (`config_change::mcp_attach::needs`). A change to who the owner is, to the
-//! proof itself, or turning `[self] install` to `"auto"` is marked fresh: a code
+//! proof itself, or turning `[landing] install` on is marked fresh: a code
 //! typed for that change, covered by no window.
 
 use theseus_store::NewRecord;
@@ -116,27 +116,18 @@ mod tests {
     }
 
     #[test]
-    fn a_change_that_turns_install_to_auto_needs_a_fresh_proof_however_it_is_written() {
+    fn turning_the_install_on_needs_a_fresh_proof_however_it_is_written() {
         for after in [
-            "[self]\ninstall = \"auto\"\n",
-            "self = { install = \"auto\" }\n",
+            "[landing]\ninstall = true\n",
+            "landing = { install = true }\n",
         ] {
             assert!(needs_fresh(&between("", after)), "{after}");
         }
-        assert!(needs_fresh(&between(
-            "[self]\ninstall = \"off\"\n",
-            "[self]\ninstall = \"auto\"\nmode = \"on\"\n"
-        )));
-    }
-
-    #[test]
-    fn the_other_self_settings_and_a_move_away_from_auto_do_not() {
-        assert!(!needs_fresh(&between("", "[self]\ninstall = \"ask\"\n")));
-        assert!(!needs_fresh(&between(
-            "[self]\ninstall = \"auto\"\n",
-            "[self]\ninstall = \"off\"\n"
-        )));
-        assert!(!needs_fresh(&between("", "[self]\nmode = \"on\"\n")));
+        let off = "[landing]\ninstall = false\n";
+        let on = "[landing]\ninstall = true\nlock = \"/x\"\n";
+        assert!(needs_fresh(&between(off, on)));
+        assert!(!needs_fresh(&between(on, off)));
+        assert!(!needs_fresh(&between("", "[landing]\nrepo = \"/x\"\n")));
     }
 
     #[test]
@@ -285,7 +276,6 @@ mod tests {
         assert_eq!(
             DROPPED_SHAPES.as_slice(),
             &[
-                "self.mode",
                 "aws.accounts.*.regions",
                 "google.account",
                 "vault.keep_by_discord",
@@ -295,7 +285,6 @@ mod tests {
             ][..]
         );
         for (c, n) in of_each(&[
-            "[self]\nmode = \"act\"\n",
             "[vault]\nkeep_by_discord = true\n",
             "[tools]\nroots = [\"/x\"]\n",
             "[tools]\nprojects_dir = \"/x\"\n",
@@ -383,8 +372,7 @@ mod tests {
         assert!(super::super::press::needs(&s));
     }
 
-    /// (G3) Every setting just outside the closed list keeps main's code: `self.install` (as
-    /// `true` too), the rest of `self`, `self_issues`, `self_fix`, Google's send limit and
+    /// (G3) Every setting just outside the closed list keeps main's code: the rest of `[landing]`, Google's send limit and
     /// trusted senders, an MCP server's `read`, the imported history's agents, and the persona and
     /// context files. An AWS account's hands network and its spending keys take the owner's own
     /// press instead since D-A (issue 87). The global exceptions win inside the list's tables, and
@@ -393,14 +381,8 @@ mod tests {
     fn the_settings_just_outside_g3_keep_mains_code() {
         let account = "[aws.accounts.111122223333]\nregion = \"us-west-2\"\n";
         for (c, n) in of_each(&[
-            "[self]\ninstall = true\n",
-            "[self]\nremote = \"elsewhere\"\n",
-            "[self]\nreviewer_profile = \"opus\"\n",
-            "[self]\nrevert_window_hours = 0\n",
-            "[self_issues]\nenabled = true\n",
-            "[self_fix]\nlines = 5000\n",
-            "[self_fix]\nfiles = 500\n",
-            "[self_fix]\nturn_minutes = 600\n",
+            "[landing]\nremote = \"elsewhere\"\n",
+            "[landing]\nlock = \"/elsewhere\"\n",
             "[google]\nmax_sends_per_day = 500\n",
             "[google]\ntrusted_senders = [\"a@example.test\"]\n",
             "[import.openclaw]\nagents = [\"main\"]\n",
@@ -418,9 +400,9 @@ mod tests {
             "an MCP server's read"
         );
         assert_eq!(
-            Needs::of(&between("", "[self]\ninstall = \"auto\"\n")),
+            Needs::of(&between("", "[landing]\ninstall = true\n")),
             Needs::Fresh,
-            "self.install = auto"
+            "landing.install = true"
         );
         // Since D-A (issue 87) AWS takes the owner's own press instead of the code.
         assert_eq!(
@@ -445,7 +427,7 @@ mod tests {
             "[model]\nprovider = \"anthropic\"\n",
             "[judge]\nenabled = false\n",
             "[policy.tools]\n\"proc.run\" = \"open\"\n",
-            "[self]\ninstall = true\n",
+            "[landing]\nrepo = \"/x\"\n",
         ] {
             let mixed = format!("[tools]\nroots = [\"/x\"]\n\n{other}");
             real(&[&mixed]);
@@ -487,7 +469,7 @@ mod tests {
     /// Issue 57, finding 1, as D-A (issue 87) left it: a spending limit is still read in the
     /// kernel's own units (`effective`: zero micro-dollars is no limit at all), but every kernel
     /// limit is a budget line, so a change Theseus authors to one takes the owner's own press
-    /// instead of the code, in either direction, `[self.budget]` included.
+    /// instead of the code, in either direction.
     #[test]
     fn a_spending_limit_is_compared_in_the_kernels_own_units() {
         use crate::config::sensitivity::{effective, Unit};

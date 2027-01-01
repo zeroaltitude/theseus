@@ -127,8 +127,6 @@ fn card_text(body: &serde_json::Value, hunk: &str) -> String {
     }
     t.push_str(match body["choices"].as_array().is_none_or(Vec::is_empty) {
         true => " · tap, or reply yes or no",
-        // Words in a chat do not answer a card of the daemon's own.
-        false if body["by_press"] == true => " · tap one",
         false => " · tap, or reply with its number",
     });
     t
@@ -270,7 +268,7 @@ mod tests {
     #[test]
     fn the_card_speaks_plain_words() {
         let card = json!({"kind": "approval", "what": "edit `crates/theseus-core/src/compiler/effort.rs`",
-            "why": "Theseus's self-repair: Calls from harness fail asks: `fs.edit` is set to ask before it runs.",
+            "why": "The tides task: Calls from harness fail asks: `fs.edit` is set to ask before it runs.",
             "yes": "Yes runs this one call."});
         let body = json!({"kind": "needs_you", "card": card, "asked_by": "x", "prompt": "edit",
             "choices": [], "expires_at_ms": 1_700_000_000_000_u64, "text": "plain"});
@@ -319,16 +317,16 @@ mod tests {
     /// still the question it was.
     #[test]
     fn an_approval_card_names_who_what_why_risk_and_yes_no() {
-        let line = "Theseus's self-repair: fix the tides wanted to read its own report from the 05:12 run · read-only · why: to see why the last run stopped";
+        let line = "The tides task: fix the tides wanted to read its own report from the 05:12 run · read-only · why: to see why the last run stopped";
         let card = json!({"kind": "approval", "what": "read its own report from the 05:12 run",
-            "who": "Theseus's self-repair: fix the tides", "risk": "read-only",
+            "who": "The tides task: fix the tides", "risk": "read-only",
             "why": "to see why the last run stopped", "held": "`fs.read` is set to ask before it runs",
             "yes": "Yes runs this one call.", "no": "No refuses it; the session is told and carries on without it.",
             "line": line});
         let body = json!({"kind": "needs_you", "card": card, "choices": [], "prompt": "x"});
         let t = super::needs_you(&body);
         assert!(
-            t.starts_with("🔔 **Theseus's self-repair: fix the tides** wants to **read its own report from the 05:12 run**"),
+            t.starts_with("🔔 **The tides task: fix the tides** wants to **read its own report from the 05:12 run**"),
             "{t}"
         );
         assert!(
@@ -355,7 +353,7 @@ mod tests {
             "{settled}"
         );
         for kept in [
-            "self-repair: fix the tides",
+            "The tides task: fix the tides",
             "05:12 run",
             "read-only",
             "why: to see why",

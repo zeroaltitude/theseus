@@ -1,7 +1,7 @@
 //! The approve-button rule through the whole core (issue 87, slice 2; decision D-A;
 //! `config_change::press`): a change Theseus proposes to the host list, AWS or a budget line is
 //! asked as the owner's own press. An agent's process, a channel and words in his name cannot press
-//! it; his press in a DM or his own terminal writes it; a self session cannot propose it at all;
+//! it; his press in a DM or his own terminal writes it; a job's session cannot propose it at all;
 //! a card the press was not asked of is never written; and the owner's own edit of his file is
 //! untouched by the rule.
 
@@ -158,7 +158,7 @@ async fn the_owners_own_edit_of_his_file_is_untouched() {
     );
 }
 
-/// A self session, a job's or a connected client's cannot propose a host at all: the wall refuses
+/// A job's session or a connected client's cannot propose a host at all: the wall refuses
 /// every principal that is not the owner's own conversation, before any card.
 #[test]
 fn a_self_session_cannot_propose_a_host() {
@@ -188,24 +188,11 @@ fn a_hosts_credential_keeps_the_code_beside_the_press() {
     let s = diff::between("", "[work_hosts.buildbox]\ncpus = 10\n").unwrap();
     assert_eq!(Needs::of(&s), Needs::Card, "the press replaces the code");
     assert!(super::press::needs(&s));
-    let s = diff::between("", "[self.budget]\nday_usd = 9.0\n").unwrap();
-    assert_eq!(
-        Needs::of(&s),
-        Needs::Card,
-        "[self.budget] is a budget line: the press"
-    );
+    let s = diff::between("", "[route_bench]\nwhole_usd = 9.0\n").unwrap();
+    assert_eq!(Needs::of(&s), Needs::Card, "a budget line: the press");
     assert!(super::press::needs(&s));
-    let s = diff::between(
-        "",
-        "[self]
-mode = \"act\"
-",
-    )
-    .unwrap();
-    assert!(
-        !super::press::needs(&s),
-        "the rest of [self] is not a budget line"
-    );
+    let s = diff::between("", "[route_bench]\nwhole_loops = 3\n").unwrap();
+    assert!(!super::press::needs(&s), "the rest of its table is none");
     let s = diff::between("", "[kernel]\ndaily_spend_ceiling_usd = 300.0\n").unwrap();
     assert_eq!(
         Needs::of(&s),

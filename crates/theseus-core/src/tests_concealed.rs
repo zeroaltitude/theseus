@@ -234,8 +234,7 @@ fn a_notices_subjects_are_read_from_its_row() {
 }
 
 /// Issue 105, line 6: background work's flagged call says `"announce": true`, so the courier writes it in the
-/// notify place as an FYI: a task's call, and a call of the self loop's (an execution whose principal is `self`,
-/// here one that is no task, as a self review's is). A call of the owner's own conversation says so too since build
+/// notify place as an FYI: a task's call. A call of the owner's own conversation says so too since build
 /// 304 (`a_wrong_on_a_label_notice_grades_only_the_labels_it_named`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn background_works_flagged_call_is_announced() {
@@ -244,51 +243,17 @@ async fn background_works_flagged_call_is_announced() {
     jev.script("concealed", Jev::Noul(0.93));
     let r = rig_with(echoes(), Some(&jev), |c| {
         c.policy.tools.insert("proc.run".into(), Posture::Notify);
-        c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
     })
     .await;
     let c = &r.core;
     // An operator's task.
     let parent = session(c, None);
-    let (task, _) = crate::tests_self_budget::principal_session(c, &parent, "operator", None);
+    let (task, _) = crate::test_support::worker_of(c, &parent, "operator");
     turn(c, &task, "say hi", None).await;
     until("the task's notice", || posts(c, "jev_notice").len() == 1).await;
     let p = posts(c, "jev_notice")[0].clone();
     assert_eq!(
         (p["announce"].clone(), p["task"].is_string()),
-        (json!(true), true),
-        "{p}"
-    );
-    // The self loop's: a session whose execution's principal is `self`, no task.
-    let own = session(c, None);
-    let rec: crate::session::SessionRecord = c.store.get_session(&own).unwrap().unwrap();
-    let e = c
-        .kernel
-        .open_execution(
-            &own,
-            rec.kind,
-            theseus_kernel::Authority {
-                principal: crate::rsi::SELF_PRINCIPAL.into(),
-                ..Default::default()
-            },
-            None,
-            None,
-        )
-        .unwrap();
-    c.store
-        .update_session(&own, |rec: &mut crate::session::SessionRecord| {
-            rec.execution_id = Some(e.id.clone());
-            Ok(vec![])
-        })
-        .unwrap();
-    turn(c, &own, "say hi", None).await;
-    until("the self loop's notice", || {
-        posts(c, "jev_notice").len() == 2
-    })
-    .await;
-    let p = posts(c, "jev_notice")[1].clone();
-    assert_eq!(
-        (p["announce"].clone(), p["task"].is_null()),
         (json!(true), true),
         "{p}"
     );

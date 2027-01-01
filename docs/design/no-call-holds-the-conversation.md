@@ -14,7 +14,7 @@ Every call of the daemon's own process runs in a task of its own, and its turn w
 - **in a conversation, after `[tools] proc_sync_secs`** (60 s) with no message at all, as a foreground command goes to the
   background. The calls that are there to wait (`time_wait`, `job_wait`, `task_wait`, and what hands work to tasks and waits for
   them: `profile_run`, `task_fan_out`, `task_panel`) stay; each returns by itself the moment a message comes.
-  A task's turn and the self loop's stay too: nobody waits for those, and what comes after the call is all they do.
+  A task's turn stays too: nobody waits for it, and what comes after the call is all they do.
 
 The call is not cancelled. Its place in the reply is filled at once with a `background` result that says it goes on, so a provider
 sees one result for each call. What it comes to arrives the way a background job's end does: the completion queues it for the

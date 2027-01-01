@@ -5,8 +5,7 @@
 //! still decode as these types, and an old compilation's `manifest.prefix` as [`PrefixUse`]. Nothing writes any of
 //! them now.
 //!
-//! The types live in `stored`. (`rsi::sealed::hold`'s behaviour list, a keel file, still names `prefix.rs` and
-//! `prefix/*`: those lines are the owner's to drop.)
+//! The types live in `stored`.
 
 mod stored;
 pub use stored::*;

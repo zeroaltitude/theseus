@@ -125,8 +125,6 @@ mod resume_step;
 mod retract_step;
 mod retry_step;
 mod route_step;
-mod self_budget_step;
-pub use self_budget_step::SELF_BUDGET_CLASS;
 mod settle;
 mod wake_step;
 #[cfg(test)]
@@ -244,8 +242,6 @@ pub struct TurnRunner {
     pub effort_refusals: effort_step::EffortRefusals,
     /// A task wait's room, and the sticky effort's last request (`last_request`).
     pub last_request: crate::last_request::LastRequest,
-    /// The self budget's account (theseus-pw1q.3).
-    pub self_budget: crate::rsi::budget::Budget,
     /// What the harness made of the owner's yes, staged at `turn.submit` for
     /// the turn it starts (theseus-2yowd).
     pub yes_facts: crate::yes_fact::Staged,
@@ -390,8 +386,6 @@ struct Turn<'a> {
     tc: TurnCtx<'a>,
     target: &'a Target,
     continuation: bool,
-    /// Its author is the pipeline's own (`defer_step::is_self`), so its work is noticed work.
-    self_authored: bool,
     started: Instant,
     /// When the input arrived: the start of the frames the trace names the
     /// slowest of.
@@ -416,8 +410,6 @@ struct Turn<'a> {
     /// call still does not fit the limit, the turn ends instead of asking the
     /// same question again.
     retry_over_limit: bool,
-    /// The self budget's account of this turn (theseus-pw1q.3).
-    self_acct: self_budget_step::Acct,
     /// The burn-rate stop whose question is being asked (theseus-9e02).
     braked: Option<theseus_kernel::BurnStop>,
     /// Jobs this turn started or resumed in the background.
@@ -610,7 +602,6 @@ impl<'a> Turn<'a> {
             tc,
             target,
             continuation,
-            self_authored: false,
             started,
             arrived,
             trace,
@@ -625,7 +616,6 @@ impl<'a> Turn<'a> {
             budget_question: None,
             retry_over_limit: false,
             braked: None,
-            self_acct: Default::default(),
             background: Vec::new(),
             stop_reason: String::new(),
             said: Vec::new(),
@@ -667,7 +657,6 @@ impl<'a> Turn<'a> {
 
     /// Record that the turn began, after its waits (`fact::turn::TurnStarted`).
     fn announce(&mut self, input: Option<&str>, files: usize, author: &str, waits: &Waits) {
-        self.self_authored = defer_step::is_self(author);
         let f = fact::turn::TurnStarted {
             session_id: self.tc.session_id,
             turn_id: self.tc.turn_id,
@@ -1959,9 +1948,6 @@ impl TurnRunner {
         let (mut spec, unreadable) = self.request_spec(target, t.tc.place());
         (spec.session_text, t.own_file) = self.session_block_and_own(t.tc.dir, t.tc.place());
         spec.walk = self.walk(sid, t.tc.place().class);
-        if self.input_alone(sid) {
-            Self::alone(&mut spec);
-        }
         self.helper_spec(&mut spec, sid);
         self.families_ready(t, &spec.model).await;
         // A turn the route pack does not wait for waits for its tool picks here, as long as the route would have
@@ -2019,7 +2005,6 @@ impl TurnRunner {
                 Self::stopped(t, &by);
                 break;
             }
-            self.stand_still(t).await?;
             // A task the owner holds parks here (`task.pause`).
             if self.paused_at(t) {
                 break;
@@ -2108,9 +2093,7 @@ impl TurnRunner {
             let said_before = (t.output.len(), t.said.len());
             self.spend_checked(t, session)?;
             let on = routed_to.as_deref().unwrap_or(provider);
-            let called = self.call_model(t, (on, session), &compiled, i).await;
-            self.self_settled(t, &called);
-            let called = called?;
+            let called = self.call_model(t, (on, session), &compiled, i).await?;
             // A multiple the call's settle crossed, whatever its outcome (theseus-jse4).
             self.spend_checked(t, session)?;
             let (resp, node) = match called {

@@ -21,7 +21,7 @@
 //! Who may call it, and the outside-text hold, are the settings tools' and the
 //! looks' (`wall.rs`, [`ask_if_outside`]): the owner's own turn in a private
 //! place, asked first at the gate when the turn has read text from outside since
-//! the owner's last message, never a job, a task, the self loop, an MCP session
+//! the owner's last message, never a job, a task, an MCP session
 //! or a shared place. The design: `docs/design/vault-use.md`.
 //!
 //! **The run form** (issue 64, `once.rs`) puts the item to use for one run of one program, with
@@ -268,9 +268,6 @@ fn default_readers(cfg: &crate::Config) -> Vec<DefaultReader> {
             &["google", "credentials", "refresh_token"],
         ),
     ];
-    if !cfg.contribute.joins_the_root() {
-        out.push(known(cfg.contribute.key(), &["contribute", "key"]));
-    }
     for (id, a) in &cfg.aws.accounts {
         let at = |key: &'static str| ["aws", "accounts", id.as_str(), "credentials", key];
         out.push(one(
@@ -287,7 +284,6 @@ fn default_readers(cfg: &crate::Config) -> Vec<DefaultReader> {
     out
 }
 
-pub(crate) const CONTRIBUTE: &str = "contributing to the shared Theseus (its GitHub key)";
 const GITHUB: &str = "GitHub (its token)";
 const DISCORD: &str = "the Discord binding (its bot token)";
 const WEB_SEARCH: &str = "the web search (its key)";
@@ -318,32 +314,6 @@ pub(crate) fn given_to(cfg: &crate::Config, name: &str) -> Vec<String> {
         }
     }
     out
-}
-
-/// What reads the secret `name` for certain: the settings that hold a secret's name by what they are, each with its
-/// words. A setting that only happens to say the same word is none ([`readers`] shows a person those too).
-pub(crate) fn certain_readers(cfg: &crate::Config, name: &str) -> Vec<String> {
-    let mut leaves = std::collections::BTreeMap::new();
-    if let Ok(v) = serde_json::to_value(cfg) {
-        diff::flatten(&v, &mut Vec::new(), &mut leaves);
-    }
-    let names_one = |path: &[String]| {
-        let p: Vec<&str> = path.iter().map(String::as_str).collect();
-        matches!(
-            p.as_slice(),
-            ["broker", "programs", _, "env", _]
-                | ["mcp", "servers", _, "env", _]
-                | ["mcp", "servers", _, "auth_secret"]
-                | ["providers", _, "api_key_secret"]
-        )
-    };
-    let set = leaves
-        .iter()
-        .filter(|(p, v)| v.as_str() == Some(name) && names_one(p))
-        .map(|(p, _)| describe(cfg, p));
-    let by_default = default_readers(cfg).into_iter();
-    set.chain(by_default.filter(|r| r.secret == name).map(|r| r.words))
-        .collect()
 }
 
 /// The settings of a change that have nothing to do with the secret: not its
@@ -397,7 +367,6 @@ fn describe(cfg: &crate::Config, path: &[String]) -> String {
             sends_to(Some(cfg.model.api_base.as_str()))
         ),
         ["github", "token_secret"] => GITHUB.into(),
-        ["contribute", "key"] => CONTRIBUTE.into(),
         ["discord", "token_secret"] => DISCORD.into(),
         ["tools", "web", "search_key_secret"] => WEB_SEARCH.into(),
         ["judge", "key_secret"] => JUDGE.into(),

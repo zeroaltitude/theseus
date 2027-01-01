@@ -63,12 +63,7 @@ fn paths_of(input: &Value) -> Result<Vec<Vec<String>>, String> {
 pub(crate) fn effective(text: &str) -> Result<Value, String> {
     let (cfg, _) = crate::Config::parse(text)
         .map_err(|e| format!("the settings file as it is now does not load: {e:#}"))?;
-    let mut v =
-        serde_json::to_value(&cfg).map_err(|e| format!("the settings cannot be read: {e}"))?;
-    // The one table that is left out of what is printed while it is as it came: it cannot stand in a file without its fork.
-    if v.get("contribute").is_none() {
-        v["contribute"] = serde_json::to_value(&cfg.contribute).unwrap_or_default();
-    }
+    let v = serde_json::to_value(&cfg).map_err(|e| format!("the settings cannot be read: {e}"))?;
     Ok(v)
 }
 

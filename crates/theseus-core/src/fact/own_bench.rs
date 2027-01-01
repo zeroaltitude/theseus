@@ -1,5 +1,5 @@
 //! A replay's fact (theseus-pw1q.12): a past turn sent to another profile by
-//! hand, or by a minted flow's A/B (`turn.replayed`). A row and a sentence;
+//! hand (`turn.replayed`). A row and a sentence;
 //! neither carries a reply's text.
 
 use serde_json::{json, Value};

@@ -11,10 +11,7 @@
 //! search says it may be incomplete. The result links each
 //! imported message it shows (`copies`).
 //!
-//! - **The self loop's scope** (`Lens::scope`): a self-loop session that does not build (a reviewer, an
-//!   approver, a mint's writer, a fork of one) reads its own place only, so it may not search imported
-//!   conversations at all; a builder and a fixer search them as any session does. A fork's cut names no
-//!   import, and a hit it named would not be shown.
+//! - **A fork's cut** names no import, and a hit it named would not be shown.
 //! - **The names `import` and `import:<book>` are reserved** for this search: a place bound under either
 //!   literal name is shadowed here.
 //! - **Narrowing** (issue 86, the data-gap plan's lane 5): `label` (a category's id or name, read as
@@ -184,11 +181,6 @@ pub(super) async fn read(
     before: Option<&Cursor>,
     looks: u32,
 ) -> Result<(HistoryPage, Found), String> {
-    // A self-loop session that does not build reads its own place only: no import is its own (the refusal an open of
-    // another session has, `session::open`).
-    if lens.scope.is_some() {
-        return Err("no imported conversation can be searched here".into());
-    }
     let words = (a.words.as_deref().map(str::trim))
         .filter(|w| !w.is_empty())
         .ok_or("an import is searched by words: call again with words (and when, if you like)")?;
@@ -240,11 +232,7 @@ pub(super) async fn read(
     });
     let kept = hits.len();
     let left_out = found - kept;
-    hits.retain(|h| {
-        !lens.cut.names(&h.session_id)
-            && lens.in_scope_session(&h.session_id)
-            && !lens.exclude.blinds(&h.session_id)
-    });
+    hits.retain(|h| !lens.cut.names(&h.session_id) && !lens.exclude.blinds(&h.session_id));
     let (lines, nodes, _) = project(&core.store, hits, &lens.cuts);
     // Every hit the ranking gave that is not a line: a cut's, or one whose node could not be read now.
     let dropped = kept - lines.len();

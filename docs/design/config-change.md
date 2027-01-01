@@ -11,7 +11,7 @@ sensitive list in `crates/theseus-core/src/config/sensitivity.rs`, and `crates/t
    one-line reason in the owner's words: never text for the file. Offered to the owner's own turns only
    (`wall.rs`): a private place (a guild channel bound `private = true` is one: the owner's word that he trusts it), on
    the owner's own turn (not another participant's, `TurnCtx::others_turn`; `docs/design/wall-trusted.md`), not a
-   task's session, and an execution whose principal is the operator's (an MCP client's is `mcp`, the self loop's `self`,
+   task's session, and an execution whose principal is the operator's (an MCP client's is `mcp`,
    a job has none).
 2. **The candidate** (`edit.rs`): the file as it is on disk, with the changes made on its own text so its comments and
    order stay. There is no format-preserving TOML editor in the workspace and none was added: a value is replaced at
@@ -37,7 +37,7 @@ sensitive list in `crates/theseus-core/src/config/sensitivity.rs`, and `crates/t
    floor names the store directory, so a tool's read or write there waits for the owner as the store's own files
    do (the state directory itself is not on the floor, which is why they are not beside the store).
 5. **The sensitive list** (`config/sensitivity.rs`): `[policy]`, `[secrets]`, `[sandbox]`, `[places]`, `[mcp_server]`,
-   `[self]`, `[self_issues]`, `[aws]`, `[google]`, `[broker]`, `[server]`, `[content_based_security]`, `[judge]`,
+   `[landing]`, `[aws]`, `[google]`, `[broker]`, `[server]`, `[content_based_security]`, `[judge]`,
    `[privacy]`, and by key name anywhere: a secret's source, an owner, a spend or budget, a folder or file, the
    sandbox, a command, an address (including a proxy), whether outside text keeps its label, text put into every
    prompt (`system`, a persona's `card`) and which provider sees the owner's text, which processes count as agents, where
@@ -112,7 +112,7 @@ the daemon, and read by every place** (`config_change/words.rs`):
 
 **A settings question, and a call the floor holds, are answered only by the owner's own press or their own terminal.**
 `chat.answer_question` carries the owner's words as typed (`Rides::typed`); `judge_typed_settings` in `rpc/mcp_card.rs`
-refuses a yes that is typed for a settings question (`config.ack`, `self.install.ack`) or a call whose gate decision is
+refuses a yes that is typed for a settings question (`config.ack`) or a call whose gate decision is
 the floor, in the one place an answer becomes a decision, so it holds for any future caller. A yes for a floor hold
 from an agent's process on the CLI or the web socket is refused too, as a settings card's is, and a call whose
 transcript cannot be read counts as a floor hold. The tool says so before

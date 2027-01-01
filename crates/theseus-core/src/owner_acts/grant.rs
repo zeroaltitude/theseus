@@ -4,12 +4,10 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use theseus_protocol::grants::{StandingGrant, KIND_CONTRIBUTE, KIND_GITHUB, KIND_GROUP};
+use theseus_protocol::grants::{StandingGrant, KIND_GROUP};
 
 use super::{choose, id_ok, when, Answer, Card, OwnerAct, Pressed};
-use crate::config::contribute::Choice;
 use crate::rpc::Core;
-use crate::rsi::join::contribute::book::Always;
 
 pub const TOOL: &str = "grant.end";
 
@@ -17,7 +15,6 @@ pub const END: OwnerAct = OwnerAct {
     tool: TOOL,
     wire: "grant_end",
     what: "end a standing grant",
-    code: false,
     description:
         "End one of the owner's standing grants before its time, in his own private conversation: calls it let run \
          without a card ask again. He gets a card naming the grant and its scope; his own press of Approve ends it, and \
@@ -101,53 +98,16 @@ fn look(core: &Core, input: &Value) -> Result<Card, String> {
         .ok_or_else(|| format!("No standing grant {id}: it has ended, or there never was one"))?;
     let what = match g.kind.as_str() {
         KIND_GROUP => "lets calls like one you approved run without a card",
-        KIND_GITHUB => "lets GitHub review acts run without a card",
-        _ => "lets Theseus contribute its own fixes without a card",
+        _ => "lets GitHub review acts run without a card",
     };
-    let after = match g.kind.as_str() {
-        KIND_GROUP | KIND_GITHUB => {
-            "what it covered asks again as it did before the grant, from the next call. A call already running is not \
-             stopped, and no other grant changes."
-        }
-        _ => {
-            "what it covered asks again, and so does what was already agreed to under it and has not gone out, unless \
-             another permission, your settings included, still covers it. What you approved yourself, on its own card, \
-             still goes. What is being sent at that very moment is not stopped. No other grant changes."
-        }
-    };
-    // A yes to answers alone puts no branch up that could come down.
-    let sends = g.kind == KIND_CONTRIBUTE
-        && !Always::all(&core.store)
-            .map_err(|e| format!("Grant {id} could not be read, so nothing is asked: {e}"))?
-            .iter()
-            .any(|a| a.id == g.id && a.answers);
-    let after = match sends {
-        true => format!(
-            "{after} Before asking again, Theseus tries to remove a branch still waiting for its pull request; one that \
-             somebody else has added to is left alone. Anything else that went out stays."
-        ),
-        false => after.to_string(),
-    };
-    // His settings may say the same yes, and this ends no setting.
-    let settings = &core.cfg.contribute;
-    let after = match g.kind == KIND_CONTRIBUTE
-        && settings.keep == Choice::Yes
-        && settings.propose != Choice::Ask
-    {
-        true => format!(
-            "{after} Your settings ([contribute] keep and propose) send fixes with no card too, and go on doing so."
-        ),
-        false => after,
-    };
+    let after = "what it covered asks again as it did before the grant, from the next call. A call already running is not \
+                 stopped, and no other grant changes.";
     let scope = scope(core, g);
-    let place = match g.session_id.as_str() {
-        "" => "everywhere".to_string(),
-        s => format!("in conversation {s}"),
-    };
     Ok(Card {
         body: format!(
-            "End this standing grant now.\n- grant {id}, which {what}\n- scope: {scope}\n- it holds {place}; {}\nAfter \
+            "End this standing grant now.\n- grant {id}, which {what}\n- scope: {scope}\n- it holds in conversation {}; {}\nAfter \
              Approve: {after}",
+            g.session_id,
             until(g)
         ),
         facts: json!({"id": id, "kind": g.kind, "session": g.session_id, "scope": scope, "until_ms": g.until_ms}),

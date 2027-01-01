@@ -620,14 +620,13 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     }
     if let (Some(why), None) = (&cfg.lacks, &cli.cmd) {
         tracing::error!("{why}");
-        // No turn would run, so its own loop starts none, and Jev is asked nothing that would cost.
-        cfg.self_improve.mode = theseus_core::config::self_improve::SelfMode::Off;
+        // No turn would run, so Jev is asked nothing that would cost.
         cfg.judge.enabled = false;
     }
 
     // Serve first (FAST, §2): the secrets resolve in the background while
     // the store opens and the socket binds.
-    let secrets = SecretBoard::for_settings(&cfg, origin);
+    let secrets = SecretBoard::for_config(&cfg.secrets, origin);
     // Health counts the daemon's own vault reads, and the retries keep the
     // day's ceiling over them (issue 44).
     secrets.count_from(op.reads());
@@ -782,10 +781,6 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         core.tell_rolled_back(&p);
         restart::finish(&marker, &p);
     }
-    // An install of a joined change into the root-owned program directory (issue 22): this start is the build it
-    // named, and confirms itself once healthy, or it is the build before and says the install went back.
-    core.bring_own_broker();
-    core.root_install_after_serving(socket_path.clone());
     // The look at the vault's names is the daemon's: its own reader, its own token (issue 26).
     core.tools.look.set_vault(op.clone());
     // The items `vault.use`'s run form gave, read again and held before anything is served or
@@ -877,7 +872,9 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
 
     // Only the socket daemon binds Discord, never `--stdio`: one gateway
     // connection per state dir, whose bindings file names its places.
-    stop_wait::planted_self_job(&core, &state_dir).await;
+    stop_wait::planted_own_job(&state_dir).await;
+    // Where this start ends an install: it is the build that was put in and says so once healthy, or the one before, put back.
+    core.landings_after_serving(socket_path.clone());
     let after_bind = after_serving(core.clone(), keep, Some(bindings_path), state_dir, mode);
     stdio::planted_hold(&core);
     stdio::planted_thread_hold(&core);
@@ -968,10 +965,10 @@ fn exit(ended: Ended) -> Exit {
 
 /// Where `theseus lsp setup` set the language servers up, their program is brought up to this build's (issue 161): `theseus-lspd
 /// update`, beside this program or in `~/.local/bin`, which asks nothing, stops nothing, and replaces only what the setup wrote.
-/// An install that is no script's (a self install) has no other moment for it.
+/// An install that is no script's (a landing's) has no other moment for it.
 fn language_servers_program(state: &Path) {
     use theseus_core::lsp::own;
-    use theseus_core::rsi::join::install::BROKER;
+    const BROKER: &str = "theseus-lspd";
     use theseus_kernel::children;
     let beside = std::env::current_exe().map(|p| p.with_file_name(BROKER));
     let placed = theseus_core::config::expand_home("~/.local/bin").join(BROKER);
@@ -1513,8 +1510,6 @@ fn nightly_after_serving(core: &Arc<Core>) {
     // minutes of this start, and nothing with the judge off.
     core.learn_after_serving();
     core.dream_after_serving();
-    // The self backlog's nightly read, an hour after consolidation, only with `[self] mode = "act"`.
-    core.backlog_after_serving();
     // People's nightly sweep (theseus-j8qb), at the same hour.
     core.people_sweep_after_serving();
     // The ontology's nightly sweep (theseus-63tfk), at the learning hour, and once
@@ -1567,10 +1562,6 @@ async fn after_serving(
     // (theseus-vipg).
     core.sweep_blobs_after_serving();
     nightly_after_serving(&core);
-    // The self-join (theseus-pw1q.9): the install's notice, then a pass every 15 minutes, only with `[self] mode = "act"`.
-    // The self-improvement tenders: the join's, the revert watch's, and the
-    // pipeline's (theseus-pw1q.16), each idle unless `[self] mode` acts.
-    core.self_after_serving();
     if let Some(text) = keep {
         keep_copy(&core, &text);
     }
@@ -1952,7 +1943,7 @@ async fn restore_s3(
     force: bool,
     (fetch, origin): (Arc<dyn theseus_core::secrets::Fetch>, Instant),
 ) -> Result<()> {
-    let secrets = SecretBoard::for_settings(cfg, origin);
+    let secrets = SecretBoard::for_config(&cfg.secrets, origin);
     tokio::spawn(theseus_core::secrets::resolve_into(
         secrets.clone(),
         cfg.secrets.clone(),

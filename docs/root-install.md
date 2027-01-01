@@ -1,17 +1,32 @@
-# Letting Theseus install what its own loop joined
+# Letting Theseus install what landed
 
-Read this only if the daemon runs from a directory only the administrator can write, the way `docs/user-service.md`'s
-unit does after you install a build by hand into `/usr/local/lib/theseus/<commit>/`. Without a step from the
-administrator, the self-improvement loop can join a change to `main` and cannot make it the build that runs: it says so
-(`theseus self pipeline`), and prints the one command that installs it. This page is the one-time step that lets
-Theseus do that command itself, after the owner says yes on a card.
+Read this only if the daemon runs from a directory that only the administrator can write, the way
+[user-service.md](user-service.md)'s unit does after you install a build by hand into `/usr/local/lib/theseus/<commit>/`.
+Without a step from the administrator, Theseus can land a change on `main` and cannot make it the build that runs. It tells you
+so. This page is the one-time step that lets Theseus install what `work.land` put on main
+([design/landing.md](design/landing.md)).
 
-**Read what it gives up first**, in [design/self-install.md](design/self-install.md). In short: a program running as the
-owner could already point the service at any program of its choice, so the root-owned directory only ever protected
-the programs the unit names from being replaced in place. After this step a program running as the owner can also put
-root-owned programs into that directory without the administrator's password, so the directory is protected by what
-the helper checks (below) and no longer by the password. Theseus asks the helper only for a commit its own loop joined,
-and only after the owner's card (and the second proof, once it is built in).
+## What it gives up
+
+Read this first. The service is a **user** unit: its file is yours, and restarting it asks for no password. So a program running
+as you could always point the service at any program of its choice.
+
+What the root-owned directory protects:
+
+- the programs that the unit names cannot be replaced in place, and neither can the three beside them;
+- a changed build is a changed unit, which you can see. It is not a quiet overwrite of a file whose path stays the same;
+- an install cannot copy a build over a running program by accident.
+
+It is no boundary against your own account. `theseusd install --separate` is one: the daemon runs as its own user there. The helper is
+not offered there, and never touches that layout's file.
+
+After this step a program running as you can also put root-owned programs into that directory without the administrator's
+password. The directory is then protected by what the helper checks (below), and no longer by the password. What is new:
+
+- **Programs of root's, mode 0755, in `/usr/local/lib/theseus/<commit8>/`.** They do nothing unless something runs them. The helper
+  sets no setuid bit.
+- **Disk space there.** The helper keeps twenty builds at most.
+- **The name of the directory**, by the first eight digits of a commit. One that exists is never overwritten.
 
 ## What it installs
 
@@ -52,31 +67,59 @@ all there; `sudo -n -l`, run as `NAME`, shows the one rule.
 staging directory, and nothing else, and copies them into `/usr/local/lib/theseus/<first eight digits of the commit>/`
 as root-owned 0755 files, by a temporary directory beside it and a rename. It refuses a staging directory that holds
 anything else, a link, a file that is not a program or is not the staging user's, a program whose build stamp does not
-name the commit, an existing directory whose content differs (it never overwrites), and a twenty-first build
-directory. It runs none of the programs. It changes no unit, no `PATH` and no other directory. One line goes to the
+name the commit, and an existing directory whose content differs (it never overwrites). It runs none of the programs. It changes no unit, no `PATH` and no other directory. One line goes to the
 system log for each install and each refusal (`journalctl -t theseus-root-install`).
 
-It cannot prove the programs were built from the commit: the build stamp catches a mistake, not an attacker. What
-vouches for them is the loop's own gate and the joined merge's signed commit, which all run as the owner.
+It copies from the open files and checks the copy, so a file that is changed meanwhile changes nothing. It reads the build stamp
+out of the copy's bytes and never runs a program to ask it: that would run the owner's program as root.
+
+**Room.** At twenty builds the helper first removes its own oldest ones. It never removes a build that a process runs, the one installed
+before that (the way back), or the one being installed. It touches only directories that it could have made. It refuses when nothing is
+safe to remove.
+
+It cannot prove the programs were built from the commit: the build stamp catches a mistake, not an attacker. What vouches for them is
+main's gate and the signed merge, which both run as the owner. Theseus asks the helper only for a merge that main holds.
 
 **Nothing on the machine may run a program from `/usr/local/lib/theseus/*/` as root or as another user.** The helper
 puts root-owned executables there on the owner's word alone.
 
-**Where the start command is.** Theseus changes the program's path in the one file whose `ExecStart=` wins: the unit, or a
-drop-in that clears and sets it (`docs/design/self-install.md`, "The daemon's side", step 2). It writes only the user's own
-files. If the start command wins from the administrator's directories (`/etc/systemd/user`, `/usr/lib/systemd/user`), from
-a runtime directory, or from a link, it does not install, says which file and why, and prints the step to run by hand.
+## What the daemon does
 
-Old build directories pile up (the helper stops at twenty): remove the ones the unit does not name, as root. The daemon
-keeps the one before the current build, for the way back.
+Code: `crates/theseus-core/src/landing/install/`.
+
+1. It builds the merge, stages the four programs, and runs the helper through `sudo -n`. The staging directory is emptied as soon as the
+   helper has answered. A refusal ends the install with nothing changed.
+2. It writes down in the store what ran before and the start command as it was.
+3. It changes the program's path in the start command, and nothing else in that file.
+4. It asks systemd what it will run. If that is not exactly the new program, the file is put back and nothing restarts.
+5. A unit of its own restarts the service and waits up to four minutes for the new daemon's word. The new daemon gives it once it serves its
+   socket and the index tender is well, within two minutes.
+6. Without that word, or when the restart fails, the unit puts the old file back and restarts once more. At most two restarts, never
+   a loop.
+
+The unit's script is its argument and not a file, so no other program can change it. The word is a file inside the store's directory, where
+no tool writes. Each step is a `self.root_install` row in the ledger.
+
+**What is not closed:** a program running as you can still change the start command between the last check and the restart, as it always
+could.
+
+**Where the start command is.** systemd reads the unit file, then every drop-in (`theseusd.service.d/*.conf` and
+`service.d/*.conf`), sorted together by file name. An `ExecStart=` with nothing after it clears what came before. Theseus
+changes the one file whose line wins, and writes only the user's own files. It does not install, says which file and why, and leaves
+what runs as it is, when the winning line:
+
+- stands in the administrator's directories (`/etc/systemd/user`, `/usr/lib/systemd/user`) or in a runtime directory;
+- is in a link, or in a file you cannot write;
+- is not one plain absolute path (a `-` or `@` prefix, a quote, a `%h`, two commands).
+
+**The commands in your terminal.** Links in `~/.local/bin` that lead into `/usr/local/lib/theseus/<commit8>/` are pointed at the new build
+once it has come up healthy, and never before. A file of yours, or a link that leads elsewhere, stays.
 
 ## Turning it on
 
-In the config, `[self] install = "ask"` (the default) puts a card to the owner after a join: "Install the change Theseus
-joined?". `"auto"` installs with no card (a sensitive setting, which asks for a fresh second proof); `"off"` never does, and
-the loop prints the manual step as before. A `true` in an older file (written before any helper existed) still installs
-where the loop can write the program directory, and on a root-owned layout it **asks, as `"ask"` does**: only the word
-`"auto"` installs into the administrator's directory with no card. `theseus health` says whether the helper is installed.
+Write `install = true` in `[landing]` and restart. If you ask Theseus to turn it on, he needs a fresh code from your authenticator app. From then
+on each change that lands is installed with no card. With `false`, the default, a change lands on main and you install it yourself
+([setup.md](setup.md#a-root-owned-install)). `theseus health` says whether the helper is installed.
 
 ## Taking it away
 
@@ -85,8 +128,8 @@ sudo scripts/root-install.sh remove
 ```
 
 It removes the rule, the helper and the helper's own directories (only if empty: a staged program is kept and named),
-and keeps `/usr/local/lib/theseus` and every build in it, because the service may be running from one. After it,
-the loop is back to joining a change and printing the step.
+and keeps `/usr/local/lib/theseus` and every build in it, because the service may be running from one. After it, a change still
+lands on main, and you are told that it is not live and why.
 
 ## By hand
 
@@ -101,3 +144,10 @@ sudo install -o root -g root -m 0755 target/release/theseus-root-install /usr/lo
     "$(printf '[0-9a-f]%.0s' $(seq 40))"; } > /tmp/theseus-root-install.sudoers
 sudo visudo -cf /tmp/theseus-root-install.sudoers && sudo install -o root -g root -m 0440 /tmp/theseus-root-install.sudoers /etc/sudoers.d/theseus-root-install
 ```
+
+## For a review of this code
+
+Assume a program running as the owner that wants the daemon to run code of its choice. Look for what this gives it that it did not
+have: an input of the helper beyond the staging directory's content; a race between check and copy; a part of a path that it can
+replace; a write outside the one directory; a sudoers rule that allows more than the one program; an install of a commit that main
+does not hold; a way back that can be steered.

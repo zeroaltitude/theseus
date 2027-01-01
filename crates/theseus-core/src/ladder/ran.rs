@@ -506,7 +506,7 @@ fn mask_word(w: &str, raw: bool) -> String {
             }
         }
     }
-    if crate::rsi::mine::read::secret_shaped(w) {
+    if crate::scrub::shape::secret_shaped(w) {
         return SECRET.into();
     }
     match raw {

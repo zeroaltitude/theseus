@@ -454,8 +454,7 @@ impl PlaceRule {
 /// Whether `who` is the owner, wherever they speak from: the CLI and the web
 /// UI (the owner's own surfaces), or a transport's author who holds one of
 /// the owner's handles (`[places] owner`), in any place the binding reads.
-/// The resume of self-improvement asks this (theseus-pw1q.2: a halt is
-/// anyone's, a resume the owner's alone). `Ok(Some(place))` names the
+/// `Ok(Some(place))` names the
 /// transport's place an owner spoke from, `Ok(None)` the owner's own
 /// surface; `Err` says why not.
 pub fn owner_anywhere(

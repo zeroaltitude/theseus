@@ -105,7 +105,7 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
 /// Health's lines once the turn's judged point has read the ladder: the
 /// three packs the owner put live stand as his adoption, under the
 /// config (26a).
-const INBOUND_ALONE: [&str; 36] = [
+const INBOUND_ALONE: [&str; 34] = [
     "loop.v3: off",
     "security.v6: off (by the config; on the ladder: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md)))",
     "classify.v6: live",
@@ -140,9 +140,7 @@ const INBOUND_ALONE: [&str; 36] = [
     // Whether a turn goes in circles (issue 174): asked at a stall, and no turn here has one.
     "stuck.v1: live",
     "filing.v1: live",
-    // Whether the root has a fix already (issue 160): asked before a self build alone.
-    "same_fault.v2: live",
-    "same_report.v1: live",
+    // What a landing makes public (build 326): asked before its push alone.
     "private.v1: live",
     "persona_text.v1: live",
     "todo.v1: live",

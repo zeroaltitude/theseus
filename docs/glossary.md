@@ -98,7 +98,7 @@ and, last, during a long wait; nothing is sent again now.
 **mode**: a conversation's mode: `ask`, `edits`, `plan`, `auto`. The word used to name more: a pack's *rung*
 (`[routing] rung`, `[judge.packs.*] rung`) and `on_max_loops` are the new names (a routing *task class*, once
 `[routing.classes.<name>]`, is gone: Jev chooses the model).
-That leaves `[memory] mode` (`off` or `live`), `[self] mode` (`off` or `act`) and the spend-limit modes
+That leaves `[memory] mode` (`off` or `live`) and the spend-limit modes
 (`[kernel] spend_limit_mode`, `daily_spend_ceiling_mode`) to rename later. Legacy memory modes `shadow` and `canary`
 load with a warning and now mean `live`: they put recall in front of the model, not just in a record. This does not
 change the separate judge-pack rungs.

@@ -399,7 +399,7 @@ impl Core {
         let opened = self.open_under(
             (&t.title, &brief, left),
             home,
-            (&t.id, graph::root_of(all, t)),
+            (&t.id, graph::root_of(all, t), d.cause()),
             &|session| {
                 let mut d = d.clone();
                 d.run = Some(session.to_string());

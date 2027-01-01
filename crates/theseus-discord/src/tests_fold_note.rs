@@ -263,10 +263,10 @@ async fn a_forged_note_press_never_folds_a_note_with_a_button_or_one_written_ope
     let (a, frame) = told::stage(
         &r.core.outbox,
         None,
-        "Theseus let new self builds start",
+        "Theseus tried the change again",
         "In “Tides”, without asking you",
         "told-with-undo",
-        &Undo::SelfPause("forged".into()),
+        &Undo::Probe("forged".into()),
     )
     .unwrap();
     r.core.store.append(&frame).unwrap();
@@ -481,10 +481,10 @@ async fn what_needs_the_owner_and_what_has_a_button_is_never_folded() {
     let (a, frame) = told::stage(
         &r.core.outbox,
         None,
-        "Theseus let new self builds start",
+        "Theseus tried the change again",
         "without asking you",
         "never-told",
-        &Undo::SelfPause("never".into()),
+        &Undo::Probe("never".into()),
     )
     .unwrap();
     r.core.store.append(&frame).unwrap();
@@ -631,10 +631,10 @@ async fn an_informing_note_during_a_turn_is_its_own_closed_line_beside_the_turns
     let (a, frame) = told::stage(
         &r.core.outbox,
         None,
-        "Theseus let new self builds start",
+        "Theseus tried the change again",
         "without asking you",
         "told-during-the-turn",
-        &Undo::SelfPause("during".into()),
+        &Undo::Probe("during".into()),
     )
     .unwrap();
     r.core.store.append(&frame).unwrap();

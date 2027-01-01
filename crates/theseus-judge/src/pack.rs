@@ -54,13 +54,6 @@ pub const EMBEDDED: &[(&str, &str)] = &[
         "persona_text.v1",
         include_str!("../packs/persona_text.v1.toml"),
     ),
-    // Issue 160: whether the root mended a fault already, asked before a fix of it is built here.
-    ("same_fault.v1", include_str!("../packs/same_fault.v1.toml")),
-    ("same_fault.v2", include_str!("../packs/same_fault.v2.toml")),
-    (
-        "same_report.v1",
-        include_str!("../packs/same_report.v1.toml"),
-    ),
     // Issue 167: what the owner mentions becomes a task of his, and what is done about it.
     ("todo.v1", include_str!("../packs/todo.v1.toml")),
     ("help.v1", include_str!("../packs/help.v1.toml")),
@@ -236,6 +229,11 @@ pub const RETIRED: &[&str] = &[
     // Its levels were low, high and max, so ordinary work ran at `high` and an ordinary build's order read as `max`:
     // effort.v4 has `medium` between them (build 322; the owner, 2026-12-31).
     "effort.v3",
+    // Whether the project's main has the fix of a fault already, and whether two reports are of one: the self loop asked, which is
+    // gone (build 326).
+    "same_fault.v1",
+    "same_fault.v2",
+    "same_report.v1",
 ];
 
 /// A retired version's own rollback rules, as its file declares them: a stored adoption or mode row of a retired version is
@@ -419,6 +417,18 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("undo.v3", include_str!("../packs/retired/undo.v3.toml")),
     ("effort.v2", include_str!("../packs/retired/effort.v2.toml")),
     ("effort.v3", include_str!("../packs/retired/effort.v3.toml")),
+    (
+        "same_fault.v1",
+        include_str!("../packs/retired/same_fault.v1.toml"),
+    ),
+    (
+        "same_fault.v2",
+        include_str!("../packs/retired/same_fault.v2.toml"),
+    ),
+    (
+        "same_report.v1",
+        include_str!("../packs/retired/same_report.v1.toml"),
+    ),
 ];
 
 /// A retired version, parsed from its file under `packs/retired/`: for

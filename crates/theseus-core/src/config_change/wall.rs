@@ -1,7 +1,7 @@
 //! Who may propose a change: the owner, in a private place, on their own turn,
 //! in their own conversation (issue 22; issue 91) or in a task that his request led to, at any
 //! depth ([`his`], build 325: his request is the authority for all of its work). Never a job, any
-//! other task, the self loop, or a session an MCP client opened.
+//! other task, or a session an MCP client opened.
 //!
 //! The owner marks a place private (`private = true`, a DM, the terminal): the
 //! place is trusted, and the owner-only tools (the settings, the looks, the
@@ -13,7 +13,7 @@
 //! in a trusted channel never drives them. The wall is the one clause, "the
 //! place's class is private and the turn is not another participant's", and
 //! two more: the execution's principal must be the operator's (an MCP client's
-//! session has the principal `mcp`, the self loop's `self`) and a task's
+//! session has the principal `mcp`, a session's of Theseus's own before build 326 `self`) and a task's
 //! session that is not shown to be his request's is refused by its own record.
 //!
 //! The text of every other tool's refusal is [`words`]: one wording, in the
@@ -34,8 +34,8 @@ pub const NOT_A_TASK: &str =
     "config.propose is not for a task's session that the owner's own request did not lead to: such a \
      task cannot change Theseus's settings; report what is needed and the owner asks for it";
 pub const NOT_THE_OWNER: &str =
-    "config.propose is only for the owner's own conversation: this session belongs to a job, the \
-     self-improvement loop or a connected client, none of which changes Theseus's settings";
+    "config.propose is only for the owner's own conversation: this session belongs to a job or a \
+     connected client, neither of which changes Theseus's settings";
 
 /// Why this call may not propose, or `None` when it may. The facts are read
 /// from the turn and judged by [`judged`], so a test reaches every clause.
@@ -171,8 +171,8 @@ pub fn words(why: &str, tool: &str, what: &str) -> String {
              task may not {what}; report what is needed and the owner asks for it"
         ),
         _ => format!(
-            "{tool} is only for the owner's own conversation: this session belongs to a job, the \
-             self-improvement loop or a connected client, none of which may {what}"
+            "{tool} is only for the owner's own conversation: this session belongs to a job or a \
+             connected client, neither of which may {what}"
         ),
     }
 }

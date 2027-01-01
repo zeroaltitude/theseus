@@ -77,8 +77,8 @@ async fn wait_for_posts(r: &Rig, n: usize) -> Vec<serde_json::Value> {
     subagent_posts(r)
 }
 
-/// A conversation at the owner's place whose execution acts for `principal`, as a routine's, the
-/// self loop's or a connected client's does.
+/// A conversation at the owner's place whose execution acts for `principal`, as a routine's or a
+/// connected client's does.
 fn as_principal(r: &Rig, principal: &str) -> String {
     let sid = r.session_at(PLACE);
     let rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
@@ -372,7 +372,7 @@ fn first_result(r: &Rig, sid: &str) -> Option<(ResultStatus, String)> {
         })
 }
 
-/// A conversation whose execution acts for a routine, the self-improvement loop, a connected client
+/// A conversation whose execution acts for a routine, a connected client
 /// or a job never starts an agent: where the turn runs at all, the tool's wall refuses it in the
 /// tool's own words; where the turn is refused before it can call anything, that is the refusal.
 /// Either way nothing opens and no model of the profile is asked.

@@ -13,7 +13,6 @@ use theseus_memory::gate::{self as rule, Denied, Marks, PointOfView, Present, Se
 use theseus_memory::recall::Place;
 
 use crate::session::SessionRecord;
-use crate::store::Store;
 use crate::turn::TurnRunner;
 
 /// What the gate names an imported session's place: the owner's own history,
@@ -112,20 +111,9 @@ pub fn session_marks(
 }
 
 /// The point of view of one turn, for the view's gate: made here alone, the widest at the turn's own
-/// place ([`widest`]), never from what a caller says of itself; and whether the turn is of a self-loop
-/// session that does not build, which lays its own place only ([`Verified::own_place_only`]).
+/// place ([`widest`]), never from what a caller says of itself.
 #[derive(Clone, Debug)]
-pub struct Verified(PointOfView, Scope);
-
-/// What a turn's view may lay: the widest, or (a self-loop session that does not build) its own place only;
-/// or the session's execution or its self-loop role could not be read, so that cannot be decided, and the
-/// view is not assembled ([`Verified::scope_unread`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scope {
-    Wide,
-    OwnPlace,
-    Unread,
-}
+pub struct Verified(PointOfView);
 
 impl Verified {
     /// The turn of `session`'s, read outside the turn: [`Self::of_turn`] at the session's own place.
@@ -143,19 +131,19 @@ impl Verified {
                 .or_else(|| place_name(runner, session))
                 .unwrap_or_else(|| "unknown".into()),
         };
-        Verified(widest(anchor), scope_of(runner, session))
+        Verified(widest(anchor))
     }
 
     /// The point of view a next turn in `session` at `place` would get, for a preview of its view (no turn
     /// runs): the widest, at `place`.
-    pub fn of_preview(runner: &TurnRunner, session: &str, place: &str) -> Self {
-        Verified(widest(place.into()), scope_of(runner, session))
+    pub fn of_preview(place: &str) -> Self {
+        Verified(widest(place.into()))
     }
 
     /// [`Self::of_preview`] for a session that does not exist yet, at `place` (a census of a fresh session's
     /// first request): the widest, at `place` (anything goes, 2026-11-22).
     pub fn of_fresh(_today: Place, place: &str) -> Self {
-        Verified(widest(place.into()), Scope::Wide)
+        Verified(widest(place.into()))
     }
 
     /// The point of view a next turn of the task whose session is `session` would get, for a census of it (no
@@ -164,115 +152,28 @@ impl Verified {
         // Anything goes (2026-11-22): the widest, at the task's own place.
         let rec: SessionRecord = runner.store.get_session(session).ok()??;
         rec.task?;
-        Some(Verified(
-            widest(crate::task_graph::place::of_session(session)),
-            scope_of(runner, session),
-        ))
+        Some(Verified(widest(crate::task_graph::place::of_session(
+            session,
+        ))))
     }
 
     /// `pov` as given, for the gate's own tests.
     #[cfg(test)]
     pub fn for_tests(pov: PointOfView) -> Self {
-        Verified(pov, Scope::Wide)
+        Verified(pov)
     }
 
     pub fn pov(&self) -> &PointOfView {
         &self.0
     }
-
-    /// Whether the turn is of a self-loop session that does NOT BUILD: its execution's principal is `self` and
-    /// its role is not a builder's or a fixer's (`rsi::roles::Role::reads_wide`). That is a reviewer, an
-    /// approver, a mint's writer (opened for no role), any self session whose role is not recorded, and a fork
-    /// of any of them. Such a turn lays ITS OWN PLACE ONLY, as at the base: its own session's exchanges there,
-    /// its opening and what it is handed (for a fork, the run it inherits, through the fork's cut); no other
-    /// session's exchange, no card, nothing waiting, elsewhere, past or recalled
-    /// (`view::permit::Permit::scoped`). This is a SCOPE rule of the self loop (a reviewer's and an approver's
-    /// independence from the builder's words and everyone else's; the instances held back from a mint's
-    /// writer to check its tool), not a withholding rule: it reads no presence, mark, seal or move. A builder
-    /// and a fixer read at the widest, as an ordinary task, one a person's turn started, does.
-    pub fn own_place_only(&self) -> bool {
-        self.1 == Scope::OwnPlace
-    }
-
-    /// Whether the session's execution, or the self-loop role of a session the self loop opened, could not
-    /// be read, so its scope cannot be decided: its view is not assembled (a plain failure), never laid at
-    /// the widest by default.
-    pub fn scope_unread(&self) -> bool {
-        self.1 == Scope::Unread
-    }
 }
 
-/// The scope of `session`'s turns. For a session whose execution's principal is `self` (the self loop
-/// opened it): the widest only when its role is a builder's or a fixer's (`TurnRunner::role_read`, a fork's
-/// own record or, for an older fork, its source's); its own place for any other role and for no role. The
-/// widest for any other principal, and for a session with no execution yet (a fresh or legacy one, which a
-/// turn gives an operator execution before it runs, `turn.rs`). A session record, an execution or a self
-/// session's role that cannot be read is `Unread`: never the widest by default. Read straight from the
-/// kernel, not through `task_graph::principal_of`, whose `operator` default is for act gates.
-fn scope_of(runner: &TurnRunner, session: &str) -> Scope {
-    let Ok(Some(rec)) = runner.store.get_session::<SessionRecord>(session) else {
-        return Scope::Unread;
-    };
-    let Some(exe) = rec.execution_id.as_deref() else {
-        return Scope::Wide;
-    };
-    match runner.kernel.execution(exe) {
-        Ok(Some(e)) if e.authority.principal == crate::rsi::SELF_PRINCIPAL => {
-            match runner.role_read(session) {
-                Ok(Some(role)) if role.reads_wide() => Scope::Wide,
-                Ok(_) => Scope::OwnPlace,
-                Err(_) => Scope::Unread,
-            }
-        }
-        Ok(Some(_)) => Scope::Wide,
-        Ok(None) | Err(_) => Scope::Unread,
-    }
-}
-
-/// How many of a session's newest earlier turns [`own_turns`] looks at: twice the 40 a task's window reads when
-/// it has no folds (`crate::ladder::TASK_WINDOW`), and more than the 49 a place's window holds at most.
-const OWN_TURNS: usize = 2 * crate::ladder::TASK_WINDOW;
-
-/// The exchanges `session` itself ran at `place` before `turn`, among its newest [`OWN_TURNS`] turns: what a
-/// turn of it is shown at that place when it is a self-loop session that does not build
-/// ([`Verified::own_place_only`]). An exchange whose record cannot be read is not among them.
-pub fn own_turns(store: &Store, session: &str, turn: &str, place: &str) -> Vec<String> {
-    let Ok(nodes) = store.transcript(session) else {
-        return Vec::new();
-    };
-    let mut seen = std::collections::HashSet::new();
-    let turns = (nodes.iter().rev())
-        .filter_map(|(_, n)| n.turn_id.as_deref())
-        .filter(|t| *t != turn && seen.insert(*t))
-        .take(OWN_TURNS)
-        .map(str::to_string)
-        .collect::<Vec<_>>();
-    (turns.into_iter())
-        .filter(|t| match crate::exchange::exchange(store, t) {
-            Ok(Some(e)) => own_exchange(&e, session, place),
-            _ => false,
-        })
-        .collect()
-}
-
-/// Whether `ex` is one `session` itself ran at `place`: the own-place rule of a self-loop session that does not
-/// build, read by the view's permit ([`own_turns`]) and by the history tool's lens
-/// (`history_tool::page::Lens::in_scope`). Not a place alone: another session at the same place is not the
-/// asker's.
-pub fn own_exchange(ex: &crate::exchange::Exchange, session: &str, place: &str) -> bool {
-    ex.session_id == session && ex.place == place
-}
-
-/// Whether `session` is a worker's: a task's session, or one the self loop opened (its execution's principal
-/// is `self`). Its tools read its point of view as its view does ([`Verified::of_session`]).
+/// Whether `session` is a worker's: a task's session. Its tools read its point of view as its view does ([`Verified::of_session`]).
 pub fn worker(runner: &TurnRunner, session: &str) -> bool {
     let Ok(Some(rec)) = runner.store.get_session::<SessionRecord>(session) else {
         return false;
     };
     rec.task.is_some()
-        || (rec.execution_id.as_deref()).is_some_and(|e| {
-            crate::task_graph::principal_of(&runner.kernel, e) == crate::rsi::SELF_PRINCIPAL
-        })
 }
 
 /// Every turn's point of view (anything goes, 2026-11-22): the widest, the owner alone in a private place,

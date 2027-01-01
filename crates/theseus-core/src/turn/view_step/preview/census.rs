@@ -45,7 +45,7 @@ impl TurnRunner {
             Some(_) => {
                 let place = place_name(self, sid)
                     .ok_or_else(|| anyhow!("this conversation's place could not be read"))?;
-                Ok((place.clone(), Verified::of_preview(self, sid, &place)))
+                Ok((place.clone(), Verified::of_preview(&place)))
             }
             None => {
                 let place = self.fresh_place(place_kind);

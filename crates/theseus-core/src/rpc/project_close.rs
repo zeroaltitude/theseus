@@ -1,7 +1,7 @@
 //! `project.close` (issue 37): the owner's end of a project, by the older call: `project.act`'s Close (`rpc/plan.rs`)
 //! with its answer in counts. It ends the project record and its open milestones in one frame, and
 //! sends its open tasks where he says; it stops what the project set going, its weekly review and its milestones'
-//! reminders. It is refused for a project closed already, for the self loop's container (which is no project), and
+//! reminders. It is refused for a project closed already, for the container of Theseus's own list (which is no project), and
 //! while a task carries the project or one of what it holds: it never stops running work. An undo opens it again, without its review.
 
 use theseus_protocol::method;
@@ -95,16 +95,6 @@ impl Core {
         let what = format!("the close of the project {}", p.project);
         let hand = self.plan_hand(&who, method::PROJECT_CLOSE, &what)?;
         let tasks = graph::all(&self.store)?;
-        let found = graph::resolve(&tasks, &p.project);
-        if found
-            .is_ok_and(|t| crate::rsi::backlog::container(&self.store).as_deref() == Some(&t.id))
-        {
-            return Err(invalid(
-                "that record is the self-improvement backlog's own list, not a project: its items \
-                 are managed with `theseus self backlog`, `theseus self drop` and \
-                 `theseus self set-aside`",
-            ));
-        }
         let act = PlanAct::Close {
             id: super::project_items::project_by(&tasks, &p.project)?
                 .id

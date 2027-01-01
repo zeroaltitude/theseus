@@ -37,8 +37,10 @@
   Theseus uses (thread, mode, place, surface and the rest) as the code uses them.
 - **[defcon.md](defcon.md)**: DEFCON, the Theseus-wide alert that notifies only: its four levels, the signals that
   move it, its judge and floor, decay, the owner's acknowledgement and Lock, and where it is shown.
-- **[self-improvement.md](self-improvement.md)**: fixes your Theseus makes to itself: the setup, what is asked for each fix,
-  what is never sent, and the GitHub key.
+- **[design/landing.md](design/landing.md)**: how finished work on Theseus goes from a commit to the running program: the steps,
+  what stops it, how to call it off, and the settings.
+- **[root-install.md](root-install.md)**: the administrator's one-time step that lets Theseus install into a directory of root's, and what
+  it gives up.
 - **[agent-setup.md](agent-setup.md)**: for the agent a person already has, asked to set Theseus up for them: two commands, what is
   the person's own, and how to tell that it works.
 - **[setup.md](setup.md)**: from a checkout to a running daemon (`scripts/setup.sh`, then `theseus init`): what it needs,
@@ -57,7 +59,7 @@
   the impact rule, the owner's keel acknowledgement, land trains, installs on the owner's go, budgets, packs and
   benchmarks, signing, and the public-repository rules.
 - **[development.md](development.md)**: how Theseus is developed, by agents and by itself: tracking, the gate, the
-  keel, review, joins, installs, version cuts and releases, and what self-improvement may change without asking.
+  keel, review, joins, installs, version cuts and releases.
 - **[privacy.md](privacy.md)**: what Theseus does with data, Google's included, and how to revoke access.
 - **[benchmarks/](benchmarks/README.md)**: every benchmark run's report, newest first, with its numbers and their
   intervals, plots, analysis, cost and reproduction, and how a report is written. How to run them:

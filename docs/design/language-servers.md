@@ -2,7 +2,7 @@
 
 A language server is slow to become useful and quick once it is: 25 to 146 seconds and several gigabytes for
 rust-analyzer on this repository, then milliseconds an answer. Theseus used to start its own, so each restart, each
-memory guard and each self build paid that again, and the server was rarely there when a question came. Now a server is
+memory guard and each build's own session paid that again, and the server was rarely there when a question came. Now a server is
 a service of the machine's, and Theseus connects to it.
 
 ## The three parts
@@ -39,7 +39,7 @@ file per server, a memory limit per instance, and a script that keeps the served
 
 ## Every checkout of a served repository (issue 144)
 
-A lane, a worktree, a self build's tree or the owner's working checkout is main plus its own changes, and those changes
+A lane, a worktree or the owner's working checkout is main plus its own changes, and those changes
 are exactly the files a session is working on. Build 267 refused them. Now one warm server answers for every checkout,
 its changed files included:
 
@@ -96,13 +96,12 @@ a type error laid over: 2.7 s. So two sessions asking in turn from two checkouts
 once per change of its files. Memory: 5.5 GB after the warm-up, 11.6 GB after 16 changes of set; the example 8G limit will
 restart the service under this use (docs/lsp-service.md).
 
-**Nothing of a checkout's code is run** (issue 143's self-build line, through all of the above). Build scripts and proc
+**Nothing of a checkout's code is run** (issue 143, through all of the above). Build scripts and proc
 macros come from the served checkout's own build of reviewed main. Measured: a scratch workspace with a build script and a
 proc-macro crate that each leave a mark when run; their overlaid versions (with marks of their own), an overlaid
 `Cargo.toml` and a new `src/bin` file sent as open documents, then 105 s of questions: no overlaid mark, and the disk
 versions ran once each, at the load, and never again. The hover of the macro's output still showed the disk macro's: an
-overlaid macro is not used at all, which is why such files are not laid over. So a self build's tree is served like any
-other checkout, and how the service knows what is reviewed is simple: what it builds is only ever its own checkout, which
+overlaid macro is not used at all, which is why such files are not laid over. So every checkout is served the same way, and how the service knows what is reviewed is simple: what it builds is only ever its own checkout, which
 only `served-checkout.sh` moves, to main.
 
 ## Python and TypeScript (issue 154)
@@ -182,7 +181,6 @@ too, not only a question: it runs nothing of a project's and is up in millisecon
 | symbol names, doc comments and decorators | all three | unchanged |
 | pointers on grep and read, symbols in grep's rows | any language whose server is ready | unchanged |
 | loading the code tools | by the question's words, or a code file edited or built, in any language | unchanged |
-| what a self build is told of the code tools | "it knows main, not your changes" | what is true, for the three |
 | renames | the served checkout's own files | unchanged, for all three |
 
 ## The rule where nothing is laid over (267's mirror rule)
@@ -280,8 +278,7 @@ Until build 282 the hub was set up by hand, from a page of commands and an examp
 
 ## What the end of confinement means
 
-Theseus used to start servers under its light mask, with a memory cap, in a cgroup, and for a self build in the builder's
-own confinement, because a language server runs the project's build scripts and macros. That code is gone, since the
+Theseus used to start servers under its light mask, with a memory cap, in a cgroup, because a language server runs the project's build scripts and macros. That code is gone, since the
 daemon starts no server. In its place:
 
 - **What runs is reviewed code.** A server's build scripts and macros run for the served root alone, and the service

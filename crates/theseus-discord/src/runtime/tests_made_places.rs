@@ -445,46 +445,6 @@ async fn a_message_for_a_task_that_is_over_goes_to_a_conversation_that_has_a_pla
     assert_eq!(s.hearer(&to, Some(OLD), true), own);
 }
 
-/// A change of guarded code is answered yes by his press on its card in his DM alone: whatever the refusal says, the words that go to
-/// him name that card, and no command.
-#[tokio::test]
-async fn a_refused_press_on_a_guarded_change_names_no_command() {
-    let r = rig();
-    let dm = format!("discord:dm:{OWNER}");
-    let q = asks_as(&r.core, "ses_reef", &dm, |k, g| {
-        let change = theseus_kernel::Proposal {
-            tool: theseus_protocol::work::ask::OWN_CARD.into(),
-            args: json!({"question": "Merge it?", "protected": "The gate: scripts/gate.sh"}),
-            resource: None,
-            policy_context: json!({}),
-        };
-        let class = theseus_kernel::RetryClass::NonRepeatable;
-        (k.plan_confirm(g, &change, class, None).unwrap()).correlation_id
-    });
-    let said = |why: &str| {
-        let e = CallError {
-            code: theseus_protocol::error_code::REFUSED,
-            message: "refused".into(),
-            data: json!({"why": why}),
-        };
-        r.shared.not_counted(&e, &q, Some(OWNER))
-    };
-    let code = said("it needs your second proof: type the code, or answer with `theseus answer act_1 approve --code <digits>`");
-    assert!(
-        code.contains("the code from your authenticator app")
-            && code.contains("press Approve on its card"),
-        "{code}"
-    );
-    assert!(!code.contains("theseus answer"), "{code}");
-    let other = said("that code was used already");
-    assert!(
-        other.contains("that code was used already") && !other.contains("theseus answer"),
-        "{other}"
-    );
-    // A press through a task board or `/answer` in another private place is refused too: the DM is named, not "here".
-    assert!(other.contains("on its card in your DM"), "{other}");
-}
-
 /// His words in a task's thread just after a start, before its place runs again: he is not told that no task works there. The
 /// place reads them when it is back, once. In a thread whose task is over he is told, as ever.
 #[tokio::test]

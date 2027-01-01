@@ -12,7 +12,7 @@
 //!
 //! **Who.** All five are refused at the gate, before any card, unless the turn is the owner's own
 //! in a private place (the settings' wall, `config_change::wall`: never a shared place, a task, a
-//! routine's run, the self loop, a job or a connected client, and never another participant's turn
+//! routine's run, a job or a connected client, and never another participant's turn
 //! in a channel he trusts) and its message did not come through an agent's process. A shared place
 //! is not offered them (`places::offered`). The wall is asked again where an approved call runs.
 //!

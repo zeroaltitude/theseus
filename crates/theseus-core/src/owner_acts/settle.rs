@@ -16,7 +16,6 @@ pub const SETTLE: OwnerAct = OwnerAct {
     tool: TOOL,
     wire: "spend_settle",
     what: "settle or forgive a call whose spend is unknown",
-    code: false,
     description:
         "Settle a call whose spend is held as unknown, at what the owner says it cost (`usd`), or `forgive` it, so it \
          counts as nothing, in his own private conversation. He gets a card with the call, the amount held and what it \

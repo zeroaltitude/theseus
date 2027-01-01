@@ -166,7 +166,6 @@ impl Core {
             }
         }
         self.onto_mint(now_ms, first, hints, &mut out)?;
-        self.onto_tidy(now_ms, first + super::mint::PER_RUN, &mut out)?;
         Ok(out)
     }
 }

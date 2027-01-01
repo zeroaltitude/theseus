@@ -123,17 +123,6 @@ impl Core {
                     }),
             );
         }
-        // The standing yeses to contributing (issue 160), which hold until they are ended.
-        let always = crate::rsi::join::contribute::book::Always::all(&self.store);
-        for a in always.unwrap_or_default() {
-            grants.push(StandingGrant {
-                id: a.id.clone(),
-                session_id: String::new(),
-                kind: theseus_protocol::grants::KIND_CONTRIBUTE.into(),
-                words: a.words(),
-                until_ms: 0,
-            });
-        }
         grants.sort_by(|a, b| a.until_ms.cmp(&b.until_ms).then(a.id.cmp(&b.id)));
         GrantsListResult { grants }
     }
@@ -155,12 +144,6 @@ impl Core {
     /// The grant `id` ended at once by `by`, and its row: what `grants.end` and the owner's card (`owner_acts::grant`)
     /// both do. Its words, or none when no such grant stands.
     pub(crate) fn grant_end(&self, id: &str, by: &str) -> Option<String> {
-        if let Some(words) = self.contribute_end_always(id) {
-            // A standing yes to contributing has no conversation.
-            let kind = theseus_protocol::grants::KIND_CONTRIBUTE;
-            self.grant_ended((id, "", kind, &words), by);
-            return Some(words);
-        }
         let (session, kind, words) = self.end_grant(id)?;
         self.grant_ended((id, &session, kind, &words), by);
         Some(words)

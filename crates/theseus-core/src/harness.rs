@@ -69,8 +69,6 @@ pub async fn run(core: Arc<Core>) {
                 // The disk's floor holds for a job that already runs, as it
                 // does for the next one (theseus-ht82).
                 core.stop_jobs_below_floor().await;
-                // So does a self builder's build folder, at its own bound.
-                core.stop_jobs_over_builder_bound().await;
                 // Finished build folders go where their disk is short. Nothing waits for it, a shutdown neither.
                 if let Some(pass) = core.clear_old_builds() {
                     let _ = std::thread::Builder::new().name("old-builds".into()).spawn(pass);
@@ -241,8 +239,6 @@ async fn what_is_due(core: &Arc<Core>) {
         // Due reminders post at once, due watches check, and routines' runs that
         // ended or went unanswered are told: no model call.
         core.due_and_routines().await;
-        // The week's self-improvement digest, while `[self]` posts it (theseus-pw1q.4).
-        core.post_self_digest_if_due();
     }
 }
 

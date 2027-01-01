@@ -10,7 +10,7 @@
 //! What it reads is an `rm` given as an argv ([`own_removals::rm_paths`]), every operand a direct child of the root.
 //! A shell line, a batch and any other program are held as before, for code cannot say what they remove. Then each
 //! folder must be cargo's output by what is in it (`shape`), and no running program may be using it (`procs`). What
-//! cannot be read is a no. A call of the self loop is not read here: its places are `rsi::own_removals`'s.
+//! cannot be read is a no.
 //!
 //! The same look lets the daemon remove finished folders by itself where their disk is short (`room`).
 //!
@@ -26,9 +26,9 @@ use theseus_tools::{Plan, Tool};
 use super::ToolRuntime;
 use crate::judge::undo::{Says, UndoVerdict};
 use crate::policy::{Decision, Posture};
-use crate::rsi::{own_removals, own_tree};
 
 mod procs;
+mod rm;
 mod room;
 mod shape;
 
@@ -121,10 +121,7 @@ pub(crate) async fn lowered(
     let (Some(held), Some(root)) = (v.as_ref().filter(|v| v.holds()), root) else {
         return (v, Look::Other);
     };
-    if own_tree::is_self(rt, session) {
-        return (v, Look::Other);
-    }
-    let found = match own_removals::rm_paths(rt, tool, plan, input) {
+    let found = match rm::paths(rt, tool, plan, input) {
         Some(paths) => {
             let host = host(&root);
             let looked = tokio::task::spawn_blocking(move || look(&root, &paths, &host));

@@ -223,9 +223,11 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
                 let rec: Option<SessionRecord> = store.get_session(&session).ok()?;
                 let task = rec?.task?;
                 let parents = store.transcript(&task.parent_session).ok()?;
-                match made_in(&parents, &first_call(store, task.by)) {
+                match opener(store, &parents, task.by) {
+                    From::Owner => continue,
                     From::Turn(o) => (task.parent_session, o),
-                    _ => return None,
+                    From::Sent(session, o) => (session, o),
+                    From::Unshown => return None,
                 }
             }
         });
@@ -280,7 +282,7 @@ fn from(store: &Store, nodes: &Transcript, at: usize, n: &Stub) -> Vec<From> {
                 // Of this turn itself, which says nothing of where it came from.
                 Cause::Opened => From::Turn(n.turn_id.clone().unwrap_or_default()),
                 Cause::Turn(t) => From::Turn(t),
-                Cause::Call(c) => made_in(nodes, &first_call(store, c)),
+                Cause::Call(c) => opener(store, nodes, c),
                 Cause::Sent(session, turn) => From::Sent(session, turn),
                 Cause::His => From::Owner,
                 Cause::Unshown => From::Unshown,
@@ -305,6 +307,17 @@ fn first_call(store: &Store, mut by: String) -> String {
         by.clone_from(first);
     }
     by
+}
+
+/// What opened the task that `by` stands for: what was kept of it where no call did (his own yes, or the turn of his that asked for
+/// it), else the turn that made that call in its parent's conversation.
+fn opener(store: &Store, nodes: &Transcript, by: String) -> From {
+    let by = first_call(store, by);
+    match kept(store, &by).as_slice() {
+        [Cause::His] => From::Owner,
+        [Cause::Sent(session, turn)] => From::Sent(session.clone(), turn.clone()),
+        _ => made_in(nodes, &by),
+    }
 }
 
 /// The turn that made the call `by`, or the call whose helper or panel task `by` names

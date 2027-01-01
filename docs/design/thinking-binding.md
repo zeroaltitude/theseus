@@ -1,6 +1,6 @@
 # A thinking block is bound to what came before it
 
-Issue 20, "A turn on the newest model fails at its second step". On 2026-11-16 the self loop's reviewer, pinned to
+Issue 20, "A turn on the newest model fails at its second step". On 2026-11-16 an unattended reviewer, pinned to
 `claude-fable-5-2`, made one call, ran a tool, and was refused on its second call: "Invalid `signature` in `thinking`
 block. The block is bound to a different conversation." This is the map of why, what holds it now, and how to see it.
 
@@ -79,7 +79,7 @@ every kind of turn (`tests_binding.rs`) is where to add its case.
 `provider::binding` gives the stand-in provider the rule: it stamps each thinking block it answers with a hash of
 everything before it, and checks the blocks a request replays against it, reporting, or refusing like the newest model.
 `tests_binding.rs` drives whole turns of two or more steps against it and asserts that each request repeats the one
-before it, block for block, within the turn: a person's turn in a private place, the self join's review turn, a
+before it, block for block, within the turn: a person's turn in a private place, a
 task's turn, a recall note that arrives after the first compile, a refusal's fallback, and a retry; and the net, once,
 narrowly, and not at all where a mismatch is allowed. `tests_thinking_writer.rs` holds the render's rule that another
 model's thinking is never sent, and that a refusal's fallback model, inside the turn, keeps it.

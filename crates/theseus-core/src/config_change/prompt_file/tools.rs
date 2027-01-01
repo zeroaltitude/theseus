@@ -3,7 +3,7 @@
 //! puts what lies on disk to the owner for his accept (`accept.rs`).
 //! Neither writes anything; the daemon does, after the owner's yes
 //! (`write.rs`). The wall is issue 22's (`wall.rs`): the owner, in a
-//! private place, on their own turn, in their own conversation. A job, a task, the self loop, a
+//! private place, on their own turn, in their own conversation. A job, a task, a
 //! session an MCP client opened and a shared place are each refused in words.
 
 use std::sync::Arc;

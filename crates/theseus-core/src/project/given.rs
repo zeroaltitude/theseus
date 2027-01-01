@@ -229,8 +229,6 @@ impl Look<'_> {
 
     /// The running tasks and panels a task of his can be given to, the newest first.
     pub fn takers(&self) -> Result<Vec<Given>> {
-        let tasks = graph::all(self.store)?;
-        let apart = crate::rsi::backlog::container(self.store);
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for e in self.kernel.tasks(None)?.into_iter().rev() {
@@ -242,10 +240,8 @@ impl Look<'_> {
             let Some(rec) = self.store.get_session::<SessionRecord>(session)? else {
                 continue;
             };
-            let run = (tasks.iter()).find(|t| t.session.as_deref() == Some(session));
-            let own = run.is_some_and(|t| Some(&graph::root_of(&tasks, t).id) == apart.as_ref());
             let checks = rec.task.as_ref().is_none_or(|t| t.check.is_some());
-            if own || checks || (self.agents)(session) || self.others_read(session) {
+            if checks || (self.agents)(session) || self.others_read(session) {
                 continue;
             }
             let panel = task_panel::membership(self.store, session).map(|(p, _)| p);

@@ -376,7 +376,7 @@ fn patch_applies_atomically_across_files_or_not_at_all() {
     );
     // A second section that does not apply leaves the first untouched.
     let bad = "--- a/x.txt\n+++ b/x.txt\n@@ -1,3 +1,3 @@\n one\n-TWO\n+2\n three\n--- a/new.txt\n+++ b/new.txt\n@@ -1 +1 @@\n-nothere\n+x\n";
-    // That is the tool's own refusal, marked so (the self loop files no fault for it).
+    // That is the tool's own refusal, marked so.
     let refused = Patch.run(&json!({"patch": bad}), &c).unwrap_err();
     assert!(refused.message.contains("does not apply"), "{refused:?}");
     assert_eq!(refused.meta["refusal"], json!(true), "{refused:?}");

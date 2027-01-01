@@ -155,7 +155,7 @@ impl ToolRuntime {
                 Err(answered) => return Ok(answered),
             };
             self.stop_if_told(tc, id, launched.pid).await?;
-            launched.began_with(start, id, job.spool);
+            launched.note = super::job::join_notes(start, launched.note.take());
             let head = format!("{before}[{}]\n", named(i, n, &said[i]));
             let after = not_run(said, i + 1);
             let steps = rows(said, &passed, i);
@@ -261,7 +261,7 @@ impl ToolRuntime {
         (specs, said): (&[JobSpec], &[JobSpec]),
         i: usize,
         (before, passed): (&str, &[Value]),
-    ) -> Result<Result<super::job::Start, CallOutcome>> {
+    ) -> Result<Result<Option<String>, CallOutcome>> {
         let (n, id) = (specs.len(), job.correlation_id);
         let held = self.hold(tc, id, &specs[i].argv).await?;
         Ok(Ok(match held {

@@ -1,8 +1,8 @@
-//! An extension's ask for hands (theseus-pw1q.14; rsi-plan §3, wave 2):
+//! An extension's ask for hands (theseus-pw1q.14):
 //! `extend.propose { hands: { usd_cap, backends, max_group } }`, every field
 //! required when it is there. It is a capability grant, so the owner's Load
 //! card names it in plain words and only the owner's ack grants it: an
-//! extension, a hand, or the self loop's `"self"` principal answers nothing.
+//! extension or a hand answers nothing.
 //!
 //! The ask is frozen with the tree: its canonical JSON is folded into the
 //! digest (`freeze::with_caps`), so an edit to it is another digest, another

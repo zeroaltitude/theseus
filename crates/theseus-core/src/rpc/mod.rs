@@ -53,6 +53,7 @@ mod info;
 mod initiative;
 pub(crate) mod judge;
 mod judge_runs;
+mod learned;
 pub(crate) mod learning;
 mod ledger_rows;
 mod ledger_verify;
@@ -130,7 +131,6 @@ mod rewind;
 mod route_correct;
 mod routines;
 pub(crate) mod routines_watch;
-mod rsi;
 mod server;
 mod session_dir;
 mod session_find;
@@ -212,24 +212,6 @@ mod tests_rewind;
 #[cfg(test)]
 mod tests_scratch;
 #[cfg(test)]
-#[cfg(test)]
-mod tests_self;
-#[cfg(test)]
-mod tests_self_backlog;
-#[cfg(test)]
-mod tests_self_deploy;
-#[cfg(test)]
-mod tests_self_exams;
-#[cfg(test)]
-mod tests_self_graduate;
-#[cfg(test)]
-mod tests_self_mint;
-#[cfg(test)]
-mod tests_self_patterns;
-#[cfg(test)]
-mod tests_self_pause;
-#[cfg(test)]
-mod tests_self_view;
 #[cfg(test)]
 mod tests_session_find;
 #[cfg(test)]
@@ -374,8 +356,8 @@ pub struct Core {
     /// The daemon's own memory: work's marks, the trims after them, and
     /// health's block (theseus-9lxe).
     pub resident: crate::resident::Resident,
-    /// Self-improvement's kill switch, cached (theseus-pw1q.2; `crate::rsi`).
-    pub rsi: crate::rsi::Switch,
+    /// What finished work on Theseus himself is on its way to main.
+    pub landing: crate::landing::Board,
     /// The morning note's day (theseus-slvl.9).
     pub initiative: crate::initiative::State,
     /// The day what is late or stuck was looked at last (`project/told.rs`).
@@ -1019,13 +1001,6 @@ impl Core {
             failed_turns: Default::default(),
             reconsiders: Default::default(),
             spend_marks: Default::default(),
-            self_budget: crate::rsi::budget::Budget::new(
-                cfg.self_improve.mode,
-                &cfg.self_improve.budget,
-                store.clone(),
-            )
-            .told_to(outbox.clone())
-            .stops_at(cfg.kernel.spend_limit_hard_multiple),
             effort_refusals: Default::default(),
             yes_facts: Default::default(),
             exchanges: Default::default(),
@@ -1125,7 +1100,7 @@ impl Core {
             mcp_server: Default::default(),
             episodes: Default::default(),
             resident: Default::default(),
-            rsi: Default::default(),
+            landing: Default::default(),
             initiative: Default::default(),
             told_day: Default::default(),
             links: Default::default(),
@@ -1144,16 +1119,13 @@ impl Core {
         }
         core.tools.extend.attach(&core.mcp);
         core.tools.extend.attach_core(Arc::downgrade(&core));
-        core.tools.self_pr.attach(&core);
         core.tools.history.attach(&core);
         core.tools.task_ask.attach(&core);
         core.tools.look.attach(&core);
         core.tools.profile.attach(&core);
         core.tools.card_observed.attach(&core);
-        core.tools.self_file.attach(&core);
         core.tools.config_change.attach(&core);
         core.tools.policy.prompt.attach(&core);
-        core.tools.root_install.attach(&core);
         core.tools.chat_acts.attach(&core);
         core.tools.jobs.attach(&core);
         core.tools

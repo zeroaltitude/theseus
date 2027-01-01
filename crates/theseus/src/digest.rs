@@ -217,11 +217,10 @@ pub fn lines(res: &WorkDigestResult, since_ms: u64, hm: &dyn Fn(u64) -> String) 
 fn question_line(q: &Question) -> String {
     let n = q.id.chars().count();
     let tail: String = q.id.chars().skip(n.saturating_sub(6)).collect();
-    let how = match theseus_protocol::work::ask::press_alone_of(q) {
-        true => "Approve on its card in your Discord DM".to_string(),
-        false => format!("theseus answer {tail}"),
-    };
-    format!("● {}? · {how}", q.prompt.trim_end_matches('?'))
+    format!(
+        "● {}? · theseus answer {tail}",
+        q.prompt.trim_end_matches('?')
+    )
 }
 
 #[cfg(test)]

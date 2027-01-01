@@ -6,7 +6,7 @@
 //! issue 57): what needs approval, where each secret is read
 //! from, the sandbox and the hosts it allows, the folders Theseus may touch,
 //! who the owner is and which places are private, every spending ceiling and
-//! budget, Theseus's own MCP server, self-improvement's mode and sealed sets,
+//! budget, Theseus's own MCP server, whether a landing installs,
 //! and where the config and the state live.
 //!
 //! A path is a list of keys: `["self", "budget", "usd"]`. Three lists decide:
@@ -25,24 +25,15 @@
 //! index, or a renamed key reaches the same keys, and each is classified.
 
 /// A top-level table every key of which is sensitive, and why.
-pub const SENSITIVE_TABLES: [(&str, &str); 22] = [
+pub const SENSITIVE_TABLES: [(&str, &str); 19] = [
     ("policy", "what needs approval"),
     ("secrets", "where secrets come from"),
     ("sandbox", "the sandbox and the hosts it allows"),
     ("places", "who the owner is and which places are private"),
     ("mcp_server", "Theseus's own MCP server"),
-    ("self", "self-improvement: its mode, budget and sealed sets"),
     (
-        "self_issues",
-        "self-improvement: where it files and what it spends",
-    ),
-    (
-        "self_fix",
-        "self-improvement: whether a fix is made in place, and how large it may be",
-    ),
-    (
-        "contribute",
-        "self-improvement: where a change of Theseus is sent, and whether you are asked first",
+        "landing",
+        "where finished work on Theseus lands, and whether it is installed",
     ),
     ("aws", "AWS accounts, roles and budgets"),
     ("google", "Google access: credentials and trusted senders"),
@@ -304,10 +295,8 @@ pub fn is_sensitive(path: &[String]) -> bool {
 ///   `[server] state_dir` (the bindings file and the proof's own file are read
 ///   from it, so moving it can change both);
 /// - the second proof itself: any key of `[owner_proof]`;
-/// - `[self] install` becoming `"auto"`: it installs every joined change on a
-///   root-owned layout with no card. The older `true` is not it (it never
-///   installs into a root-owned directory by itself), and a removal reads as
-///   the default, `"ask"`, which is not widening.
+/// - `[landing] install` becoming `true`: it installs what landed, and nobody is
+///   asked. Turning it off is not widening.
 ///
 /// Each of the first two is fresh whatever it becomes, a removal included.
 pub fn needs_fresh_proof(path: &[String], after: Option<&serde_json::Value>) -> bool {
@@ -316,9 +305,7 @@ pub fn needs_fresh_proof(path: &[String], after: Option<&serde_json::Value>) -> 
         || at(&["server", "state_dir"])
         || at(&["discord", "bindings_file"])
         || at(&["owner_proof"])
-        || (at(&["self", "install"])
-            && path.len() == 2
-            && after.is_some_and(|v| v.as_str() == Some("auto")))
+        || (at(&["landing", "install"]) && after.is_some_and(|v| v.as_bool() == Some(true)))
 }
 
 /// Why `[github.acts]` is sensitive ([`reason`]): which repositories Theseus replies, resolves
@@ -387,12 +374,10 @@ pub const KEEPS: [Group; 2] = [Group::Addresses, Group::Gates];
 pub const GATE_TABLES: [&str; 3] = ["judge", "privacy", "content_based_security"];
 
 /// (G3) The code is DROPPED (the card's yes is enough) by the owner's word for exactly these
-/// settings, a CLOSED list of exact shapes (`*` is one freely named entry): "turning the self
-/// loop on" (`self.mode`), "the AWS and Google account settings", "the vault's form location"
+/// settings, a CLOSED list of exact shapes (`*` is one freely named entry): "the AWS and Google account settings", "the vault's form location"
 /// and "tool folders". Nothing is matched by a word inside a key's name; every other setting
 /// of those tables keeps main's rule ([`reason`]).
-pub const DROPPED_SHAPES: [&str; 7] = [
-    "self.mode",
+pub const DROPPED_SHAPES: [&str; 6] = [
     "aws.accounts.*.regions",
     "google.account",
     "vault.keep_by_discord",
@@ -603,8 +588,8 @@ mod tests {
             "discord.bindings_file",
             "server.state_dir",
             "mcp_server.port",
-            "self.mode",
-            "self.budget.usd",
+            "landing.repo",
+            "route_bench.whole_usd",
             "kernel.daily_spend_ceiling_usd",
             "kernel.spend_limit_usd",
             "discord.rest_proxy",
@@ -669,21 +654,13 @@ mod tests {
     }
 
     #[test]
-    fn only_turning_install_to_auto_needs_a_fresh_proof() {
-        let v = |s: &str| Some(serde_json::json!(s));
-        let install = p("self.install");
-        assert!(needs_fresh_proof(&install, v("auto").as_ref()));
-        for after in [
-            v("ask"),
-            v("off"),
-            Some(serde_json::json!(true)),
-            Some(serde_json::json!(false)),
-            None,
-        ] {
-            assert!(!needs_fresh_proof(&install, after.as_ref()), "{after:?}");
-        }
-        assert!(!needs_fresh_proof(&p("self.mode"), v("auto").as_ref()));
-        assert!(!needs_fresh_proof(&p("policy.install"), v("auto").as_ref()));
+    fn only_turning_the_install_on_needs_a_fresh_proof() {
+        let v = |on: bool| Some(serde_json::json!(on));
+        let install = p("landing.install");
+        assert!(needs_fresh_proof(&install, v(true).as_ref()));
+        assert!(!needs_fresh_proof(&install, v(false).as_ref()));
+        assert!(!needs_fresh_proof(&install, None));
+        assert!(!needs_fresh_proof(&p("landing.lock"), v(true).as_ref()));
         // Still sensitive on its own: the fresh proof is on top of the second one.
         assert!(is_sensitive(&install));
     }
@@ -691,6 +668,6 @@ mod tests {
     #[test]
     fn nothing_is_live_so_every_change_needs_a_restart() {
         assert!(needs_restart(&p("lsp.enabled")));
-        assert!(needs_restart(&p("self.budget.usd")));
+        assert!(needs_restart(&p("route_bench.whole_usd")));
     }
 }

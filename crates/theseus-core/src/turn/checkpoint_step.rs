@@ -490,7 +490,6 @@ impl TurnRunner {
                 placed: false,
                 joined: false,
                 task: a.task,
-                own: false,
                 persona: PersonaCtx::default(),
                 todo: false,
                 data_names: self.cfg.privacy.data_names(),

@@ -6,11 +6,10 @@
 //! - `repo`: what git says of a branch and of the commits that contain it;
 //! - `stage`: the stage, from what was found (pure);
 //! - `asked`: which of them wait for the owner, by the one list of what does;
-//! - `looped`: the self loop's own changes, from its queues, and the landings on the owner's word that have no branch
-//!   here.
+//! - `landed`: the landings that have no branch here.
 
 mod asked;
-mod looped;
+mod landed;
 mod repo;
 mod scan;
 mod stage;
@@ -31,12 +30,11 @@ use self::asked::Asked;
 use self::repo::Known;
 use self::scan::{Lane, Seen};
 use self::stage::{Bundle, Found, Held, Placed, Review, Running, Worker};
+use crate::landing::{short, Place};
 use crate::rpc::Core;
-use crate::rsi::pipeline::installing::InstallState;
-use crate::rsi::tree::Place;
 use crate::session::SessionRecord;
 use crate::toolrun::build_hold;
-use crate::verdict_form::{self, Owed};
+use crate::verdict_form;
 
 /// How long a finished change is shown.
 const SHOWN_MS: u64 = 86_400_000;
@@ -68,11 +66,6 @@ struct Repo {
     main: Option<String>,
 }
 
-fn short(c: &str) -> &str {
-    // plain cut: a commit id is git's own hex, never a secret
-    c.get(..12).unwrap_or(c)
-}
-
 impl Read<'_> {
     fn known(&self) -> &Known {
         &self.core.changes.known
@@ -81,8 +74,8 @@ impl Read<'_> {
     fn repo(&self, root: &Path) -> Arc<Repo> {
         let mut all = self.repos.lock().unwrap_or_else(PoisonError::into_inner);
         let made = || {
-            let place = self.core.tools.self_pr.place(&root.to_string_lossy());
-            let own = self.core.cfg.self_improve.repo.as_deref();
+            let place = Place::of(&self.core.cfg, root);
+            let own = self.core.cfg.landing.repo.as_deref();
             let own = own.map(crate::config::expand).is_some_and(|r| r == root);
             let ours = own
                 || self
@@ -92,7 +85,7 @@ impl Read<'_> {
             Arc::new(Repo {
                 ours,
                 tips: repo::tips(&place),
-                main: repo::main_of(&place, &crate::rsi::join::remote_of(&self.core.cfg)),
+                main: repo::main_of(&place, crate::landing::remote_of(&self.core.cfg)),
                 place,
             })
         };
@@ -237,7 +230,7 @@ impl Read<'_> {
         let kept = &self.core.changes.verdicts;
         let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
         *kept.entry(check.to_string()).or_insert_with(|| {
-            let form = verdict_form::given(&self.core.store, check, Owed::PanelCheck)?;
+            let form = verdict_form::given(&self.core.store, check)?;
             Some(form.verdict == "pass")
         })
     }
@@ -320,7 +313,7 @@ impl Read<'_> {
         seen: &Seen,
         lane: &Lane,
         sessions: &BTreeMap<String, u64>,
-        book: &looped::Book,
+        book: &landed::Book,
     ) -> Result<Option<ChangeRow>> {
         let r = self.repo(&lane.0);
         if !r.ours {
@@ -405,7 +398,7 @@ impl Core {
         let core = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let now = theseus_protocol::now_unix_ms();
-            core.changes_as(core.runs_commit(), now)
+            core.changes_as(crate::build().commit, now)
         })
         .await?
     }
@@ -425,14 +418,7 @@ impl Core {
                 .push("The record's index is being built: changes are missing until it is.".into());
         }
         seen.forget(now);
-        let install = match self.self_install_state() {
-            InstallState::Busy(i) => Some((i.merge, i.since_ms)),
-            InstallState::NotKnown(why) => {
-                unread.push(format!("Whether an install runs is not known: {why}"));
-                None
-            }
-            InstallState::Quiet => None,
-        };
+        let install = self.installing().map(|i| (i.merge, i.requested_ms));
         let read = Read {
             core: self,
             running: running.clone(),
@@ -446,7 +432,7 @@ impl Core {
             },
             repos: Mutex::default(),
         };
-        let book = looped::Book::read(&self.store);
+        let book = landed::Book::read(&self.store);
         let mut rows = Vec::new();
         for (lane, sessions) in &seen.lanes {
             rows.extend(read.lane(&seen, lane, sessions, &book)?);
@@ -461,7 +447,6 @@ impl Core {
                 Asked::default()
             }
         };
-        read.looped(&asked, &mut rows, &mut unread);
         rows.iter_mut().for_each(|r| asked.place(r));
         for r in &mut rows {
             let clean = |t: &mut String| *t = self.tools.scrubber.scrub(t).0;

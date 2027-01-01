@@ -110,8 +110,7 @@ two scratch build copies outside a repository, answers reshapeable at 0.58 in on
 and holds in the other run.
 
 **The owner's days.** Both versions were asked about every distinct `proc.run` call the undo pack judged in 30 days
-of the ledger (1,308 calls). These are the model's answers alone, before the floors and the self session's
-exceptions:
+of the ledger (1,308 calls). These are the model's answers alone, before the floors and the exceptions of that time:
 - **Cards:** 14 under undo.v2, every one a post by the owner's own account. 0 under undo.v3: no call of those days was
   a true send through the shell.
 - **Holds:** 3 under undo.v2, 5 under undo.v3. The four new holds are forced worktree removals, lane-removal scripts

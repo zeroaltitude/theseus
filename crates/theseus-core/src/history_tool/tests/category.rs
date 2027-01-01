@@ -1,7 +1,7 @@
 //! A category as the label (issue 85; the data-gap plan's lane 1), both ways: a topic held only by sessions
 //! that have no exchange (as imported ones), paged newest first; a person's exchanges and sessions in one order;
 //! an unknown id answered with the nearest names; a merged one followed; a retired one and a never'd person
-//! told; a page's cost whatever the category holds; a self-loop scope that a label does not widen; and the one
+//! told; a page's cost whatever the category holds; and the one
 //! place check, which refuses nowhere today.
 
 use std::sync::Arc;
@@ -11,7 +11,6 @@ use theseus_ontology::{Category, CategoryId, MemberList, Membership, Origin, Rec
 use theseus_store::{kinds, NewRecord};
 
 use super::super::category::{self, refused_in, Asked};
-use super::super::page::SelfScope;
 use super::{answer, args, ex, lens, noon_nov, pov, put, Board, Ex, HERE};
 use crate::exchange::{touch, Root};
 use crate::places::PlaceClass;
@@ -303,47 +302,6 @@ async fn a_category_held_by_thousands_answers_one_page_reading_its_own_keys() {
     assert!(crate::ontology::held::HELD_READ.with(|c| c.get()) <= 12);
 }
 
-/// A self-loop session's scope holds through a label: a session it may not read is not listed.
-#[tokio::test]
-async fn a_label_does_not_widen_a_self_loop_scope() {
-    let r = crate::tests_places::rig();
-    let reefs = id("topic", "reefs");
-    write(
-        &r.core,
-        vec![Record::Category(Category::new(
-            reefs.clone(),
-            "Reefs",
-            "operator",
-        ))],
-    );
-    write(
-        &r.core,
-        vec![filed("ses_other", "topic", &reefs, noon_nov(11))],
-    );
-    let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
-    let mut l = lens(&r.core.store, HERE);
-    l.scope = Some(SelfScope {
-        session: "ses_self".into(),
-        anchor: HERE.into(),
-        handed: Default::default(),
-    });
-    let asked = Asked::Held {
-        id: reefs,
-        from: None,
-    };
-    let got = category::answer(&r.core, &l, &o, asked.clone(), (None, 0, &|c| c)).unwrap();
-    assert!(!got.out.text.contains("ses_other"), "{}", got.out.text);
-    let open = category::answer(
-        &r.core,
-        &lens(&r.core.store, HERE),
-        &o,
-        asked,
-        (None, 0, &|c| c),
-    )
-    .unwrap();
-    assert!(open.out.text.contains("ses_other"), "{}", open.out.text);
-}
-
 /// What holds today (the owner's D2, 2026-12-08): no place is refused a category's read. A change of that rule is
 /// `refused_in`, and this test.
 #[test]
@@ -424,11 +382,8 @@ async fn a_reading_limit_shows_a_token_not_a_skipped_id() {
     );
     let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
     let mut l = lens(&r.core.store, HERE);
-    l.scope = Some(SelfScope {
-        session: "ses_self".into(),
-        anchor: HERE.into(),
-        handed: Default::default(),
-    });
+    let hidden = (0..230).map(|i| format!("ses_hid{i:03}")).collect();
+    l.exclude = super::super::exclude::Exclude::default().blind(hidden);
     let token = |_: Cursor| Cursor {
         at_ms: 0,
         turn_id: "resume:0".into(),

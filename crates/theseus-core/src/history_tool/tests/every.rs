@@ -1,7 +1,7 @@
 //! A look-back that narrows (a span, or words) and names no place reads every place (issue 44): every place's
 //! exchanges, merged in the touch index's own order (newest first, then by turn id ascending within one
 //! millisecond), each line naming its place, history whose place was never recorded marked so. A bare call
-//! still reads here; the self loop's scope, a fork's cut and an erased message's newest record hold on every
+//! still reads here; a fork's cut and an erased message's newest record hold on every
 //! line; and a page costs about its hundred reads and a small chunk a place, never a hundred a place. `place:
 //! "*"` asks every place outright, with nothing to narrow it.
 
@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use serde_json::{json, Value};
 
-use super::{answer, args, ex, lens, noon_nov, pov, put, reply, self_session, store, turns, walk};
+use super::{answer, args, ex, lens, noon_nov, pov, put, reply, store, turns, walk};
 use super::{Board, Ex, DM, HERE, LOBBY};
 use crate::exchange::{exchange_record, touch, Exchange, Opener, Root, OWNER};
 use crate::history_tool::page::TOUCHES_READ;
@@ -195,35 +195,6 @@ async fn a_bare_call_still_reads_this_place_only() {
     assert!(!page.contains("every place"), "{page}");
 }
 
-/// A session the self loop opened to judge (a reviewer's) reads its own place by date, never every place.
-#[tokio::test]
-async fn a_self_loop_span_with_no_place_reads_its_own_place_only() {
-    use crate::tests_places::{rig, session};
-    let r = rig();
-    let me = self_session(&r.core, Some(crate::rsi::roles::Role::Reviewer));
-    let mine =
-        crate::view_gate::place_name(&r.core.runner, &me).unwrap_or_else(|| "unknown".into());
-    let other = session(&r.core, None);
-    let day = noon_nov(11);
-    put(
-        &r.core.store,
-        &Ex {
-            at: day,
-            ..ex(1, &mine, &me)
-        },
-    );
-    put(
-        &r.core.store,
-        &Ex {
-            at: day + 1_000,
-            ..ex(2, DM, &other)
-        },
-    );
-    let page = call(&r.core, &me, &mine, json!({"when": "2026-11-11"})).await;
-    assert!(page.contains("turn_0001"), "its own: {page}");
-    assert!(!page.contains("turn_0002"), "another place: {page}");
-}
-
 /// An erased message in another place shows no words on a date's page: each node is read by its newest
 /// record, wherever the line comes from.
 #[tokio::test]
@@ -355,24 +326,6 @@ fn an_every_place_page_resumes_before_the_cursor_it_was_given_with_no_gap_or_rep
     assert_eq!(got.len(), 250, "{got:?}");
     assert_eq!(got.iter().collect::<HashSet<_>>().len(), 250, "no repeat");
     assert_eq!(got, want, "the index's own order, no gap");
-}
-
-/// A session the self loop opened to judge (a reviewer's), asking every place, keeps to its own place, as a bare
-/// call does.
-#[tokio::test]
-async fn a_self_loop_session_asking_every_place_keeps_to_its_own() {
-    use crate::tests_places::{rig, session};
-    let r = rig();
-    let me = self_session(&r.core, Some(crate::rsi::roles::Role::Reviewer));
-    let mine =
-        crate::view_gate::place_name(&r.core.runner, &me).unwrap_or_else(|| "unknown".into());
-    let other = session(&r.core, None);
-    put(&r.core.store, &ex(1, &mine, &me));
-    put(&r.core.store, &ex(2, DM, &other));
-    let page = call(&r.core, &me, &mine, json!({"place": "*"})).await;
-    assert!(page.contains("turn_0001"), "its own: {page}");
-    assert!(!page.contains("turn_0002"), "another place: {page}");
-    assert!(!page.contains("every place"), "{page}");
 }
 
 /// `[context] history_page_exchanges` sizes the page of the real tool: at 20, a bare call and a `place: "*"`

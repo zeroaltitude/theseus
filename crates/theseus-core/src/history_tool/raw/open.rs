@@ -2,8 +2,8 @@
 //! order written, never the spoken form: the person's messages and attachments' text, the replies, and, where a call
 //! may be shown (`super::Shows`), each tool call's input (masked as a raw search masks it) and each result's content,
 //! and with `thinking` the readable reasoning. Paged at [`OPEN_CHARS`] characters: `raw:<turn>@2` is its second page,
-//! and each page names the next. The same lens opens it as opens any exchange (`page::Lens::opens`: a fork's cut, a
-//! self loop's scope, `exclude`), and an erased node is left out.
+//! and each page names the next. The same lens opens it as opens any exchange (`page::Lens::opens`: a fork's cut,
+//! `exclude`), and an erased node is left out.
 
 use super::shown::{self, See};
 use super::{margined, own_nodes, Shows};

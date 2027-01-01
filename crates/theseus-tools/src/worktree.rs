@@ -5,8 +5,8 @@
 //!
 //! - [`checkout_of`]: the working tree that holds a path (the nearest directory above it with a `.git`).
 //! - [`first_commit`] and [`holds`]: a checkout is of the served repository when its object store holds the served
-//!   checkout's first commit (the parentless one HEAD's history begins with). Worktrees share one store, a clone or a
-//!   self build's tree copies it, whatever their remotes are called or spelled; an unrelated repository never holds
+//!   checkout's first commit (the parentless one HEAD's history begins with). Worktrees share one store, a clone
+//!   copies it, whatever their remotes are called or spelled; an unrelated repository never holds
 //!   that commit.
 //! - [`ids`]: every file of a working tree that a caller keeps, by its blob id: tracked ones from the index where the
 //!   stat git recorded still holds (git's own shortcut, and an entry written before the index was), hashed from their

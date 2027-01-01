@@ -81,22 +81,6 @@ pub fn note(kind: Kind, title: &str, trigger: &str, body: &str) -> String {
     }
 }
 
-/// A change of Theseus's own as a person names it, from its branch: `self/2026-10-20-lsp-timeouts` is "lsp timeouts".
-pub fn change_called(branch: &str) -> String {
-    let last = branch.rsplit('/').next().unwrap_or(branch);
-    let words: Vec<&str> = last.split('-').filter(|w| !w.is_empty()).collect();
-    let dated = words.len() > 3
-        && words[..3]
-            .iter()
-            .all(|w| w.chars().all(|c| c.is_ascii_digit()))
-        && words[0].len() == 4;
-    let words = if dated { &words[3..] } else { &words[..] };
-    match words.is_empty() {
-        true => "its change".into(),
-        false => format!("\u{201c}{}\u{201d}", words.join(" ")),
-    }
-}
-
 /// `s` as the start of a sentence.
 pub fn sentence(s: &str) -> String {
     let mut c = s.chars();
@@ -295,16 +279,11 @@ mod tests {
         }
         for good in [
             "The rule is: ask first",
-            "Say `theseus self pause`, or [open it](x)",
+            "Say `theseus task hold`, or [open it](x)",
             "It is in #theseus-notify",
         ] {
             assert_eq!(jargon(good), None, "{good}");
         }
-        assert_eq!(
-            change_called("self/2026-10-20-lsp-timeouts"),
-            "\u{201c}lsp timeouts\u{201d}"
-        );
-        assert_eq!(change_called("self/b"), "\u{201c}b\u{201d}");
         assert_eq!(could_cost(2.7968), "could have cost up to $2.80");
         assert_eq!(
             (money(0.0), money(0.004), money(250.0)),

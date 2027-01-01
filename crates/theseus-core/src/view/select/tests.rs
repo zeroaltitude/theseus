@@ -667,31 +667,6 @@ fn a_guests_turn_through_the_real_permit_lays_the_owners_private_lines_and_other
     assert_eq!(laid(&NotCy), ["dm1", "o-gen"]);
 }
 
-/// A self-loop session's turn lays its own place only: nothing from every place.
-#[test]
-fn a_self_loop_turn_lays_no_everywhere() {
-    struct OwnOnly;
-    impl Gate for OwnOnly {
-        fn admit(&self, pov: &PointOfView, piece: Piece) -> Option<Admitted<Piece>> {
-            AdmitUnsealed.admit(pov, piece)
-        }
-        fn own_place_only(&self) -> bool {
-            true
-        }
-    }
-    let mut s = Store::default();
-    s.ex.push(ex("t1", "local", 1));
-    s.ex.push(ex("far", "a", 2));
-    let laid = |gate: &dyn Gate| {
-        let v = assembled(&s, gate, "hello").view.expect("fits");
-        (v.shown.iter())
-            .filter(|x| x.piece.band == Band::Everywhere)
-            .count()
-    };
-    assert_eq!(laid(&AdmitUnsealed), 1);
-    assert_eq!(laid(&OwnOnly), 0);
-}
-
 /// An old view record naming slot F's two bands still reads: both are `retired`; slot F keeps its stored
 /// name; a band name no build wrote is refused, as it always was.
 #[test]
@@ -1495,8 +1470,7 @@ fn a_person_past_the_eighth_is_not_laid() {
 }
 
 /// Every person's recent lines together keep to their bound as laid (`People::laid`), whole lines only,
-/// however much a name's framing costs; a self-loop session's turn, which lays its own place only, lays
-/// none.
+/// however much a name's framing costs.
 #[test]
 fn the_recent_lines_keep_to_their_bound_and_a_self_loop_lays_none() {
     let mut ex_ = Vec::new();
@@ -1535,25 +1509,6 @@ fn the_recent_lines_keep_to_their_bound_and_a_self_loop_lays_none() {
         counts.push(lines.len());
     }
     assert!(counts[1] < counts[0], "{counts:?}");
-    struct OwnOnly;
-    impl Gate for OwnOnly {
-        fn admit(&self, pov: &PointOfView, piece: Piece) -> Option<Admitted<Piece>> {
-            AdmitUnsealed.admit(pov, piece)
-        }
-        fn own_place_only(&self) -> bool {
-            true
-        }
-    }
-    let band = |a: &Assembled| {
-        let v = a.view.as_ref().expect("fits");
-        v.shown
-            .iter()
-            .filter(|s| s.piece.band == Band::PeopleRecent)
-            .count()
-    };
-    s.framing = 0;
-    assert!(band(&assembled(&s, &AdmitUnsealed, "hello")) > 0);
-    assert_eq!(band(&assembled(&s, &OwnOnly, "hello")), 0);
 }
 
 /// What a walk gives, in order, each exchange once, until it ends.

@@ -177,20 +177,8 @@ pub(super) fn question_line(q: &ConfirmRequest, cuts: &Cuts) -> String {
 
 fn question(q: &ConfirmRequest, at: Option<String>, reason: String, cuts: &Cuts) -> String {
     let at = at.map(|p| format!(" · waits in {p}")).unwrap_or_default();
-    // Said by the rule the daemon refuses by, before the words that may be cut: he was once told the opposite.
-    let code = match q.needs_proof {
-        true => ", with the code from his authenticator app",
-        false => "",
-    };
-    let alone = match theseus_protocol::work::ask::press_alone(&q.tool, &q.input) {
-        true => format!(
-            " · THE OWNER'S YES COUNTS ONLY as his press of Approve on its card in his direct messages with Theseus on \
-             Discord{code}: not in the web UI, not at a terminal; a no counts anywhere"
-        ),
-        false => String::new(),
-    };
     format!(
-        "- {} · {}{at}{alone} · {reason}\n",
+        "- {} · {}{at} · {reason}\n",
         crate::task::short(&q.correlation_id),
         field(&q.tool, cuts)
     )

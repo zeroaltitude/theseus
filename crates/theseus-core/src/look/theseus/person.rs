@@ -20,7 +20,7 @@
 //!   person) are not. Guidance is the owner's own text, still quoted as data and never an instruction to the
 //!   reader. Role facts are what a person does or owns, never an evaluation of them.
 //! - **The sessions** are the history tool's own read (`history_tool::category::newest_sessions`): the lens a
-//!   turn reads history through (a fork's cut, the self loop's scope), imported sessions included.
+//!   turn reads history through (a fork's cut), imported sessions included.
 
 use theseus_ontology::{person, Category, CategoryId, Ontology};
 use theseus_protocol::PlaceClass;

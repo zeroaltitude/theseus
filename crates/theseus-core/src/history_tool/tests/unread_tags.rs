@@ -5,7 +5,7 @@
 use serde_json::json;
 use theseus_protocol::import::ImportSessionsParams;
 
-use super::xs2_ask;
+use super::ask_as;
 use crate::import::tests_unread::{unread_tag, TAG_WORDS};
 use crate::tests_imports::{episode, import, index_over};
 use crate::tests_places::{rig_with, session};
@@ -25,7 +25,7 @@ async fn an_import_search_past_a_tag_record_that_does_not_read_is_refused_with_i
     );
     c.runner.memory.set_ask(index_over(c, ids.clone()));
     let reader = session(c, None);
-    let ask = |place: &str| xs2_ask(c, &reader, json!({"place": place, "words": "HERRING-GULL"}));
+    let ask = |place: &str| ask_as(c, &reader, json!({"place": place, "words": "HERRING-GULL"}));
     // Every tag record reads: the search finds the words, over every book and in the episode's own.
     for place in ["import", "import:casebook"] {
         let found = ask(place).await.unwrap();

@@ -155,21 +155,6 @@ pub fn memory_max(jobs: &Jobs) -> Option<u64> {
         .ok()
 }
 
-/// How much more memory jobs may take before the kernel kills one, in bytes:
-/// the bound less what they hold that cannot be given back, which is all but the
-/// page cache's files. None where they have no bound.
-pub fn memory_room(jobs: &Jobs) -> Option<u64> {
-    let max = memory_max(jobs)?;
-    let now: u64 = fs::read_to_string(jobs.dir.join("memory.current"))
-        .ok()?
-        .trim()
-        .parse()
-        .ok()?;
-    let stat = |key| field(&jobs.dir, "memory.stat", key).unwrap_or(0);
-    let back = stat("file ").saturating_sub(stat("shmem ")) + stat("slab_reclaimable ");
-    Some(max.saturating_sub(now.saturating_sub(back)))
-}
-
 /// Why a job of which the kernel killed `n` processes for memory failed, in words.
 /// The count does not say whose memory ran out, the jobs' or the machine's.
 pub fn out_of_memory(n: u64, max: Option<u64>) -> String {
@@ -470,40 +455,6 @@ mod tests {
         assert_eq!(job_cpu_usec_in(&jobs, "act_2"), None);
         // No daemon cgroup is ready in a test: nothing to read.
         assert_eq!(job_cpu_usec("act_1"), None);
-    }
-
-    /// The room jobs have is the bound less what cannot be given back: the page
-    /// cache's files can, what lives in memory alone (`shmem`) cannot. More held
-    /// than allowed is no room, and no bound is no answer.
-    #[test]
-    fn the_room_for_jobs_counts_no_page_cache() {
-        let dir = tempfile::tempdir().unwrap();
-        let put = |f: &str, s: &str| fs::write(dir.path().join(f), s).unwrap();
-        let jobs = Jobs {
-            dir: dir.path().to_path_buf(),
-            pids_max: 0,
-        };
-        put("memory.max", "100\n");
-        put("memory.current", "95\n");
-        assert_eq!(
-            memory_max(&jobs),
-            None,
-            "a unit's own bound is not the jobs'"
-        );
-        put("cgroup.subtree_control", "memory pids\n");
-        put(
-            "memory.stat",
-            "anon 20\nfile 60\nkernel 15\nshmem 10\nslab_reclaimable 5\n",
-        );
-        assert_eq!(
-            (memory_max(&jobs), memory_room(&jobs)),
-            (Some(100), Some(60))
-        );
-        put("memory.stat", "anon 90\nfile 0\n");
-        put("memory.current", "120\n");
-        assert_eq!(memory_room(&jobs), Some(0));
-        put("memory.max", "max\n");
-        assert_eq!((memory_max(&jobs), memory_room(&jobs)), (None, None));
     }
 
     /// A task the cgroup listed may have ended, and its number be another process's by the time it is signalled:

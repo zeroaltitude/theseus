@@ -319,24 +319,18 @@ async fn a_printed_key_is_masked_in_what_the_model_reads() {
     assert!(!text.contains(VALUE), "after a restart: {text}");
 }
 
-/// The wall as it is for the card form: a job's, the self loop's and an MCP client's
+/// The wall as it is for the card form: a job's, an old own session's and an MCP client's
 /// executions and a shared place are refused in the wall's words, and a routine never has the tool.
 /// Whose task may is `tests_once_read.rs`'s.
 #[tokio::test]
 async fn nobody_but_the_owners_own_turn_may() {
     use theseus_kernel::Authority;
     assert!(crate::routine::grant::NEVER.contains(&USE));
-    let r = crate::config_change::tests::rig_with(|c, _| {
-        c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
-    });
+    let r = crate::config_change::tests::rig_with(|_, _| {});
     let d = tempfile::tempdir().unwrap();
     r.core.tools.look.set_vault(Arc::new(stub(d.path(), "ok")));
     let mut sessions = Vec::new();
-    for principal in [
-        "job",
-        crate::rsi::backlog::PRINCIPAL,
-        crate::mcp_server::PRINCIPAL,
-    ] {
+    for principal in ["job", "self", crate::mcp_server::PRINCIPAL] {
         let sid = r.session();
         let rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
         let e = r
@@ -515,42 +509,6 @@ async fn the_grant_is_one_run_of_one_program() {
         "{withheld:?}"
     );
     assert_eq!(r.rows("secret.granted").len(), 1, "no second grant");
-}
-
-/// The key Theseus contributes with (issue 160) is in no use of one run: not from its own item, not from another that
-/// holds it, and nothing is said to be ready first.
-#[tokio::test]
-async fn the_key_theseus_contributes_with_is_not_made_ready_for_a_run() {
-    for (held_as, says) in [
-        (Some(VALUE), "holds the key Theseus contributes with"),
-        (None, "has not been read"),
-        (Some("another-made-up-key"), ""),
-    ] {
-        let o = rig_once_with(OutsideMode::default(), COUNTS, |c| {
-            c.contribute.fork = Some("sailor/yard".into());
-            c.contribute.root = Some("ship/yard".into());
-            c.secrets.insert(
-                crate::config::contribute::KEY.into(),
-                "op://Dock/Other/credential".into(),
-            );
-        });
-        let board = &o.r.core.secrets;
-        board.keep_apart(crate::config::contribute::KEY, Default::default());
-        let v = held_as.map(|v| crate::secrets::Secret::new(v.into()));
-        let v = v.ok_or_else(|| "timed out".to_string());
-        board.publish(
-            [(crate::config::contribute::KEY.to_string(), v)].into(),
-            "test",
-        );
-        let sid = o.r.session();
-        o.r.turn_with("vault_use", &sid, run_call("./call_lantern.sh"))
-            .await;
-        let (status, text) = o.r.result(&sid);
-        let ready = says.is_empty();
-        assert_eq!(status == ResultStatus::Ok, ready, "{text}");
-        assert!(text.contains(says), "{text}");
-        assert_eq!(notes(&o.r).is_empty(), !ready);
-    }
 }
 
 /// The grant's row names the item as the vault listed it and marks the grant as one run's;

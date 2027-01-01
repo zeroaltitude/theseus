@@ -118,8 +118,8 @@ impl Records<'_> {
             });
         }
         shelf(&Facts {
-            // Only a task of his asks by how it stands, above. What the self loop holds is the loop's to go on with, and what it
-            // asks him is a question of its own (build 318); so is a change to a run's record.
+            // Only a task of his asks by how it stands, above. What is on Theseus's own list asks him nothing, nor does
+            // a change to a run's record.
             asks: false,
             part,
             held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),

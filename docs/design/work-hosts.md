@@ -10,14 +10,17 @@ serves from today)._
 _Slice 2 is built (§10.1): the config block, the reach probe, the health line, `theseus hosts install` and the
 button rule. The choices it made are recorded at the end, under "As built in slice 2"._
 
+_Since build 326 Theseus has no self-improvement loop, so decision D-G and slice 6 are void and §6 is taken out. Where this note
+names the loop, the self principal or `[self.budget]`, it is the record of what was decided then. Work on Theseus is a task like any
+other, and uses a host as every task does._
+
 ---
 
 ## 0. The answer on one screen
 
 **A general runner comes first (D-B).** Any job of a typed kind (`build`, `test`, `clippy`, `gate`, `run`), from any
-turn, task or routine, or from the self-improvement loop, goes through one runner. The runner has one set of rules
-for where a job runs and how the placement is recorded. Self-improvement is one client of it (§6). Nothing in the
-runner is specific to that loop.
+turn, task or routine, goes through one runner. The runner has one set of rules
+for where a job runs and how the placement is recorded. Nothing in the runner is specific to one client.
 
 **Hosts.** A `[work_hosts.<name>]` table lists each machine the owner owns: how it is reached, what kinds of job it
 takes, what it holds besides work, and its **resource note** (CPUs, RAM, disk). The resource note is the host's
@@ -468,8 +471,7 @@ exists.
 The runner is the one place that decides **where a typed job runs and how the placement is recorded**. Its clients:
 - a turn's `proc.run` with a `kind`;
 - a task's job;
-- a routine's job;
-- the self-improvement loop's builds and gates (§6).
+- a routine's job.
 
 They all get the same rules, the same rows and the same posture. The runner does not branch on which client called.
 It reads only:
@@ -852,9 +854,8 @@ Each one has:
 This list is deterministic and keel. No exception, by Theseus or by the self loop, can:
 - **change owner-only settings** (`config/sensitivity.rs`'s tables), or **touch the keel** (`KEEL_FILES`,
   `KEEL_PREFIXES`, `keel-signers`, the guard itself);
-- **uncover the guarded files (the floor) or lift the light mask** on this machine (the self loop's own builds, tests
-  and gates through its launcher are the one place the mask is off, by the owner's decision of 2026-12-09, issue 99:
-  they run bare and are watched, `self-open-world.md`; no exception can extend that to another job);
+- **uncover the guarded files (the floor) or lift the light mask** on this machine (a landing's own gate and build are the
+  one place the mask is off: [landing.md](landing.md); no exception can extend that to another job);
 - **reach the signing door** beyond its filter, or **the daemon's socket**;
 - **reach the owner's agent or multiplexer sockets**;
 - **reach other agents' credentials** (the mask's agent-credential class, and the veil);
@@ -875,92 +876,8 @@ is true there, and false here. (Question 3 asks whether the shared login holds a
 
 ## 6. A client: self-improvement (D-G)
 
-This section is the one place the self loop meets the runner. Everything here is the loop's own code and rules,
-expressed through the runner's typed fields (§3.9).
-
-### 6.1 How the loop uses a host effectively
-
-- **The builder.** `rsi/pipeline.rs` defines `trait Builder`, with `Local` as the only builder. Its comment names the
-  seam "for a remote builder", with two examples, an AWS hand or a cloud session, and says each "needs a credential or
-  a spend line, which is the hard keel: the owner's decision, so none is built here".
-  - **`HostBuilder` is that decision**, made by D-G, with no new credential or spend line: the runner's credential is
-    the daemon's (§2.3), and the cost is 0.
-  - The builder's turn still runs in the daemon, because the model call is made here.
-  - Its `proc.run` calls of kind `build`, `test` and `clippy` go through the runner. They declare sizes from the
-    loop's own history, which is the runner's learned default for the self tree.
-  - Its commits stay in its tree here.
-- **The gate.** Today every run of branch code goes through `rsi/jail.rs` in L1, and "nothing falls back" (that
-  file's header). With no L1 on the host, **the gate stays here** until the host-runner role of the static binary
-  (`theseusd host-runner`) runs L1 there. Then the gate may run on a host, in L1, with the same view
-  (`sandbox/self_build.rs`):
-  - no network, and `CARGO_NET_OFFLINE`;
-  - the daemon-fetched, checksum-checked packages pushed beside the tree.
-- **The post-merge gate** (the join's step 8) runs on **a different place from the builder's gate** when one is free.
-  The loop names the other host (or the workstation) in `host`. When none is free, it runs on the same place, and the
-  join's row says so. This is the one real cross-check against a host that lies (§7).
-- **The release build stays on the workstation.** The x86_64 build that installs is built here, from the joined
-  commit's source. **Nothing executable from a host is ever installed.**
-- **A host job's output is not outside text.** It is judged by content.v5 like a local job's output, and an injection
-  label there is a DEFCON signal (§4.3).
-- **Resets.** The loop's host lanes, and the runner on each host, are reset (fresh lanes, the runner reinstalled, its
-  digest checked by the probe):
-  - **weekly**;
-  - **whenever DEFCON recovers from 2 or 1**, meaning the display returns to 3 or 4 after being at 2 or 1.
-
-  This is the one action keyed to the DEFCON value, and it is a cleanup, not a restriction. (Whether every client's
-  lanes are reset, not only the loop's, is question 11.)
-- **Brakes.** `[self] pipeline_builds` (1 by default) counts the loop's builds across hosts. The runner's admission and
-  start brake apply to the loop's jobs as to anyone's.
-
-### 6.2 What the loop cannot touch
-
-- **The host list, the AWS policy and the budgets.**
-  - A change to them is a settings change that raises the owner's button (D-A).
-  - The settings wall (`config_change::wall`) refuses a proposal from a self session.
-  - A self session can never answer a card (`judge_act`, then the button's owner-in-person check).
-- **The DEFCON display.**
-  - The loop has no write path for it.
-  - The acknowledgement is owner-only and refused from the self principal.
-  - The classifier, the floor and the pack are keel.
-- **The keel.** The new code goes on the keel list (§6.3), so a self branch that touches it stops at the owner's card
-  and is never retried at that head.
-- **What it may do:** grant itself sandbox exceptions within §5.4's list, including bare runs on a dedicated host,
-  each recorded and counted.
-
-### 6.3 The keel additions
-
-- **`scripts/keel-guard.py`'s `KEEL_FILES`:**
-  - `config/work_hosts.rs`;
-  - the runner's admission and placement (`hosts/admit.rs`, `hosts/gate.rs`);
-  - `defcon/*.rs` (the classifier and the floor);
-  - `sandbox/exception.rs`;
-  - `scripts/host/runner`;
-  - `crates/theseus-judge/packs/defcon.v1.toml`.
-- **`rsi/join/keel.rs`'s classes:** the same paths, in the `sandbox` and `policy` classes.
-- **The loop's judge list** (`fix::bounds::JUDGE`) gains the same paths, so a fixer cannot touch them either.
-- **The tests:** DEFCON's, the runner's and the exceptions' tests are named by `keel-guard.py` when they change, for the
-  reviewer to answer for.
-- **The acknowledgement:** `keel-guard.py` is itself in `KEEL_FILES`, so the commit that extends the list carries the
-  owner's signed keel acknowledgement (slice 2's commit for the config file, slice 4's for DEFCON).
-
-### 6.4 What changes in `docs/development.md`
-
-- **"Each lives in a dedicated clone, in a worktree … under the daemon's state directory. Its gate runs below the
-  sandbox floor: no network."** (line 131). Amended: the clone and the worktree stay here. Builds and tests may run
-  on a work host, in a lane of their own, through the general runner. The gate runs on a host only in L1, with the
-  same view.
-- **"It pushes nothing. The branch stays on this machine."** (line 658). Amended: it pushes its commit **to a work
-  host's hub, under `refs/theseus/*`, and nowhere else**. Nothing goes to `[self] remote` before the join, as today.
-- **The capacity guard** (line 729: "a free slot, free disk, low memory pressure, and an unsaturated host"). It becomes
-  **the runner's admission on the chosen host** (§3.4). It uses the same pressure and load lines, now with declared
-  sizes against measured headroom. A build waits only if it fits on no listed host.
-- **"Nothing falls back: a host that cannot run L1 builds nothing"** (`rsi/jail.rs`) stays true of the gate. The
-  builder's own commands may run bare on a `dedicated` host, under a recorded exception.
-- **Libraries.** The builder's three registries are unchanged. On a host they are reached from the host's own network.
-  The gate stays offline there, with the daemon's checked packages pushed beside the tree.
-- **New lines:**
-  - "A self-join's post-merge gate runs on a different place from its builder's gate when one is free."
-  - "The loop's host lanes are reset weekly, and whenever DEFCON recovers from 2 or 1."
+Void since build 326: the loop is removed. Finished work on Theseus lands with `work.land` ([landing.md](landing.md)), whose merge and
+gate run on the workstation.
 
 ---
 

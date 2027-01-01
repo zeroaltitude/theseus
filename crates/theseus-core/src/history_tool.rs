@@ -31,8 +31,7 @@
 //! - **Every place, when a call narrows and names none, or names `"*"`**: only a bare look-back stays here. A
 //!   span or words with no place and no label, or the place `"*"` (`page::EVERY`), read every place's timeline
 //!   as one (`page::Walks::EveryPlace`), newest first, each line naming its place (history whose place was
-//!   never recorded says so); a self-loop session that does not build (a reviewer, an approver, a mint's
-//!   writer) keeps to its own place.
+//!   never recorded says so).
 //! - **Every place, for every reader** (anything goes, 2026-11-22): no presence, place class, seal or move
 //!   keeps an exchange off a page or out of an open.
 //! - **Retraction corrects; it does not hide**: a retracted statement still appears in history as said, and its
@@ -232,8 +231,8 @@ impl Tool for HistoryTool {
 }
 
 /// One open, whatever its handle names: a session's page by its `ses_…` id (`session::open`, `before` paging
-/// back), or one exchange (`open::open_marked`). Behind the lens's seams (the fork's cut, the self loop's
-/// scope); every reader of history opens through here (the model's tool, and any other face of it).
+/// back), or one exchange (`open::open_marked`). Behind the lens's seams (the fork's cut,
+/// `exclude`); every reader of history opens through here (the model's tool, and any other face of it).
 pub(crate) fn open_any(
     lens: &page::Lens<'_>,
     h: &crate::view::Handle,
@@ -528,7 +527,7 @@ pub fn anchor(
         .map(|t| exchange::place_of(t.as_deref(), dir))
 }
 
-/// The turn's point of view: where it is anchored, and who wrote its message. A task's or a self session's
+/// The turn's point of view: where it is anchored, and who wrote its message. A task's
 /// anchor is the one its view is assembled under (`view_gate::Verified`). Every reader reads every place, so
 /// its presence is the widest (`Open`); `_class` is read no more, and goes with the sweep.
 pub(crate) fn pov_of(
@@ -556,7 +555,7 @@ pub(crate) fn pov_of(
     }
 }
 
-/// A task's or a self session's point of view: its view's anchor (`view_gate::Verified`).
+/// A task's point of view: its view's anchor (`view_gate::Verified`).
 fn worker_pov(core: &Core, session: &str, ex: Option<&Exchange>) -> PointOfView {
     let v = crate::view_gate::Verified::of_session(&core.runner, session);
     let v = v.pov();
@@ -569,32 +568,6 @@ fn worker_pov(core: &Core, session: &str, ex: Option<&Exchange>) -> PointOfView 
     }
 }
 
-/// The self loop's scope of `session`'s history read (`view_gate::Verified`, as its view reads it): for a
-/// self-loop session that does not build (a reviewer, an approver, a mint's writer, a fork of one), its own
-/// place at its verified anchor and the run it was handed as a fork (read fallibly: a run that cannot be read
-/// fails the call); none for any other session, a builder's and a fixer's among them, which reads every place. A scope
-/// that cannot be read fails the call plainly, as it fails a turn's view: never the widest.
-fn self_scope(runner: &TurnRunner, session: &str) -> Result<Option<page::SelfScope>, String> {
-    let v = crate::view_gate::Verified::of_session(runner, session);
-    if v.scope_unread() {
-        return Err(
-            "context.history reads nothing here: whether the self loop opened this session, or for \
-                    which job, cannot be read"
-                .into(),
-        );
-    }
-    if !v.own_place_only() {
-        return Ok(None);
-    }
-    let handed =
-        crate::fork::window::inherited(&runner.store, session).map_err(|e| format!("{e:#}"))?;
-    Ok(Some(page::SelfScope {
-        session: session.into(),
-        anchor: v.pov().anchor.clone(),
-        handed: handed.into_iter().map(|e| e.turn_id).collect(),
-    }))
-}
-
 /// Whether `turn`'s exchange has ended.
 fn ended(core: &Core, turn: &str) -> bool {
     exchange::exchange(&core.store, turn)
@@ -604,7 +577,7 @@ fn ended(core: &Core, turn: &str) -> bool {
 }
 
 /// The lens of a turn's read of history, for a tool that reads through the history tool's seams (`look.theseus
-/// person`): `pov_of`'s place, what the turn has in view, a fork's cut and the self loop's scope, as [`answer`]
+/// person`): `pov_of`'s place, what the turn has in view and a fork's cut, as [`answer`]
 /// builds them for a call with no narrowing.
 pub(crate) fn turn_lens<'a>(
     core: &'a Core,
@@ -617,12 +590,11 @@ pub(crate) fn turn_lens<'a>(
         return Err("this turn has no place whose history can be read".into());
     };
     let in_view = page::in_view(&core.store, session, here).map_err(|e| format!("{e:#}"))?;
-    let scope = self_scope(&core.runner, session)?;
     lens_for(
         core,
         here,
         in_view,
-        (Some(session), scope),
+        Some(session),
         &HistoryArgs::default(),
         pov.now_ms,
     )
@@ -655,8 +627,7 @@ pub(crate) async fn answer_with(
     let allowance = Allowance::Turn { board, turn };
     let used = count(core, &allowance, a);
     let in_view = page::in_view(&core.store, session, here).map_err(|e| format!("{e:#}"))?;
-    let scope = self_scope(&core.runner, session)?;
-    let mut lens = lens_for(core, here, in_view, (Some(session), scope), a, pov.now_ms)?;
+    let mut lens = lens_for(core, here, in_view, Some(session), a, pov.now_ms)?;
     lens.calls = calls.then(|| calls_of(core, words_of(a), false));
     let span = lens.span.clone();
     Ok(match read(core, lens, &allowance, used, a).await? {
@@ -761,13 +732,12 @@ pub(crate) fn count(core: &Core, allowance: &Allowance<'_>, a: &HistoryArgs) -> 
 /// The lens a read takes, for both callers: `here`, where a bare page starts (`in_view`), the span `a` names
 /// (as of `now_ms`, `span_of`), the cut of `session` when a session anchors the read (a fork's history holds
 /// nothing an ancestor said at or after its point, `fork::cut`; a cut that cannot be read fails the call
-/// plainly), and the asker's self-loop `scope` its caller read ([`self_scope`] for the model's call; none for
-/// an MCP client, which is not the self loop). With no anchoring session the cut is empty.
+/// plainly). With no anchoring session the cut is empty.
 pub(crate) fn lens_for<'a>(
     core: &'a Core,
     here: &str,
     in_view: Option<Cursor>,
-    (session, scope): (Option<&str>, Option<page::SelfScope>),
+    session: Option<&str>,
     a: &HistoryArgs,
     now_ms: u64,
 ) -> Result<page::Lens<'a>, String> {
@@ -785,7 +755,6 @@ pub(crate) fn lens_for<'a>(
         words: None,
         span,
         cut,
-        scope,
         cuts: core.tools.scrubber.cuts(),
         page: core.cfg.context.sizes().page,
         exclude,
@@ -804,8 +773,8 @@ fn blind_of(
         .unwrap_or_default()
 }
 
-/// What `session`'s model opens through: its fork's cut and its self-loop scope ([`self_scope`]), as [`answer`]
-/// reads them for an `open`; the rest of a lens only shapes a page or an open's heading. A recalled note names its
+/// What `session`'s model opens through: its fork's cut, as [`answer`]
+/// reads it for an `open`; the rest of a lens only shapes a page or an open's heading. A recalled note names its
 /// exchange's handle only where this lens opens it (`turn::view_step::recall`).
 pub(crate) fn open_lens<'a>(
     runner: &'a TurnRunner,
@@ -818,7 +787,6 @@ pub(crate) fn open_lens<'a>(
         words: None,
         span: None,
         cut: crate::fork::cut::Cut::of(&runner.store, session).map_err(|e| format!("{e:#}"))?,
-        scope: self_scope(runner, session)?,
         cuts: runner.tools.scrubber.cuts(),
         page: runner.cfg.context.sizes().page,
         exclude: exclude::Exclude::default().blind(blind_of(&runner.store, Some(session))),

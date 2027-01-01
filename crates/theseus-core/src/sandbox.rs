@@ -26,19 +26,13 @@
 //!   processes are capped by `RLIMIT_NPROC`, so a daemon that runs as root,
 //!   whom Linux exempts from it, gets no L1 job at all (theseus-pv6i).
 
-mod builder_view;
+mod build_env;
 mod doors;
 pub mod new_install;
-mod self_build;
-pub use builder_view::{
-    env as builder_env, BUILDER_OUTPUT_MB, BUILDER_PIDS, BUILDER_SCRATCH_MB, BUILDER_TMP_MB,
-};
+pub use build_env::{env as build_env, node_home, NODE_PIN};
 pub use doors::{
     agent_credentials, credential_copy, credential_name, doors, home_covers, private_dirs,
     AgentCovers,
-};
-pub use self_build::{
-    env as self_build_env, node_home, supply_chain, NODE_PIN, VIEW as SELF_BUILD_VIEW,
 };
 
 use std::path::{Path, PathBuf};
@@ -234,19 +228,18 @@ pub fn bind_class(p: &mut Proposal, class: Class) {
 /// secret's (decision 15, theseus-w5op).
 pub(crate) fn unbrokered(
     rt: &ToolRuntime,
-    session: Option<&str>,
     tool: &dyn Tool,
     plan: &Plan,
     input: &Value,
     tightened: Option<crate::policy::Tightened<'_>>,
 ) -> (Decision, Bound) {
     let l1 = (tool.backend() == Backend::Job)
-        .then(|| crate::rsi::own_tree::l1_of(rt, tool, plan, input))
+        .then(|| l1_of(rt, tool, plan, input))
         .flatten();
     match l1 {
         Some(why) => {
             let asked = crate::egress::asked(input);
-            let (bound, beyond) = l1_bound(rt, session, &asked);
+            let (bound, beyond) = l1_bound(rt, &asked);
             let d = l1_decision(rt, tool.name(), plan, &why, &bound.egress, tightened);
             let d = crate::egress::gate(d, &beyond, tool.name(), &plan.summary);
             (d, bound)
@@ -258,30 +251,16 @@ pub(crate) fn unbrokered(
     }
 }
 
-/// An L1 call's bound in `session`, its call naming `asked` hosts, and the hosts it named beyond
-/// the list it starts from. A self session's sandboxed command does not carry the operator's
-/// list, only the self builder's own, the registries (`rsi::deps::hosts`): the removal rule reads
-/// the same one.
-fn l1_bound(rt: &ToolRuntime, session: Option<&str>, asked: &[String]) -> (Bound, Vec<String>) {
-    let ours = rt.sandbox.egress_for(rt, session);
+/// An L1 call's bound, its call naming `asked` hosts, and the hosts it named beyond the list it
+/// starts from.
+fn l1_bound(rt: &ToolRuntime, asked: &[String]) -> (Bound, Vec<String>) {
+    let ours = rt.sandbox.egress();
     let (egress, beyond) = crate::egress::list(&ours, asked);
     let bound = Bound {
         class: Class::L1,
         egress,
     };
     (bound, beyond)
-}
-
-/// What a `proc.run` of `argv` in `session` binds when its call asks no sandbox and names no
-/// host: L1 where `[sandbox]` puts that command there (`Sandbox::l1_for`: `default = "l1"`, or
-/// an `l1_argv` prefix), with the list its session starts from; L0 otherwise. As [`unbrokered`]
-/// decides it for such a call. The pre-gate check (`rsi::precheck`) runs its commands in what the
-/// builder's own `proc.run` of the same command would get, from this.
-pub(crate) fn bound_of_command(rt: &ToolRuntime, session: Option<&str>, argv: &[String]) -> Bound {
-    match rt.sandbox.l1_for(argv, &Value::Null) {
-        Some(_) => l1_bound(rt, session, &[]).0,
-        None => Bound::default(),
-    }
 }
 
 /// The view `bound` gives a job: an L1 job's view with the egress list its proposal binds, and no
@@ -788,7 +767,7 @@ impl Sandbox {
             // Each job's own, from its proposal (`for_job`).
             egress: Vec::new(),
             egress_dns: crate::egress::test_dns(),
-            // Only a self builder's view sets `rw` (`with_builder_folder`); no view grants a facility.
+            // No view sets `rw`, and none grants a facility.
             rw: Vec::new(),
             facilities: theseus_sandbox::Facilities::NONE,
         };
@@ -1024,21 +1003,9 @@ impl Sandbox {
         }
     }
 
-    /// The list an L1 call of `session` starts from: `[sandbox] egress`, the operator's, or for a
-    /// self session never that. A self builder (`own_tree::builder_path`: its item's tree is open,
-    /// and its build folder is no link) gets the package registries (`rsi::deps::hosts::egress`), a
-    /// closed list in code; any other self session, a review for one, gets no network. Reading a list is as good as the question it is asked:
-    /// the removal rule reads this same one (`rsi::own_removals`).
-    pub(crate) fn egress_for(&self, rt: &ToolRuntime, session: Option<&str>) -> Vec<String> {
-        match session {
-            Some(s) if crate::rsi::own_tree::is_self(rt, s) => {
-                match crate::rsi::own_tree::builder_path(rt, s) {
-                    Some(_) => crate::rsi::deps::hosts::egress(),
-                    None => Vec::new(),
-                }
-            }
-            _ => self.cfg.egress.clone(),
-        }
+    /// The list an L1 call starts from: `[sandbox] egress`, the operator's.
+    pub(crate) fn egress(&self) -> Vec<String> {
+        self.cfg.egress.clone()
     }
 
     /// A job started, by class (health's `jobs_l0`, `jobs_l1`).
@@ -1046,8 +1013,8 @@ impl Sandbox {
         self.started[class as usize].fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Why L1 refuses every job here (a root daemon), or `None`: what a self
-    /// build asks before it starts (`rsi::pr`), health's own line.
+    /// Why L1 refuses every job here (a root daemon), or `None`:
+    /// health's own line.
     pub fn refusal(&self) -> Option<&'static str> {
         self.refuses
     }
@@ -1168,6 +1135,21 @@ fn theseus_sandbox_limits(cfg: &SandboxConfig) -> theseus_sandbox::Limits {
         output_mb: cfg.output_mb,
         pids: cfg.pids,
     }
+}
+
+/// Why a call runs in L1, or none: what `Sandbox::l1_for` says, and never for `proc.sudo`, whose user namespace sudo cannot leave.
+/// Every reader of a call's class asks this, so they agree on which class the call is bound for.
+pub(crate) fn l1_of(
+    rt: &ToolRuntime,
+    tool: &dyn Tool,
+    plan: &Plan,
+    input: &serde_json::Value,
+) -> Option<String> {
+    if tool.name() == crate::sudo::TOOL {
+        return None;
+    }
+    rt.sandbox
+        .l1_for(plan.argv.as_deref().unwrap_or_default(), input)
 }
 
 #[cfg(test)]

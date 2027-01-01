@@ -1,4 +1,4 @@
-//! The helper that does one thing (issue 22; `docs/design/self-install.md` is the whole design): copy the four
+//! The helper that does one thing (issue 22; `docs/root-install.md` is the whole design): copy the four
 //! programs of a named commit from one fixed staging directory into `/usr/local/lib/theseus/<commit8>/`, as root-owned
 //! files in a root-owned directory, and change nothing else on the machine.
 //!

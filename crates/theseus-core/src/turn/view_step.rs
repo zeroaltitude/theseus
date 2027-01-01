@@ -3,8 +3,7 @@
 //! `task:<task id>` (`view_step::task`).
 //!
 //! Every place uses the same view: presence, seals and moves withhold nothing. The verified anchor
-//! (`crate::view_gate::Verified`) and the scoped permit (`view::permit::Permit::scoped`, made by
-//! `fork::window::Fork::permit`) retain the self-loop's own-place scope. Removed sources
+//! (`crate::view_gate::Verified`) makes the turn's permit (`view::permit`). Removed sources
 //! are checked again before later calls; authority remains attached to each input's provenance.
 
 use std::collections::{HashMap, HashSet};
@@ -250,13 +249,7 @@ impl TurnRunner {
         let (asked, message) =
             given.map_or_else(|| message_of(store, sid, turn), |text| Ok((None, text)))?;
         let verified_pov = verified.pov().clone();
-        if verified.scope_unread() {
-            anyhow::bail!(
-                "this session's execution, or the job the self loop opened it for, cannot be read, so its \
-                 scope cannot be decided"
-            );
-        }
-        let (fork, permit) = crate::fork::window::Fork::permit(store, sid, turn, verified)?;
+        let (fork, permit) = crate::fork::window::Fork::permit(store, sid, verified)?;
         let read = fork.sessions();
         let sources = StoreSources {
             store,

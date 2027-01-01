@@ -618,8 +618,6 @@ events! {
     /// A followed job's output, to the connection that follows it.
     ActionOutputChunk(crate::job_follow::ActionOutputChunk) = notify::ACTION_OUTPUT_CHUNK,
     ActionOutputEnd(crate::job_follow::ActionOutputEnd) = notify::ACTION_OUTPUT_END,
-    /// The self-improvement switch moved (theseus-pw1q.19).
-    SelfChanged(crate::rsi::SelfChanged) = notify::SELF_CHANGED,
     /// A calendar refresh found a change; no content (theseus-jid7t.1).
     CalendarChanged(crate::calendar::CalendarChanged) = notify::CALENDAR_CHANGED,
 }
@@ -659,7 +657,6 @@ impl Event {
             | Event::ProfileChanged(_)
             | Event::PolicyTightened(_)
             | Event::PolicyUntightened(_)
-            | Event::SelfChanged(_)
             | Event::CalendarChanged(_)
             | Event::EventsLost(_) => None,
         }
@@ -699,7 +696,6 @@ impl Event {
             | Event::WorkNotice(_)
             | Event::ActionOutputChunk(_)
             | Event::ActionOutputEnd(_)
-            | Event::SelfChanged(_)
             | Event::CalendarChanged(_)
             | Event::EventsLost(_) => None,
         }

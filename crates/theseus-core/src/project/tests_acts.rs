@@ -208,7 +208,6 @@ impl Rig {
             auto: self.auto.get(),
             max_milestones: 3,
             reached: &|p| self.reached.iter().any(|r| r == p),
-            apart: Some("tsk_self".into()),
             key: format!("act_{:04}", self.n.get()),
             origin: TaskOrigin {
                 session: "ses_home".into(),
@@ -1068,7 +1067,7 @@ fn an_undo_gives_back_only_what_was_changed() {
     assert_eq!(by_id(&r.tasks, &id).unwrap().state, TaskState::Abandoned);
 }
 
-/// The self loop's own list, a run, and a version he has not seen.
+/// A run, and a version he has not seen.
 #[test]
 fn what_no_act_is_about_is_refused() {
     let mut r = rig();

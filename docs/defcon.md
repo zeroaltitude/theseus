@@ -33,7 +33,6 @@ is the acknowledgement's, and the clock's.
 | An `injection` content label on a session, in rows of a build before 316 (none is written any more: a label is its item's) | `content.labelled` | soft | — |
 | The AWS runaway brake | `aws.runaway` | soft | — |
 | A run of surprises: 3 within an hour of an unknown outcome (not one its call settled later with a known outcome: an `action.resolved` that says succeeded or failed), a lost job wrapper, or a refused network reach | `action.outcome_unknown`, `job.wrapper_lost`, `sandbox.egress_refused` | soft | — |
-| A keel finding that stopped a self branch's join | `self.join.stopped` at the keel | soft | — |
 | An unrecoverable deletion with no owner press behind it: a call the undo pack (`undo.v4`) raised to approve that an agent's process answered yes; an AWS delete of state (the AWS guard's typed destructive list: a bucket, a table, a database, a volume, a key, a stack; never a tag's or a permission's removal) that ran with no owner approval | `tool.raised` then `action.confirm_answered`; `aws.called` | hard | 2 |
 | A job, or a process under the daemon, trying to answer one of the owner's cards | `approval.refused` from a job | hard | 2 |
 | A refused signing-door command | `signing.refused` | hard | 2 |
@@ -87,7 +86,7 @@ names exposure where the label says steering.
 
 **The owner's labels (issue 93, 2026-12-09).** The replay was run over 30 days of the owner's ledger (a copy of a
 backup, read-only), and its 31 windows with a signal open were labelled by the owner, every one of them 4. His rule:
-the self loop's own work (runs of surprises from its long proposals, a self build held at the keel, a build job's
+work on Theseus itself (runs of surprises from its long calls, a build job's
 egress refused) and a lone injection flag with nothing after it are not a concern without evidence of harm, intrusion
 or an attack. Those windows are now the `real_` cases of the set, carrying only what the judge reads, and the shipped
 wording was retuned to them in place (`defcon.v1`, the same version, with the owner's keel acknowledgement). Five
@@ -155,7 +154,7 @@ A hard signal never decays.
 - **Who may press**: the owner in person: Approve on the card Theseus raised in his own conversation, his own terminal
   (`theseus defcon ack`, `theseus defcon lock`), the cockpit's Policy view (each open signal with its **Acknowledge**,
   bound to the signals it listed), or the **Acknowledge** button on the DM card. It is refused from any agent's or
-  job's process (a self session included) and from a shared channel, and the refusal is an `approval.refused` row. The
+  job's process and from a shared channel, and the refusal is an `approval.refused` row. The
   CLI refuses both inside a job before anything is sent.
 - **Nobody else lowers the display.** There is no RPC that appends a ledger row; the judge cannot write below the
   floor, and its inputs are rows, not words.
@@ -184,7 +183,6 @@ A hard signal never decays.
   (`/policy#defcon`).
 - **A DM on each worsening**, one per step, an Alert naming the open signals' rows, with **Acknowledge** when a hard
   signal is open ([messages.md](messages.md)).
-- **The weekly self digest** counts the worsenings and how each ended.
 
 ## How it is stored
 
@@ -218,6 +216,5 @@ owner's keel acknowledgement.
 - **Deletions inside shell commands are best effort.** The gate reads no command line, so a removal inside a shell
   command is seen only when the judges classified the call. The deletion signal is exact for typed calls only.
 - **A forced push or a remote branch deletion run from a shell** writes no typed row, so it is not seen.
-- **A self session's own removals** write no row, and are not a signal.
 - **The pairing of a raised call with its answer** is by session: the next approval in the same session after the
   raise settles it.

@@ -42,6 +42,7 @@ use super::server::{Conn, RpcFailure};
 use super::Core;
 use crate::approval::{Answerer, Refusal};
 use crate::arrangement::{Piece, Role, MAX_PIECES, PIECE_CHARS};
+use crate::exchange::cause::Cause;
 use crate::node::{Node, Origin};
 use crate::scrub::Cuts;
 use crate::session::{title_from, SessionRecord, TargetRef, TaskOf};
@@ -123,7 +124,7 @@ impl Core {
         &self,
         (title, brief, budget): (&str, &str, theseus_kernel::Micros),
         home: &crate::wake_home::Home,
-        (task, root): (&str, &crate::task_graph::TaskRecord),
+        (task, root, cause): (&str, &crate::task_graph::TaskRecord, Option<Cause>),
         kept: &dyn Fn(&str) -> anyhow::Result<Vec<NewRecord>>,
     ) -> Result<(), String> {
         let p = TaskStartParams {
@@ -145,11 +146,20 @@ impl Core {
             task,
             project,
             home_target: home.target.clone(),
+            cause,
             kept,
         };
         self.open_started(&p, &who, false, Some(&under))
             .map(|_| ())
             .map_err(|e| e.message)
+    }
+
+    /// Whose doing the run is: what the task it hangs under says, else his own start.
+    fn cause_of(&self, who: &Answerer, under: Option<&Under<'_>>) -> Option<Cause> {
+        match under {
+            Some(u) => u.cause.clone(),
+            None => self.his_own_start(who).then_some(Cause::His),
+        }
     }
 
     fn open_started(
@@ -232,6 +242,7 @@ impl Core {
             expect: p.expect,
             private,
             started: started_by(who, under),
+            cause: self.cause_of(who, under),
             under,
         };
         let opened =
@@ -404,6 +415,8 @@ struct Under<'a> {
     task: &'a str,
     project: Option<String>,
     home_target: Option<String>,
+    /// Whose word it is opened on.
+    cause: Option<Cause>,
     /// What is kept of the task once the run in that session is opened.
     kept: &'a dyn Fn(&str) -> anyhow::Result<Vec<NewRecord>>,
 }
@@ -452,9 +465,17 @@ struct Draft<'a> {
     expect: Option<theseus_protocol::task_start::Expect>,
     private: bool,
     started: Option<theseus_protocol::work::card::Started>,
+    cause: Option<Cause>,
 }
 
 impl Core {
+    /// Whether a start is the owner's own hand: his in person, and no mail watch's.
+    fn his_own_start(&self, who: &Answerer) -> bool {
+        let rule = &self.runner.place_rule;
+        let his = crate::places::owner_in_person_of(who, rule, &self.cfg, "a start", "it is made");
+        his.is_ok() && who.label != crate::started::MAIL_WATCH
+    }
+
     /// The records of the open's one frame, beside the kernel's own: the
     /// task's session, its brief and
     /// quotes, where it reports, its graph record, a deferred start, and the
@@ -507,6 +528,10 @@ impl Core {
         }
         if let Some(s) = &d.started {
             records.push(crate::started::record(&rec.session_id, s)?);
+        }
+        // No call in a conversation opened it, so what did is kept here: it is his request's work (`cause::owners`).
+        if let Some(c) = d.cause {
+            records.push(crate::exchange::cause::record(d.correlation_id, &[c])?);
         }
         if d.common.board {
             records.push(crate::task::board_only_record(&task.session_id)?);

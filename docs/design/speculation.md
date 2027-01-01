@@ -22,7 +22,7 @@ guessing where it is wrong.
 **What is decided.** $10 a day for all speculation; rungs S0 to S2 on in private places once their shadow phase
 passes; nothing applied to the owner's tree without **Use**; a speculation lives 8 hours at most; no network for its
 builds. Out of scope: speculating for anyone but the owner, speculation in shared places, and Theseus improving its own
-code (that is [the self-improvement plan](rsi-plan.md), whose governance this borrows).
+code (that is a task like any other).
 
 ---
 
@@ -292,7 +292,7 @@ theseus-lc7a**, so the rerun measures Theseus without it.
 | W5 | theseus-upf0.12 | `spec-s4` | Speculation on the AWS hands, its own sub-line | 3 | The hands' runaway brake; a live check in the owner's account |
 | W5 | theseus-upf0.13 | `spec-auto-use` | Apply on a matching ask once precision ≥ 95% over 50, if the owner turns it on | 1 | Layer 2's confused-offer rate |
 
-About 35 points over five waves. W1 can start the day the rerun reports, in parallel with the self-improvement switch.
+About 35 points over five waves. W1 can start the day the rerun reports, in parallel with other work.
 
 ## 8. The owner's decisions (taken at their defaults, 2026-10-09)
 

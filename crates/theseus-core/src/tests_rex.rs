@@ -1235,6 +1235,5 @@ async fn a_notify_line_keeps_every_refusal() {
     for t in crate::rex::ACTS {
         let e = crate::routine::grant::check(&[t.to_string()], &|_| true).unwrap_err();
         assert!(e.contains("can't be in a grant"), "{t}: {e}");
-        assert!(crate::rsi::mine::shape::never_tool(t), "{t}: mined");
     }
 }

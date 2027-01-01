@@ -25,7 +25,6 @@ use crate::narrative;
 use crate::node::{Node, ResultStatus};
 use crate::policy::Posture;
 use crate::provider::ToolUse;
-use crate::rsi::turns::Turn;
 use crate::sandbox;
 use crate::store::Store;
 use crate::turn::admission::LEND_AFTER;
@@ -145,7 +144,7 @@ fn join_hints(first: Option<String>, typed: Option<String>) -> Option<String> {
 }
 
 /// The build's own line (it waited for memory) heads the broker's.
-fn join_notes(held: Option<String>, brokered: Option<String>) -> Option<String> {
+pub(super) fn join_notes(held: Option<String>, brokered: Option<String>) -> Option<String> {
     match (held, brokered) {
         (Some(h), Some(b)) => Some(format!("{h}\n{b}")),
         (h, b) => h.or(b),
@@ -157,16 +156,10 @@ const COVERED: &str = "[this turn has read outside text, so its commands cannot 
                        his sockets. If that is what failed, it is this turn's and not the code's: proc.sudo runs as root, land \
                        runs the whole suite outside this, and the next turn has it no more]";
 
-/// What a wait for a turn to compile is answered with when a message ends it.
-const A_MESSAGE: &str = "Not started: a message arrived while this waited for its turn to compile. Read the message, and \
-                         start it again when it should go on.";
-
-/// What a job starts with: the line that says it waited, when it did, and a build's place among those that compile.
-pub(super) type Start = (Option<String>, Option<Turn>);
-
-/// What the holds made of a job's start (issues 84 and 171).
+/// What the holds made of a job's start (issue 84).
 pub(super) enum Held {
-    Go(Start),
+    /// Started now, with the line that says it waited, when it did.
+    Go(Option<String>),
     /// Not started, and why: a message waits, or the machine stayed short.
     Refused(String),
     /// A stop or a cancel reached the call first: its action.
@@ -178,16 +171,6 @@ pub(super) struct Launched<'s> {
     pub note: Option<String>,
     pub t0: Instant,
     pub running: Option<sandbox::Running<'s>>,
-}
-
-impl Launched<'_> {
-    /// The job `id` started with `start`: its line is the notice's first, and it holds its place among those that compile.
-    pub(super) fn began_with(&mut self, (waited, turn): Start, id: &str, spool: &Spool) {
-        self.note = join_notes(waited, self.note.take());
-        if let Some(turn) = turn {
-            turn.is_job(self.pid, id, spool);
-        }
-    }
 }
 
 /// The last `MAX_RESULT_READ` bytes of a job's raw output, read by seek
@@ -271,17 +254,6 @@ impl ToolRuntime {
             Ok(s) => return Ok(Ok(s)),
             Err(e) => e,
         };
-        // A self session's own working copy that is gone is no fault of the tool: the
-        // failure says so and is marked, so the backlog does not file it (`tree_gone`).
-        if crate::rsi::own_tree::tree_gone(self, tc, &call.input) {
-            let msg = format!(
-                "{e}. This session's working copy was closed, because the work it belonged \
-                 to has ended; nothing more can run here. Stop and say so."
-            );
-            return self
-                .settle_tree_gone(tc, correlation_id, tool.name(), call, &msg)
-                .map(Err);
-        }
         self.settle_job_failure(tc, correlation_id, tool.name(), call, &e)
             .map(Err)
     }
@@ -350,7 +322,7 @@ impl ToolRuntime {
             Ok(l) => l,
             Err(answered) => return Ok(answered),
         };
-        launched.began_with(start, correlation_id, &spool);
+        launched.note = join_notes(start, launched.note.take());
         let Launched { pid, note, t0, .. } = &launched;
         let (pid, t0) = (*pid, *t0);
         let look = Look {
@@ -531,24 +503,9 @@ impl ToolRuntime {
         Ok((done, interrupted))
     }
 
-    /// What a self session's builds may wait for their turns to compile (issue 171): the call's deadline counts from its
-    /// dispatch, and a wait is no time of its own.
-    pub(super) fn turns_ms(&self, tc: &TurnCtx<'_>, tool: &dyn Tool, input: &Value) -> u64 {
-        let builds = match tool.backend() {
-            theseus_tools::Backend::Job => super::build_hold::builds_in(input) as u64,
-            _ => 0,
-        };
-        match builds > 0 && crate::rsi::own_tree::is_self(self, tc.session_id) {
-            true => builds * crate::rsi::turns::LONGEST.as_millis() as u64,
-            false => 0,
-        }
-    }
-
-    /// Before its launch a build or a test run of the self loop waits for its turn (issue 171, `rsi::turns`), and
-    /// any waits while the machine is short of memory (issue 84, `build_hold`); both yield to a message waiting for
-    /// the turn or to a stop. The refusal's reason comes back as it is, for the
-    /// caller to answer with (a batch's later step answers with the steps
-    /// before it); the line for a build that waited is the job's notice.
+    /// Before its launch a build or a test run waits while the machine is short of memory (issue 84, `build_hold`); it yields to a
+    /// message waiting for the turn and to a stop. The refusal's reason comes back as it is, for the caller to answer with (a batch's
+    /// later step answers with the steps before it); the line for a build that waited is the job's notice.
     pub(super) async fn hold(
         &self,
         tc: &TurnCtx<'_>,
@@ -557,48 +514,19 @@ impl ToolRuntime {
     ) -> Result<Held> {
         let steer = self.job_waits.steers.watch(tc.session_id);
         let stopped = || matches!(Self::told_to_stop(tc.kernel, correlation_id), Ok(Some(_)));
-        let (mut waited, mut turn) = (None, None);
-        if super::build_hold::is_build(argv) {
-            let what = crate::rsi::turns::called(argv);
-            let turns = &self.self_pr.turns;
-            turn = Some(match crate::rsi::own_tree::is_self(self, tc.session_id) {
-                false => turns.at_once("a build in a conversation"),
-                true => {
-                    let core = self.self_pr.core();
-                    let of = core.and_then(|c| c.runner.self_budget.branch_of(tc.session_id));
-                    let what = of.map_or(what.clone(), |b| format!("{what} of {b}"));
-                    let mine = turns.line_up(&what, Some(tc.session_id));
-                    if mine.start().is_err() {
-                        // Its admission goes to another turn meanwhile, as a wait on a job gives it.
-                        let exec = &tc.guard.execution_id;
-                        self.admission.lend(exec);
-                        let came = mine
-                            .wait(|| (steer.pending() || stopped()).then(|| A_MESSAGE.to_string()))
-                            .await;
-                        self.admission.retake(exec).await;
-                        match (came, Self::told_to_stop(tc.kernel, correlation_id)?) {
-                            (_, Some(a)) => return Ok(Held::Stopped(Box::new(a))),
-                            (Err(why), None) => return Ok(Held::Refused(why)),
-                            (Ok(line), None) => waited = line,
-                        }
-                    }
-                    mine
-                }
-            });
-        }
         let held = self
             .build_hold
             .hold(argv, || steer.pending(), stopped)
             .await;
         Ok(match held {
-            super::build_hold::Held::Go(note) => Held::Go((join_notes(waited, note), turn)),
+            super::build_hold::Held::Go(note) => Held::Go(note),
             super::build_hold::Held::Message(why) | super::build_hold::Held::Short(why) => {
                 Held::Refused(why)
             }
             super::build_hold::Held::Stopped => {
                 match Self::told_to_stop(tc.kernel, correlation_id)? {
                     Some(a) => Held::Stopped(Box::new(a)),
-                    None => Held::Go((waited, turn)),
+                    None => Held::Go(None),
                 }
             }
         })
@@ -639,7 +567,7 @@ impl ToolRuntime {
                 .map(Err);
         }
         // Nor a build where the build folders' disk is short (`own_builds::room`).
-        let short = theseus_store::blocking(|| super::own_builds::short(self, tc.session_id, spec));
+        let short = theseus_store::blocking(|| super::own_builds::short(self, spec));
         if let Some((r, why)) = short {
             tc.record(&fact::tool::JobRefused {
                 correlation_id,
@@ -736,38 +664,6 @@ impl ToolRuntime {
             }
             None => spec,
         };
-        // A self builder's command keeps one directory, its item's build folder, and cargo builds
-        // in it (`rsi::builder_dir`): in L1 the one place it writes, on the machine (issue 96) the
-        // place its builds and temporary files go. No other session's command is looked at.
-        let builder = class.l1() || crate::rsi::own_tree::is_self(self, tc.session_id);
-        let build = match builder.then(|| {
-            theseus_store::blocking(|| crate::rsi::own_tree::builder_folder(self, tc.session_id))
-        }) {
-            Some(Ok(Some(dir))) => {
-                for (k, v) in sandbox::builder_env(&dir) {
-                    env.retain(|(ek, _)| *ek != k);
-                    env.push((k, v));
-                }
-                Some(dir)
-            }
-            Some(Err(why)) => {
-                return self
-                    .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
-                    .map(Err);
-            }
-            _ => None,
-        };
-        // A self review's command outside the sandbox keeps its temporary files under its own
-        // scratch, not in the machine's shared one (`rsi::own_removals::review_tmp`).
-        if !class.l1() {
-            if let Some(tmp) = crate::rsi::own_removals::review_tmp(self, tc.session_id) {
-                env.retain(|(k, _)| k != crate::rsi::builder_dir::TMP_VAR);
-                env.push((
-                    crate::rsi::builder_dir::TMP_VAR.into(),
-                    tmp.display().to_string(),
-                ));
-            }
-        }
         let (mut brokered, sandbox) = match sudo {
             Some(_) => (crate::broker::ForJob::default(), None),
             None => {
@@ -790,24 +686,6 @@ impl ToolRuntime {
             self.broker
                 .once_for_job((tc.session_id, &turn), &run, &mut once);
         }
-        // The view a self builder's command runs in keeps one more directory (`builder_view`); it
-        // may also reach the registries, and keeps package caches of its own inside that folder
-        // (`rsi::deps::builder`); on the machine it has the network every command has, and the
-        // caches are the same. No other session's job is changed. The pre-gate check takes the
-        // same path (`Sandbox::for_builder`).
-        let sandbox = match &build {
-            Some(dir) => match theseus_store::blocking(|| {
-                crate::sandbox::Sandbox::for_builder(sandbox, dir, &mut env)
-            }) {
-                Ok(view) => view,
-                Err(why) => {
-                    return self
-                        .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
-                        .map(Err);
-                }
-            },
-            None => sandbox,
-        };
         for (k, v) in &brokered.env {
             env.retain(|(ek, _)| ek != k);
             env.push((k.clone(), v.expose().to_string()));
@@ -815,23 +693,9 @@ impl ToolRuntime {
         // A git given a secret, or the git a gh given one runs: no hooks and
         // no fsmonitor program (theseus-ur1t).
         brokered.pin(&mut env);
-        // A self session's own command is a run of the loop's own, watched (issue 99): its
-        // processes carry its mark, and it is looked at until its wrapper ends.
-        let watched = (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
-            .then(|| crate::rsi::own_tree::run_tree(self, tc.session_id))
-            .flatten()
-            .map(|tree| (tree, crate::rsi::watch::mark("command")));
-        if let Some((_, mark)) = &watched {
-            let key = theseus_kernel::machine_run::MARK;
-            env.retain(|(k, _)| k != key);
-            env.push((key.to_string(), mark.clone()));
-        }
         // The light mask (2026-12-05): an L0 `proc.run` command is born unable to see Theseus's
         // floor, its socket or the owner's multiplexers (`Sandbox::mask`). An L1 job has a view of
         // its own, and no other tool's job is a shell's (`proc.sudo`'s, for one, stays outside).
-        // A self session's command keeps it (the sealed set is out of reach of every job) and is
-        // watched besides; the loop's builds, tests and gates, through its launcher, are bare (issue
-        // 99).
         // What his request led to runs as he would run it in his terminal, with no mask (build 325): but for a turn that
         // has read outside text, whose commands say so where they fail.
         let shell = sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN;
@@ -883,23 +747,6 @@ impl ToolRuntime {
         }
         // What lies beside the work, for its result's `[new files]` line.
         beside::before(tc.execution_id, correlation_id, &spec.cwd);
-        // A self session's command is watched from before it starts (issue 99).
-        let self_run = watched.map(|(tree, mark)| {
-            let w = &self.self_pr.watch;
-            let paths = w.paths_for(self.self_pr.state_dir(), &tree);
-            w.begin(crate::rsi::watch::Begin {
-                kind: "command".into(),
-                branch: self
-                    .self_pr
-                    .core()
-                    .and_then(|c| c.runner.self_budget.branch_of(tc.session_id)),
-                tree,
-                command: spec.argv.join(" "),
-                mark,
-                pid: None,
-                paths,
-            })
-        });
         #[cfg(test)]
         if !once.granted.is_empty() {
             super::waits::inbound::seam::at_launch(tc.session_id).await;
@@ -921,17 +768,11 @@ impl ToolRuntime {
         let pid = match launched {
             Ok(p) => p,
             Err(why) => {
-                if let Some(run) = &self_run {
-                    self.self_pr.watch.end(run, None);
-                }
                 return self
                     .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
                     .map(Err);
             }
         };
-        if let Some(run) = &self_run {
-            self.self_pr.watch.started(run, pid);
-        }
         // From here the call is written down, not run: a key lent to one run is in none of it.
         let lent = self.broker.lent();
         let written = unlent(lent.as_ref(), spec);
@@ -999,20 +840,6 @@ impl ToolRuntime {
         msg: &str,
     ) -> Result<CallOutcome> {
         self.settle_failure_with(tc, correlation_id, tool, call, msg, json!({"error": msg}))
-    }
-
-    /// [`Self::settle_job_failure`] for a call whose own working copy is gone: its completion's
-    /// detail carries `tree_gone`, which the ledger row's `failure` word and the backlog read.
-    fn settle_tree_gone(
-        &self,
-        tc: &TurnCtx<'_>,
-        correlation_id: &str,
-        tool: &str,
-        call: &ToolUse,
-        msg: &str,
-    ) -> Result<CallOutcome> {
-        let detail = json!({"error": msg, theseus_kernel::TREE_GONE: true});
-        self.settle_failure_with(tc, correlation_id, tool, call, msg, detail)
     }
 
     pub(super) fn settle_failure_with(
@@ -1582,7 +1409,7 @@ impl ToolRuntime {
         };
         // A job that reached a host beyond `[sandbox] egress` brought back
         // outside text (18c; theseus-gyin). Its command is not read for one (issue 174).
-        let operator = crate::rsi::deps::builder::operator_list_of(self, &a.session_id);
+        let operator = self.sandbox.egress();
         let egress = crate::egress::marker(&detail, !out.is_empty(), &operator, || {
             confirm_proposal(store, a, None).map_or_else(|_| vec![], |p| egress::bound(&p))
         });

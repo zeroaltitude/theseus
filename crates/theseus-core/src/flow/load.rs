@@ -214,7 +214,6 @@ impl Core {
     /// Offered from the next turn. No wire method reaches this yet: a test,
     /// and the owner's CLI when it is added, call it.
     pub fn flow_load(&self, path: &Path, by: &str, via: &str) -> Result<FlowInfo> {
-        self.flow_allowed(by)?;
         let md = fs::metadata(path).map_err(|e| anyhow!("{}: {e}", path.display()))?;
         if md.len() > MAX_BYTES {
             bail!(
@@ -272,12 +271,11 @@ impl Core {
     /// Retire the loaded flow `name`, by `by`: out of the record with
     /// `flow.retired` in one frame, then off the board. The frozen copy stays.
     pub fn flow_retire(&self, name: &str, by: &str, via: &str) -> Result<FlowInfo> {
-        self.flow_allowed(by)?;
         let flows = &self.tools.flows;
         let _writes = flows.writes.lock().unwrap_or_else(PoisonError::into_inner);
         let mut set = LoadedSet::read(&self.store)?;
         let Some(stored) = set.loaded.remove(name) else {
-            bail!("no flow named {name:?} is loaded (`theseus self revert flow:<name>` takes a loaded one)");
+            bail!("no flow named {name:?} is loaded");
         };
         let fact = FlowRetired {
             name,
@@ -297,22 +295,6 @@ impl Core {
             });
         rec.announce(&fact);
         Ok(info)
-    }
-
-    /// A self-minted load or retire (`by` is the self principal) is a self
-    /// step: it asks `rsi::gate` first and reads and writes nothing while the
-    /// mode is off or the kill switch holds. The owner's own act is not one.
-    fn flow_allowed(&self, by: &str) -> Result<()> {
-        if by != crate::rsi::pr::PRINCIPAL {
-            return Ok(());
-        }
-        match crate::rsi::gate(&self.self_ctx()) {
-            crate::rsi::Gate::Allowed => Ok(()),
-            g => bail!(
-                "self-improvement is {}: a self-minted flow neither loads nor retires",
-                g.name()
-            ),
-        }
     }
 
     /// The loaded flows.

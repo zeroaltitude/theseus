@@ -51,8 +51,7 @@ pub fn open_marked(lens: &Lens<'_>, h: &Handle) -> Result<Opened, String> {
     let ex = exchange::exchange(lens.store, h.0.trim())
         .map_err(|_| none())?
         .ok_or_else(none)?;
-    // Nothing the asker's scope does not admit (`Lens::in_scope`), and for a fork nothing its cut holds
-    // (`Lens::forked`): either reads as no exchange here (`Lens::opens`).
+    // For a fork nothing its cut holds (`Lens::forked`): it reads as no exchange here (`Lens::opens`).
     if !lens.opens(&ex).map_err(|e| format!("{e:#}"))? {
         return Err(none());
     }

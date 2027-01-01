@@ -1,5 +1,5 @@
 //! `private.v1`: whether a piece of text that is about to be public reveals something private about the owner, another person or an
-//! organization. What is asked, in which pieces, and what becomes of the answer is `rsi/join/contribute/private.rs`; the call is
+//! organization. What is asked, in which pieces, and what becomes of the answer is `landing/public.rs`; the call is
 //! `one.rs`. Nothing here answers in Jev's place: without an answer that can be read, the asker is told so ([`Silent`]).
 
 use std::time::Duration;

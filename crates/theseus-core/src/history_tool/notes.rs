@@ -155,9 +155,6 @@ pub(super) async fn read(
             imports::read(core, &q, (None, asked.agent, lens), before, looks).await?
         }
         None => {
-            if lens.scope.is_some() {
-                return Err("no agent's notes can be read here".into());
-            }
             let of = Kept::of(core, a, lens)?;
             if asked.agent.is_none() && before.is_none() && looks < LOOKS_PER_TURN {
                 said.push_str(&of.newest_of_each(&asked.known)?);

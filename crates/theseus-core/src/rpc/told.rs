@@ -60,9 +60,18 @@ pub struct ToldUndoResult {
 /// One undo at a time, so two quick presses undo once.
 static UNDOING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// How many times the tests' undo with no method ran.
-#[cfg(test)]
-pub(crate) static PROBED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Each run of the tests' own undo ([`Undo::Probe`]), by what it took back.
+#[cfg(debug_assertions)]
+pub static PROBED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// How often the tests' own undo took `id` back.
+#[cfg(debug_assertions)]
+pub fn probed(id: &str) -> usize {
+    let all = PROBED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    all.iter().filter(|i| *i == id).count()
+}
 
 /// A fault planted between an undo's effect and its receipt (tests only).
 #[cfg(test)]
@@ -265,23 +274,12 @@ impl Core {
     /// The undo's lasting outcome, when it is there now: what was found.
     fn undo_found(&self, undo: &Undo) -> Result<Option<&'static str>, RpcFailure> {
         Ok(match undo {
-            Undo::SelfDrop(id) => self
-                .self_item_dropped(id)
-                .map_err(RpcFailure::invalid)?
-                .then_some("the item is dropped"),
-            // A pause lives in this process's memory. The note's receipt is asked first: a note
-            // undone once stays undone across a restart. Only a note with no receipt, after a
-            // restart cleared the pause, finds none here, and its press pauses again.
-            Undo::SelfPause(_) => self
-                .self_paused()
-                .is_some()
-                .then_some("new self builds are paused"),
             Undo::PersonaFiles(id) => self
                 .persona_files_back(id)
                 .map_err(RpcFailure::invalid)?
                 .then_some("the files are as they were"),
-            #[cfg(test)]
-            Undo::Probe(_) => None,
+            #[cfg(debug_assertions)]
+            Undo::Probe(id) => (probed(id) > 0).then_some("it was done"),
         })
     }
 
@@ -290,22 +288,6 @@ impl Core {
     /// one when the undo has no method of its own.
     fn undo_now(&self, undo: &Undo, who: &Answerer) -> Result<Effect, RpcFailure> {
         match undo {
-            // A filing's undo, only while the item is still as filed.
-            Undo::SelfDrop(id) => match self.self_drop_as_filed(id, who) {
-                Ok(true) => Ok(Effect::Done),
-                Ok(false) => {
-                    let command = undo.command();
-                    Ok(Effect::Moved {
-                        line: told::moved_line(&command),
-                        message: format!(
-                            "The item has moved on since it was filed (it started, ran, was \
-                             retried or set aside), so this Undo no longer applies, and nothing \
-                             was changed. To drop it as it is now: `{command}`."
-                        ),
-                    })
-                }
-                Err(e) => Err(failure(e)),
-            },
             // A night's refresh of the personas' files: each older text stands again, and a file changed since stays.
             Undo::PersonaFiles(id) => match self.persona_files_undo(id) {
                 Ok((_, true)) => Ok(Effect::Moved {
@@ -323,23 +305,16 @@ impl Core {
                 ))),
                 Err(e) => Err(failure(e)),
             },
-            #[cfg(test)]
-            Undo::Probe(_) => {
-                PROBED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                Ok(Effect::Done)
+            #[cfg(debug_assertions)]
+            Undo::Probe(id) if id.starts_with("fails") => {
+                Err(failure(anyhow::anyhow!("a planted failure")))
             }
-            // An unpause's undo: a pause again, with the note's own reason.
-            Undo::SelfPause(why) => {
-                let p = theseus_protocol::rsi::SelfPauseParams {
-                    clear: false,
-                    why: Some(why.clone()),
-                    author: Some(who.label.clone()),
-                    discord: who.discord.clone(),
-                    ..Default::default()
-                };
-                self.self_pause(&p, who)
-                    .map(|_| Effect::Done)
-                    .map_err(failure)
+            #[cfg(debug_assertions)]
+            Undo::Probe(id) => {
+                let all = PROBED.lock();
+                all.unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(id.clone());
+                Ok(Effect::Done)
             }
         }
     }

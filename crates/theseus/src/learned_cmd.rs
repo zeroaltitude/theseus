@@ -3,8 +3,8 @@
 
 use anyhow::Result;
 use theseus_client::{render, Conn};
+use theseus_protocol::learned::{LearnedLogParams, LearnedLogResult};
 use theseus_protocol::method;
-use theseus_protocol::rsi::{SelfLogParams, SelfLogResult};
 
 use crate::cmd::output;
 
@@ -30,14 +30,14 @@ pub async fn run(conn: &mut Conn, json: bool, since: Option<String>, limit: usiz
         .map(age_ms)
         .transpose()?
         .map(|a| theseus_protocol::now_unix_ms().saturating_sub(a));
-    let p = SelfLogParams {
+    let p = LearnedLogParams {
         since_ms,
         limit: Some(limit),
     };
     let v = conn
-        .request(method::SELF_LOG, serde_json::to_value(&p)?)
+        .request(method::LEARNED_LOG, serde_json::to_value(&p)?)
         .await?;
-    output(json, v, |r: SelfLogResult| {
+    output(json, v, |r: LearnedLogResult| {
         for l in lines(&r) {
             println!("{l}");
         }
@@ -46,7 +46,7 @@ pub async fn run(conn: &mut Conn, json: bool, since: Option<String>, limit: usiz
 }
 
 /// A row a change, newest first.
-fn lines(r: &SelfLogResult) -> Vec<String> {
+fn lines(r: &LearnedLogResult) -> Vec<String> {
     let mut out = vec![];
     if r.building {
         out.push(

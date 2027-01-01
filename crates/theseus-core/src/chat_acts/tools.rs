@@ -111,17 +111,6 @@ fn answers_of(q: &ConfirmRequest) -> String {
     if q.tool == crate::ask::OWNER_ASK {
         return "one of its options, by its number from 1 (or `other` with a note)".into();
     }
-    if theseus_protocol::work::ask::by_number(&q.tool, &q.input) {
-        return format!(
-            "nothing here: {}",
-            crate::rsi::join::contribute::card::BY_PRESS
-        );
-    }
-    if theseus_protocol::work::ask::press_alone(&q.tool, &q.input) {
-        return "`no` only: a yes to a change of guarded code is his own press on its card in his direct messages with Theseus on \
-                Discord, and counts nowhere else"
-            .into();
-    }
     if let Some(why) = crate::config_change::words::by_press_only(q) {
         let held = match why {
             w if w == crate::config_change::words::FLOOR_BY_PRESS => "a call held by the floor",
@@ -297,11 +286,7 @@ impl Tool for AllowHeldCall {
 /// all, read once when the registry is built, so that [`Tool::plan`] can
 /// REFUSE where it is not: a model told "the import is not configured" at plan
 /// time learns something, where one whose call fails at run time learns it
-/// twice as late. (It also keeps `rsi::sealed::tests_reach`'s census honest:
-/// that walk feeds every registered tool an input naming the sealed dir and
-/// requires a refusal, and a tool whose schema offers no string cannot name
-/// it. Refusing an unconfigured import is the true reason this call cannot be
-/// made in that rig, and it is the reason the model is given.)
+/// twice as late.
 pub struct ImportSync {
     pub configured: bool,
 }

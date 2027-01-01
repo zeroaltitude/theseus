@@ -21,7 +21,7 @@ server in L1, M7 43a).
   Theseus's floor and socket, and the approve list's paths. A listed path that resolves to something is covered;
   one that resolves to nothing is skipped (see the mask's promise below).
 - `Spec::rw` (theseus-pw1q.21.1): read-write binds at the same paths (`view.rs`'s `bind_rw`), the only writes that
-  persist. The kernel's `L1.rw` fills it, and only a self build sets that; the rest of the view is unchanged.
+  persist. The kernel's `L1.rw` fills it, and nothing sets that today; the rest of the view is unchanged.
 - `seccomp.rs` (hand-built classic BPF; `seccompiler` is not in the offline registry; and `refuse_here`, a host's
   profile stood in for a test on its own thread: each listed call answers its errno, theseus-f7tz), `report.rs` (`Started`,
   `Exit`, `Scratch::summary`), `spec.rs`. No cgroup of its own (theseus-gyin, 2026-10-03): a job's processes are
@@ -47,7 +47,7 @@ server in L1, M7 43a).
   refuses it before it makes anything, with the stage "checking the job's process limit" (theseus-pv6i).
 - **A limit the process may not raise is set as high as it may be, and said.** `RLIMIT_FSIZE` and `RLIMIT_NPROC` are set
   in the command, forked from the init with the init's own limits, and a hard limit can be lowered but not raised without a privilege no job has, so a
-  job started from inside another sandbox (the self build's gate runs the whole suite in one: 8,192 processes) asking
+  job started from inside another sandbox asking
   for more was refused with "setting the limits: Operation not permitted" and never ran. `init.rs`'s `grant` sets the
   smaller of what the spec asked and the init's own hard limit (soft limit with it), and `Started.lowered` names each
   one lowered, with what was asked and what it got; `job_l1.rs` writes it as `detail.sandbox.lowered`, reads

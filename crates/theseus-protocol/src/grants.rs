@@ -18,8 +18,6 @@ pub const APPROVE_GRANT: &str = "approve_grant";
 
 /// The scope of an offer: this conversation.
 pub const SCOPE_SESSION: &str = "session";
-/// The scope of a contributed change's offer: until the owner ends it.
-pub const SCOPE_ALWAYS: &str = "always";
 /// What edits mode covers: edits under the project directory.
 pub const KIND_EDITS: &str = "edits";
 /// A plan question's other yes: approve the plan and move the conversation
@@ -37,10 +35,6 @@ pub const KIND_GITHUB: &str = "github";
 /// like it run with a notice for some hours. Its pattern is `<kind> like <call>`, the call by the digest of its tool
 /// and input.
 pub const KIND_GROUP: &str = "group";
-
-/// A contributed change's other yes (issue 160): send this one, and every later one to the same places, with no card.
-/// Its pattern is `<fork> to <root>`, or `<fork>` alone.
-pub const KIND_CONTRIBUTE: &str = "contribute";
 
 /// What a question offers besides a plain yes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,50 +104,11 @@ impl GrantOffer {
         }
     }
 
-    /// An answer's offer, on a pull request to `root` (issue 160): every later answer there.
-    pub fn contribute_answers(root: &str) -> Self {
-        Self {
-            scope: SCOPE_ALWAYS.into(),
-            kind: KIND_CONTRIBUTE.into(),
-            pattern: format!("answers to {root}"),
-            words: format!(
-                "yes, and from now on answer on your pull requests to {root} without a card, telling you each time (one that \
-                 holds anything of yours is still not sent)"
-            ),
-        }
-    }
-
-    /// A contributed change's offer (issue 160): the same steps for every later change.
-    pub fn contribute(root: &str, fork: &str, propose: bool) -> Self {
-        let (pattern, words) = match propose {
-            true => (
-                format!("{fork} to {root}"),
-                format!(
-                    "yes, and from now on send every accepted fix to {fork} and propose it to {root} without a card, \
-                     telling you each time (one that holds anything of yours, or touches a guarded part, is still not sent)"
-                ),
-            ),
-            false => (
-                fork.to_string(),
-                format!(
-                    "yes, and from now on put every accepted fix on {fork} without a card, telling you each time (one \
-                     that holds anything of yours, or touches a guarded part, is still not sent)"
-                ),
-            ),
-        };
-        Self {
-            scope: SCOPE_ALWAYS.into(),
-            kind: KIND_CONTRIBUTE.into(),
-            pattern,
-            words,
-        }
-    }
-
     /// The key a surface answers it with: `e` for edits mode, `a` for a clear or a GitHub
     /// act's allow (a card carries one offer at most).
     pub fn key(&self) -> char {
         match self.kind.as_str() {
-            KIND_CLEAR | KIND_GITHUB | KIND_GROUP | KIND_CONTRIBUTE => 'a',
+            KIND_CLEAR | KIND_GITHUB | KIND_GROUP => 'a',
             _ => 'e',
         }
     }
@@ -178,7 +133,6 @@ impl GrantOffer {
             KIND_CLEAR => "Approve and clear",
             KIND_GITHUB => "Approve + allow for this PR author",
             KIND_GROUP => "Approve + allow calls like this",
-            KIND_CONTRIBUTE => "Approve, and always from now on",
             _ => "Approve the plan + edits mode",
         }
     }
@@ -193,7 +147,7 @@ pub struct GrantAnswer {
 }
 
 /// One standing grant of a conversation (issue 98): a group of calls, or a GitHub act's grant. Those are in memory
-/// only: a restart ends every one. The standing yes to contributing (issue 160) is kept, and holds everywhere.
+/// only: a restart ends every one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(default)]
@@ -202,11 +156,11 @@ pub struct StandingGrant {
     pub id: String,
     /// The conversation or task it holds in, and no other.
     pub session_id: String,
-    /// `group`, `github` or `contribute`.
+    /// `group` or `github`.
     pub kind: String,
     /// What it allows, in the owner's words.
     pub words: String,
-    /// When it ends by itself; 0 for one that stands until it is ended (`contribute`).
+    /// When it ends by itself.
     pub until_ms: u64,
 }
 

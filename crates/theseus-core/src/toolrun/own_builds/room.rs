@@ -1,7 +1,6 @@
 //! Room on the disk of Theseus's own build folders (`[judge] build_root`; `docs/design/undo-own-builds.md`, "Room").
 //!
-//! A conversation's build that would write there is not started under `[self] min_free_gb`, the line a self build
-//! has; and under that line finished folders are removed, the one used longest ago first, until twice the line is free
+//! A conversation's build that would write there is not started under `[landing] min_free_gb`; and under that line finished folders are removed, the one used longest ago first, until twice the line is free
 //! (room for the build that waits and the next). Finished is what the removal by hand asks ([`super::look`]: cargo's
 //! output by what is in it, and no running program uses it), and nothing written there for an hour ([`IDLE`]), since a
 //! branch between two builds has no program running.
@@ -14,8 +13,7 @@ use theseus_tools::JobSpec;
 
 use super::*;
 use crate::disk::{Disk, Refusal};
-use crate::rsi::builder_dir;
-use crate::rsi::tree::remove_all;
+use crate::landing::remove_all;
 
 const MB: u64 = 1024 * 1024;
 const GB: u64 = 1024 * MB;
@@ -28,15 +26,14 @@ const GOING: &str = ".removing-";
 /// `[judge] build_root`, and the bytes its disk keeps free.
 pub(crate) fn kept(rt: &ToolRuntime) -> Option<(PathBuf, u64)> {
     let root = PathBuf::from(rt.judge.get()?.config().build_root.as_deref()?);
-    let keep = rt.self_pr.core()?.cfg.self_improve.min_free_gb;
+    let keep = rt.config_change.core()?.cfg.landing.min_free_gb;
     Some((root, keep.saturating_mul(GB)))
 }
 
 /// Why `spec` may not start now: it is a build of a conversation's, it writes to the build folders' disk (it works
-/// there or names them), and that disk is under the line. A self session's build has its own check
-/// (`rsi::capacity`), before its item starts.
-pub(crate) fn short(rt: &ToolRuntime, session: &str, spec: &JobSpec) -> Option<(Refusal, String)> {
-    if !crate::toolrun::build_hold::is_build(&spec.argv) || own_tree::is_self(rt, session) {
+/// there or names them), and that disk is under the line.
+pub(crate) fn short(rt: &ToolRuntime, spec: &JobSpec) -> Option<(Refusal, String)> {
+    if !crate::toolrun::build_hold::is_build(&spec.argv) {
         return None;
     }
     let (root, keep) = kept(rt)?;
@@ -115,7 +112,7 @@ pub(crate) fn clear(root: PathBuf, keep: u64, disk: &Disk) -> Option<Cleared> {
             true => path.clone(),
             false => root.join(format!("{GOING}{name}")),
         };
-        let bytes = builder_dir::size(&path);
+        let bytes = size(&path);
         match std::fs::rename(&path, &to).and_then(|()| remove_all(&to)) {
             Ok(()) => out.gone.push((name.into(), bytes, idle.as_secs() / 3600)),
             Err(e) => out.stayed.push(format!("{}: {e}", path.display())),
@@ -158,4 +155,22 @@ fn written(dir: &Path, deep: u32) -> Option<SystemTime> {
         last = last.max(at);
     }
     Some(last)
+}
+
+/// The disk `dir` holds, in bytes, as `du` counts it (blocks, not lengths: a debug build's sparse files fill what they are allotted).
+/// Links are counted and never followed; what cannot be read counts for nothing.
+fn size(dir: &Path) -> u64 {
+    let (mut total, mut todo) = (0u64, vec![dir.to_path_buf()]);
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let Ok(m) = e.path().symlink_metadata() else {
+                continue;
+            };
+            total = total.saturating_add(m.blocks().saturating_mul(512));
+            if m.is_dir() {
+                todo.push(e.path());
+            }
+        }
+    }
+    total
 }

@@ -19,7 +19,7 @@ is a file carried as **prompt text** (one the settings name, or the owner's own 
 ## The tools (`config.propose_file`, `config.read_file`)
 
 Both are the owner's own turn's, behind issue 22's wall (`wall.rs`): a private place, on the owner's own turn, their
-own session, never a task, a job, the self loop, an MCP client's session or a shared place. A call from any of those
+own session, never a task, a job, an MCP client's session or a shared place. A call from any of those
 is refused in words that name the tool, and there is no way to name it from outside a turn.
 
 - `config.read_file { file? }` lists the files that can be changed, or gives one whole and exactly, so a change can be

@@ -806,7 +806,7 @@ impl Shared {
             "to" => p.places(),
             "in" => p.projects(),
             "ended" => {
-                let mut over: Vec<&TaskRecord> = (tasks_of(&p.records, &p.apart).into_iter())
+                let mut over: Vec<&TaskRecord> = (tasks_of(&p.records).into_iter())
                     .filter(|t| t.state.is_closed())
                     .collect();
                 over.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));

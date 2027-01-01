@@ -48,7 +48,7 @@ pub fn concern_of(kind: &str) -> &'static str {
         "completion_quarantined" | "host_key_mismatch" => "forgery",
         "aws_runaway" | "host_brake" => "spending",
         "surprises" | "exception_burst" => "unreliable",
-        "keel_undeclared" | "chain_failed" => "keel",
+        "chain_failed" => "keel",
         "owner_lock" => "owner",
         _ => "noise",
     }
@@ -67,7 +67,6 @@ pub fn risk(kind: &str) -> &'static str {
         "host_brake" => "jobs are starting on a work host faster than its brake allows",
         "surprises" => "jobs are ending in ways nobody can account for",
         "exception_burst" => "sandbox exceptions are being granted in a burst",
-        "keel_undeclared" => "a self branch changed the keel without declaring it",
         "unrecoverable_deletion" => "something was lost beyond recall without the owner's press",
         "card_from_job" => "a job tried to answer the owner's card in his place",
         "signing_refused" => "something asked the signing door for the key",

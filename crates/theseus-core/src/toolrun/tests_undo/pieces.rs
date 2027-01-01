@@ -1,7 +1,7 @@
 //! A program call longer than one state of the undo judge's is judged in pieces and the strictest answer holds
 //! (issue 174): it runs where every piece is reversible, and one piece near its end that is not decides for the whole.
 
-use super::self_own::{drive_says, nothing};
+use super::drive::{drive_says, nothing};
 use super::*;
 
 /// A shell line past what one state carries, with a word of its own at the end.

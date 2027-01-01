@@ -98,7 +98,7 @@ pub(crate) fn chain(kernel: &Kernel, e: &Execution) -> Vec<Execution> {
 }
 
 /// The sums over `e`'s calls, nearest first, each with whether it is [`ASKS_AT`] times a budget and none of his, with the id
-/// of the execution at the top. Self-improvement has a budget and a stop of its own.
+/// of the execution at the top.
 pub(crate) fn over(
     store: &Store,
     kernel: &Kernel,
@@ -109,7 +109,7 @@ pub(crate) fn over(
     let mut out = Vec::new();
     for x in chain.into_iter().filter(|x| x.kind == SessionKind::Task) {
         let (his, limit) = (of(store, &x.session_id)?, x.budget.limit_micros);
-        let own = x.authority.principal != crate::rsi::SELF_PRINCIPAL && kernel.overdraws(&x);
+        let own = kernel.overdraws(&x);
         if let Some(at) = his {
             out.push((x, at, false));
         } else if own && limit > 0 {

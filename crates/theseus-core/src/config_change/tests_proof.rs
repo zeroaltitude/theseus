@@ -398,7 +398,7 @@ async fn an_agents_and_a_jobs_process_approve_neither_a_proposal_nor_an_undo() {
 }
 
 /// The restart card counts what is parked on a question to the owner, not only
-/// the turns that are running: such an execution (a self build among them) is
+/// the turns that are running: such an execution is
 /// not "building", so a card that counted turns alone made a restart look safe.
 #[tokio::test]
 async fn the_restart_card_counts_what_is_waiting_on_a_question() {
@@ -421,8 +421,7 @@ async fn the_restart_card_counts_what_is_waiting_on_a_question() {
         .expect("a restart card that counts the waiting execution");
     assert!(card.contains("2 executions are waiting"), "{card}");
     assert!(
-        card.contains("self-improvement build")
-            && card.contains("shows it as building, waiting on you"),
+        card.contains("they stay waiting, but anything of theirs that was running is cut"),
         "{card}"
     );
 }

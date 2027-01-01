@@ -1,6 +1,6 @@
 //! A recalled note names the handle that opens its whole exchange (issue 44, step 5), and only a handle the
 //! history tool's `open` gives the session asking: every handle the recall view names opens through the tool
-//! itself; a note with no exchange, one a fork's cut holds, and one outside a self-loop session's own place
+//! itself; a note with no exchange and one a fork's cut holds
 //! name none.
 
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde_json::json;
 use theseus_protocol::SessionKind;
 
-use super::{answer, args, ex, pov, put, self_session, Board, Ex, DM, HERE};
+use super::{answer, args, ex, pov, put, Board, Ex, DM, HERE};
 use crate::node::{Body, Node, RecalledRef};
 use crate::session::SessionRecord;
 use crate::store::Store;
@@ -156,47 +156,6 @@ async fn a_forks_recalled_note_names_no_handle_its_cut_holds() {
     assert_eq!(handle_of(&laid[1].text), None, "{}", laid[1].text);
     let refused = opened(&r.core, &fork, "turn_0002").await.unwrap_err();
     assert!(refused.contains("no exchange"), "{refused}");
-}
-
-/// A session the self loop opened to judge (a reviewer's) names a handle only within its own place, as its
-/// `open` reads: its own exchange's note names it and opens; another place's names none, and the tool refuses
-/// that handle there.
-#[tokio::test]
-async fn a_self_loop_sessions_recalled_note_names_no_handle_outside_its_place() {
-    use crate::tests_places::{rig, session};
-    let r = rig();
-    let me = self_session(&r.core, Some(crate::rsi::roles::Role::Reviewer));
-    let mine =
-        crate::view_gate::place_name(&r.core.runner, &me).unwrap_or_else(|| "unknown".into());
-    let other = session(&r.core, None);
-    let (own, _) = put(&r.core.store, &ex(1, &mine, &me));
-    let (far, _) = put(&r.core.store, &ex(2, DM, &other));
-    let items = vec![
-        recalled(&r.core.store, &own.id, &mine),
-        recalled(&r.core.store, &far.id, DM),
-    ];
-    let (_, laid) = r.core.runner.view_recall(&me, items).unwrap();
-    assert_eq!(laid.len(), 2);
-    assert_eq!(
-        handle_of(&laid[0].text),
-        Some("turn_0001"),
-        "{}",
-        laid[0].text
-    );
-    assert!(opened(&r.core, &me, "turn_0001").await.is_ok());
-    assert_eq!(handle_of(&laid[1].text), None, "{}", laid[1].text);
-    let refused = opened(&r.core, &me, "turn_0002").await.unwrap_err();
-    assert!(refused.contains("no exchange"), "{refused}");
-    // The control: an ordinary session names that handle, and opens it.
-    let items = vec![recalled(&r.core.store, &far.id, DM)];
-    let (_, laid) = r.core.runner.view_recall(&other, items).unwrap();
-    assert_eq!(
-        handle_of(&laid[0].text),
-        Some("turn_0002"),
-        "{}",
-        laid[0].text
-    );
-    assert!(opened(&r.core, &other, "turn_0002").await.is_ok());
 }
 
 /// A played turn: an exchange said long ago at another place (so no window and no slot of the view holds it) is

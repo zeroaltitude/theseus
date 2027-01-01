@@ -220,3 +220,34 @@ fn a_tasks_turn_is_the_doing_of_the_call_that_opened_it_through_its_parents() {
         assert_eq!(t.his("turn_child"), his, "{by}, a task's task");
     }
 }
+
+/// KEY: a task that no call opened is his request's work where his own yes did, or a turn of his asked for it, whoever thought of it;
+/// where neither is kept it is nobody's. A report of it is as it is.
+#[test]
+fn a_task_opened_by_his_yes_is_his_doing() {
+    for (kept, his) in [
+        ("yes", true),
+        ("turn_his", true),
+        ("turn_guest", false),
+        ("", false),
+    ] {
+        let mut t = two();
+        let kept = match kept {
+            "" => None,
+            "yes" => Some(Cause::His),
+            turn => Some(Cause::Sent(t.sid.clone(), turn.into())),
+        };
+        if let Some(c) = &kept {
+            let made = record("act_yes", std::slice::from_ref(c)).unwrap();
+            t.store.append(&[made]).unwrap();
+        }
+        t.told(
+            "turn_report",
+            "task:ab12",
+            Some(Cause::Call("act_yes".into())),
+        );
+        assert_eq!(t.his("turn_report"), his, "{kept:?}: its report");
+        t.task("act_yes");
+        assert_eq!(t.his("turn_task"), his, "{kept:?}");
+    }
+}

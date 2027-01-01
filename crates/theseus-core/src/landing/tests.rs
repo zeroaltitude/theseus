@@ -1,0 +1,525 @@
+//! Landings on a made-up yard: a repository with its main, the clone that lands and a builder's, with main's real guard and stand-ins
+//! for its gate, its line counter and its build.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+
+use serde_json::Value;
+use theseus_kernel::{wake_id, Authority, NewWake, Proposal, RetryClass, SessionKind};
+
+use super::book::{self, Landing, Step};
+use super::{Place, LAND};
+use crate::owner_proof::press::Pressed;
+use crate::rpc::Core;
+use crate::test_support::{private_by_id, until_within, OWNERS_ID};
+use crate::tests_day_ceiling::posts;
+
+/// The key that the clone signs with, by a program that signs nothing.
+const KEY: &str = "AAAABBBBCCCCDDDDEEEEFFFF0000111122223333";
+const GPG: &str = "#!/bin/bash\n\
+echo '[GNUPG:] KEY_CONSIDERED FIXTURE 0' >&2\n\
+echo '[GNUPG:] SIG_CREATED D 1 8 00 1792000000 FIXTURE' >&2\n\
+cat >/dev/null\n\
+printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nZml4dHVyZQ==\\n-----END PGP SIGNATURE-----\\n'\n";
+/// Green, unless the tree holds `broken.txt`; it waits for the file that `slow.txt` names, and asks the guard as main's does.
+const GATE: &str = r#"#!/bin/bash
+cd "$THESEUS_GATE_ROOT" || exit 1
+if [ -f slow.txt ]; then touch "$(cat slow.txt).begun"; until [ -e "$(cat slow.txt)" ]; do sleep 0.05; done; fi
+if [ -f broken.txt ]; then echo "gate: FAILED in suite"; exit 1; fi
+if [ -f guard.txt ] && [ "$(git rev-parse HEAD^2)" != "$THESEUS_KEEL_PRESSED" ]; then echo "gate: FAILED in keel"; exit 1; fi
+echo "gate: ok"
+"#;
+const COUNT: &str =
+    "import pathlib, sys\nroot = pathlib.Path(sys.argv[sys.argv.index('--root') + 1])\n\
+                     (root / 'STATS.md').write_text(f'{len(list(root.iterdir()))} files\\n')\n";
+const BUILD: &str = "#!/bin/bash\nmkdir -p \"$CARGO_TARGET_DIR/release\"\n\
+                     for b in theseusd theseus theseus-tui theseus-index; do echo \"$THESEUS_COMMIT\" > \"$CARGO_TARGET_DIR/release/$b\"; done\n";
+/// A file that the guard has a finding for, and that text.
+pub(crate) const LIMITS: (&str, &str) = (
+    "scripts/long-files.txt",
+    "crates/demo/src/big.rs 3200 it is long\n",
+);
+
+/// Git with nothing of this machine's settings.
+pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
+    let who = [
+        ("GIT_CONFIG_GLOBAL", "/dev/null"),
+        ("GIT_CONFIG_NOSYSTEM", "1"),
+        ("GIT_AUTHOR_NAME", "Fixture"),
+        ("GIT_AUTHOR_EMAIL", "fixture@example.invalid"),
+        ("GIT_COMMITTER_NAME", "Fixture"),
+        ("GIT_COMMITTER_EMAIL", "fixture@example.invalid"),
+    ];
+    let o = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .envs(who)
+        .output();
+    let o = o.unwrap();
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+pub(crate) struct Yard {
+    pub core: Arc<Core>,
+    pub place: Place,
+    pub upstream: PathBuf,
+    /// The builder's clone.
+    pub at: PathBuf,
+    _rig: crate::tests_task_graph::Rig,
+}
+
+fn program(at: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(at, text).unwrap();
+    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+pub(crate) fn yard(edit: impl FnOnce(&mut crate::Config)) -> Yard {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (upstream, repo, at) = (root.join("up.git"), root.join("clone"), root.join("at"));
+    let to = |p: &Path| p.to_string_lossy().into_owned();
+    git(
+        &root,
+        &["init", "-q", "--bare", "-b", "main", &to(&upstream)],
+    );
+    git(&root, &["clone", "-q", &to(&upstream), &to(&at)]);
+    for (path, text) in [
+        ("scripts/gate.sh", GATE),
+        ("scripts/build.sh", BUILD),
+        ("scripts/stats.py", COUNT),
+        (
+            "scripts/keel-guard.py",
+            include_str!("../../../../scripts/keel-guard.py"),
+        ),
+        (
+            "scripts/keel-signers",
+            &format!("routine gpg {KEY}\nsigner none\n"),
+        ),
+        (LIMITS.0, ""),
+        ("sails.txt", "slack\n"),
+        ("STATS.md", "0 files\n"),
+    ] {
+        program(&at.join(path), text);
+    }
+    git(&at, &["checkout", "-q", "-b", "main"]);
+    git(&at, &["add", "-A"]);
+    git(&at, &["commit", "-q", "-m", "the yard"]);
+    git(&at, &["push", "-q", "origin", "main"]);
+    git(&root, &["clone", "-q", &to(&upstream), &to(&repo)]);
+    program(&root.join("gpg.sh"), GPG);
+    for (k, v) in [
+        ("user.name", "Fixture"),
+        ("user.email", "fixture@example.invalid"),
+        ("user.signingkey", KEY),
+        ("gpg.format", "openpgp"),
+        ("gpg.program", &to(&root.join("gpg.sh"))),
+    ] {
+        git(&repo, &["config", k, v]);
+    }
+    let named = to(&repo);
+    let r = crate::tests_task_graph::rig_on(dir, |c| {
+        c.landing.repo = Some(named);
+        c.index.enabled = false;
+        edit(c);
+    });
+    let core = r.core.clone();
+    private_by_id(&core);
+    Yard {
+        place: core.landing_place().unwrap(),
+        core,
+        upstream,
+        at,
+        _rig: r,
+    }
+}
+
+impl Yard {
+    pub fn main(&self) -> String {
+        git(&self.upstream, &["rev-parse", "main"])
+    }
+
+    fn writes(&self, files: &[(&str, &str)], message: &str) -> String {
+        for (path, text) in files {
+            let p = self.at.join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+        git(&self.at, &["add", "-A"]);
+        git(&self.at, &["commit", "-q", "-m", message]);
+        git(&self.at, &["rev-parse", "HEAD"])
+    }
+
+    /// A commit of `files` on main, by somebody else.
+    pub fn main_has(&self, files: &[(&str, &str)]) -> String {
+        git(&self.at, &["fetch", "-q", "origin"]);
+        git(&self.at, &["checkout", "-q", "--detach", "origin/main"]);
+        let c = self.writes(files, "the yard's own");
+        git(&self.at, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+        c
+    }
+
+    /// The builder's branch `name` off main of now, with `files`.
+    pub fn builds(&self, name: &str, files: &[(&str, &str)]) -> String {
+        git(&self.at, &["fetch", "-q", "origin"]);
+        git(&self.at, &["checkout", "-q", "-B", name, "origin/main"]);
+        self.writes(files, "a builder's change")
+    }
+
+    /// A call of `work.land` in a turn that `person`'s message began, as the record has it, with its wake.
+    pub fn calls(&self, person: &str) -> Landing {
+        let n = book::read(&self.core.store).unwrap().len();
+        let (c, sid, turn) = (&self.core, "ses_talk", &format!("turn_land{n}"));
+        crate::tests_security::history_exchange(c, sid, turn, ("cli", person), "trim the sails");
+        let who = Authority {
+            principal: crate::turn::OPERATOR.into(),
+            ..Authority::default()
+        };
+        let (k, talk) = (&c.kernel, SessionKind::Conversation);
+        let e = k.open_execution(sid, talk, who, None, None).unwrap();
+        let guard = k.admit_input(&e.id).unwrap();
+        let p = Proposal {
+            tool: LAND.into(),
+            args: Value::Null,
+            resource: None,
+            policy_context: Value::Null,
+        };
+        let once = RetryClass::NonRepeatable;
+        let call = k
+            .plan_action(&guard, &p, once, None, 0)
+            .unwrap()
+            .correlation_id;
+        let body = crate::node::Body::ToolCall {
+            tool_use_id: "t1".into(),
+            tool: LAND.into(),
+            wire_name: "work_land".into(),
+            input: Value::Null,
+            assistant_node: "msg_1".into(),
+            correlation_id: Some(call.clone()),
+            gate: None,
+        };
+        let node = crate::node::Node::assistant(sid, turn, 0, body);
+        c.store.append(&[node.record().unwrap()]).unwrap();
+        let wake = NewWake {
+            due_at_ms: k.now_ms() + 3_600_000,
+            note: "nothing was heard yet".into(),
+            ..NewWake::default()
+        };
+        k.create_wake(&e.id, Some(wake_id(&call)), wake, "test")
+            .unwrap();
+        Landing {
+            call,
+            session: sid.into(),
+            execution: e.id,
+            title: "Trim the sails".into(),
+            review: "none: one word".into(),
+            ..Landing::default()
+        }
+    }
+
+    /// What the builder's clone has out is called to be landed, on his request.
+    pub async fn lands(&self) -> Result<Landing, String> {
+        let l = self.calls("owner");
+        let said = self.core.land(l.clone(), self.at.clone()).await;
+        said.map(|_| l).map_err(|e| format!("{e:#}"))
+    }
+
+    pub async fn pass(&self) -> usize {
+        self.core.landing_pass().await.unwrap()
+    }
+
+    fn one(&self) -> Landing {
+        book::read(&self.core.store).unwrap().pop().unwrap()
+    }
+
+    /// What whoever called heard.
+    fn heard(&self, l: &Landing) -> String {
+        let e = self.core.kernel.execution(&l.execution).unwrap().unwrap();
+        let mut w = e.wakes.into_iter();
+        w.find(|w| w.id == wake_id(&l.call)).unwrap().note
+    }
+
+    pub fn told(&self) -> Vec<String> {
+        let all = posts(&self.core, "landed").into_iter();
+        all.map(|b| b["text"].as_str().unwrap().to_string())
+            .collect()
+    }
+}
+
+/// KEY: his request is the authority. Main takes one signed merge of the commit with the lines counted, its caller hears it, and he is
+/// told in one line.
+#[tokio::test]
+async fn what_he_asked_for_lands_signed_and_is_told_in_one_line() {
+    let y = yard(|_| {});
+    let (old, c) = (y.main(), y.builds("sails", &[("sails.txt", "trimmed\n")]));
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    let up = |rev: &str| git(&y.upstream, &["rev-parse", rev]);
+    assert_eq!((up("main^1"), up("main^2")), (old, c));
+    let raw = git(&y.upstream, &["cat-file", "commit", "main"]);
+    assert!(raw.contains("gpgsig -----BEGIN PGP SIGNATURE-----") && raw.contains("Trim the sails"));
+    assert!(git(&y.upstream, &["show", "main:STATS.md"]).ends_with(" files"));
+    let told = y.told();
+    assert_eq!(told.len(), 1, "{told:?}");
+    let want = "⚠️ On main, not live: Trim the sails";
+    assert!(
+        told[0].starts_with(want) && !told[0].contains('\n'),
+        "{told:?}"
+    );
+    assert!(y.heard(&l).contains("He has been told"), "{}", y.heard(&l));
+    assert!(!y.place.tree().exists(), "the tree is gone");
+    let rows = crate::test_support::rows(&y.core, "self.joined");
+    assert_eq!(
+        (rows.len(), rows[0]["merge"].as_str()),
+        (1, Some(y.main().as_str()))
+    );
+    assert_eq!(y.pass().await, 0);
+    assert_eq!(y.told().len(), 1, "said once");
+    assert!(y.lands().await.is_ok(), "what main holds is no error");
+    let main = y.main();
+    assert_eq!(y.pass().await, 0);
+    assert_eq!(y.main(), main, "and is not merged twice");
+}
+
+/// What stops it is its caller's to mend: main is as it was, and he is not told.
+#[tokio::test]
+async fn a_red_gate_and_a_conflict_go_to_whoever_called() {
+    let y = yard(|_| {});
+    y.builds("red", &[("broken.txt", "x\n")]);
+    let l = y.lands().await.unwrap();
+    let main = y.main();
+    assert_eq!(y.pass().await, 0);
+    let heard = y.heard(&l);
+    assert!(
+        heard.contains("is not landed") && heard.contains("main's gate is red"),
+        "{heard}"
+    );
+    assert_eq!((y.main(), y.told().len()), (main, 0));
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let l = y.lands().await.unwrap();
+    let main = y.main_has(&[("sails.txt", "struck\n")]);
+    assert_eq!(y.pass().await, 0);
+    assert!(
+        y.heard(&l).contains("conflicts with main in sails.txt"),
+        "{}",
+        y.heard(&l)
+    );
+    assert_eq!(y.main(), main);
+}
+
+/// What cannot go on is said at the call, and nothing is in the book of it.
+#[tokio::test]
+async fn what_is_not_committed_and_an_unsigned_clone_are_said_at_once() {
+    let y = yard(|_| {});
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    std::fs::write(y.at.join("sails.txt"), "half\n").unwrap();
+    assert!(y.lands().await.unwrap_err().contains("not committed"));
+    git(&y.at, &["checkout", "-q", "--", "."]);
+    git(&y.place.repo, &["config", "--unset", "user.signingkey"]);
+    assert!(y.lands().await.unwrap_err().contains("user.signingkey"));
+    assert!(book::read(&y.core.store).unwrap().is_empty());
+}
+
+/// Main moved while the gate ran: it is merged and tested again by itself, and nothing of the other's is lost.
+#[tokio::test]
+async fn main_that_moves_under_it_is_merged_in_and_tested_again() {
+    let y = yard(|_| {});
+    let wait = y.place.state.join("go");
+    let slow = wait.to_string_lossy().into_owned();
+    let c = y.builds("sails", &[("sails.txt", "trimmed\n"), ("slow.txt", &slow)]);
+    y.lands().await.unwrap();
+    let core = y.core.clone();
+    let pass = tokio::spawn(async move { core.landing_pass().await.unwrap() });
+    let begun = wait.with_extension("begun");
+    until_within("gate", 60, || begun.exists()).await;
+    let moved = y.main_has(&[("oars.txt", "long\n")]);
+    std::fs::write(&wait, "").unwrap();
+    assert_eq!(pass.await.unwrap(), 0);
+    let up = |rev: &str| git(&y.upstream, &["rev-parse", rev]);
+    assert_eq!((up("main^1"), up("main^2")), (moved, c));
+}
+
+/// Called off while the suite runs: nothing is pushed. Once main holds it, it cannot be.
+#[tokio::test]
+async fn what_is_called_off_while_the_gate_runs_is_not_pushed() {
+    let y = yard(|_| {});
+    let wait = y.place.state.join("go");
+    let slow = wait.to_string_lossy().into_owned();
+    y.builds("sails", &[("slow.txt", &slow)]);
+    let (main, l) = (y.main(), y.lands().await.unwrap());
+    let core = y.core.clone();
+    let pass = tokio::spawn(async move { core.landing_pass().await.unwrap() });
+    until_within("gate", 60, || wait.with_extension("begun").exists()).await;
+    y.core
+        .kernel
+        .cancel_wake(&l.execution, &wake_id(&l.call), LAND)
+        .unwrap();
+    std::fs::write(&wait, "").unwrap();
+    assert_eq!(pass.await.unwrap(), 0);
+    assert_eq!(y.main(), main);
+    assert_eq!(y.one().step, Step::Stopped("it was called off".into()));
+}
+
+/// His hold: nothing is merged until he lets it go on.
+#[tokio::test]
+async fn a_hold_stops_it_before_the_merge_and_it_goes_on_after() {
+    let y = yard(|_| {});
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let him = crate::test_support::owner_cli();
+    y.core.steer_words("pause everything", &him).await.unwrap();
+    y.lands().await.unwrap();
+    let main = y.main();
+    assert_eq!(y.pass().await, 1);
+    assert_eq!(y.main(), main);
+    y.core.steer_words("resume", &him).await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    assert_ne!(y.main(), main);
+}
+
+/// KEY: a guarded change lands by his request, and by no one else's; he hears which files it changed.
+#[tokio::test]
+async fn a_guarded_change_lands_by_his_request_and_by_no_one_elses() {
+    for (person, lands) in [("owner", true), ("discord:77", false)] {
+        let y = yard(|_| {});
+        let main = y.main();
+        y.builds("reef", &[LIMITS, ("guard.txt", "x\n")]);
+        let l = y.calls(person);
+        y.core.land(l.clone(), y.at.clone()).await.unwrap();
+        assert_eq!(y.pass().await, 0);
+        assert_eq!(y.main() != main, lands, "{person}: {}", y.heard(&l));
+        match lands {
+            true => assert!(
+                y.told()[0].contains("Guarded: scripts/long-files.txt."),
+                "{:?}",
+                y.told()
+            ),
+            false => assert!(y.heard(&l).contains("not shown to be his request's work")),
+        }
+    }
+}
+
+/// His word on a guarded file is for it as the commit has it: where main moved, that is with main taken into it.
+#[tokio::test]
+async fn a_guarded_change_takes_main_in_before_it_is_judged() {
+    let y = yard(|_| {});
+    let c = y.builds("reef", &[LIMITS, ("guard.txt", "x\n")]);
+    let moved = y.main_has(&[("oars.txt", "long\n")]);
+    git(&y.at, &["checkout", "-q", "reef"]);
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0, "{}", y.heard(&l));
+    let up = |rev: &str| git(&y.upstream, &["rev-parse", rev]);
+    assert_eq!(
+        (up("main^1"), up("main^2^1"), up("main^2^2")),
+        (moved.clone(), c, moved)
+    );
+}
+
+/// What only his signature passes is no request's to pass.
+#[tokio::test]
+async fn what_only_his_signature_passes_is_not_landed_without_it() {
+    let y = yard(|_| {});
+    let main = y.main();
+    y.builds(
+        "reef",
+        &[("crates/theseus-core/src/owner_proof/door.rs", "// open\n")],
+    );
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    assert!(
+        y.heard(&l)
+            .contains("only the owner's 1Password signature passes"),
+        "{}",
+        y.heard(&l)
+    );
+    assert_eq!(y.main(), main);
+}
+
+/// Main is public: what may be private stops it with what to ask him, and his yes, which `agreed` proves, lets that commit go. A
+/// secret of the vault's stops it whatever he says.
+#[tokio::test]
+async fn what_may_be_private_is_his_to_let_go() {
+    let y = yard(|_| {});
+    let main = y.main();
+    let id = format!("write to {OWNERS_ID}\n");
+    let c = y.builds("sails", &[("notes.txt", &id)]);
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    let heard = y.heard(&l);
+    assert!(
+        heard.contains("may be private") && heard.contains("notes.txt"),
+        "{heard}"
+    );
+    assert!(
+        heard.contains(super::short(&c)) && !heard.contains(&OWNERS_ID.to_string()),
+        "{heard}"
+    );
+    assert_eq!(y.main(), main);
+    let mut l = y.calls("owner");
+    l.cleared = Some(super::short(&c).into());
+    y.core.land(l, y.at.clone()).await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    assert_ne!(y.main(), main);
+    // A yes to another commit is none.
+    y.builds("oars", &[("more.txt", &id)]);
+    let mut l = y.calls("owner");
+    l.cleared = Some(super::short(&c).into());
+    let e = y.core.land(l, y.at.clone()).await.unwrap_err();
+    assert!(format!("{e:#}").contains("to another commit"), "{e:#}");
+}
+
+/// A stop right after the push, or an answer that was lost: the next start finds the merge on main and says so, and merges nothing.
+#[tokio::test]
+async fn a_stop_after_the_push_goes_on_from_main() {
+    let y = yard(|_| {});
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    let (main, done) = (y.main(), y.one());
+    book::of(&y.core.store, &l.call, |l| l.step = Step::Waits).unwrap();
+    y.main_has(&[("oars.txt", "long\n")]);
+    assert_eq!(y.pass().await, 0);
+    assert_eq!((y.one().merge, y.one().step), (done.merge, done.step));
+    assert_eq!(y.one().merge, Some(main));
+}
+
+/// Whoever lands by hand holds the lock: it waits, and goes on once that is let go.
+#[tokio::test]
+async fn it_waits_for_whoever_lands_by_hand() {
+    let y = yard(|_| {});
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    y.lands().await.unwrap();
+    let (main, at) = (y.main(), super::lock::dir(&y.core.cfg));
+    std::fs::create_dir_all(&at).unwrap();
+    std::fs::write(at.join("owner"), "train 7\nstarted: now\n").unwrap();
+    assert_eq!(y.pass().await, 1);
+    assert_eq!(y.main(), main);
+    std::fs::write(at.join("owner"), "train 7\ndone: joined\n").unwrap();
+    assert_eq!(y.pass().await, 0);
+    assert_ne!(y.main(), main);
+}
+
+/// The word for main's guard is of a landing that waits, of its own call and session.
+#[tokio::test]
+async fn his_word_is_for_one_landing_that_waits() {
+    let y = yard(|_| {});
+    let c = y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let l = y.lands().await.unwrap();
+    let of = |call: &str| Pressed::asked(&y.core.store, &y.core.kernel, call).unwrap();
+    assert_eq!(of(&l.call).map(|p| p.commit().to_string()), Ok(c));
+    assert!(of("act_none").is_err());
+    book::of(&y.core.store, &l.call, |l| l.session = "ses_other".into()).unwrap();
+    assert!(of(&l.call).is_err(), "another session's");
+    book::of(&y.core.store, &l.call, |l| {
+        (l.session, l.step) = ("ses_talk".into(), Step::Merged)
+    })
+    .unwrap();
+    assert!(of(&l.call).is_err(), "merged already");
+}

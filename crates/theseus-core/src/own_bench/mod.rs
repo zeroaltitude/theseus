@@ -14,7 +14,7 @@
 //!   the whole turn run again with its tools on a scratch copy of its directory
 //!   (`scratch.rs`, `undo.rs`), the programs in L1 and the owner-facing tools
 //!   stubbed (`hands.rs`), under caps (`runloop.rs`), compared by its facts
-//!   (`compare.rs`). A minted flow's A/B replay runs on it too (`rsi::mint`).
+//!   (`compare.rs`).
 //!
 //! A yardstick, not a self-change: nothing here moves routing.
 

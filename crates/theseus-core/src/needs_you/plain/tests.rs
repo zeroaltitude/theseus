@@ -6,8 +6,7 @@ use super::*;
 fn gloss(state: &Path, why: Option<&str>) -> Gloss {
     Gloss {
         state: state.to_path_buf(),
-        who: "Theseus's self-repair: calls from harness fail".into(),
-        own_task: Some("tsk-01a1593f".into()),
+        who: "The tides task: calls from harness fail".into(),
         model_why: why.map(str::to_string),
     }
 }
@@ -39,7 +38,7 @@ fn an_approval_says_who_what_why_risk_and_yes_no() {
         &read(&report),
         &gloss(&state, Some("I want to see what the last run concluded.")),
     );
-    assert_eq!(p.who, "Theseus's self-repair: calls from harness fail");
+    assert_eq!(p.who, "The tides task: calls from harness fail");
     assert!(
         p.what.starts_with("read its own report from the "),
         "{}",
@@ -78,7 +77,7 @@ fn a_path_is_named_for_what_it_holds() {
         ("/home/x/.theseus/self/gates/g.sh", "gate script or log"),
         (
             "/home/x/.theseus/self/trees/sails/src/a.rs",
-            "`src/a.rs` in its working tree",
+            "`src/a.rs` in the tree of a landing",
         ),
         ("/home/x/.ssh/id_ed25519", "your SSH keys"),
         (

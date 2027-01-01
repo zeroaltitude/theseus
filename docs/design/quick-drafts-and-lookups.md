@@ -13,7 +13,7 @@ same time (`crates/theseus-core/src/draft.rs`).
 - **The wall is `fs.write`'s.** The plan names every path as a write, so the roots, the floor, a plan mode, an edits
   grant and the undo floor judge it as they judge a write. Where `fs.write` asks first, a draft asks first
   (`ask_if_write_asks`). It is no public tool, so a shared place is not offered it.
-- **Who may call it**: whoever may write a file, a task and the self loop included. It has neither the owner-only wall
+- **Who may call it**: whoever may write a file, a task included. It has neither the owner-only wall
   of `profile.ask` nor its question after outside text: that tool sends words to any profile the model names, this one
   only to the profile the owner set up for it, and building is mostly done by tasks.
 - **Nothing is replaced silently.** A path that exists is refused before any call is paid for, unless the call says

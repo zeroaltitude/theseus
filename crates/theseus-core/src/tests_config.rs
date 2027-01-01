@@ -726,13 +726,6 @@ fn decision(r: &OwnFiles, tool: &str, input: &Value) -> crate::policy::Decision 
     let t = rt.registry.get(tool).unwrap().clone();
     let plan = t.plan(input, &rt.ctx).unwrap();
     let d = rt.policy.decide_with(t.as_ref(), &plan, None);
-    // The floor is one of the holds that never fails open, so a self-repair
-    // session's call waits here as any other does (theseus-cudar).
-    assert!(
-        !rt.policy.fails_open(&plan),
-        "{tool} on a floored path fails open for a self session: {}",
-        d.reason
-    );
     d
 }
 
@@ -870,11 +863,6 @@ async fn the_floor_holds_the_agents_file_session_block_three_reads() {
     let d = rt.policy.decide_with(t.as_ref(), &plan, None);
     assert!(d.floor, "a write to the file block 3 reads: {}", d.reason);
     assert_eq!(d.posture, Posture::Approve, "{}", d.reason);
-    assert!(
-        !rt.policy.fails_open(&plan),
-        "a self session's write to it fails open: {}",
-        d.reason
-    );
     // One state dir for both readers, and it is the config's: the floor's
     // store is `<cfg.state_dir()>/store`, not a second directory derived
     // somewhere else. `theseusd` can no longer start a core whose store sits

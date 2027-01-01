@@ -75,7 +75,7 @@ fn turned(parts: &mut Value, question: &str, (open, hidden): (bool, &Hidden)) {
         Value::Object(o) => {
             if o.get("custom_id").and_then(Value::as_str) == Some(&id(question, open)) {
                 o.insert("custom_id".into(), id(question, !open).into());
-                o.insert("label".into(), hidden.label(open).into());
+                o.insert("label".into(), Hidden::label(open).into());
             }
             o.values_mut()
                 .for_each(|p| turned(p, question, (open, hidden)));

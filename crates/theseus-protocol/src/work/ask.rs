@@ -14,18 +14,12 @@ use serde_json::Value;
 /// The tool's name.
 pub const OWNER_ASK: &str = "owner_ask";
 /// The tools whose question still expires at its life: an `owner_ask` applies
-/// its default, and an extension's ack, a pack's promotion, a settings change's ack and a joined change's install ack are declined.
+/// its default, and an extension's ack, a pack's promotion and a settings change's ack are declined.
 /// A call's question, and a budget question, are held past it (theseus-v2dnc);
 /// the core's `held_past_life` and the clients' cards all read this one list
 /// (theseus-lrc3m); the cockpit's `heldquestion.ts` imports it as generated
 /// (`ts.rs` writes `protocol.gen/ExpiringTools.ts`), and keeps no copy.
-pub const EXPIRING_TOOLS: [&str; 5] = [
-    OWNER_ASK,
-    "extend.ack",
-    "pack.promote",
-    "config.ack",
-    "self.install.ack",
-];
+pub const EXPIRING_TOOLS: [&str; 4] = [OWNER_ASK, "extend.ack", "pack.promote", "config.ack"];
 
 /// Whether `tool`'s question is held until it is answered, never expired. A
 /// budget question holds too, and says so itself.
@@ -144,54 +138,12 @@ pub fn choices_of(input: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The daemon's own card about something that was sent or offered (issues 160, 172, 180). It asks for a yes or a no, or, where
-/// its input has `choices`, for one of them, on every surface as an `owner_ask`'s are asked.
-pub const OWN_CARD: &str = "self.contribute.ack";
-/// The name of such a card before there was one road (issue 172): one may still wait where the loop is halted.
-pub const OLD_OWN_CARD: &str = "self.publish.ack";
-/// Theseus's card that asks whether a change it joined is installed where that takes the administrator's helper. Unlike a guarded
-/// [`OWN_CARD`] it can be answered from the owner's own terminal too, with the same code.
-pub const INSTALL_CARD: &str = "self.install.ack";
-
-/// Whether a yes to `tool`'s question counts only as the owner's own press of Approve on its card, in his direct messages with
-/// Theseus on Discord: the card of a change that touches something guarded (issue 111). A no counts from anywhere. The daemon refuses
-/// every other yes by this, and each surface says by it where a yes counts.
-pub fn press_alone(tool: &str, input: &Value) -> bool {
-    let protected = input["protected"].as_str().unwrap_or_default();
-    matches!(tool, OWN_CARD | OLD_OWN_CARD) && !protected.trim().is_empty()
-}
-
-/// Whether `tool`'s question is a card of Theseus's own, whose card on Discord is posted at once, screen or no screen (build 318).
-/// The guarded ones among them have to be ([`press_alone`]: no screen can answer them), and he looks for any of them there: they
-/// are the ones that a change of Theseus waits for, its install among them, whose question also expires. Every other question has
-/// the wait of `[notify]` first.
-pub fn card_at_once(tool: &str) -> bool {
-    matches!(tool, OWN_CARD | OLD_OWN_CARD | INSTALL_CARD)
-}
-
-/// [`press_alone`] of a question as the board and the digest have it.
-pub fn press_alone_of(q: &super::Question) -> bool {
-    (q.tool.as_deref().zip(q.input.as_ref())).is_some_and(|(tool, input)| press_alone(tool, input))
-}
-
-/// Where the yes of [`press_alone`] counts, for a line on a screen that cannot give it.
-pub const PRESS_ALONE: &str = "a yes counts only as your press of Approve on its card in your Discord DM with Theseus; a no counts here too";
-
-/// The numbered answers of `tool`'s question, in order: an `owner_ask`'s options, or an own card's choices. None for a
-/// question that is a yes or a no.
+/// The numbered answers of `tool`'s question, in order: an `owner_ask`'s options. None for a question that is a yes or a no.
 pub fn choices_on(tool: &str, input: &Value) -> Vec<String> {
     match tool {
         OWNER_ASK => choices_of(input),
-        OWN_CARD => (input["choices"].as_array().into_iter().flatten())
-            .filter_map(|c| c.as_str().map(str::to_string))
-            .collect(),
         _ => Vec::new(),
     }
-}
-
-/// Whether `tool`'s question is answered with a number.
-pub fn by_number(tool: &str, input: &Value) -> bool {
-    tool == OWNER_ASK || !choices_on(tool, input).is_empty()
 }
 
 /// What an answer's option names.
@@ -366,22 +318,5 @@ mod tests {
         let none = AskInput::parse(&input(2)).unwrap();
         assert!(expired(&none).contains("no default"));
         assert_eq!(none.on_expiry(), "no default");
-    }
-
-    #[test]
-    fn a_yes_counts_by_the_press_alone_for_a_guarded_change_and_for_nothing_else() {
-        let guarded = json!({"protected": "The gate: scripts/gate.sh"});
-        assert!(press_alone(OWN_CARD, &guarded));
-        assert!(press_alone(OLD_OWN_CARD, &guarded), "one from before");
-        for own in [OWN_CARD, OLD_OWN_CARD, INSTALL_CARD] {
-            assert!(card_at_once(own), "{own}: guarded or not");
-        }
-        // An install is answered with a code from his terminal too: no surface may say that its card is the one place.
-        assert!(!press_alone(INSTALL_CARD, &guarded));
-        assert!(!card_at_once(OWNER_ASK) && !card_at_once("proc.run"));
-        assert!(!press_alone("proc.run", &guarded));
-        for plain in [json!({"protected": " \n"}), json!({}), json!(null)] {
-            assert!(!press_alone(OWN_CARD, &plain), "{plain}");
-        }
     }
 }

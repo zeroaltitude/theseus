@@ -47,9 +47,6 @@ pub(super) fn of(rt: &ToolRuntime, read: &Read) -> Result<Service, String> {
         Config::parse(&text).map(|(c, _)| c).map_err(drop)
     });
     let as_written = written.as_ref().and_then(|w| w.as_ref().ok());
-    if let Some(why) = core.secrets.apart_refuses(&read.value) {
-        return Err(why.into());
-    }
     let c = &read.checked;
     let same = |a: &str, b: &str, id: &str| a.eq_ignore_ascii_case(b) || a == id;
     let is_item = |r: &str| {

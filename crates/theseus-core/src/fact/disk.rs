@@ -50,7 +50,7 @@ impl Fact for DiskOk<'_> {
     }
 }
 
-/// The build folders' disk was under `[self] min_free_gb`: which folders went, and why others stayed: `disk.cleared`.
+/// The build folders' disk was under `[landing] min_free_gb`: which folders went, and why others stayed: `disk.cleared`.
 pub struct DiskCleared<'a>(pub &'a crate::toolrun::own_builds::Cleared);
 
 impl Fact for DiskCleared<'_> {

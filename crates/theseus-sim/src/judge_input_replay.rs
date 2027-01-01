@@ -9,8 +9,7 @@
 //!   bytes again is counted (`sha_match`), never assumed;
 //! - HERE and EVERYWHERE as of the message, from the view's own reader (`view::select::glance`) through a timeline
 //!   that pages from the judged turn (`At::before`), at the message's place (its mark's, or the turn's exchange's; a
-//!   task's turn at the task's own place), with an unscoped gate (a self-loop reviewer's narrower scope is not
-//!   applied here, and is said so in the report);
+//!   task's turn at the task's own place), with an unscoped gate;
 //! - `judge::inbound::focus` over the rebuilt input, the same function the daemon runs.
 //!
 //! It writes five files into `--out` (a directory it creates 0700): `old.jsonl` and `new.jsonl`, one

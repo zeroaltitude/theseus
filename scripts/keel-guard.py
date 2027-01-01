@@ -16,7 +16,7 @@ The list says who may sign for this project, which is not who owns the machine a
 `signer gpg <fingerprint>`, `signer ssh <key type> <base64 key> [comment]`, or `signer none`: the place held for a key that
 does not exist yet, which nothing can sign with. `owner`, the class's older name, reads as `signer`, and a bare
 fingerprint, the list's oldest form, is a `signer gpg` key. A `routine` line is a key a Theseus of the project's signs its
-merges with: it acks nothing here (what it carries is `rsi/signers.rs`'s to say). An ssh
+merges with: it acks nothing here (what it carries is `landing/signers.rs`'s to say). An ssh
 signature is verified against the list's own ssh keys only, never the machine's allowed-signers file.
 
 Tests are named, not judged (issue 174, the owner's "whether a test got weaker goes to the reviewer, who must say so").
@@ -32,26 +32,22 @@ nothing here:
     keel: test: <path>:1: test-input: <what>          what tests or checks read or are run by: a fixture, a golden, a script, a
                                                       manifest
 
-The self loop's join gives that list to the independent reviewer, who answers for each by name (`rsi/join/review.rs`), and
-his answers stand on the publish card and in the pull request. On any other branch its reviewer answers for them in the
+The branch's reviewer answers for each of them in the
 review. A test added is not listed, nor is a comment changed. The last line about tests is `keel: tests named: <n>`, always:
 a list without it is no list.
 
-The owner's press (issue 111): the self loop's join asks the owner one card before it publishes a change, and that
-card names every protected thing the change touches. When he answers it yes by his own press in his DM, the daemon runs
-main's gate on the join's merge with THESEUS_KEEL_PRESSED=<the head he pressed for>. A finding then passes as
-acknowledged by that press when the range is that merge (HEAD a merge whose first parent is the range's base and whose
-second parent IS the pressed head) and the finding's file is at the head exactly as the pressed head had it. The daemon
-counts his press only with a fresh code from his authenticator app (`owner_proof/press.rs`). A press
-for any other commit, outside a merge, or for a file the merge holds otherwise counts for nothing, and says why. Only
-the daemon sets the variable, after reading the owner's yes for that head from its own record (an answer that is not
-his press in the DM is refused there for such a card); a process that sets it on a gate it runs itself judges nothing
-that is published. Every finding the press acknowledges is printed, as a signed ack's is.
+The owner's word without a signature (issue 111, build 325): when he asked for the work that changes a protected thing, the
+daemon lands it (crates/theseus-core/src/landing) and runs main's gate on that merge with THESEUS_KEEL_PRESSED=<the head he
+asked for>. A finding then passes as acknowledged by that when the range is that merge (HEAD a merge whose first parent is the
+range's base and whose second parent IS that head) and the finding's file is at the head exactly as that head had it. The daemon
+follows the request from its own record (`owner_proof/press.rs`). It counts for no other commit, outside no merge, and for no
+file the merge holds otherwise, and the guard says why. Only the daemon sets the variable; a process that sets it on a gate it
+runs itself judges nothing that is published. Every finding it acknowledges is printed, as a signed ack's is.
 
 What no press acknowledges (SIGNATURE_ALONE, the owner's word of 2026-12-27): who may sign, this guard and how the gate asks it,
 the scripts his signature is asked with, and the code of the press's own proof. The code of his app is checked with a secret
-that lies on the machine the self loop runs on; his signing key was never there. So these pass by a signed `Keel:` trailer and
-by nothing else. Each that is still open is printed once more, for the join to read:
+that lies on the machine that Theseus runs on; his signing key was never there. So these pass by a signed `Keel:` trailer and
+by nothing else. Each that is still open is printed once more, for a landing to read:
 
     keel: only a signature: <path>
 
@@ -159,21 +155,8 @@ KEEL_FILES = (
     "scripts/keel-signers",
     "scripts/test_keel_guard.py",
     # Git subprocess confinement.
-    "crates/theseus-core/src/rsi/tree_git.rs",
-    # The sealed scorer, runner, relay and exam set; sealed::KEEL_PATHS holds this list too.
-    "crates/theseus-core/src/rsi/sealed.rs",
-    "crates/theseus-core/src/rsi/sealed/check.rs",
-    "crates/theseus-core/src/rsi/sealed/filter.rs",
-    "crates/theseus-core/src/rsi/sealed/daemon.rs",
-    "crates/theseus-core/src/rsi/sealed/runner.rs",
-    "crates/theseus-core/src/rsi/sealed/relay.rs",
-    # The sealed hold's list of behaviour paths (issue 15): the list decides which branches are scored on the
-    # sealed sets, so an edit to it is the owner's like an edit to the scorer.
-    "crates/theseus-core/src/rsi/sealed/hold.rs",
+    "crates/theseus-core/src/landing/tree_git.rs",
     "crates/theseus-core/src/toolrun/guarded.rs",
-    "crates/theseus-core/src/config/self_improve.rs",
-    "crates/theseus-core/src/rsi/sealed/tests.rs",
-    "crates/theseus-core/src/rsi/sealed/tests_reach.rs",
     # The scrub driver and its tests (theseus-h66v4.10): the gate already runs main's copy, so this is a second lock.
     "scripts/scrub-added.sh",
     "scripts/test_scrub_added.py",
@@ -1538,8 +1521,7 @@ def keel_rule(tree, path, out):
                 out.append(Finding("keel-file", path, line, f"phase {name}", "(gone)"))
         return
     if old is None and new is not None and path not in GUARD_ITSELF:
-        # The sealed scorer's code and the exam set: a file added there is the owner's too (the runner and the relay
-        # are born under this rule).
+        # A guarded file that comes, or one added to the exam set, is the owner's too.
         out.append(Finding("keel-file", path, 1, "(none)", "(added)"))
         return
     if old is None or old == new:
@@ -1746,7 +1728,7 @@ def acks(repo, base, head_commit, keys):
     return found, refused
 
 
-# The variable the self loop's join sets on main's gate on its merge, naming the head the owner pressed yes to.
+# The variable a landing sets on main's gate on its merge, naming the head that the owner asked for.
 PRESSED = "THESEUS_KEEL_PRESSED"
 
 

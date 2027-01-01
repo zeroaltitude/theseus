@@ -168,15 +168,6 @@ fn kinds() -> Vec<JobKind> {
             sources: 3,
             owner_material: false,
         },
-        JobKind::SelfBuilder {
-            brief: "retry the flaky fetch\nwith a shorter wait".into(),
-            private: false,
-        },
-        JobKind::SelfReviewer {
-            diff_summary: "adds a retry to fetch.rs".into(),
-            builder_model: Some("claude-sonnet-5-5".into()),
-            private: false,
-        },
     ]
 }
 
@@ -259,9 +250,10 @@ fn a_jobs_restricted_models_is_the_facts_own() {
 fn a_huge_job_stays_under_the_cap() {
     let big = "a very long line of text that goes on ".repeat(30_000);
     let ji = job_in(
-        JobKind::SelfBuilder {
-            brief: big,
-            private: false,
+        JobKind::Synthesis {
+            subject: big,
+            sources: 1,
+            owner_material: false,
         },
         facts(),
     );

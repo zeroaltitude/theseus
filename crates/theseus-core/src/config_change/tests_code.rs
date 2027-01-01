@@ -265,7 +265,7 @@ async fn in_a_change_of_several_the_stricter_rule_wins() {
     with_self["changes"]
         .as_array_mut()
         .unwrap()
-        .push(json!({"path": "self.budget.day_usd", "value": 5.0}));
+        .push(json!({"path": "route_bench.whole_usd", "value": 5.0}));
     let q = card_of(&r, with_self).await;
     assert!(
         q.input["press"] == json!(true) && !q.needs_proof,
@@ -324,8 +324,7 @@ async fn code_on(tool: &str, file: &str, call: Value) -> Result<(), String> {
 async fn the_settings_just_outside_the_closed_lists_keep_mains_code() {
     let remove = |path: &str| json!({"changes": [{"path": path, "remove": true}], "reason": "the owner asked for it"});
     let cases: Vec<(&str, Value)> = vec![
-        ("", change("self.install", json!(true))),
-        ("", change("self", json!({"install": true, "mode": "act"}))),
+        ("", change("landing.repo", json!("/x"))),
         (
             "[mcp.servers.docs]\ncommand = [\"docs-server\"]\n",
             change("mcp.servers.docs.read", json!(["delete_everything"])),
@@ -346,30 +345,6 @@ async fn the_settings_just_outside_the_closed_lists_keep_mains_code() {
             remove("google.max_sends_per_day"),
         ),
         (
-            "[self_fix]\nlines = 50\nfiles = 5\nturn_minutes = 10\n",
-            change("self_fix.lines", json!(5000)),
-        ),
-        (
-            "[self_fix]\nlines = 50\nfiles = 5\nturn_minutes = 10\n",
-            change("self_fix.files", json!(500)),
-        ),
-        (
-            "[self_fix]\nlines = 50\nfiles = 5\nturn_minutes = 10\n",
-            change("self_fix.turn_minutes", json!(600)),
-        ),
-        (
-            "[self_fix]\nlines = 50\nfiles = 5\nturn_minutes = 10\n",
-            remove("self_fix.lines"),
-        ),
-        (
-            "[self_fix]\nlines = 50\nfiles = 5\nturn_minutes = 10\n",
-            remove("self_fix.files"),
-        ),
-        (
-            "[self_fix]\nlines = 50\nfiles = 5\nturn_minutes = 10\n",
-            remove("self_fix.turn_minutes"),
-        ),
-        (
             "",
             change("import.openclaw.state_dir", json!("/tmp/openclaw")),
         ),
@@ -379,10 +354,8 @@ async fn the_settings_just_outside_the_closed_lists_keep_mains_code() {
             change("personas.theseus.files", json!(["/tmp/persona.md"])),
         ),
         ("", change("context.files", json!(["/tmp/context.md"]))),
-        ("", change("self_issues.enabled", json!(true))),
-        ("", change("self.remote", json!("elsewhere"))),
-        ("", change("self.reviewer_profile", json!("opus"))),
-        ("", change("self.revert_window_hours", json!(0))),
+        ("", change("landing.remote", json!("elsewhere"))),
+        ("", change("landing.lock", json!("/elsewhere"))),
         ("", change("model.end_note", json!(false))),
         ("", change("notify.unprompted_pace_secs", json!(0))),
     ];
@@ -467,12 +440,12 @@ async fn press_on(file: &str, call: Value) -> Result<(), String> {
     }
 }
 
-/// `self.install = true` put back by an undo keeps main's code too.
+/// `landing.repo` put back by an undo keeps main's code too.
 #[tokio::test]
-async fn an_undo_that_puts_back_self_install_true_keeps_the_code() {
+async fn an_undo_that_puts_back_where_it_lands_keeps_the_code() {
     let r = rig();
-    let before = format!("{FILE}\n[self]\ninstall = true\n");
-    r.seed(&before, FILE, &["self.install"]);
+    let before = format!("{FILE}\n[landing]\nrepo = \"/x\"\n");
+    r.seed(&before, FILE, &["landing.repo"]);
     let n = r.rows("config.changed")[0]["previous_copy"]
         .as_u64()
         .unwrap();
@@ -502,7 +475,6 @@ async fn an_undo_that_puts_back_self_install_true_keeps_the_code() {
 #[tokio::test]
 async fn each_setting_of_the_closed_list_takes_the_card_alone() {
     for call in [
-        change("self.mode", json!("act")),
         change("vault.keep_by_discord", json!(true)),
         change("tools.projects_dir", json!("/tmp/projects")),
         change("index.weights_dir", json!("/tmp/weights")),

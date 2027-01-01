@@ -166,7 +166,7 @@ A request the daemon itself makes carrying a key (no program) is not this form: 
 
 ## Who may, and what an injected turn can do
 
-The wall is the settings tools' (`wall.rs`): the owner's own turn in a private place, never a job, a task, the self loop, an
+The wall is the settings tools' (`wall.rs`): the owner's own turn in a private place, never a job, a task, an
 MCP client's session or a shared place. **When the turn has read text from outside since the owner's last
 message**, `[content_based_security] outside` decides (issue 54): at `"notify"`, the default, the call
 goes on and the owner is told once in an FYI note; at `"ask"` it is asked at the gate before the daemon reads anything from

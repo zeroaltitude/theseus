@@ -242,7 +242,6 @@ fn a_floor_hold_for_an_argument_says_where_the_look_is() {
     let gloss = theseus_core::needs_you::Gloss {
         state: std::path::PathBuf::from("/state"),
         who: "the session".into(),
-        own_task: None,
         model_why: Some("Checking the settings.".into()),
     };
     let mut req = request(json!({

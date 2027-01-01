@@ -216,7 +216,7 @@ fn posts_of(r: &Rig, place: &str, kind: &str) -> Vec<Value> {
 ///
 /// The batch is held until the reply has been read, then released (issue 112),
 /// never late by a fixed time: a 2.5 s batch lost the race to a reply that a
-/// loaded gate slowed past 2.5 s (the self loop's gate of 2026-12-13 08:3x), and
+/// loaded gate slowed past 2.5 s (2026-12-13 08:3x), and
 /// then the chip rode the reply. Held, the batch cannot land first on any host.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_batch_that_lands_after_the_reply_posts_the_offer_late() {

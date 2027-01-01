@@ -144,20 +144,3 @@ fn the_digest_counts_the_calls_jevs_labels_flagged() {
     r.flagged = None;
     assert!(!lines(&r, at(18, 14), &hm).join("\n").contains("flagged"));
 }
-
-/// A question whose yes counts only as his press on Discord names that, and no command.
-#[test]
-fn a_yes_that_counts_on_discord_alone_names_no_command() {
-    let mut q = Question {
-        prompt: "Merge this change?".into(),
-        tool: Some(theseus_protocol::work::ask::OWN_CARD.into()),
-        input: Some(serde_json::json!({"protected": "The gate: scripts/gate.sh"})),
-        ..question()
-    };
-    assert_eq!(
-        question_line(&q),
-        "● Merge this change? · Approve on its card in your Discord DM"
-    );
-    q.input = None;
-    assert!(question_line(&q).ends_with("theseus answer a1b2c3"));
-}

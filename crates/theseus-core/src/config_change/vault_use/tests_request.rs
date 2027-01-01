@@ -721,7 +721,7 @@ async fn the_same_vendors_answer_does_not_make_the_next_call_ask() {
     }
 }
 
-/// A task's session, a routine (`NEVER`), the self loop, an MCP session and a shared place are
+/// A task's session, a routine (`NEVER`), an MCP session and a shared place are
 /// each refused in the wall's words, with nothing read, held or sent.
 #[tokio::test]
 async fn nobody_but_the_owners_own_turn_may() {
@@ -729,12 +729,10 @@ async fn nobody_but_the_owners_own_turn_may() {
     assert!(crate::routine::grant::NEVER.contains(&crate::web::request::REQUEST));
     let server = serve().await;
     let web = crate::web::tests::web(server.port, WebToolsConfig::default(), true);
-    let o = rig_on(server, web, OutsideMode::default(), |c| {
-        c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
-    });
+    let o = rig_on(server, web, OutsideMode::default(), |_| {});
     let r = &o.r;
     let mut sessions = Vec::new();
-    for principal in [crate::rsi::backlog::PRINCIPAL, crate::mcp_server::PRINCIPAL] {
+    for principal in ["self", crate::mcp_server::PRINCIPAL] {
         let sid = r.session();
         let rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
         let e = r

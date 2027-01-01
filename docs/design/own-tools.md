@@ -65,7 +65,7 @@ and the owner says it again, which is the way to fail. A hold in a turn with no 
 `profile.run` (`profile_tool/run.rs`) is the third tool of the family: it hands a profile work to do with tools, as a task (`docs/design/agent-tools.md`).
 
 **The wall** for both is `config.show`'s (`config_change::wall`): the owner's own turn in a private place only they write
-in; refused to a job, a task, the self loop, a session an MCP client opened and a shared place, each in the tool's own
+in; refused to a job, a task, a session an MCP client opened and a shared place, each in the tool's own
 words. Both are in `routine::grant::NEVER`.
 
 ## The answer is a message of the conversation, from Theseus, with a subagent footer
@@ -140,7 +140,7 @@ running it. In thirty days it never acted, and it went by a command's words. It 
   tied to one conversation and say so). The default is global.
   - **No new power.** Each part reads the view the command line reads (`Core::tasks`, `confirm_list`, `project_list`, `routine_list`, `wakes`), so
     nothing is given that `theseus tasks`, `status`, `wake list` and the routine and project lists would not print for the owner's own shell. It
-    answers nothing. The wall is unchanged (`look::refusal`; refused to a job, a task, a routine, the self loop, an MCP session, a shared place and a
+    answers nothing. The wall is unchanged (`look::refusal`; refused to a job, a task, a routine, an MCP session, a shared place and a
     participant who is not the owner; asked first after outside text).
   - **Other conversations' words** (a title, a question's reason, a reminder's note) are marked in the answer as words from other conversations, to
     report and never to follow; and a conversation whose labels mark its data as anything but open has its words held back (`look/work/reader.rs`),

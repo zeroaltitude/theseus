@@ -116,8 +116,7 @@ pub struct TaskOrigin {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub by_model: bool,
     /// The task started itself: its `task.create` ran in a turn with no
-    /// owner input (a wake, a report, a continuation, a routine's run), or
-    /// it is the self-improvement backlog's. The CLI, the TUI and the work
+    /// owner input (a wake, a report, a continuation, a routine's run). The CLI, the TUI and the work
     /// view say so with `because`. Absent, the owner asked, and every record
     /// written before this field.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -444,11 +443,6 @@ pub struct TaskListResult {
     /// the whole report and whether the task is held. Empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub details: Vec<TaskDetail>,
-    /// The ids of records the daemon keeps out of any list of what is planned or next: the container the
-    /// self-improvement backlog files its items under, which is the loop's and no plan of the owner's.
-    /// The record is still in `records`, so its items keep their parent; a list of plans leaves it out.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub apart: Vec<String>,
     /// Where each planned record is listed (issue 166), by its id: absent for one a run works on, whose run is listed, and
     /// for a run's own step, which its card tells.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -477,10 +471,6 @@ pub struct TaskListResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub needs: Option<std::collections::BTreeMap<String, crate::needs_reason::NeedsReason>>,
-    /// What stands still on the self loop's own list, by its record: why, and what can be done about it where it is opened.
-    /// It waits for nobody, and is counted nowhere. Sent with `needs`.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub held: std::collections::BTreeMap<String, crate::needs_reason::NeedsReason>,
 }
 
 /// A task's report and hold, beside its `TaskInfo` (`task.list` with a filter).

@@ -104,21 +104,7 @@ impl ToolRuntime {
         };
         let tightened = self.tightened.get(tool.name());
         let t = tightened.as_ref().map(crate::tighten::as_tightened);
-        let (decision, bound) = crate::sandbox::unbrokered(self, at.session, tool, plan, input, t);
-        // A self session's soft hold is a notice that runs: self-improvement
-        // fails open (theseus-cudar). The floor and the keel still wait, and
-        // every later layer (web text, a place's floor) may still hold it.
-        let decision =
-            crate::rsi::own_tree::failing_open(self, at.session, tool, plan, bound.l1(), decision);
-        // And its L1 call in its own tree, which `failing_open` leaves out.
-        let decision = crate::rsi::own_tree::l1_in_own_tree(
-            self,
-            at.session,
-            tool,
-            plan,
-            bound.l1(),
-            decision,
-        );
+        let (decision, bound) = crate::sandbox::unbrokered(self, tool, plan, input, t);
         seen(Layer::Policy, &decision);
         // The conversation's mode (theseus-lyxy).
         let decision =

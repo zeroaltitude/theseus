@@ -2,8 +2,7 @@
 
 Theseus is built by AI agents in small, reviewed steps. The rules on this page apply to whoever does the work: an agent
 session on the owner's machine, a cloud coding session, or, since v1, Theseus itself. They cover where work happens,
-what proves it, how it reaches `main`, how it is installed and released, how it is measured, and what Theseus may
-change about itself without asking.
+what proves it, how it reaches `main`, how it is installed and released, and how it is measured.
 
 Six other documents go deeper, and this page links to them rather than repeating them:
 
@@ -19,7 +18,7 @@ Six other documents go deeper, and this page links to them rather than repeating
   64 KiB ceiling;
 - [`scripts/GATE.md`](../scripts/GATE.md): running the gate on a busy machine — the disk floor, the shared lock,
   the bench busy allowance, and how long it takes — moved out of the same file on the same day, the same way;
-- [`design/rsi-plan.md`](design/rsi-plan.md): the self-improvement design.
+- [`design/landing.md`](design/landing.md): how finished work goes from a commit to the running program with `work.land`.
 
 ## Contents
 
@@ -36,7 +35,7 @@ Six other documents go deeper, and this page links to them rather than repeating
 11. [Budgets the code is held to](#budgets-the-code-is-held-to)
 12. [The store's format](#the-stores-format)
 13. [Configuration changes](#configuration-changes)
-14. [Self-improvement](#self-improvement)
+14. [Work that Theseus proposes](#work-that-theseus-proposes)
 15. [Branch hygiene](#branch-hygiene)
 16. [Benchmarks](#benchmarks)
 17. [The docs that move with the code](#the-docs-that-move-with-the-code)
@@ -50,7 +49,7 @@ Six other documents go deeper, and this page links to them rather than repeating
             │          (no      │          (plain    (with the       (never
             │          benches) │          merge)    benches)        forced)
    lane, cloud row,        written review, planted
-   or self branch          revert, live check
+   or a task's branch      revert, live check
 ```
 
 - **One spine.** `main` moves one join at a time, and only through a join whose gate ran on the merge itself.
@@ -63,7 +62,7 @@ Six other documents go deeper, and this page links to them rather than repeating
   signed yes: deleting or loosening a test, budget or ceiling; a one-way store change; a security, policy or spend
   change. Everything else is built, gated and landed, and the owner is told afterwards what changed. An agent's land
   is installed once at the end of a round ([working-agreement.md](working-agreement.md#8-rounds-builds-and-installs));
-  Theseus's own loop installs its joins where `[self] install` lets it.
+  what Theseus lands with `work.land` is installed where `[landing] install` is on.
 
 ## Where work happens
 
@@ -133,12 +132,10 @@ named commit of `main`.
 
 Cloud commits are unsigned. The join's merge commit is signed.
 
-### Self branches
+### Theseus's own branches
 
-Since v1, Theseus builds branches for its own backlog, named `self/<date>-<slug>`. Each lives in a dedicated clone, in
-a worktree with its own build directory under the daemon's state directory. Since issue 96 its gate runs on the
-machine, as the daemon's user, and since issue 99 bare (no mask: root's files are root's, and main's sudo tests pass
-there), watched rather than guarded. See [Self-improvement](#self-improvement).
+Theseus works on himself as on any other repository: a task, a worktree, a branch, ordinary tools and limits. Finished work goes
+live with `work.land` ([design/landing.md](design/landing.md)).
 
 ## Proof: what every change carries
 
@@ -172,7 +169,7 @@ Each of these rules was learned the hard way; the items are in the spec's Part I
 ### Routine Rust tests
 
 From the checkout, run `scripts/routine-test.sh` for the workspace or pass nextest run arguments
-(for example, `scripts/routine-test.sh -p theseus-core --lib -E 'test(/^rsi::join::/)'`). Use it for every
+(for example, `scripts/routine-test.sh -p theseus-core --lib -E 'test(/^landing::/)'`). Use it for every
 targeted run, never a bare `cargo nextest run` or `cargo test`: a bare run keeps your own `HOME` and `PATH`, and what
 it starts can reach your own running daemon.
 The gate runs its Rust tests through this same command. Each invocation uses a temporary home and XDG
@@ -234,7 +231,7 @@ The phases run in this order, and the first failure stops the gate:
   the owner's machine: a run is minutes of every core. Before a release, ten of each:
   `scripts/flake-hunt.sh 10 --load` (twice the cores in CPU burners beside the suite),
   `scripts/flake-hunt.sh 10 --threads 96` (the suite crowding itself) and
-  `scripts/flake-hunt.sh 10 --view` (inside the sandbox the self loop's join runs the gate in).
+  `scripts/flake-hunt.sh 10 --view` (inside a sandbox's view).
   - Every failed test is printed with its own output and kept under `target/flake-hunt/`, with a table at the end. A
     test that fails once in ten runs is a finding: fix its cause (a real clock, a shared port or path, an order
     dependence); never add a retry for it.
@@ -291,6 +288,22 @@ The phases run in this order, and the first failure stops the gate:
 - **Give the gate time.** Waiting for the lock and for a quiet machine can each add minutes, and a cold tree's first
   gate compiles everything. Give its command a timeout of at least 30 minutes.
 
+### The public checks of a pull request
+
+A pull request into main has the gate in pieces on GitHub's own runners (`.github/workflows/ci.yml`, `scripts/ci/`). Standard runners
+are free for a public repository.
+
+- `check`, `build` and the parts of the suite are the gate's work, split. The tests those runners cannot run are in
+  `scripts/ci/left-out.txt`, each with its reason, and each run names them.
+- `guard` runs **main's** copy of the keel guard over the merge, and runs nothing of the change.
+- `the fix taken out` runs the change's own tests, takes the rest of the change out, and runs them again. One that passed must then
+  fail. It is skipped for a change that brings no test, or tests alone.
+- The workflow is `pull_request`, never `pull_request_target`. Its token only reads, and it names no secret.
+- **A green run is evidence and not proof.** The change's own code runs in these jobs, and a pull request can change the
+  workflow itself. Read such a change twice. What decides is main's gate on the merge.
+
+The settings on GitHub that hold for everyone are in `scripts/github/`; the maintainer runs them once.
+
 ## The keel
 
 The keel is what no agent, Theseus included, may erode on its own. `scripts/keel-guard.py`, the gate's first phase,
@@ -314,13 +327,9 @@ guard no longer reads assertions for it. It prints every test the range removes,
 changed beside them, and the fixtures, goldens and scripts they read, as `keel: test: path:line: test-changed: name`, and fails nothing for it. No `Keel:` line
 is written for a test any more; one in an older commit is passed over.
 
-- **On the self loop's branches** the join gives that list to the independent reviewer, whose form has an answer for each
-  by name. An accept that leaves one out, or that says one is not right, is a reject. The answers stand on the publish
-  card and in the pull request. With no review the model that hands the change in answers for each before its gate, and the
-  card says that the answers are its own.
-- **On every other branch** its reviewer (with no review, its author) is given the list (`python3 scripts/keel-guard.py --base origin/main`) and says
-  of each, by name, whether what it held is still held; the answers go in the branch's report. Nothing in the gate can
-  tell that a review said it: a branch lands without it only if whoever lands it did not look.
+The branch's reviewer (with no review, its author) is given the list (`python3 scripts/keel-guard.py --base origin/main`) and says
+of each, by name, whether what it held is still held. The answers go in the branch's report. Nothing in the gate can tell that a
+review said it: a branch lands without it only if whoever lands it did not look.
 
 **Two halves, and a brief must say which it means.** `keel-file` and `locked-flow` are about WHERE you edit: `KEEL_FILES`,
 `KEEL_PREFIXES` and `LOCKED_FLOW_PREFIXES` in `scripts/keel-guard.py` name files whose edit needs an ack whatever the edit does. The
@@ -330,13 +339,13 @@ other rules are about a guarded number or item in a named file, so "the file is 
 - **The ack.** A finding passes only when a commit in the range carries a trailer
   `Keel: <rule> <path>[, <path>…] — <why>`, signed by a signer's key in
   `scripts/keel-signers`. That list says who may sign for this project; who owns the machine a Theseus runs on is
-  another question ([design/taking-in.md](design/taking-in.md)). Here the one signer is the owner.
+  another question ([design/landing.md](design/landing.md#guarded-files)). Here the one signer is the owner.
   - The list is read as it is at the base, so a branch cannot list its own key.
   - An unsigned trailer, or one signed by a key the list does not name, counts for nothing. An ssh signature is
     checked against the list's own ssh keys, never the machine's allowed-signers file.
   - `python3 scripts/keel-guard.py --base <main> --head HEAD --quiet` prints the exact lines to fill in.
 - **The owner's key.** The list's `routine` line, the key the agents who build this repository sign with, acked a removed
-  test until issue 174, and acks nothing now. A Theseus that signs its merges with it carries the maintainer's press.
+  test until issue 174, and acks nothing now. A Theseus that signs its merges with it carries the maintainer's request.
   - **`signer`** (`owner` until issue 180, which still reads) acks every rule. His key is an ssh key held by 1Password on his own desktop, which asks him to approve
     each signature, in a vault the agents cannot read (named in the list on his word, 2026-11-14). He gives the
     signature from chat: he says yes in his DM, the agent runs `scripts/keel-ack.sh`, and his approval signs. So every
@@ -347,14 +356,11 @@ other rules are about a guarded number or item in a named file, so "the file is 
     OpenSSH at `C:\Windows\System32\OpenSSH`. Elsewhere it is plain `ssh-keygen` and the operator's own agent.
   - **`signer none`** in the list means no such key: nothing can sign the class. The guard keeps that reading, and
     refuses `signer none` beside a signer's key.
-- **What the key enforces, and what it does not.** No agent's key acks anything, Theseus's own included. A change that
-  touches a keel **path class** is named on the owner's publish card too (`crates/theseus-core/src/rsi/join/keel.rs`).
-  No rule is exempt from the ack; every rule is the owner's to sign. Since issue 111 a self join's merge has one more
-  form of it: the owner's own press in his DM on the publish card that named the finding, which the join's gate reads
-  as `THESEUS_KEEL_PRESSED` (that merge only, files exactly as the pressed head had them;
-  [design/self-one-press.md](design/self-one-press.md)). Since build 307 that press takes a fresh code from his authenticator
-  app, and a builder's branch can be handed in for the same card ([design/handed-in.md](design/handed-in.md)). Every other branch
-  needs the signed ack, and so does every change to a file of the guard's `SIGNATURE_ALONE`.
+- **What the key enforces, and what it does not.** No agent's key acks anything, Theseus's own included. No rule is exempt from
+  the ack; every rule is the owner's to sign. Work that Theseus lands has one more form of it: the owner's own request, which
+  the daemon reads from its record and hands to the gate as `THESEUS_KEEL_PRESSED` (that merge only, files exactly as the
+  landed commit had them; [design/landing.md](design/landing.md#guarded-files)). Every other branch needs the signed ack, and so
+  does every change to a file of the guard's `SIGNATURE_ALONE`.
 - **Who writes a `Keel:` trailer.** The owner's key signs it: written only after he has said yes to that specific change,
   quoting the yes in the trailer's reason (`scripts/keel-ack.sh`).
   - Any edit to the guard is still `keel-file`, even one that tightens it.
@@ -378,7 +384,7 @@ other rules are about a guarded number or item in a named file, so "the file is 
 - **The base's guard judges.** The gate runs the base's copy of the guard, never the branch's.
 - **The door.** A branch's `gate.sh` could drop the keel phase and then judge itself with its weakened copy. So when a
   tree's `gate.sh` differs from `main`'s, `main`'s copy runs first. A caller that trusts nothing in the tree (a join,
-  and Theseus's own self-join) starts `main`'s copy itself:
+  and `work.land`) starts `main`'s copy itself:
 
   ```bash
   blob=$(git rev-parse origin/main:scripts/gate.sh) && git cat-file blob "$blob" >"/tmp/gate-$blob.sh" &&
@@ -389,8 +395,7 @@ The rest of the hard keel is not a gate phase, but it holds the same way. Each o
 
 - a one-way store format bump;
 - security, policy, secret, permission and IAM changes;
-- spend limits;
-- resuming self-improvement after its kill switch.
+- spend limits.
 
 ## Shape: files and functions
 
@@ -426,8 +431,7 @@ A review:
 
 - reads the diff whole, against the task and what it was meant to do;
 - reruns the row's own tests, and the touched crates' suites, on the branch merged onto today's `main`;
-- reruns the planted reverts and records each as caught or missed (Theseus's self-join does this in code, before any
-  reviewer is paid);
+- reruns the planted reverts and records each as caught or missed;
 - checks the report's claims: a report's "environmental" failure has hidden a real one before;
 - reads the keel guard's findings and names the exact trailers needed, or "none";
 - checks the semantic conflicts listed under [Joins](#joins);
@@ -442,7 +446,7 @@ A finding is fixed before the join, or recorded as an issue.
 
 A join takes reviewed work onto `main`. Only one join runs at a time. Finished branches go together in
 bundles: one integration branch and one main gate for each, and one build for the round
-([working-agreement.md](working-agreement.md#8-rounds-builds-and-installs)). Theseus's own loop joins too, so
+([working-agreement.md](working-agreement.md#8-rounds-builds-and-installs)). Theseus lands work too, so
 fetch `origin/main` again before the push and merge in whatever it landed.
 
 1. **Dry run.** `git merge-tree --write-tree origin/main <branch>` (git 2.38 or newer) shows the conflicts without
@@ -470,7 +474,7 @@ fetch `origin/main` again before the push and merge in whatever it landed.
    - a test one side moved and the other changed.
 5. **Land and gate.** Take the join lock, fast-forward `main` to the reviewed merge chain, and run `main`'s gate on it
    through the door, with the benches.
-   - Every route that lands on `main` recounts `STATS.md` (the landing tool, the self loop's join); the gate refuses a
+   - Every route that lands on `main` recounts `STATS.md` (the landing tool, `work.land`); the gate refuses a
      tree on `main` whose `STATS.md` line counts are stale (`scripts/stats.py --check`).
    - A red gate is never rerun until it happens to pass.
    - If the red is in the branch, reset `main` (it was never pushed), fix the branch, and take the lock again.
@@ -522,8 +526,7 @@ landed ([How we build Theseus](../AGENTS.md#how-we-build-theseus)), by whoever r
 5. **Restart** when no L1 job is running (`scripts/user-service.sh restart`). A running daemon survives the swap, but
    it runs the old build until restarted. The index tender keeps its old image until it restarts too.
 6. **Verify**:
-   - `theseus health`: secrets ready, the bindings live, the cgroup delegated, the index caught up, and the
-     self-improvement line as expected;
+   - `theseus health`: secrets ready, the bindings live, the cgroup delegated, and the index caught up;
    - the journal since the restart has no errors or panics;
    - the installed binaries match the build (`cmp`);
    - `theseus ledger verify` exits 0;
@@ -631,170 +634,25 @@ build.
 - **A key that sets a spend limit, a security posture or a policy is the owner's to set.** A build may add such a key
   with its default, but changing its value on the owner's machine needs the owner's yes.
 
-## Self-improvement
+## Work that Theseus proposes
 
-Since v1, Theseus improves itself in one loop, run by its own daemon. The model does not change; the harness around it
-does. The design is [`design/rsi-plan.md`](design/rsi-plan.md); the rules are summarised here.
+Theseus may find a fault in himself and propose to mend it. That is a way to find work, and no way of working. Once it is a task,
+nothing asks where it came from:
 
-**A new version of a judgment pack goes live on landing** (the owner,
-2026-11-14 13:56 MST: "ship it as a new version, but put it into action
-immediately; only very rarely do we want live a/b tests"). The new version is named in `judge::WIRED` and in
+- it needs the owner's yes before it is begun, and that yes makes it his request like any other;
+- it has the same tools, limits, pause, budget, tests and review as all work. How much care it gets depends on the work: how large it is,
+  how risky, and how easily it can be taken back;
+- it lands like all work, with `work.land` ([design/landing.md](design/landing.md)).
+
+`theseus learned` lists what Theseus changed about himself by learning: judging packs, extensions, corrected routings and
+syntheses, each with its undo.
+
+**A new version of a judgment pack goes live on landing.** The new version is named in `judge::WIRED` and in
 its root's constant (`CLASSIFY_PACK` for `classify.v6`); the old one stays embedded, its judgments
 under its own text; there is no trial period and no ladder wait: a judgment decides, or is not asked (issue 176). A family whose rule counts events by the day (labels,
 notices, pins) keeps those events per pack id, and a version with no row of its own counts all of the day's, its
 predecessor's included: so the new version is also adopted (`judge::ladder::adopt::ADOPTED`), and its live row starts
 its count (issue 101: a version landed on a day the one before had been rolled back by its own rule).
-
-### What it does by itself, then tells the owner
-
-- **Every night it files its own backlog.** It reads its ledger: failed calls and turns, provider errors, invalid tool
-  input, the owner's routing corrections, wrong labels, turns past their budgets, and spend lines reached. It also
-  reads its health and the judge's report.
-  - Each problem becomes a backlog item with its evidence, under a stable cause.
-  - The backlog is ranked without a model call.
-  - A cause the owner dropped is never filed again.
-  - A tool's own refusal (an edit whose text is not in the file) is no cause, but a tool whose refusals are many
-    and far above its usual share is: one item, with the numbers, while none of its cause is open or newly filed.
-- **It writes its own exam items.** Corrections, wrong labels, failed tasks and slow turns become candidate items. A
-  keyed split keeps half of them; the other half was meant for the sealed holdout sets, which are gone (issue 124), and
-  is dropped unreviewed.
-- **It mines its own habits.** Tool-call sequences that recur across sessions and days become tools. Each one is the
-  lightest kind that works, in this order:
-  1. a flow over existing tools;
-  2. a sandboxed MCP extension with no network or secret;
-  3. Rust, which goes through a self branch and a join.
-
-  Each mint is checked by replay on held-out instances and by an A/B against the model doing the work by hand. It is
-  kept or retired by its use.
-- **It builds the top items** as `self/<date>-<slug>` branches.
-  - Each has its own worktree and build directory.
-  - Its gate is `main`'s, run through the door, on the machine as the daemon's user (issue 96: no L1), bare (issue
-    99: no mask either). Branch code holds the owner's authority while it runs (the daemon's socket, its config, the
-    signing agent, the network); the owner chose that, and asked that it be watched, not guarded. Each run of the
-    loop's own leaves a `self.run` row (what it ran, in which tree, under which budget, what it reached outside its
-    tree); a run that changes the config, the loop's clone, main's frozen gate or a keel file outside the loop's own
-    item tree, or reaches the daemon's socket as the owner, is an FYI at once, in the announcement place
-    (`theseus-notify`) when one is bound, else his DM, each message at most once an hour (issue 100); a keel file
-    edited in the item's own tree is recorded only, since the publish card at the join names it; the weekly digest counts
-    the runs and what they reached. What still holds is the review by another model, the gate, signed commits, the
-    owner's one press on the publish card (which names every protected thing the change touches and is the keel's
-    acknowledgement for that head, issue 111), the budget, the kill switch and `[self] install`. Putting the mask back is
-    one revert ([`design/self-open-world.md`](design/self-open-world.md)).
-  - Its item is an open problem: what is wrong or wanted, the evidence, and how anyone would know it is done, with
-    no list of what not to do. The builder and the fixer have the whole tree, its tests and the gate's own scripts
-    included; the review, the gate and the keel judge what they change.
-  - It pushes nothing to the public repository. An unfinished branch has a copy in a private place, so that it does not live on
-    one machine alone. Only the join sends anything to the public one, and only after the owner has read the change and said yes to its card (below). The scrub of every added line and commit message
-    still runs, where the push used to and again before the card.
-- **It reviews and joins them.** Each branch goes through, in order:
-  1. a planted revert, run by code: if no test fails with the fix undone, the branch is rejected. A test that
-     fails is the proof. A build that only breaks (a test that names what the fix added) is accepted as proof but marked
-     `build-broke` in the verdict's record. For now the review checks such a proof by reading: an experiment (breaking the fix's
-     behaviour in a copy and seeing a test fail) would be stronger, but a reviewer's commands run outside the sandbox and
-     a reviewer cannot build inside it, so it is told not to build or run the change's code, and to name a new or changed
-     test and the assertion that would fail if the fix were wrong, with `checked` on its form (`verdict.give`), or to
-     reject. The row's `proof_check` is `reading`; a review that says nothing of how does not count (a reject).
-     The experiment is switched on in code (`REVIEWER_CAN_RUN_THE_EXPERIMENT`) when a reviewer can do it in the
-     sandbox. Any other end of a run (on either run) stops it and neither proves nor rejects;
-     the same stop on the same head three times in a row holds it for the owner, as a review that keeps failing is.
-     A branch that changes test files and nothing else has nothing to undo, so no run can prove it: it is marked
-     `test-only`, and the review judges it by reading. The reviewer is told to name what was wrong with the test, what
-     puts it right and the assertion that still catches a fault in the code, and to reject a test that holds less than
-     it did or hides such a fault; an accept that does not say `checked: reading` does not count. One other changed
-     file, a document included, and the revert decides as before;
-  2. a review on a different model from the builder's, unless the model that handed the change in decided that it needs none
-     (`rsi/review_choice.rs`, `rsi/join/unreviewed.rs`; the owner, 2026-12-30). It says so with `review` on
-     `self.propose_change`, for this one commit, with a line of why and its own answer for each test the change removes or
-     changes. Then only the reviewer's turn is left out: step 1 and all that follows run. The verdict's row says `not-reviewed`,
-     never `accept`; the card opens with it, with the reason, with an earlier review it names, and with what nobody has checked
-     (a `build-broke` or `test-only` proof, a version before that a review sent back). With nothing said, for a commit a fixer
-     added to since, or with a test left out, it is reviewed;
-  3. the keel check, which holds nothing: what it finds is named on the card (issue 111);
-  4. **the owner's yes.** The join is the one publication the owner is asked about, and since issue 111 the only
-     approval in front of a self change. It asks one card for the head it would publish. Its first line says what a
-     yes does (under `[self] install = "auto"`: it publishes to main AND installs, with no second card). Then every
-     protected thing the change touches, whole and in plain words: each keel class by path, each keel guard finding,
-     spend keys, config defaults, a store format bump and each package. Then the item's title, the branch, the number
-     of commits and files, each commit's subject, the
-     size of the diff, and the `git log --patch` command that shows every commit message and every text change
-     against the remote's main (a binary file is named, not shown, and a merge commit's own changes are not). A card
-     that names anything protected is answered only by the owner's own press in his DM with a fresh code from his
-     authenticator app, and that press is the keel's
-     acknowledgement for that head's merge ([design/self-one-press.md](design/self-one-press.md)). The
-     join sends nothing until the owner says yes. A yes is for that commit only. A no holds the branch, and it is
-     not asked about again. No answer waits, across nights and restarts. No time limit, setting, retry or restart
-     answers the card. While it waits, the loop goes on building and reviewing, and no later branch joins before it;
-  5. the join lock;
-  6. a plain, signed `--no-ff` merge;
-  7. `main`'s gate with the benches;
-  8. the push, never forced.
-
-  Before step 1, a branch that no longer merges into `main`'s tip (it moved while the change waited) is not reviewed: it goes
-  back to its builder with `main` merged into a working copy of it, to resolve what clashes, and is checked again. That is no
-  try; a third conflict of one item fails it.
-
-  **Libraries** ([`design/self-dependencies.md`](design/self-dependencies.md)): the builder's own commands may reach the
-  cargo and npm registries (a closed list of three hosts, `rsi/deps/hosts.rs`) and keep what they download in a package
-  cache of their own, which no gate reads. A gate builds only what its lock files name (cargo runs `--offline`). Before the gate of a branch whose lock files differ
-  from main's, the daemon fetches exactly the packages those files name, from the registries, each checked against its
-  lock file's checksum, and the gate reads them from there. A dependency from any other source (a git URL, another
-  registry, a path outside the tree, a `[patch]` or `[source]`) is refused, with the reason. A change of dependencies
-  is named on the owner's card (the keel list below).
-- **It installs the join** and tells the owner what changed, why, the numbers, the cost, and the one-command revert.
-  A regression within a day of a self-join reverts it.
-  - It installs only where it can write the directory the service runs from, which it reads from the unit
-    (`rsi/join/layout.rs`). The unit leaves a marker naming the join, and the new daemon checks its own commit against
-    it: `self.install.verified`, or `self.install.mismatch` and a note to the owner.
-  - Where the service runs a root-owned build, it copies nothing and restarts nothing, records
-    `self.install.not_installed`, and tells the owner once that the change is joined and not installed, with the one
-    step ([setup.md](setup.md#a-root-owned-install)). `self pipeline`, `self log` and `health` never call such a build
-    done.
-
-### What it never does without the owner's yes (the hard keel)
-
-- delete or loosen a test, budget or ceiling;
-- bump the store format;
-- change security, policy, secrets, permissions or IAM;
-- raise a spend limit;
-- add, remove or change a library: any package a lock file (`Cargo.lock`, `cockpit/package-lock.json`) names, shown on
-  the card with its old and new version and where it comes from (`rsi/join/dependencies.rs`);
-- resume after the kill switch.
-
-Since issue 111 nothing here is held before the join: a branch that touches any of these is built, reviewed and gated
-like any other, and its publish card names each one; the owner's press in his DM is his yes. A merge that main's keel
-guard still stops (a finding the card did not name, or a file the merge holds otherwise than the pressed head) is held
-with its card. The rest of the queue goes on.
-
-### The brakes
-
-- `[self] mode = "off"`, the default, runs nothing self-directed.
-- `theseus self halt` stops everything at once and may come from anyone. Only the owner's `theseus self resume`
-  releases it, and a store that has never seen a resume is halted.
-- `[self.budget]` sets a spend line per branch and per day, for all self-improvement together. Raising either is keel.
-- A capacity guard: a build starts only when there is a free slot, free disk, low memory pressure, and an unsaturated host (the
-  five-minute load average under two runnable tasks a core; CPU *pressure* is shown, not held on: its `some` line
-  reads busy on a host with idle cores, and the system-wide `full` line is always zero). A hold on the slots names
-  the trees that hold them.
-- Its heavy compiles take turns (issue 171, `rsi/turns.rs`): a gate, the planted check, tests run again, an install's build, the
-  check before a gate, and a builder's or a reviewer's own `cargo` command. One runs at a time, the first that asked first; a
-  second beside it only where the memory that is available would hold both at their largest, 13 GB each. The wait uses up none of
-  the time a command or a turn has, and says what it waits for: in the command's result, and in `theseus self pipeline`. A build in
-  a conversation of the owner's waits for no turn, and the loop's wait for it.
-- A cap on tries: an item has three (`rsi/backlog/attempts.rs`: a red gate, a rejecting review, or a build that died
-  with no gate; a gate that never judged the code is none, and an aborted gate, exit 75, is run again twice at most, free, and
-  one that still aborts is a red of its item, one try and no part of the kill switch's count; a red suite's failures,
-  ten at most and those the change reaches included, run again alone, and all passing is green over a recorded flake
-  that the next night files as an item to fix (issue 112, `rsi/rerun.rs`)). The try that reaches it fails the item with every reason
-  and one notice, and it waits for `theseus self retry`. A red inside twelve hours of another for the item is not posted
-  again; the note lists it.
-- No build starts on a red main: the newest recorded whole gate of the commit main is at failed (the gate-times log). A
-  later green gate of that commit lifts it, and so does main moving on. No record means nothing is known.
-- `theseus self set-aside ITEM` stops one item and forbids nothing, where `drop` forbids its cause for good;
-  `theseus self bring-back ITEM` puts it back. Both are the owner's.
-- `theseus self revert` undoes a self-join (the gate runs on the revert) and drops its item for good. A revert's push
-  is not asked: it publishes main with a merge the owner already said yes to undone, and carries no session's text.
-- Everything is visible: `theseus self log`, `self pipeline`, `self backlog` and `self branches`, a morning notice,
-  and a weekly digest.
 
 ## Branch hygiene
 
@@ -805,8 +663,7 @@ The public repository shows `main` and the branches in flight, and nothing else.
   `archive/<branch>-<YYYYMMDD>`, then deleted, with a note on its issue saying why. Unmerged work the owner may still
   want is put to him by name; a branch he said to keep stays.
 - Never delete a branch or worktree you did not create.
-- Lanes are `fix/*`, `feat/*` and `docs/*`, land trains `land/*`, cloud rows `cloud/*`, Theseus's own branches
-  `self/*`.
+- Lanes are `fix/*`, `feat/*` and `docs/*`, land trains `land/*`, cloud rows `cloud/*`.
 - Nothing is ever force-pushed to `main`.
 
 ## Benchmarks

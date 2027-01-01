@@ -66,7 +66,6 @@ fn wide(msg: &Message) -> bool {
                 | notify::CONFIRM_RESOLVED
                 | notify::TASK_CHANGED
                 | notify::WAKE_NOTICED
-                | notify::SELF_CHANGED
                 | notify::CALENDAR_CHANGED
                 | notify::POLICY_TIGHTENED
                 | notify::POLICY_UNTIGHTENED

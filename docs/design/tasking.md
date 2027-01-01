@@ -363,8 +363,8 @@ the same with `work.hold`, in a turn his own message led to. A guest, an agent's
 
 - **Everything** is one record (META `work.held`) over the holds of single tasks, so the resume lets go what the pause held
   and no more. Held are: every task with all below it, at its next loop, whatever wakes it (a job's result, an answered
-  card, a restart); wakes, routines, questions' time; self-improvement, which begins nothing and stands still at the next loop
-  of what runs (so does `theseus self halt`, for its reviews and repairs; a build under way it stops). A start reads the record before it wakes anything. A call or a job that was begun ends,
+  card, a restart); wakes, routines, questions' time; landings that have not begun to merge
+  ([landing.md](landing.md)). A start reads the record before it wakes anything. A call or a job that was begun ends,
   and the answer names it. What he says or answers in a conversation goes on, and his own reminders come.
 - **Quiet**: notes wait in the outbox (`Outbox::waits`) and are one post at the resume. Open questions, reports and
   a DEFCON alert are posted whole after it; an alert at level 2 or lower, or for a hard signal, is posted at once.

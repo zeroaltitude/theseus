@@ -757,29 +757,6 @@ impl ToolPolicy {
         None
     }
 
-    /// Whether a call of a self session that waits for approval may go ahead
-    /// with a notice instead (theseus-cudar; the owner, 2026-10-19 20:08 and
-    /// 2026-10-20 07:26: self-improvement fails open, no answer means go
-    /// ahead). Only the soft holds open: a tool's own `approve` posture (the
-    /// roots hold nothing, theseus-m9fdg). Everything the owner keeps stays a
-    /// wait: the floor (store, spool, bindings, the 1Password token, sealed
-    /// sets, each as a path the call is given), a task's layer 1, an AWS call,
-    /// and a private address. Since 1.0.4 the approve lists are gone, so
-    /// nothing they used to hold — `~/.ssh`, a program on `approve_argv` —
-    /// reaches here to be weighed; and since the floor reads no command line,
-    /// a command's text decides nothing here either.
-    pub(crate) fn fails_open(&self, plan: &Plan) -> bool {
-        if plan.authority.is_some() || plan.aws.is_some() {
-            return false;
-        }
-        // Every private address, a told one too: what runs unasked is the
-        // posture's to say, never a self session's fail-open.
-        if self.any_private_address(plan).is_some() {
-            return false;
-        }
-        self.floor(&self.view(plan)).is_none()
-    }
-
     /// Whether only the tool's posture would decide this call: nothing the
     /// floor, a layer-1 change, a private address or an AWS rule asks for
     /// comes first. An edits mode (`modes`) loosens that alone.
@@ -838,16 +815,6 @@ impl ToolPolicy {
             }
         }
         labels
-    }
-
-    /// What of the call is on the floor, any class and any access: a path it is given (a file
-    /// tool's path, a command's working directory), or a string an MCP call is given that is such
-    /// a path whole, in a floor path or in a copy kept beside one (`store-cold-*`,
-    /// `bindings.toml.bak-*`). Never a command's text. What the self refusal and a self session's
-    /// fail-open read (issue 116: unchanged by issue 146).
-    fn floor(&self, v: &View) -> Option<String> {
-        let f = self.on_floor(v, Use::Read);
-        f.asks.or(f.told)
     }
 
     /// The floor's two kinds as lists (issue 146): its secrets, its own text, and the keys Theseus
@@ -964,13 +931,6 @@ impl ToolPolicy {
             }
         }
         out
-    }
-
-    /// What of the call is on Theseus's own state as the floor holds it, in
-    /// the floor's words, or none: what a self session is refused instead of
-    /// carded (issue 116, `rsi::own_state`). A key Theseus was given is not.
-    pub(crate) fn state_of(&self, plan: &Plan) -> Option<String> {
-        self.floor(&self.view(plan))
     }
 
     /// The key a call is given, in the words its notice says, or none: a path

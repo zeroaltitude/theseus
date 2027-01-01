@@ -58,7 +58,7 @@ fn parents() -> HashMap<u32, u32> {
 }
 
 /// Whether this daemon's own process holds the client's end of the connection from `client` to `server`: the
-/// call comes from this daemon's own outbound MCP attachment, a self-loop session reaching its own endpoint
+/// call comes from this daemon's own outbound MCP attachment, a session reaching its own endpoint
 /// (D6 round 3, B). Unreadable: false, as any outside client's.
 pub fn from_this_daemon(server: SocketAddr, client: SocketAddr) -> bool {
     theseus_core::peer::client_inode(server, client)

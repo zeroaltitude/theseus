@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use super::{Lane, Plan, SendErr, Write};
 use crate::policy::Event;
+use crate::render::code::Hidden;
 use crate::render::Buttons;
 use crate::runtime::reply::answer;
 
@@ -25,9 +26,9 @@ pub(crate) fn card_buttons(req: &theseus_protocol::ConfirmRequest, q: &str) -> B
 }
 
 /// `buttons`, and the one that shows what the card hides, if it hides anything.
-fn with_code(buttons: Buttons, hidden: Option<crate::render::code::Hidden>, q: &str) -> Buttons {
+fn with_code(buttons: Buttons, hidden: Option<Hidden>, q: &str) -> Buttons {
     match hidden {
-        Some(h) => Buttons::Code(Box::new(buttons), q.to_string(), h.label(false)),
+        Some(_) => Buttons::Code(Box::new(buttons), q.to_string(), Hidden::label(false)),
         None => buttons,
     }
 }
@@ -39,14 +40,18 @@ pub(super) fn own_buttons(
 ) -> Vec<(String, &'static str)> {
     let details =
         crate::render::settings::cut_short(req).then(|| (crate::runtime::details_id(q), "Details"));
-    let code = crate::render::code::of(req)
-        .map(|h| (crate::runtime::code_press::id(q, true), h.label(false)));
+    let code = crate::render::code::of(req).map(|_| {
+        (
+            crate::runtime::code_press::id(q, true),
+            Hidden::label(false),
+        )
+    });
     details.into_iter().chain(code).collect()
 }
 
 /// The buttons that answer.
 fn answer_buttons(req: &theseus_protocol::ConfirmRequest, q: &str) -> Buttons {
-    if theseus_protocol::work::ask::by_number(&req.tool, &req.input) {
+    if req.tool == theseus_protocol::work::ask::OWNER_ASK {
         return Buttons::Ask(
             q.to_string(),
             theseus_protocol::work::ask::choices_on(&req.tool, &req.input),
@@ -174,14 +179,11 @@ impl Lane {
             (true, false) => Buttons::Decline(q.to_string()),
             (false, _) => Buttons::Card(q.to_string(), Vec::new()),
         };
-        let folds = body["settings"]["folds"] == true;
-        let detail = body["settings"]["detail"].as_str().filter(|_| folds);
-        let hidden = detail.and_then(|d| crate::render::code::fold(d).1);
         writes.push(Write {
             key,
             channel,
             content: last,
-            buttons: with_code(buttons, hidden, q),
+            buttons,
             reply_to: None,
             message: None,
             mentions: vec![],

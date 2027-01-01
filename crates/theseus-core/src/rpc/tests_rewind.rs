@@ -128,10 +128,10 @@ async fn call(core: &Arc<Core>, client: Client, method: &str, params: Value) -> 
     out
 }
 
-/// KEY (the self loop's refused edits): an edit the file cannot take is the tool's own answer,
+/// KEY: an edit the file cannot take is the tool's own answer,
 /// and its ledger row says so. The model asks to replace text that is not in the file; the
 /// call's `action.failed` row is marked `refused`, the mark the nightly read files no cause
-/// for (`rsi::backlog::tests_refused`).
+/// for.
 /// The in-process path used to drop what the tool said of its own failure, so the row carried
 /// no mark at all and every refused edit was filed as a fault of ours.
 #[tokio::test]

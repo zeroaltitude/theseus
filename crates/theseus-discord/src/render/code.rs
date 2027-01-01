@@ -1,42 +1,31 @@
-//! What a question's card keeps behind a button: the exact command, a change's lines, and a long list of the changes a merge
-//! brings. The card says in words what a yes does; **Show code** puts the rest on the card and **Hide code** takes it off
+//! What a question's card keeps behind a button: the exact command, or a change's lines. The card says in words what a yes does; **Show code** puts the rest on the card and **Hide code** takes it off
 //! again (`runtime/code_press.rs`).
 //!
 //! - **Nothing is kept for it.** What is hidden is read from the question each time, and whether it is shown is the message's
 //!   own: a button made before a restart works after it.
-//! - **Never hidden:** what is asked, the risk, why it asks, a warning, and what a yes and a no do. Of the daemon's own cards
-//!   only those of a merge and of an install are folded, at marks the daemon itself writes; one of a changed setting shows
-//!   what changes whole, as it always did.
+//! - **Never hidden:** what is asked, the risk, why it asks, a warning, and what a yes and a no do. The card of a
+//!   changed setting shows what changes whole, as it always did.
 //! - **A change of a line or so stays in sight** (`ConfirmPreview::is_code`): the card is no longer with it than with the words that would
 //!   say where it is.
 //! - What the card has no room for goes to the presser alone, whole, in messages of its own ([`Hidden::open`]).
 
-use theseus_core::rsi::changes::{ITEM, LISTED};
-use theseus_core::rsi::join::contribute::CHANGE_WHOLE;
-use theseus_core::rsi::join::root_install;
 use theseus_protocol::diff::post_shown;
-use theseus_protocol::work::ask::{OLD_OWN_CARD, OWN_CARD};
 use theseus_protocol::{ConfirmPreview, ConfirmRequest, PlainWords};
 
 use super::post::units;
-use super::settings::md;
 use super::{clip, PART_LIMIT};
 
-/// How many of a long list stay on the card.
-const LIST: usize = 6;
 /// The most messages one press is answered with.
 const MESSAGES: usize = 12;
 /// What begins the part that a press put on the card: its last character shows nowhere, and nothing that is shown holds
 /// one of it before a line's end (`post_shown` writes it out), so it is found again for what it is.
 const SHOWN: &str = "\n-# Shown:\u{200b}\n";
 
-/// What a card hides.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// What a card hides: the exact lines, and how Discord colours them.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hidden {
-    /// A list, whole.
-    list: Option<String>,
-    /// The exact lines, and how Discord colours them.
-    code: Option<(&'static str, String)>,
+    lang: &'static str,
+    code: String,
 }
 
 /// `n` of `one`, in words.
@@ -61,11 +50,6 @@ fn fenced(lang: &str, body: &str) -> String {
     format!("```{lang}\n{out}\n```")
 }
 
-/// Whether `tool` is the daemon's own card of a merge or of an install.
-pub fn folds(tool: &str) -> bool {
-    [OWN_CARD, OLD_OWN_CARD, root_install::ACK].contains(&tool)
-}
-
 /// The command a question runs, as its preview has it: the lines, and where it runs.
 fn command(req: &ConfirmRequest) -> Option<&str> {
     let p = req.preview.as_ref()?;
@@ -80,67 +64,15 @@ fn changed(req: &ConfirmRequest) -> Option<&str> {
 
 /// What the card of `req` hides, if anything.
 pub fn of(req: &ConfirmRequest) -> Option<Hidden> {
-    if folds(&req.tool) {
-        return fold(&req.plain.as_ref()?.detail).1;
-    }
     if req.plain.as_ref().is_some_and(|p| !p.detail.is_empty()) {
         return None;
     }
-    let code = command(req).map(|c| ("sh", c.to_string()));
-    let code = code.or_else(|| changed(req).map(|d| ("diff", d.to_string())));
-    code.map(|code| Hidden {
-        list: None,
-        code: Some(code),
-    })
-}
-
-/// The words of a merge's or an install's card without its long list and its code, and those; as it is where it has neither.
-pub fn fold(detail: &str) -> (String, Option<Hidden>) {
-    let mut words = detail.to_string();
-    let mut hidden = Hidden::default();
-    // The last that begins so is the change (`CHANGE_WHOLE`): each of its lines has a sign before it, so the first line
-    // that is a fence closes it.
-    if let Some(at) = words.rfind(CHANGE_WHOLE) {
-        let from = at + CHANGE_WHOLE.len();
-        if let Some(n) = words[from..].find("\n```") {
-            let code = words[from..from + n].to_string();
-            let note = format!(
-                "The change, whole: {}, behind the button below.",
-                count(code.lines().count(), "line")
-            );
-            words.replace_range(at..from + n + "\n```".len(), &note);
-            hidden.code = Some(("diff", code));
-        }
-    }
-    if let Some((from, to, all)) = long_list(&words) {
-        hidden.list = Some(words[from..to].to_string());
-        let kept: Vec<&str> = words[from..to].lines().take(LIST + 1).collect();
-        let note = format!(
-            "{}\n{ITEM}and {} more, behind the button below",
-            kept.join("\n"),
-            all - LIST
-        );
-        words.replace_range(from..to, &note);
-    }
-    let any = hidden != Hidden::default();
-    (words, any.then_some(hidden))
-}
-
-/// Where the first list of changes is, its heading with it, and how many it has: none where all of it may stay.
-fn long_list(words: &str) -> Option<(usize, usize, usize)> {
-    let mut at = 0;
-    let mut list: Option<(usize, usize, usize)> = None;
-    for l in words.split_inclusive('\n') {
-        let line = l.trim_end_matches('\n');
-        list = match list {
-            Some((from, _, n)) if line.starts_with(ITEM) => Some((from, at + line.len(), n + 1)),
-            // A heading with nothing under it is none.
-            Some((_, _, 0)) | None => line.ends_with(LISTED).then_some((at, at + line.len(), 0)),
-            Some(_) => break,
-        };
-        at += l.len();
-    }
-    list.filter(|(_, _, n)| *n > LIST + 1)
+    let hidden = |lang, code: &str| Hidden {
+        lang,
+        code: code.into(),
+    };
+    let command = command(req).map(|c| hidden("sh", c));
+    command.or_else(|| changed(req).map(|d| hidden("diff", d)))
 }
 
 /// What the card says in the place of its code, or nothing where it hides none.
@@ -216,27 +148,17 @@ impl super::Buttons {
 
 impl Hidden {
     /// The button's words: to show it, or, `open`, to hide it.
-    pub fn label(&self, open: bool) -> &'static str {
-        match (&self.list, &self.code, open) {
-            (Some(_), None, false) => "Show the whole list",
-            (Some(_), None, true) => "Hide the whole list",
-            (Some(_), Some(_), false) => "Show code and list",
-            (Some(_), Some(_), true) => "Hide code and list",
-            (None, _, false) => SHOW,
-            (None, _, true) => "Hide code",
+    pub fn label(open: bool) -> &'static str {
+        match open {
+            false => SHOW,
+            true => "Hide code",
         }
-    }
-
-    fn whole(&self) -> String {
-        let list = self.list.as_ref().map(|l| md(l));
-        let code = self.code.as_ref().map(|(lang, c)| fenced(lang, c));
-        list.into_iter().chain(code).collect::<Vec<_>>().join("\n")
     }
 
     /// The card `content` with what it hides on it, in a message that holds `most`; and what goes to the presser alone,
     /// where the card has not the room for all of it.
     pub fn open(&self, content: &str, most: usize) -> (String, Vec<String>) {
-        let whole = format!("{content}{SHOWN}{}", self.whole());
+        let whole = format!("{content}{SHOWN}{}", fenced(self.lang, &self.code));
         if units(&whole) <= most {
             return (whole, vec![]);
         }
@@ -253,23 +175,19 @@ impl Hidden {
     /// All of it in messages of its own, each block of code whole in its message.
     fn messages(&self) -> Vec<String> {
         let room = PART_LIMIT - 80;
-        let mut parts = vec![];
-        if let Some(l) = &self.list {
-            parts.extend(chunks(l, room / 2).iter().map(|c| md(c)));
-        }
-        if let Some((lang, code)) = &self.code {
-            // A row of backticks takes twice its room.
-            parts.extend(chunks(code, room - 20).iter().flat_map(|c| {
-                let block = fenced(lang, c);
+        // A row of backticks takes twice its room.
+        let mut parts: Vec<String> = (chunks(&self.code, room - 20).iter())
+            .flat_map(|c| {
+                let block = fenced(self.lang, c);
                 match units(&block) <= room {
                     true => vec![block],
                     false => chunks(c, room / 9)
                         .iter()
-                        .map(|c| fenced(lang, c))
+                        .map(|c| fenced(self.lang, c))
                         .collect(),
                 }
-            }));
-        }
+            })
+            .collect();
         let n = parts.len();
         parts.truncate(MESSAGES);
         let mut out: Vec<String> = (parts.into_iter().enumerate())

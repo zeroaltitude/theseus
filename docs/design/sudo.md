@@ -43,8 +43,7 @@ take it; `background` starts one so at once.
   tool does, but never quieter than `notify`: `enforcement = "open"` still tells (`ToolPolicy::posture`).
 - **`approve`** (that line, `enforcement = "approve"`, or a "should have asked" tightening) has every call wait for his own
   press, as every call did before. `ToolRuntime::sudo_asks` applies it at the end of the gate's order
-  (`toolrun/order.rs`), after every layer that may lower a decision (a mode, a routine's grant, the self loop's
-  fail-open), so `policy.explain` shows it; and again in the gate itself, to what the order and `undo.v1` returned.
+  (`toolrun/order.rs`), after every layer that may lower a decision (a mode, a routine's grant), so `policy.explain` shows it; and again in the gate itself, to what the order and `undo.v1` returned.
 - **`open` is refused at load**: a command as root is always told.
 
 **The notice** (`sudo/told.rs`) goes to the owner where approvals go, whatever conversation asked. It has the exact
@@ -72,19 +71,19 @@ What stays as it was:
   covers nor is offered for it. Earned autonomy and scoped "don't ask again" grants no longer exist.
 - **One press is one call.** A press binds one action, which is one call (`authorize`), and the tool has no `steps`.
   Two calls in one response raise two cards.
-- **No sandbox.** `rsi::own_tree::l1_of` never binds this tool to L1, so `[sandbox] default = "l1"` or an `l1_argv` entry
+- **No sandbox.** `sandbox::l1_of` never binds this tool to L1, so `[sandbox] default = "l1"` or an `l1_argv` entry
   cannot move it there (an L1 decision is made without the floor), and the job refuses to
   start if a call ever arrived bound for it.
 - **No broker.** The gate's `brokered` and the launch give a sudo job no grant: sudo is given its password and nothing
   else. `[broker]` may not name the sudo password.
-- **No grant.** The tool is in `routine::grant::NEVER` and in the self-improvement miner's `NEVER`.
+- **No grant.** The tool is in `routine::grant::NEVER`.
 
 ## Who may call it, and who may answer
 
 **The call** is refused at the gate, before the judge or any card (`sudo::refusal`), unless all of these hold:
 
 1. the settings' wall (`config_change::wall`): a private place (his DM, his terminal, the web UI, or a guild channel he
-   bound `private = true`), his own conversation or a task that his request led to, at any depth (build 325; not another task's session, a routine's run, the self-improvement loop's or
+   bound `private = true`), his own conversation or a task that his request led to, at any depth (build 325; not another task's session, a routine's run or
    an MCP client's), and, since issue 91, his own turn: the wall itself refuses another participant's (below);
 2. no agent's or job's process submitted the turn's input (`EventSink::agent`, kept per session for the turns that go
    on after an approval, as `mcp.attach`'s wall keeps it): a `theseus ask` from a job, or an agent at the terminal;

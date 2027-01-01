@@ -81,6 +81,7 @@ pub(crate) mod job_model;
 pub mod jobs_left;
 pub mod judge;
 pub mod ladder;
+pub mod landing;
 pub mod last_request;
 pub mod learning;
 pub mod ledger;
@@ -155,7 +156,6 @@ pub mod routine;
 pub mod routine_tool;
 pub mod routing;
 pub mod rpc;
-pub mod rsi;
 pub mod rule_notice;
 pub mod sandbox;
 pub mod scrub;
@@ -277,8 +277,6 @@ pub(crate) mod test_support;
 mod tests_act_open;
 #[cfg(test)]
 mod tests_actor;
-#[cfg(test)]
-mod tests_apart;
 #[cfg(test)]
 mod tests_approvals;
 #[cfg(test)]
@@ -596,7 +594,6 @@ mod tests_onto_other;
 #[cfg(test)]
 mod tests_onto_sweep;
 #[cfg(test)]
-mod tests_onto_tidy;
 #[cfg(test)]
 mod tests_ontology;
 #[cfg(test)]
@@ -772,13 +769,7 @@ mod tests_sandbox;
 #[cfg(test)]
 mod tests_security;
 #[cfg(test)]
-mod tests_self_budget;
-#[cfg(test)]
 mod tests_self_card;
-#[cfg(test)]
-mod tests_self_turns;
-#[cfg(test)]
-mod tests_self_wide;
 #[cfg(test)]
 mod tests_send_path;
 #[cfg(test)]

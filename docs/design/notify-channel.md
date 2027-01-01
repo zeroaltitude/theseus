@@ -5,8 +5,7 @@ sometimes things come in that are relevant to the conversation, so as much as po
 'async, timed, scheduled' vs conversational"*. His rule of 2026-11-12 still holds beside it: *"urgency = main dm"*.
 
 - **To the announcement place** (`theseus-notify`, bound by `notify = true` in the bindings file or by `notify here`):
-  a note that is async, timed or scheduled, made by the system, and asks nothing. Examples: the self watch's note,
-  a background rule's stop (D18, a past turn's replay), the digests, a self build's news, a restart, the disk
+  a note that is async, timed or scheduled, made by the system, and asks nothing. Examples: a background rule's stop (D18, a past turn's replay), the digests, a restart, the disk
   running low or coming back, an MCP change, the AWS month warning.
 - **To the DM**: a note that is part of a conversation (an FYI born of his turn or his press, the answer to what he
   asked), or anything that asks something of him, carries a button he must press, or can stop work. A note that is
@@ -149,24 +148,19 @@ informs, by `"announce": true` when its kind does not, and keeps a turn's FYI in
 
 Moved to the announcement place:
 
-- the self watch's note;
 - the rule notices of background work: D1 to D10, D14, D15 and D18 (`rule_notice::Rule::background`);
 - the hourly AWS hands line;
 - the disk running low;
 - the ledger-gap rule;
-- the loop's revert of its own change;
-- a scheduled routine's dropped call (the run goes on);
-- the self build's quiet notices;
-- "Theseus is back, running the change it joined".
+- a scheduled routine's dropped call (the run goes on).
 
 Kept in the DM as conversational:
 
 - a call held, or a vault key used, in his turn;
 - a fetch told in his turn;
 - Approve-and-clear's left flag;
-- the loop's pause said in his turn;
 - a told note with its Undo;
-- his veto, done.
+- what became of a landing he asked for ([landing.md](landing.md)).
 
 Unchanged, in the DM:
 
@@ -177,8 +171,6 @@ Unchanged, in the DM:
 - runaway mode;
 - the disk below its floor;
 - DEFCON;
-- an install that did not take;
-- the narrow red;
 - the persona compile alerts;
 - the admission waits;
 - every card and question.
@@ -188,7 +180,7 @@ line: the kind's head, or the post's `announce` key.
 
 ## A question that waits (build 306)
 
-The reminder that a question waits for the owner's answer (`rpc/question_waits.rs`), a self build's included, says
+The reminder that a question waits for the owner's answer (`rpc/question_waits.rs`) says
 `"announce": true`: his notify place, and his DM where he has none. The card he answers stays where it is, and the
 reminder links to it. It says who waits, how long, and for what in a few words, never the call's whole text.
 
@@ -199,8 +191,7 @@ reminder links to it. It says who waits, how long, and for what in a few words, 
 
 ## Jev's flagged call, and a task's budget (issue 105, build 304)
 
-A flagged-call notice (`jev_notice`) says `"announce": true` whatever ran the call. Issue 105 moved those of a task and the
-self loop; the owner's word of 2026-12-27 moved the rest, so that none stands between the messages of a conversation. It
+A flagged-call notice (`jev_notice`) says `"announce": true` whatever ran the call. Issue 105 moved those of a task; the owner's word of 2026-12-27 moved the rest, so that none stands between the messages of a conversation. It
 is an FYI, and asks nothing.
 
 So does the notice that a pursuit has spent its budget and goes on ([tasking.md](tasking.md), "The budget"). What a

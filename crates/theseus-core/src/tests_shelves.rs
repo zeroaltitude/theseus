@@ -270,10 +270,10 @@ async fn a_fork_is_with_who_made_it() {
             ),
             _ => Scripted::text("ok"),
         },
-        |c| c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act,
+        |_| {},
     );
     let selfs = theseus_kernel::Authority {
-        principal: crate::rsi::SELF_PRINCIPAL.into(),
+        principal: "self".into(),
         ..Default::default()
     };
     let opened = r
@@ -768,42 +768,7 @@ fn stands(t: &TaskRecord) -> theseus_protocol::stage::TaskStage {
     .view()
 }
 
-/// KEY (build 318): whatever state an item of the self loop's own list is in, and whatever its evidence says, it is never listed
-/// under what needs the owner: what the loop wants of him it asks on a card, which is a question of its own.
-#[test]
-fn the_loops_own_list_never_needs_him_by_itself() {
-    let mut loops = planned(
-        "tsk_loop",
-        "Flaky test: the harbour light",
-        None,
-        told_by(crate::rsi::SELF_PRINCIPAL),
-    );
-    loops.origin.session = "self:backlog".into();
-    let part = planned("tsk_part", "part", Some("tsk_loop"), told_by("operator"));
-    for state in TaskState::ALL {
-        for proposal in [None, Some(theseus_protocol::tasks::TaskProposal::default())] {
-            loops.state = state;
-            loops.proposal = proposal;
-            let all = [loops.clone(), part.clone()];
-            for agents in [false, true] {
-                let on = crate::shelves::Records {
-                    all: &crate::shelves::by_id(&all),
-                    agents: &|_| agents,
-                    stages: &Default::default(),
-                    run: &|_| None,
-                }
-                .every();
-                assert!(
-                    on.values().all(|s| *s != Shelf::NeedsYou),
-                    "{state:?}: {on:?}"
-                );
-            }
-        }
-    }
-}
-
-/// A task of his that failed or that an old mark holds asks him, each with its answers; what the self loop holds does not, in any
-/// state, and neither does a project by itself: it is where the most urgent thing under it is, a run of one of its tasks among
+/// A task of his that failed or that an old mark holds asks him, each with its answers; a project by itself does not: it is where the most urgent thing under it is, a run of one of its tasks among
 /// them.
 #[test]
 fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs() {
@@ -840,7 +805,7 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         at("tsk_x", TaskState::Accepted, "operator").stands(Shelf::Open),
         "yours"
     );
-    let mut filed = at("tsk_loops", TaskState::Proposed, crate::rsi::SELF_PRINCIPAL);
+    let mut filed = at("tsk_loops", TaskState::Proposed, "self");
     filed.origin.session = "self:backlog".into();
     let run = |id: &str, project: &str| TaskRecord {
         session: Some(format!("ses_{id}")),
@@ -853,12 +818,8 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         at("tsk_offered", TaskState::Proposed, "operator"),
         filed,
         // Written in a conversation that carries the loop's principal: the loop's own, or a fork the owner made of one.
-        at("tsk_fork", TaskState::Accepted, crate::rsi::SELF_PRINCIPAL),
-        at(
-            "tsk_fork_failed",
-            TaskState::Failed,
-            crate::rsi::SELF_PRINCIPAL,
-        ),
+        at("tsk_fork", TaskState::Accepted, "self"),
+        at("tsk_fork_failed", TaskState::Failed, "self"),
         offered,
         taken,
         held,
@@ -922,7 +883,7 @@ fn what_his_lists_show_and_what_is_told_him_are_one_set() {
     coast.kind = TaskKind::Project;
     let filed = TaskOrigin {
         session: "self:backlog".into(),
-        principal: crate::rsi::SELF_PRINCIPAL.into(),
+        principal: "self".into(),
         by_model: true,
         ..Default::default()
     };

@@ -82,21 +82,6 @@ fn a_line_start_inside_a_known_value_is_no_place_to_split() {
 }
 
 #[test]
-fn a_digests_line_end_inside_a_known_value_is_no_place_to_cut() {
-    let lines = "kelp-one-tlgr\nferry-two-tlgr";
-    let board = SecretBoard::empty();
-    board.hold("lines", Secret::new(lines.into()));
-    // The post's head ends in the `e`s; its last line end is inside the value.
-    let text = format!("{}{lines}{}", "d".repeat(1_700), "e".repeat(200));
-    let post = crate::rsi::digest::capped(&text);
-    assert_eq!(
-        post,
-        format!("{}\n… the rest: `theseus self digest`.", "d".repeat(1_700))
-    );
-    whole_or_absent("the capped digest", &post, lines);
-}
-
-#[test]
 fn a_short_turns_context_word_start_inside_a_known_value_is_no_place_to_cut() {
     use crate::node::{Body, Node};
     let spaced = "alpha-tlgr beta-nwsp";
@@ -130,21 +115,4 @@ fn a_short_turns_context_word_start_inside_a_known_value_is_no_place_to_cut() {
     // The end starts after the value, so it is left out whole.
     assert_eq!(vector, format!("yes\n{}", "z".repeat(100)));
     whole_or_absent("the vector query", &vector, spaced);
-}
-
-#[test]
-fn a_subject_trimmed_inside_a_known_value_keeps_it_whole_or_not_at_all() {
-    let dotted = "kelp-tlgr-ferry.";
-    let lines = "kelp-one-tlgr\nferry-two-tlgr";
-    let board = SecretBoard::empty();
-    board.hold("dotted", Secret::new(dotted.into()));
-    board.hold("lines", Secret::new(lines.into()));
-    // The period the subject trims ends the value.
-    let subject = crate::rsi::pr::subject_for_tests("x1", dotted);
-    assert_eq!(subject, "self:  (x1)");
-    whole_or_absent("the subject", &subject, dotted);
-    // The first line ends inside a value that runs past it.
-    let subject = crate::rsi::pr::subject_for_tests("x1", &format!("Sign in with {lines} now"));
-    assert_eq!(subject, "self: Sign in with  (x1)");
-    whole_or_absent("the subject", &subject, lines);
 }

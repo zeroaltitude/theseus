@@ -89,7 +89,6 @@ fn a_given_key_is_told_and_never_asked() {
                 "{}",
                 n.rule
             );
-            assert!(p.fails_open(&read(path.clone())), "{path:?}");
             assert!(p.key_of(&read(path.clone())).is_some(), "{path:?}");
             assert!(!p.decide(&T("fs.list"), &read(path)).floor);
         }

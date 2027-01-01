@@ -52,7 +52,7 @@ fn each_hard_signal_is_classified_from_its_row() {
                 T,
                 "approval.refused",
                 Some("s1"),
-                json!({"act": "self.resume", "from_job": "ses_x", "by": "cli"}),
+                json!({"act": "project.trust", "from_job": "ses_x", "by": "cli"}),
             ),
             "card_from_job",
         ),
@@ -318,24 +318,6 @@ fn the_injection_and_the_one_row_soft_signals() {
         )]),
         [("host_brake", false)]
     );
-    assert_eq!(
-        kinds(&[row(
-            5,
-            T,
-            "self.join.stopped",
-            None,
-            json!({"phase": "keel"})
-        )]),
-        [("keel_undeclared", false)]
-    );
-    assert!(classify(&[row(
-        5,
-        T,
-        "self.join.stopped",
-        None,
-        json!({"phase": "gate"})
-    )])
-    .is_empty());
 }
 
 /// Surprises: three within an hour make one signal; two do not; three spread over hours do not.
@@ -377,7 +359,7 @@ fn three_surprises_within_an_hour_make_one_signal() {
     assert!(classify(&ex[..10]).is_empty());
 }
 
-/// An unknown outcome that is settled later is no surprise (issue 93). The self loop's proposal is marked unknown at
+/// An unknown outcome that is settled later is no surprise (issue 93). A long call is marked unknown at
 /// its deadline and resolves minutes later: three of them in an hour count nothing once each is resolved, whatever
 /// the known outcome. An unknown never settled still counts; a settlement of another call, one before the unknown,
 /// or one that leaves the outcome unknown settles nothing; and a later read drops the surprise when the settlements
@@ -487,7 +469,6 @@ fn the_classifiers_kinds_are_the_judges() {
         "host_brake",
         "surprises",
         "exception_burst",
-        "keel_undeclared",
         "unrecoverable_deletion",
         "card_from_job",
         "signing_refused",
@@ -640,29 +621,6 @@ fn the_meaning_says_whose_reading_it_is() {
     );
 }
 
-/// The weekly digest's line counts the worsenings and how each ended.
-#[test]
-fn the_digest_counts_worsenings_and_their_ends() {
-    let r = |p: u64, at: u64, k: &str, to: u64| row(p, at, k, None, json!({"to": to}));
-    let rows = vec![
-        r(1, T, "defcon.raised", 2),
-        r(2, T + 10, "defcon.acked", 4),
-        r(3, T + 20, "defcon.raised", 3),
-        r(4, T + 30, "defcon.decayed", 4),
-        r(5, T + 40, "defcon.raised", 2),
-    ];
-    let w = super::tend::week_words(&rows, T - 1, T + 100);
-    assert!(w.contains("worsened 3 times"), "{w}");
-    assert!(
-        w.contains("1 cleared by your acknowledgement, 1 decayed, 1 still open"),
-        "{w}"
-    );
-    assert_eq!(
-        super::tend::week_words(&[], T, T + 1),
-        "DEFCON: it did not worsen this week.\n"
-    );
-}
-
 /// A row of a watched kind wakes the tender; any other, or a kind that only starts like one, does not.
 #[test]
 fn only_a_watched_row_wakes_the_tender() {
@@ -743,7 +701,7 @@ fn a_row_that_does_not_decode_fails_the_read() {
 }
 
 /// Issue 102, the shape of 2026-12-11 05:33: twelve refused `GETINFO`s from twelve processes within five seconds (the
-/// twelve signing tests of a self-loop gate, run masked, each asking the door for the agent's pid) raise no signal and
+/// twelve signing tests of a gate, run masked, each asking the door for the agent's pid) raise no signal and
 /// leave the floor at normal, both as those rows were written (the word alone) and as the door writes them now (its
 /// subcommand and job). The same burst of refused passphrase requests is twelve hard signals, and an old row's `SCD`,
 /// whose argument was not kept, is still one; `SCD SERIALNO` (gpg's `--clearsign`) is none.

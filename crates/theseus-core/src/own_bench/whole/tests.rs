@@ -542,50 +542,6 @@ fn the_span_names_what_cannot_be_put_back() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_callers_allowance_is_spent_across_replay_loops() {
-    let _g = SERIAL.lock().await;
-    let w = world(|c| {
-        c.route_bench.whole_loops = 20;
-        c.route_bench.whole_usd = 1.0;
-        c.profiles.get_mut("haiku").unwrap().max_output_tokens = Some(1000);
-    });
-    let t = original(&w).await;
-    let before = w.rig.model.requests().len();
-    for i in 0..20 {
-        push(
-            &w.rig,
-            Scripted::BilledBy {
-                usage: |req| theseus_protocol::Usage {
-                    input_tokens: req.estimate_tokens(),
-                    output_tokens: u64::from(req.max_tokens),
-                    ..Default::default()
-                },
-                then: Box::new(Scripted::tools(
-                    "",
-                    &[(&format!("read{i}"), "fs_list", json!({"path": w.work}))],
-                )),
-            },
-        );
-    }
-    let allowance = 30_000;
-    let mut spent = 0;
-    let r = w
-        .rig
-        .core
-        .replay_turn_with(&params(&w, &t), "mint", Some(allowance), &mut spent, None)
-        .await
-        .unwrap();
-    assert!(
-        spent <= allowance,
-        "spent {spent} past caller allowance {allowance}"
-    );
-    let whole = r.whole.unwrap();
-    assert_eq!(whole.capped.as_deref(), Some("usd"));
-    assert!(whole.loops > 0 && whole.loops < 20);
-    assert_eq!(w.rig.model.requests().len() - before, whole.loops as usize);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn command_exit_evidence_uses_original_paths() {
     let w = world(|_| {});
     let copy = tempfile::tempdir().unwrap();
@@ -694,7 +650,7 @@ async fn a_call_the_time_ran_out_on_is_in_the_replays_cost() {
     let r = w
         .rig
         .core
-        .replay_turn_with(&params(&w, &t), "mint", Some(1_000_000), &mut spent, None)
+        .replay_turn_with(&params(&w, &t), "the CLI", &mut spent)
         .await
         .unwrap();
     assert_eq!(r.whole.unwrap().capped.as_deref(), Some("seconds"));

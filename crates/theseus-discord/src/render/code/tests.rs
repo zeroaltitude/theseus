@@ -1,5 +1,4 @@
 use serde_json::json;
-use theseus_core::rsi::changes::{listed, Brought};
 
 use super::*;
 use crate::render::{card, Route};
@@ -128,76 +127,4 @@ fn code_too_long_for_the_card_goes_beside_it_whole() {
     let (_, more) = of(&req).unwrap().open("card", MOST);
     assert_eq!(more.len(), MESSAGES + 1);
     assert!(more[MESSAGES].contains("before you answer"), "{more:?}");
-}
-
-fn merge(n: usize) -> ConfirmRequest {
-    let all: Vec<Brought> = (0..n)
-        .map(|i| Brought {
-            name: format!("Task {i}"),
-            does: format!("it trims sail {i}"),
-        })
-        .collect();
-    let detail = format!(
-        "What: The sails trim.\nWhy: You sleep.\n\nYes publishes this change to main AND installs it.\nIt changes guarded \
-         code.\n\n{}\n\nBranch: self/1\n\n{CHANGE_WHOLE}@@ -1 +1 @@\n-slack\n+taut\n```\n\nOn main it is one signed merge.",
-        listed("What goes in with it", &all)
-    );
-    let mut req = asked(OWN_CARD, ("post", &detail), "merge its own fix", "");
-    req.plain.as_mut().unwrap().detail = detail;
-    req
-}
-
-/// A merge's card keeps What, Why and every warning, counts its changes and names the first; the rest of a long list and the
-/// code are behind one button.
-#[test]
-fn a_merge_card_folds_its_code_and_a_long_list_and_nothing_else() {
-    let req = merge(9);
-    let c = card(&req, &Route::Here, "").content;
-    println!("--- a merge's card\n{c}\n---");
-    assert!(
-        c.starts_with("What: The sails trim.\nWhy: You sleep.\n\nYes publishes"),
-        "{c}"
-    );
-    for want in [
-        "It changes guarded code.",
-        "(9 changes",
-        "Task 0: it trims sail 0",
-        "Task 5",
-        "and 3 more",
-        "3 lines, behind the button",
-        "one signed merge",
-    ] {
-        assert!(c.contains(want), "{want}: {c}");
-    }
-    assert!(!c.contains("Task 6") && !c.contains("taut"), "{c}");
-    let h = of(&req).unwrap();
-    assert_eq!(h.label(false), "Show code and list");
-    let (open, _) = h.open(&c, MOST);
-    assert!(
-        open.contains("Task 8: it trims sail 8")
-            && open.contains("```diff\n@@ -1 +1 @@\n-slack\n+taut\n```"),
-        "{open}"
-    );
-    assert_eq!(closed(&open), c);
-    // A short list stays whole, and a card with neither has no button.
-    assert!(card(&merge(7), &Route::Here, "").content.contains("Task 6"));
-    // A setting's card hides nothing, whatever stands in it.
-    let mut setting = merge(9);
-    setting.tool = "config.ack".into();
-    assert_eq!(of(&setting), None);
-    assert!(card(&setting, &Route::Here, "").content.contains("taut"));
-}
-
-/// The post in the owner's DM about a merge folds the same.
-#[test]
-fn the_needs_you_post_of_a_merge_folds_too() {
-    let detail = merge(9).plain.unwrap().detail;
-    let post = |folds: bool| {
-        let s = json!({"detail": detail, "short": "feed", "folds": folds});
-        crate::render::settings::needs_you(&json!({"settings": s}))
-            .unwrap()
-            .1
-    };
-    assert!(!post(true).contains("taut") && post(true).contains("and 3 more"));
-    assert!(post(false).contains("taut"));
 }

@@ -102,9 +102,8 @@ fn what_of(tool: &str, input: &Value) -> String {
 /// `owner_ask`'s own question.
 pub fn words(asked: Option<String>, req: &ConfirmRequest, who: &str) -> (QuestionKind, Words) {
     let kind = crate::rpc::answer::kind_of(req);
-    let own = req.tool == theseus_protocol::work::ask::OWN_CARD;
     let w = match kind {
-        QuestionKind::Ask if !own => Words::of(
+        QuestionKind::Ask => Words::of(
             asked.unwrap_or_else(|| "a question".into()),
             format!("{who} asks you to choose."),
             "Your pick is what it goes on with.".into(),
@@ -136,7 +135,7 @@ pub fn words(asked: Option<String>, req: &ConfirmRequest, who: &str) -> (Questio
             format!("{who} wants to change a task, and a task's layer 1 is yours."),
             "Yes makes the change; no leaves the task as it is.".into(),
         ),
-        QuestionKind::Approval | QuestionKind::Ask if req.plain.is_some() => {
+        QuestionKind::Approval if req.plain.is_some() => {
             let p = req.plain.clone().unwrap_or_default();
             Words {
                 what: p.what.clone(),
@@ -149,7 +148,7 @@ pub fn words(asked: Option<String>, req: &ConfirmRequest, who: &str) -> (Questio
                 line: p.line(),
             }
         }
-        QuestionKind::Extension | QuestionKind::Approval | QuestionKind::Ask => {
+        QuestionKind::Extension | QuestionKind::Approval => {
             let held = super::plain::held(req);
             Words::of(
                 what_of(&req.tool, &req.input),
@@ -255,7 +254,7 @@ mod tests {
     fn an_approval_with_plain_words_speaks_them() {
         let mut r = req("fs.read", json!({"path": "x"}), "raw");
         r.plain = Some(theseus_protocol::PlainWords {
-            who: "Theseus's self-repair: fix the tides".into(),
+            who: "The tides task: fix the tides".into(),
             what: "read its own report from the 05:12 run".into(),
             why: "to see why the last run stopped".into(),
             held: "`fs.read` is set to ask before it runs".into(),
@@ -269,7 +268,7 @@ mod tests {
         assert_eq!(w.yes, "Yes runs this one call.");
         assert!(w.no.starts_with("No refuses it"), "{}", w.no);
         for must in [
-            "self-repair: fix the tides",
+            "The tides task: fix the tides",
             "05:12",
             "read-only",
             "to see why",
@@ -278,7 +277,7 @@ mod tests {
         }
         let card = card_of(QuestionKind::Approval, &w, None);
         assert_eq!(card["risk"], "read-only");
-        assert_eq!(card["who"], "Theseus's self-repair: fix the tides");
+        assert_eq!(card["who"], "The tides task: fix the tides");
         assert_eq!(card["line"], json!(w.line));
     }
 

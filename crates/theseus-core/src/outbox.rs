@@ -88,14 +88,8 @@ pub const OPERATOR_KINDS: &[&str] = &[
     "jev_paused",
     "jev_labeled",
     "spend_ceiling",
-    "self_build",
-    "self_build_red",
-    "self_digest",
-    "self_halt",
-    "self_keel",
-    "self_join",
-    "self_narrow",
-    "self_narrow_red",
+    // Finished work that is live, or is on main and is not (build 326, `landing`).
+    "landed",
     "retraction",
     "seal_card",
     // No producer since the link offer went (XD3): kept so an old staged card still delivers.
@@ -148,11 +142,6 @@ pub const ANNOUNCEMENT_KINDS: &[&str] = &[
     "initiative",
     // The posted work digest, at each `[discord] digest_at` slot.
     "digest",
-    // The week's self digest.
-    "self_digest",
-    // A self build's verdict: the self-made PR's news, green or red.
-    "self_build",
-    "self_build_red",
 ];
 
 /// The body key a post sets when its kind alone cannot say where it goes
@@ -265,7 +254,7 @@ impl Closed {
             let how = if note.starts_with("superseded") {
                 "superseded"
             } else if by == "withdrawn" {
-                // A question whose self build ended (`rsi::pipeline::parked`).
+                // A question whose asker went away before he answered.
                 "withdrawn"
             } else {
                 "declined"
@@ -2047,11 +2036,6 @@ mod tests {
         "rpc/disk_watch.rs",
         "rpc/plan.rs",
         "rpc/routines_watch.rs",
-        "rsi/digest.rs",
-        "rsi/digest/notice.rs",
-        "rsi/narrow.rs",
-        "rsi/pr.rs",
-        "rsi/revert/doing.rs",
         "rule_notice.rs",
         "sweep_notice.rs",
         "turn/admission.rs",
@@ -2203,14 +2187,12 @@ mod tests {
             );
             assert!(announces(&json!({"kind": k})), "{k}");
         }
-        // To the thread, by his list: the morning FYI, the posted digest, the
-        // self digest, and a self build's news.
-        for k in ["initiative", "digest", "self_digest", "self_build"] {
+        // To the thread, by his list: the morning FYI and the posted digest.
+        for k in ["initiative", "digest"] {
             assert!(announces(&json!({"kind": k, "text": "x"})), "{k}");
         }
         // Staying in the DM: approvals and needs-you asks, the questions and
-        // cards waiting on him, retractions — and the self halt and the keel
-        // card, which stop work.
+        // cards waiting on him, retractions, and what became of finished work.
         for k in [
             "needs_you",
             "jev_notice",
@@ -2221,8 +2203,7 @@ mod tests {
             "onto_card",
             "persona_soul",
             "retraction",
-            "self_halt",
-            "self_keel",
+            "landed",
             "notice",
             "disk",
             "privacy_warning",

@@ -104,15 +104,26 @@ decision**, so every surface meets it; a decline is never gated.
 | CLI | `theseus answer <id> approve --code 123456`. |
 | Cockpit | A field on the card, shown only when a code is needed; inside a window the card says Approve goes through. |
 
-## The press on a change of guarded code (build 307)
+## Guarded code, and what only his signature passes
 
-A card that would merge a change of guarded code into main is marked to take a fresh code each time, unless his signature is on the
-change for all of it. When a good code came with his Approve from his DM, the answer path writes a receipt (`owner_proof/press.rs`:
-the question, when, from where; never the code) before the answer itself. Without that receipt his yes does not count for main's
-guard. The form names the change and its commit. `owner_proof/door.rs` is the one place that pushes main, and it takes such a press or
-his signature ([handed-in.md](handed-in.md)).
+Work that the owner asked for lands with no code and no card: his request stands for his word on the guarded files it changes
+([landing.md](landing.md#guarded-files)). `owner_proof/press.rs` reads that from the record, and `owner_proof/door.rs` is the one place that
+pushes main.
 
-`self_resume`, `self_retry` and `task_resume` (`owner_acts/again.rs`) are marked for the proof too, and a window covers them.
+A few files take his signature and nothing else (`SIGNATURE_ALONE` in `scripts/keel-guard.py`):
+
+- `scripts/keel-signers`: who may sign;
+- `scripts/keel-guard.py`, `scripts/test_keel_guard.py`, and the lines of `scripts/gate.sh` that ask the guard;
+- `scripts/keel-ack.sh`, `scripts/keel-ssh-sign.sh`: how his signature is asked for;
+- `crates/theseus-core/src/owner_proof/`, `crates/theseus-core/src/rpc/{proof_gate,owner_proof}.rs`,
+  `crates/theseus-protocol/src/owner_proof.rs`, `crates/theseus-discord/src/runtime/proof_form.rs`: the proof itself, and the door.
+
+The guard that judges is main's copy, so a branch cannot take a file off its own list.
+
+**What this does not stop.** Whoever has Theseus's account on the machine has the app's secret, the key that signs merges, and the
+credential that pushes main. And a change he asked for is part of Theseus from then on, with all that Theseus may do: the list and the
+door hold against a mistake or a careless change, not against code written to get round them. Against that stand the review, the
+guarded files named in the line he gets, and his no.
 
 ## Who may do what
 
@@ -130,5 +141,5 @@ under an agent, over the web UI, Discord and MCP. A refusal is an `owner.proof.c
 - A config rollback's restart should end every window (`Proofs::end_windows`), since the settings a window was given
   under are gone. The daemon's rollback is the change branch's; its wiring calls this.
 - The app's secret lies on the machine Theseus runs on, so whoever has his account there can make codes. That is why the files that
-  decide which proof counts take the owner's signature, whose key is not on that machine ([handed-in.md](handed-in.md)).
+  decide which proof counts take the owner's signature, whose key is not on that machine (above).
 - The windows never survive `reset` (the file is removed) and never cover `needs_fresh_proof`.

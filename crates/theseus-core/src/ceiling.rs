@@ -36,8 +36,7 @@ pub struct Ceiling {
     pub profile: Option<String>,
     /// As the bindings file says it, for health.
     pub wire: PlaceCeiling,
-    /// Whose word it is, as its refusals and its note say: the bindings file's, or the self
-    /// loop's for a session it opened for one job (`rsi::roles`).
+    /// Whose word it is, as its refusals and its note say: the bindings file's.
     pub source: &'static str,
 }
 
@@ -64,8 +63,8 @@ impl Ceiling {
     }
 
     /// Whether this ceiling offers the tool `name`: its family, or its MCP
-    /// server, is listed, or nothing is. The self loop's own ceilings may also
-    /// list a tool by its whole name (`rsi::roles`); a bindings file cannot
+    /// server, is listed, or nothing is. A ceiling made in code may also
+    /// list a tool by its whole name; a bindings file cannot
     /// (`check_entry`).
     pub fn offers(&self, name: &str) -> bool {
         let Some(tools) = &self.tools else {
@@ -232,10 +231,6 @@ impl crate::turn::TurnRunner {
     /// With neither, a retired binding still supplies the class and ceiling,
     /// never a destination. With no binding, the CLI's or web UI's: private.
     /// Shared when the place cannot be read or classified.
-    ///
-    /// A session the self loop opened for one job (a fixer, an approver, a reviewer:
-    /// `rsi::roles`, a fork of one too) has that job's ceiling, whatever its place's; a builder's role has
-    /// none. A session whose job cannot be read is offered the local reads alone.
     pub fn view_of(&self, session_id: &str) -> PlaceView {
         let place = self
             .outbox
@@ -252,25 +247,10 @@ impl crate::turn::TurnRunner {
                 PlaceClass::Shared.into()
             }
         };
-        let ceiling = match self.role_of(session_id) {
-            Ok(role) => role.and_then(|r| r.ceiling()),
-            Err(e) => {
-                tracing::warn!(session_id, error = %format!("{e:#}"),
-                    "a session's self-loop job cannot be read: it is offered the local reads alone");
-                Some(crate::rsi::roles::unread_ceiling())
-            }
-        };
         // A coding place is a private one whose session has edited code or built (build 263); a
         // shared place never is, whatever its session did.
         let coding = view.class == PlaceClass::Private && self.tools.defer.coding(session_id);
-        let view = PlaceView { coding, ..view };
-        match ceiling {
-            Some(ceiling) => PlaceView {
-                ceiling: Some(ceiling),
-                ..view
-            },
-            None => view,
-        }
+        PlaceView { coding, ..view }
     }
 }
 

@@ -66,7 +66,7 @@ thing, so it is a different tool, with its own `[policy.tools]` line. It loads w
   another item's id. The note's once-per-span rule uses the same identity.
 - **The owner's yes covers what was there when he gave it**: outside text that comes after it stops the request. No label an
   item carries asks or stops one (build 316).
-- **The wall is `vault.use`'s card form's**: the owner's own turn in a private place; never a task, a job, the self loop, an MCP
+- **The wall is `vault.use`'s card form's**: the owner's own turn in a private place; never a task, a job, an MCP
   session, a shared place, or a routine (`routine::grant::NEVER`).
 - **A key Theseus itself runs on is not sent** this way (`service.rs`, by reference and by value), in words
   that point to the card form. The run form lends them; here they

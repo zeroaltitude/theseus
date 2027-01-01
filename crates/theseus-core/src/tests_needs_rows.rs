@@ -120,16 +120,32 @@ fn a_task_that_asks_is_a_row_and_what_has_no_answer_is_none() {
         state,
         ..Default::default()
     };
-    let mut fell = at("tsk_f", TaskKind::Item, TaskState::Failed);
+    let mut fell = at(
+        "tsk_f",
+        TaskKind::Item,
+        theseus_protocol::tasks::TaskState::Failed,
+    );
     fell.evidence.push(theseus_protocol::tasks::TaskEvidence {
         note: Some("the tide was too high".into()),
         ..serde_json::from_value(json!({"identity": "x", "by": "y", "at_ms": 1})).unwrap()
     });
     let all = [
-        at("tsk_p", TaskKind::Project, TaskState::Accepted),
-        at("tsk_m", TaskKind::Milestone, TaskState::Failed),
+        at(
+            "tsk_p",
+            TaskKind::Project,
+            theseus_protocol::tasks::TaskState::Accepted,
+        ),
+        at(
+            "tsk_m",
+            TaskKind::Milestone,
+            theseus_protocol::tasks::TaskState::Failed,
+        ),
         fell,
-        at("tsk_quiet", TaskKind::Item, TaskState::Accepted),
+        at(
+            "tsk_quiet",
+            TaskKind::Item,
+            theseus_protocol::tasks::TaskState::Accepted,
+        ),
     ];
     let every = ["tsk_p", "tsk_m", "tsk_f", "tsk_quiet"].map(|id| (id, Shelf::NeedsYou));
     let got = of(&[], &[], &all, &every);

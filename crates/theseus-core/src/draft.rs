@@ -5,7 +5,7 @@
 //! with mistakes a run finds and a reader does not. So the answer says that nobody has read or run the files, and the
 //! description tells the caller to.
 //!
-//! - **Who may call it**: whoever may write a file, a task and the self loop included, for building is what it is for.
+//! - **Who may call it**: whoever may write a file, a task included, for building is what it is for.
 //!   It does not have `profile.ask`'s wall (the owner's own turn): that tool names any profile, and this one goes to the
 //!   one profile the owner configured for it.
 //! - **The wall is `fs.write`'s.** The plan names every path as a write, so the roots, the floor, the posture, a plan

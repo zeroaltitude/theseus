@@ -5,7 +5,7 @@
 //!
 //! The rules are plain code over what the record holds: no model is asked, and a record that gives no reason is said to give
 //! none. It is advice only: nothing here closes, retries or dismisses anything. No id, file name or code word stands in the
-//! three parts ([`plainly`]), but for the change or pull request that once looked like a fix.
+//! three parts ([`plainly`]).
 //!
 //! **An observation, a recommendation and a permission are three things.** What was seen once is told as seen then, and not as
 //! a fact of now. What a run says or asks for is told as its words, and is no advice of Theseus's. What is suggested is a
@@ -18,45 +18,11 @@ use crate::tasks::{TaskEvidence, TaskKind, TaskRecord, TaskState};
 use crate::work::{WorkKind, WorkState, WorkView};
 use crate::ConfirmRequest;
 
-/// How the note begins of an item that the self loop parked because something of the root's looked like a fix for it. The
-/// pipeline writes these and the rules here read them. A judge compared words, and once: none of them says that it is a fix,
-/// or how it stands now.
-pub const ROOT_ON_MAIN: &str =
-    "a change on main, in a version you do not run yet, looked like a fix for the same problem";
-pub const ROOT_OPEN: &str = "an open pull request looked like a fix for the same problem";
-pub const ROOT_DECLINED: &str =
-    "a pull request that looked like a fix for the same problem had been closed without being merged";
-/// The same three in records of before Dec 29, which said more than was known.
-const ROOT_BEFORE: [&str; 3] = [
-    "it is on main already, in a version you do not run yet",
-    "a pull request for it is open",
-    "a pull request for it was closed without being merged",
-];
-
-/// Whether an item was parked by this note because of a pull request that had been closed.
-pub fn says_declined(note: &str) -> bool {
-    note.starts_with(ROOT_DECLINED) || note.starts_with(ROOT_BEFORE[2])
-}
-
-/// What the backlog says of an item that the self loop filed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Filed {
-    /// It is set aside, by the rule that `self.retry` itself asks: it can be brought back.
-    pub set_aside: bool,
-    /// The backlog holds it, so that a Done and a Won't do can close it.
-    pub held: bool,
-    /// The loop found the fault itself: a Won't do on it is remembered, and the same fault is not filed again. An item that a
-    /// person filed has a cause of its own, and can be filed again.
-    pub mined: bool,
-}
-
 /// The button that does what is suggested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum NeedsAct {
-    /// `self.retry`: an item of the self loop's that was set aside is built after all.
-    BringBack,
     /// `execution.dismiss`.
     Dismiss,
     /// `task.retry`.
@@ -74,7 +40,6 @@ impl NeedsAct {
     pub fn word(self) -> &'static str {
         use crate::stage::StageOffer as O;
         match self {
-            NeedsAct::BringBack => "Bring it back",
             NeedsAct::Dismiss => "Dismiss",
             NeedsAct::Retry => "Retry",
             NeedsAct::Start => O::Start.word(),
@@ -88,7 +53,6 @@ impl NeedsAct {
     /// What pressing it does.
     pub fn does(self) -> &'static str {
         match self {
-            NeedsAct::BringBack => "It goes back in the queue, and Theseus builds a fix for it.",
             NeedsAct::Dismiss => "It leaves this list. Its record and its transcript stay.",
             NeedsAct::Retry => "A new task starts from the same brief, with a budget of its own. You are asked once more first.",
             NeedsAct::Start => "It opens a sheet with the budget and room for a word of yours. Nothing starts until you press Start there.",
@@ -96,17 +60,6 @@ impl NeedsAct {
             NeedsAct::Done => "It is closed as done. You can undo that.",
             NeedsAct::Drop => "It is closed and nobody works on it. You can undo that.",
             NeedsAct::Edit => "It opens the task's own words. Saving a new goal settles this.",
-        }
-    }
-
-    /// The same for an item of the self loop's own list, whose Done and Won't do are the list's own and have no Undo.
-    fn does_filed(self, f: Filed) -> &'static str {
-        match self {
-            NeedsAct::Drop if f.mined => "It is closed, and Theseus remembers that you do not want it: the same fault is not filed again. There is no Undo.",
-            NeedsAct::Drop => "It is closed and nobody works on it. It can be filed again. There is no Undo.",
-            NeedsAct::Done if f.mined => "It is closed as done. If the same fault is seen again, it can be filed again. There is no Undo.",
-            NeedsAct::Done => "It is closed as done. It can be filed again. There is no Undo.",
-            _ => self.does(),
         }
     }
 }
@@ -134,15 +87,6 @@ pub struct NeedsReason {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub press: Option<NeedsPress>,
-    /// What else can be pressed that no list of answers beside it has: to bring back what was set aside.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub also: Vec<NeedsPress>,
-    /// What the answers beside it do here, where that is not what they do to any other task: a Won't do that is remembered.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub answers: Vec<NeedsPress>,
-    /// It is of the self loop's own list: its Done and Won't do are sent as `own_settle`, and not as a task's.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub own: bool,
 }
 
 impl NeedsPress {
@@ -167,39 +111,7 @@ impl NeedsReason {
             why: why.into(),
             suggest: suggest.into(),
             press: act.map(NeedsPress::of),
-            also: Vec::new(),
-            answers: Vec::new(),
-            own: false,
         }
-    }
-
-    /// Its buttons, for an item that the self loop filed.
-    fn filed(mut self, f: Filed) -> Self {
-        for p in self.press.iter_mut().chain(&mut self.also) {
-            p.does = p.act.does_filed(f).into();
-        }
-        let led = self.press.as_ref().map(|p| p.act);
-        self.answers = [NeedsAct::Done, NeedsAct::Drop]
-            .into_iter()
-            .filter(|a| Some(*a) != led)
-            .map(|act| NeedsPress {
-                does: act.does_filed(f).into(),
-                ..NeedsPress::of(act)
-            })
-            .collect();
-        self.own = true;
-        self
-    }
-
-    /// The button for `act` that the page draws for it, with what it does.
-    pub fn press_of(&self, act: NeedsAct) -> Option<&NeedsPress> {
-        (self.press.iter().chain(&self.also).chain(&self.answers)).find(|p| p.act == act)
-    }
-
-    /// Bringing it back is offered beside the suggestion.
-    fn or_back(mut self) -> Self {
-        self.also.push(NeedsPress::of(NeedsAct::BringBack));
-        self
     }
 
     /// The same with another suggestion.
@@ -342,79 +254,10 @@ fn about(title: &str) -> Option<&'static str> {
         .then_some("a test that sometimes fails")
 }
 
-fn with_about(what: &str, title: &str, else_: Option<&str>) -> String {
-    match about(title).or(else_) {
+fn with_about(what: &str, title: &str) -> String {
+    match about(title) {
         Some(a) => format!("{what}: {a}"),
         None => what.to_string(),
-    }
-}
-
-/// An item parked because something of the root's looked like a fix for it: what was seen then, and no more.
-fn of_root(parked: String, note: &str, at: &str) -> NeedsReason {
-    use NeedsAct::BringBack;
-    let at = named_at(at);
-    let is =
-        |now: &str, before: usize| note.starts_with(now) || note.starts_with(ROOT_BEFORE[before]);
-    if is(ROOT_ON_MAIN, 0) {
-        return NeedsReason::new(
-            parked,
-            format!("When this was parked, a change on main{at} looked like a fix for the same problem. Nobody has checked that it is one."),
-            "Look at that change. If it fixes this, choose Done. If it does not, bring this back.",
-            None,
-        )
-        .or_back();
-    }
-    if is(ROOT_OPEN, 1) {
-        return NeedsReason::new(
-            parked,
-            format!("When this was parked, an open pull request{at} looked like a fix for the same problem. It may have been merged or closed since."),
-            "Look at how that pull request stands now. Leave this here while it is open; bring this back if it was closed, or is about something else.",
-            None,
-        )
-        .or_back();
-    }
-    if is(ROOT_DECLINED, 2) {
-        return NeedsReason::new(
-            parked,
-            format!("When this was parked, a pull request{at} that looked like a fix for the same problem had been closed without being merged. That does not say that no other fix is coming."),
-            "Bring it back if the fault still bothers you: nothing seen then would fix it.",
-            Some(BringBack),
-        );
-    }
-    let said = said_by("The record says", note);
-    NeedsReason::new(
-        parked,
-        said.unwrap_or_else(|| NO_REASON.into()),
-        "Bring it back if you want it built all the same.",
-        Some(BringBack),
-    )
-}
-
-/// Which change or pull request it was: ` (commit 1a2b3c4d)`; nothing for an address that is neither.
-fn named_at(at: &str) -> String {
-    let digits = |n: &str| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit());
-    if let Some((_, n)) = at.rsplit_once("/pull/").filter(|(_, n)| digits(n)) {
-        return format!(" (number {n})");
-    }
-    match at.len() >= 7 && at.chars().all(|c| c.is_ascii_hexdigit()) {
-        true => format!(" (commit {at})"),
-        false => String::new(),
-    }
-}
-
-/// An item that Theseus parked, or that waits for a person: what its evidence says, the newest first. `filed` is what the
-/// backlog says of one that the self loop filed: no other record is read by the loop's marks, whatever it holds.
-pub fn of_waiting(t: &TaskRecord, filed: Option<Filed>) -> NeedsReason {
-    match filed {
-        Some(f) if f.held => of_filed(t, f).filed(f),
-        // Nothing here can close what the backlog has let go of, so nothing is offered.
-        Some(_) => NeedsReason::new(
-            "Waiting for you: something on Theseus's list for improving itself",
-            noted(t).unwrap_or_else(|| NO_REASON.into()),
-            "Ask Theseus about it in a conversation: nothing on this page can settle it.",
-            None,
-        ),
-        None => of_other(t),
     }
 }
 
@@ -428,101 +271,22 @@ fn noted(t: &TaskRecord) -> Option<String> {
     said_by("The record says", since(t).find_map(|e| e.note.as_deref())?)
 }
 
-fn of_filed(t: &TaskRecord, f: Filed) -> NeedsReason {
-    // Only what the loop mined was found by it: the rest a person filed.
-    let fault = Some(match f.mined {
-        true => "a fault Theseus found in itself",
-        false => "something on Theseus's list for improving itself",
-    });
-    let parked = with_about("Parked by Theseus", &t.title, fault);
-    if f.set_aside {
-        let of = |is: &dyn Fn(&str) -> bool| since(t).find(|e| is(&e.identity));
-        // The address it was seen at follows, and the note says the same of it.
-        let root = of(&|i| i.strip_prefix("at-root:").is_some_and(|at| !at.is_empty()));
-        if let Some((e, note)) = root.and_then(|e| Some((e, e.note.as_deref()?))) {
-            let at = e.identity.strip_prefix("at-root:").unwrap_or_default();
-            return of_root(parked, note, at);
-        }
-        let aside = of(&|i| i == "set-aside:owner");
-        // Its note is the owner's own words, or the loop's where he gave none.
-        let said = aside
-            .and_then(|e| e.note.as_deref())
-            .filter(|n| *n != "set aside by the owner")
-            .and_then(plainly);
-        return NeedsReason::new(
-            with_about("Set aside by you", &t.title, fault),
-            match said {
-                Some(w) => format!("You set it aside: {w}"),
-                None => "You set it aside, and gave no reason.".into(),
-            },
-            "Bring it back when you want it fixed. Until then nothing is built, and it stays here.",
-            Some(NeedsAct::BringBack),
-        );
-    }
-    let mint = |i: &str| {
-        i.strip_prefix("owner-card:the tool would need ")
-            .map(str::to_string)
-    };
-    if let Some(needs) = since(t).find_map(|e| mint(&e.identity)) {
-        let needs = match (needs.contains("network"), needs.contains("secret")) {
-            (true, true) => "the network and a secret",
-            (_, true) => "a secret",
-            (true, _) => "the network",
-            _ => "something it may not have",
-        };
-        return NeedsReason::new(
-            "Parked by Theseus: a tool it wanted to make for itself",
-            format!("The tool would need {needs}, and a tool Theseus makes for itself may never ask for that."),
-            "Choose Won't do. Nothing can build it as it is; if you want such a tool, ask for it in a conversation.",
-            Some(NeedsAct::Drop),
-        );
-    }
-    if since(t).any(|e| e.identity.strip_prefix("parked:") == Some(t.id.as_str())) {
-        return NeedsReason::new(
-            parked,
-            "Two fixes were built for it, and the review turned both down.",
-            "Choose Won't do if you can live with the fault. Nothing here shows that a third try would end otherwise.",
-            Some(NeedsAct::Drop),
-        );
-    }
-    // The loop's own is no task that he can hand out.
-    let (what, none) = match t.state {
-        TaskState::Proposed => (
-            "Proposed task: it waits for your yes",
-            "Nobody has said yes to it yet.",
-        ),
-        _ => (
-            "Waiting for you",
-            "The record does not say what it waits for.",
-        ),
-    };
-    let said = noted(t).filter(|_| t.state != TaskState::Proposed);
-    NeedsReason::new(
-        with_about(what, &t.title, fault),
-        said.unwrap_or_else(|| none.into()),
-        match f.mined {
-            true => "Read its goal below. Choose Done if the fault is gone. Won't do closes it for good: the same fault is not filed again.",
-            false => "Read its goal below, then close it as done or choose Won't do.",
-        },
-        None,
-    )
-}
-
-fn of_other(t: &TaskRecord) -> NeedsReason {
+/// A task that waits for a person: what its evidence says, the newest first.
+pub fn of_waiting(t: &TaskRecord) -> NeedsReason {
     if t.kind == TaskKind::Project {
         return of_project();
     }
     if t.state == TaskState::Proposed {
         // Its state is the reason, and it is on the record.
         return NeedsReason::new(
-            with_about("Proposed task: it waits for your yes", &t.title, None),
+            with_about("Proposed task: it waits for your yes", &t.title),
             "Nobody has said yes to it yet.",
             "Have Theseus do it if you want it. If not, choose Won't do.",
             Some(NeedsAct::Start),
         );
     }
     NeedsReason::new(
-        with_about("Waiting for you", &t.title, None),
+        with_about("Waiting for you", &t.title),
         noted(t).unwrap_or_else(|| "The record does not say what it waits for.".into()),
         "Read its goal below. If it is still wanted, have Theseus do it; if not, choose Won't do.",
         Some(NeedsAct::Start),
@@ -715,13 +479,13 @@ impl Why {
         };
         Some(match self {
             Why::Stopped => NeedsReason::new(
-                with_about("Stopped run", title, None),
+                with_about("Stopped run", title),
                 "Its run stopped before the task was settled. The record does not say more.",
                 "Start it again if you still want it. If not, choose Won't do.",
                 Some(NeedsAct::Start),
             ),
             Why::Back => NeedsReason::new(
-                with_about("Finished run: is the task done?", title, None),
+                with_about("Finished run: is the task done?", title),
                 "Theseus's run ended without saying whether the task is done.",
                 "Read its report, and choose Done if it is. If not, have Theseus go on with it.",
                 Some(NeedsAct::Done),
@@ -730,7 +494,7 @@ impl Why {
             Why::Needs(what) => {
                 let r = |why: String| {
                     NeedsReason::new(
-                        with_about("Blocked task: it asks you for something", title, None),
+                        with_about("Blocked task: it asks you for something", title),
                         why,
                         "Check that request before you answer it: it is the task's own, and not Theseus's advice. If it is right, have Theseus go on, and write your answer in the sheet that opens. If not, choose Won't do.",
                         None,
@@ -742,25 +506,25 @@ impl Why {
                 }
             }
             Why::DeadWait(on, how) => NeedsReason::new(
-                with_about("Blocked task: what it waited for will not come", title, None),
+                with_about("Blocked task: what it waited for will not come", title),
                 format!("It waited for {}, which {}.", quoted(on), how.trim_end_matches('.')),
                 "Go on without that, if the task still makes sense. If it does not, choose Won't do.",
                 Some(NeedsAct::Start),
             ),
             Why::AsksFirst(asks) => NeedsReason::new(
-                with_about("Task for Theseus: it asks before it starts", title, None),
+                with_about("Task for Theseus: it asks before it starts", title),
                 plainly(asks).unwrap_or_else(|| NO_REASON.into()),
                 "Say yes if you still want it. The budget is shown before anything starts.",
                 Some(NeedsAct::Start),
             ),
             Why::RunAsks => NeedsReason::new(
-                with_about("Running task: it asks you something", title, None),
+                with_about("Running task: it asks you something", title),
                 "Its run stopped to ask you, and goes on when you answer.",
                 "Answer it in its conversation.",
                 None,
             ),
             Why::Marked => NeedsReason::new(
-                with_about("Blocked task", title, None),
+                with_about("Blocked task", title),
                 "It is marked as blocked, and nobody works on it. The record does not say what blocks it.",
                 "Have Theseus do it if it is still wanted. If not, choose Won't do.",
                 Some(NeedsAct::Start),
@@ -773,7 +537,7 @@ impl Why {
                 };
                 let said = said_by("The record of its last try says", why);
                 NeedsReason::new(
-                    with_about("Failed task", title, None),
+                    with_about("Failed task", title),
                     said.unwrap_or_else(|| NO_REASON.into()),
                     suggest,
                     Some(NeedsAct::Start),

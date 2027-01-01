@@ -253,8 +253,7 @@ async fn rig_in(
     let core = crate::rpc::Core::build(parts).unwrap();
     tokio::spawn(crate::harness::drive(core.clone()));
     let parent = crate::tests_places::session(&core, None);
-    let (task_sid, task) =
-        crate::tests_self_budget::principal_session(&core, &parent, "operator", None);
+    let (task_sid, task) = crate::test_support::worker_of(&core, &parent, "operator");
     let brief = match secrets.first() {
         Some((_, v)) => format!("{BRIEF} (the database password is {v})"),
         None => BRIEF.to_string(),

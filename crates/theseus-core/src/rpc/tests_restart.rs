@@ -1,5 +1,5 @@
 //! A restart in place, told only once its stop has begun (`Core::stop_to_restart`). Everything the
-//! runtime's end cuts asks whether a stop has begun (a join's lock: `rsi::join::lock`), and that end
+//! runtime's end cuts asks whether a stop has begun (a landing's lock: `landing::lock`), and that end
 //! follows the telling at once.
 
 use std::sync::Arc;

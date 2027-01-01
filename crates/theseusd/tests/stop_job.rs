@@ -1,13 +1,13 @@
-//! A stop never waits behind a self build (issue 63), with the real `theseusd`: a self build's command started
-//! through the gate's own launcher (the debug build's plant, `THESEUS_TEST_SELF_JOB`: `Launcher::run`, on the
-//! machine under the self build's mask since issue 96, waited for on the runtime's blocking pool) that would not end by itself for an hour. The runtime's drop waited for that
+//! A stop never waits behind an own run (issue 63), with the real `theseusd`: its command started
+//! through the gate's own launcher (the debug build's plant, `THESEUS_TEST_OWN_JOB`, on the
+//! machine and waited for on the runtime's blocking pool) that would not end by itself for an hour. The runtime's drop waited for that
 //! thread with no bound, so the stop's phases all ran and the process never ended. Now the stop ends the job, every
 //! process of it, and goes on: within seconds, with nothing of the job left and nothing else signalled.
 //!
 //! The restart in place, the same end, is `config_copy.rs`'s
-//! `a_restart_in_place_ends_a_self_build_that_would_not_end_by_itself`.
+//! `a_restart_in_place_ends_an_own_run_that_would_not_end_by_itself`.
 //!
-//! Unprivileged: as root the mask refuses every self build's command, and then there is nothing to stop.
+//! Unprivileged: as root the mask refuses every such command, and then there is nothing to stop.
 
 mod common;
 
@@ -18,13 +18,13 @@ use std::time::{Duration, Instant};
 use common::{alive, descendants, Served};
 use serde_json::Value;
 
-/// How long a stop may take with a self build running: the job's grace (2 s), the kill's wait (2 s) and the
+/// How long a stop may take with an own run running: the job's grace (2 s), the kill's wait (2 s) and the
 /// stop's own phases, with room for a loaded machine. The stop that waited for the job took as long as the job.
 const STOPPED_WITHIN: Duration = Duration::from_secs(20);
 
 fn as_root() -> bool {
     if unsafe { libc::geteuid() } == 0 {
-        eprintln!("skipped: the mask refuses a root daemon's self builds; run as an ordinary user");
+        eprintln!("skipped: the mask refuses a root daemon's own runs; run as an ordinary user");
         return true;
     }
     false
@@ -37,7 +37,7 @@ fn start(body: &str) -> Served {
         |_| {},
         |_| {},
         move |cmd| {
-            cmd.env("THESEUS_TEST_SELF_JOB", body).process_group(0);
+            cmd.env("THESEUS_TEST_OWN_JOB", body).process_group(0);
         },
     )
 }
@@ -62,7 +62,7 @@ fn job_running(s: &mut Served, comm: &str) -> Vec<u32> {
         }
         assert!(
             Instant::now() < deadline,
-            "the planted self job never ran:\n{}",
+            "the planted own job never ran:\n{}",
             s.log()
         );
         std::thread::sleep(Duration::from_millis(20));
@@ -85,10 +85,10 @@ fn stop(s: &mut Served) -> Result<Duration, String> {
     Ok(t0.elapsed())
 }
 
-/// KEY: a self build that would run for an hour is ended at a stop, every process of it, and the stop goes on.
+/// KEY: an own run that would run for an hour is ended at a stop, every process of it, and the stop goes on.
 /// What the cut job returns is never read: the task that waited for it is gone first.
 #[test]
-fn a_stop_ends_a_self_build_that_would_not_end_by_itself() {
+fn a_stop_ends_an_own_run_that_would_not_end_by_itself() {
     if as_root() {
         return;
     }
@@ -100,7 +100,7 @@ fn a_stop_ends_a_self_build_that_would_not_end_by_itself() {
     }
     let log = s.log();
     assert!(
-        !log.contains("planted self job: its result came back"),
+        !log.contains("planted own job: its result came back"),
         "the cut job's end was read as its result:\n{log}"
     );
     eprintln!("stopped in {took:?}");
@@ -108,7 +108,7 @@ fn a_stop_ends_a_self_build_that_would_not_end_by_itself() {
 
 /// A job that ignores SIGTERM is killed when the grace ends, and the stop still ends within its time.
 #[test]
-fn a_self_build_that_ignores_sigterm_is_killed_at_the_stop() {
+fn an_own_run_that_ignores_sigterm_is_killed_at_the_stop() {
     if as_root() {
         return;
     }
@@ -156,9 +156,9 @@ fn a_stop_never_signals_the_daemons_process_group() {
     );
 }
 
-/// With no self build running, the stop is as quick as it was, and says it waits for nothing.
+/// With no such run running, the stop is as quick as it was, and says it waits for nothing.
 #[test]
-fn a_stop_with_no_self_build_is_quick() {
+fn a_stop_with_no_own_run_is_quick() {
     let mut s = Served::start(|_| {}, |_| {});
     let took = stop(&mut s).unwrap_or_else(|e| panic!("{e}"));
     assert!(
@@ -224,10 +224,10 @@ fn a_terminal_close_that_does_not_return_does_not_hold_the_stop() {
     );
 }
 
-/// A daemon whose serving fails at its start (another listens on its socket) while a self build runs on its
+/// A daemon whose serving fails at its start (another listens on its socket) while an own run runs on its
 /// blocking pool ends within the bound, and still reports its error.
 #[test]
-fn a_daemon_whose_serving_fails_ends_its_self_build_and_reports_the_error() {
+fn a_daemon_whose_serving_fails_ends_its_own_run_and_reports_the_error() {
     if as_root() {
         return;
     }
@@ -236,7 +236,7 @@ fn a_daemon_whose_serving_fails_ends_its_self_build_and_reports_the_error() {
         |d| listener = Some(std::os::unix::net::UnixListener::bind(d.join("sock")).unwrap()),
         |_| {},
         |cmd| {
-            cmd.env("THESEUS_TEST_SELF_JOB", "exec sleep 3600")
+            cmd.env("THESEUS_TEST_OWN_JOB", "exec sleep 3600")
                 .process_group(0);
         },
     );
@@ -261,8 +261,8 @@ fn a_daemon_whose_serving_fails_ends_its_self_build_and_reports_the_error() {
         common::tail(&log, 40)
     );
     assert!(
-        log.contains("planted self job: started"),
-        "the self build never ran:\n{}",
+        log.contains("planted own job: started"),
+        "the run never started:\n{}",
         common::tail(&log, 40)
     );
 }

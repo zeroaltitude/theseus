@@ -299,9 +299,6 @@ pub struct Inbound {
     pub joined: bool,
     /// The turn is a task's.
     pub task: bool,
-    /// The message is Theseus's own, written by its own pipeline (a turn
-    /// whose author is `self:…`): never a person's, so never filed.
-    pub own: bool,
     /// route.v5's persona and seal inputs.
     pub persona: PersonaCtx,
     /// The message is the owner's own, wherever he is known to be himself, and what he mentions becomes a task (`[tasks]
@@ -840,7 +837,7 @@ impl JudgeService {
                 // A task's turn is at the task's own place (`Verified::of_turn`).
                 let anchor = Some(v.pov().anchor.clone());
                 let (fork, gate) =
-                    crate::fork::window::Fork::permit(store, &msg.session_id, &msg.turn_id, v)
+                    crate::fork::window::Fork::permit(store, &msg.session_id, v)
                         .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: a fork's cut was not read"))
                         .ok()?;
                 (gate, fork.sessions(), anchor)

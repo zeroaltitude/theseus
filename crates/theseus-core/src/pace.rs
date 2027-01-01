@@ -9,9 +9,8 @@
 //! (the onto sweep, the people backfill and sweep), [`quiet`] for one that adds up
 //! how long it yielded (the index's terms and shape stretches).
 //!
-//! So does a blocking one that a test of this crate reaches: [`quiet_blocking`] and
-//! [`quiet_blocking_unless`] are the store's own two waits, with the bound the caller
-//! gives, and in a test build they answer zero at once, unless the test faked the
+//! So does a blocking one that a test of this crate reaches: [`quiet_blocking_unless`] is the store's own wait, with the bound the caller
+//! gives, and in a test build it answers zero at once, unless the test faked the
 //! machine's pressure itself (below). Three threads keep the store's wait, on purpose:
 //! the learning tender's packs, the ledger pin and the WAL's history check, which
 //! only `theseusd`'s start runs to a wait (the one test that runs the check has a log
@@ -58,7 +57,7 @@ pub(crate) fn quiet() -> std::future::Ready<Duration> {
 /// The store's blocking waits, as they are: a production build calls them, with the
 /// bound it names (`theseus_store::pressure::BOUND` at every caller).
 #[cfg(not(test))]
-pub(crate) use theseus_store::pressure::{quiet_blocking, quiet_blocking_unless};
+pub(crate) use theseus_store::pressure::quiet_blocking_unless;
 
 /// A test's blocking wait: none, unless the test has made the machine's pressure
 /// an input of its own. The host's pressure is no input of a test (a test under
@@ -73,12 +72,6 @@ pub(crate) fn quiet_blocking_unless(bound: Duration, stopped: impl Fn() -> bool)
         return Duration::ZERO;
     }
     theseus_store::pressure::quiet_blocking_unless(bound, stopped)
-}
-
-/// [`quiet_blocking_unless`] with no stop to end it.
-#[cfg(test)]
-pub(crate) fn quiet_blocking(bound: Duration) -> Duration {
-    quiet_blocking_unless(bound, || false)
 }
 
 #[cfg(test)]
@@ -167,7 +160,7 @@ mod tests {
     /// why): the learning tender's packs, the ledger pin and the WAL's history check.
     const DAEMON_THREADS: [&str; 3] = ["learning/tender.rs", "ledger_pin.rs", "rpc/mod.rs"];
 
-    /// A blocking caller in this crate waits through `pace::quiet_blocking` or
+    /// A blocking caller in this crate waits through
     /// `pace::quiet_blocking_unless`, which a test build skips (theseus-la5oc: six of
     /// them, in the import's frame boundaries, the sampler, the warm build's pages and
     /// the night's mining, each ran its whole bound under load in a test), except the
@@ -197,7 +190,7 @@ mod tests {
         hits.retain(|h| !DAEMON_THREADS.iter().any(|f| kept(h, f)));
         assert!(
             hits.is_empty(),
-            "call `crate::pace::quiet_blocking` or `crate::pace::quiet_blocking_unless`, not the store's wait:\n{}",
+            "call `crate::pace::quiet_blocking_unless`, not the store's wait:\n{}",
             hits.join("\n")
         );
     }

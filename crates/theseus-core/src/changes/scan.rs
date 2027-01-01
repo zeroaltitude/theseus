@@ -104,10 +104,9 @@ fn may_be(job: &Job, lies: &mut impl FnMut(&Path) -> Option<Lies>) -> HashSet<La
     out
 }
 
-/// Main is where changes go, and the loop's own branches are told by the loop.
+/// Main is where changes go, and is none itself.
 fn is_lane(branch: &str) -> bool {
     !matches!(branch, "main" | "master")
-        && !["self/", "asked/"].iter().any(|p| branch.starts_with(p))
 }
 
 /// Whether a job that builds is this branch's: it names it, or it names none and is a `task`'s, which has one work.
@@ -187,11 +186,8 @@ impl Seen {
                 head: s(d, "head").unwrap_or_else(|| merge.clone()),
                 merge,
                 branch: s(d, "branch").unwrap_or_default(),
-                // One that was handed in has no item; its row's reason is its title.
-                title: s(d, "why").filter(|_| {
-                    let named = |b: &str| b.starts_with(crate::rsi::join::handed::NAMED);
-                    d["branch"].as_str().is_some_and(named)
-                }),
+                // A row of the self loop's, until build 326, names its item, whose title is the change's.
+                title: s(d, "why").filter(|_| s(d, "item").is_none()),
                 item: s(d, "item"),
             })),
         }

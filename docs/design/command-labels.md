@@ -251,7 +251,7 @@ one fix to how the owner's presses are read:
   at resolve time, so the presses already stored read right and no row is rewritten. The CLI's and the cockpit's
   whole-judgment labels keep grading every question.
 
-(Until build 304, below.) And where the notice goes: a background task's or the self loop's flagged call (its execution's principal is `self`)
+(Until build 304, below.) And where the notice goes: a background task's flagged call
 is an FYI in the notify place, with the same buttons; a call in the owner's own conversation stays an Alert in his DM
 (`"announce"` on the `jev_notice` body; [notify-channel.md](notify-channel.md)).
 

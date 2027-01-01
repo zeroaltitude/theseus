@@ -1,11 +1,6 @@
-//! A self build's command on the machine (issue 96; bare since issue 99): the branch's gate, its
-//! tests, the planted revert's runs and the install's build, run as the daemon's own user, with the
-//! machine's own processes, devices, network and files as any build of the repository sees them,
-//! and no namespace or mask of any kind: root's files are root's. It replaces the L1 path these
-//! took (`probe_run`'s `run_logged` and `run_with` over a self-build view), whose user and pid
-//! namespaces gave the build a picture of the machine that was not the machine's: root's files as
-//! the overflow uid, a private process table; and, from issue 96 to issue 99, the light mask
-//! (`crate::mask`), whose user namespace showed root's files as the overflow uid all the same.
+//! A command of the daemon's own on the machine (issue 96; bare since issue 99): a landing's gate and the build of an
+//! install, run as the daemon's own user, with the machine's own processes, devices, network and files as any build of
+//! the repository sees them, and no namespace or mask of any kind: root's files are root's.
 //!
 //! The command starts from the calling thread, with no job record and no frame, as a probe's does:
 //! the caller waits on a blocking thread. **Where the daemon's cgroup is delegated to it** (the
@@ -20,15 +15,11 @@
 //! **Without delegation** (a test, a daemon outside such a unit) the end is found three ways, each a
 //! process of the daemon's own user: the command's session (`setsid`), its tree, and a mark every
 //! process of it carries in its environment ([`MARK`]); a process that left all three and cleared its
-//! environment is not found there. A clocked run's output is read for at most [`DRAIN`] past the
-//! end, and then its readers are stopped and their pipes closed, so a process that kept a copy
-//! holds nothing of the run's open.
+//! environment is not found there.
 //!
-//! The run's mark ([`MARK`]) is the caller's when it gives one: the daemon's watch over the loop's
-//! runs (theseus-core's `rsi::watch`) finds the run's processes by it and by its cgroup.
+//! The run's mark ([`MARK`]) is the caller's when it gives one.
 
 use std::fs::File;
-use std::io::Read;
 use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -38,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use crate::children::{self, Kind};
 use crate::patience::{Cut, Patience};
-use crate::probe_run::{Logged, ProbeRun};
+use crate::probe_run::Logged;
 use crate::tree::{self, Left};
 
 /// What the stop gives the tree after SIGTERM before it is frozen and killed.
@@ -47,12 +38,6 @@ const GRACE: Duration = Duration::from_secs(2);
 /// The variable every process of a run carries, its value the run's own: how the end finds a
 /// process that left the run's session and tree.
 pub const MARK: &str = "THESEUS_RUN_MARK";
-
-/// How long a clocked run's output is read for after the run has ended.
-pub const DRAIN: Duration = Duration::from_secs(5);
-
-/// The longest one wait of a clocked run's reader for bytes before it looks at the clock.
-const LOOK: Duration = Duration::from_millis(100);
 
 /// A mark no other run of this process has: the pid, the time, a count.
 fn mark() -> String {
@@ -89,9 +74,6 @@ fn given_mark(env: &[(String, String)]) -> Option<String> {
 pub fn cgroup_name(mark: &str) -> String {
     format!("self-{mark}")
 }
-
-/// Which of a command's streams carried more than the bytes kept of it.
-pub use crate::probe_run::Cut as Kept;
 
 /// One run: its mark, and its cgroup where the daemon's is delegated.
 struct Run {
@@ -373,8 +355,7 @@ fn session_of(pid: u32) -> Option<u32> {
 
 /// `argv` on the machine, with `env` as its whole environment, its output on `log`,
 /// stopped when it has printed nothing for `limit_ms` (with the ceiling past it, as every job's
-/// limit is: `patience`). The same answer as `probe_run::run_logged`'s, which it replaces for a self
-/// build.
+/// limit is: `patience`).
 pub fn run_logged(
     argv: &[String],
     cwd: &Path,
@@ -420,132 +401,6 @@ pub fn run_logged(
                 .and_then(|v| v.as_u64()),
             silent_ms: detail["silent_ms"].as_u64(),
         },
-    }
-}
-
-/// `argv` on the machine, bounded by the clock: stopped `limit_ms` after it starts,
-/// printing or not. At most `max_bytes` of each stream are kept, and which were cut is said. The
-/// same answer as `probe_run::run_with`'s, which it replaces for a self build.
-pub fn run_with(
-    argv: &[String],
-    (cwd, env): (&Path, Vec<(String, String)>),
-    limit_ms: u64,
-    max_bytes: usize,
-) -> (ProbeRun, Kept) {
-    let none = |why: String| {
-        let run = ProbeRun {
-            code: None,
-            stdout: String::new(),
-            stderr: String::new(),
-            failed: Some(why),
-        };
-        (run, Kept::default())
-    };
-    let owned = match Run::new(&env) {
-        Ok(r) => r,
-        Err(why) => return none(why),
-    };
-    let started = start(argv, cwd, (env, &owned), (Stdio::piped(), Stdio::piped()));
-    let mut child = match started {
-        Ok(c) => c,
-        Err(why) => return none(why),
-    };
-    // Each stream is read as it is written and only its head kept, so a command that prints
-    // without end costs its limit and no memory; what was kept is taken at the end, or at most
-    // `DRAIN` after it, so a process that kept a copy of a stream holds nothing open.
-    let streams = [
-        child
-            .stdout
-            .take()
-            .map(|o| File::from(std::os::fd::OwnedFd::from(o))),
-        child
-            .stderr
-            .take()
-            .map(|e| File::from(std::os::fd::OwnedFd::from(e))),
-    ];
-    let until = std::sync::Arc::new(std::sync::Mutex::new(None::<Instant>));
-    let readers = streams.map(|s| {
-        let kept: Kept1 = std::sync::Arc::default();
-        let (into, by) = (kept.clone(), until.clone());
-        let reader = std::thread::spawn(move || {
-            if let Some(f) = s {
-                head(f, max_bytes, &into, &by);
-            }
-        });
-        (kept, reader)
-    });
-    let mut patience = Patience::clock(limit_ms, Instant::now());
-    let ended = wait(&mut child, &mut patience, &owned);
-    if let Ok(mut u) = until.lock() {
-        *u = Some(Instant::now() + DRAIN);
-    }
-    // Each reader ends at its stream's end or at `DRAIN` past the run's, whichever is first, and its
-    // pipe closes with it: nothing of the run's is left open.
-    let [(stdout, out_cut), (stderr, err_cut)] = readers.map(|(kept, reader)| {
-        let _ = reader.join();
-        let k = kept.lock().map(|k| k.clone()).unwrap_or_default();
-        (String::from_utf8_lossy(&k.0).into_owned(), k.1)
-    });
-    let kept = Kept {
-        stdout: out_cut,
-        stderr: err_cut,
-    };
-    let run = match ended {
-        Err(why) => ProbeRun {
-            code: None,
-            stdout,
-            stderr,
-            failed: Some(why),
-        },
-        Ok(e) => ProbeRun {
-            code: e.code,
-            stdout,
-            stderr,
-            failed: failure(&e, &patience, &owned),
-        },
-    };
-    (run, kept)
-}
-
-/// What a reader has kept of one stream: its head, and whether the stream carried more.
-type Kept1 = std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>;
-
-/// The first `max` bytes a stream carries, kept in `into` as they come, and whether it carried
-/// more; the rest is read and dropped until the writer closes, or until the time `until` names once
-/// it names one. Each wait for bytes is at most [`LOOK`], so that time is seen.
-fn head(
-    mut f: File,
-    max: usize,
-    into: &std::sync::Mutex<(Vec<u8>, bool)>,
-    until: &std::sync::Mutex<Option<Instant>>,
-) {
-    use std::os::fd::AsRawFd;
-    let mut chunk = [0u8; 8192];
-    loop {
-        let due = until.lock().ok().and_then(|u| *u);
-        if due.is_some_and(|u| Instant::now() >= u) {
-            break;
-        }
-        let mut p = libc::pollfd {
-            fd: f.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: one pollfd over this reader's own descriptor, for the call's length.
-        if unsafe { libc::poll(&mut p, 1, LOOK.as_millis() as i32) } <= 0 {
-            continue;
-        }
-        match f.read(&mut chunk) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                let Ok(mut k) = into.lock() else {
-                    break;
-                };
-                let room = max.saturating_sub(k.0.len());
-                k.1 |= n > room;
-                k.0.extend_from_slice(&chunk[..n.min(room)]);
-            }
-        }
     }
 }
 

@@ -29,7 +29,7 @@ use crate::render::{self, Buttons};
 
 /// The post kinds whose producers write an FYI that answers no conversation:
 /// the ontology's mint, Jev's pause, a daemon notice, a restart, the disk
-/// coming back, an MCP change, the self notes of a join, a note of an
+/// coming back, an MCP change, a note of an
 /// act done unasked with its Undo (issue 57), and the notice an older build
 /// staged of a conversation's injection flag (issue 54). A post of any
 /// other kind keeps the DM whatever its words say.
@@ -41,7 +41,6 @@ pub(super) const INFORMING: &[&str] = &[
     "disk",
     "mcp_changed",
     "mcp_prompt_changed",
-    "self_join",
     "told",
     "content_flag",
 ];
@@ -352,10 +351,7 @@ mod tests {
             "persona_soul",
             "hands_alert",
             "spend_ceiling",
-            "self_keel",
-            "self_narrow",
-            "self_narrow_red",
-            "self_halt",
+            "landed",
             "seal_card",
             "link_card",
             "privacy_warning",
@@ -399,14 +395,7 @@ mod tests {
         ("jev_paused", Route::Informs, "the day's brake on warnings"),
         ("jev_labeled", Route::Dm, "edits the jev_notice in place"),
         ("spend_ceiling", Route::Dm, "a stop that can halt work; a background rule's, the AWS month warning's and Google upkeep's say announce true"),
-        ("self_build", Route::Announces, "a self build's news"),
-        ("self_build_red", Route::Announces, "a self build's news"),
-        ("self_digest", Route::Announces, "the loop's nightly and weekly digests"),
-        ("self_halt", Route::Dm, "the loop stopped and needs him"),
-        ("self_keel", Route::Dm, "asks for his keel acknowledgement"),
-        ("self_join", Route::Informs, "a conflict, an install, a revert are FYIs; a card asks; his veto done says announce false"),
-        ("self_narrow", Route::Dm, "asks"),
-        ("self_narrow_red", Route::Dm, "suggests he revert"),
+        ("landed", Route::Dm, "what became of work he asked for"),
         ("retraction", Route::Dm, "asks"),
         ("seal_card", Route::Dm, "a card (no producer)"),
         ("link_card", Route::Dm, "a card (no producer)"),

@@ -8,8 +8,8 @@ use theseus_protocol::work::changes::{ChangeRow, ChangeStage as Stage, WorkChang
 use theseus_protocol::{now_unix_ms, LedgerKind};
 
 use super::repo;
+use crate::landing::tests::git;
 use crate::ledger::LedgerRow;
-use crate::rsi::tests_tree::git;
 use crate::tests_task_graph::{results, rig_on, session, turn, until, Rig};
 
 struct Sea {
@@ -19,7 +19,7 @@ struct Sea {
     base: String,
 }
 
-/// A repository on main, which `[self]` names, and a daemon beside it.
+/// A repository on main, which `[landing]` names, and a daemon beside it.
 fn sea() -> Sea {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().canonicalize().unwrap().join("repo");
@@ -33,7 +33,7 @@ fn sea() -> Sea {
     let base = git(&repo, &["rev-parse", "HEAD"]).trim().to_string();
     let named = repo.to_string_lossy().into_owned();
     let r = rig_on(dir, |c| {
-        c.self_improve.repo = Some(named);
+        c.landing.repo = Some(named);
         c.tools.proc_sync_secs = 30;
     });
     Sea { r, repo, base }

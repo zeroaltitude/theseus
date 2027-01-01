@@ -371,8 +371,8 @@ impl server::CoreClient for McpCore {
     }
 
     async fn history(&self, caller: Caller, params: Value) -> Result<Value, CoreError> {
-        // This daemon's own outbound MCP attachment calling its own endpoint: a self-loop session would read
-        // history outside its scope (D6 round 3, B). Refused in fixed words; any other client reads as before.
+        // This daemon's own outbound MCP attachment calling its own endpoint: a session would read
+        // history outside its view (D6 round 3, B). Refused in fixed words; any other client reads as before.
         if let Some(server) = caller.ends.server {
             let client = caller.ends.client;
             let own = tokio::task::spawn_blocking(move || trace::from_this_daemon(server, client))

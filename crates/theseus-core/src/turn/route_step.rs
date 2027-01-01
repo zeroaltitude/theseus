@@ -1720,9 +1720,6 @@ impl TurnRunner {
         let (mut s, _) = self.request_spec(target, t.tc.place());
         (s.session_text, t.own_file) = self.session_block_and_own(t.tc.dir, t.tc.place());
         s.walk = self.walk(t.tc.session_id, t.tc.place().class);
-        if self.input_alone(t.tc.session_id) {
-            Self::alone(&mut s);
-        }
         self.helper_spec(&mut s, t.tc.session_id);
         self.defer_tools(t, &mut s);
         if t.route.fan_out {

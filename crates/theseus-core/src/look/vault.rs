@@ -414,7 +414,7 @@ fn items_words(ask: &Ask, items: &Listed) -> String {
 fn settings(core: &Core, seen: Option<&[ItemName]>) -> String {
     let mut out = String::from("Settings that read a secret (setting: where, state):\n");
     for (name, reference) in &core.cfg.secrets {
-        let state = match core.secrets.shown(name) {
+        let state = match core.secrets.state_of(name) {
             Some(SecretState::Ready(_)) => "resolved",
             Some(SecretState::Resolving) => "still resolving",
             Some(SecretState::Failed(_)) => "not resolved",

@@ -62,11 +62,7 @@ fn a_fold_over_an_exchange_the_lens_does_not_open_reads_as_none() {
     s.append(&records(&node(&[ex(1, HERE, "ses_a").turn], false, 2)).unwrap())
         .unwrap();
     let mut l = lens(&s, HERE);
-    l.scope = Some(super::super::page::SelfScope {
-        session: "ses_self".into(),
-        anchor: HERE.into(),
-        handed: Default::default(),
-    });
+    l.exclude = super::super::exclude::Exclude::default().blind(["ses_a".to_string()].into());
     let Err(e) = open_any(&l, &Handle("fld_abc".into()), None) else {
         panic!("it opened")
     };

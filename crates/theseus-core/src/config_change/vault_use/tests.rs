@@ -1054,27 +1054,19 @@ fn the_list_is_decided_by_the_paths_shape_and_the_value() {
     }
 }
 
-/// The wall, for each kind of session: executions opened with the job's, the self loop's and an
+/// The wall, for each kind of session: executions opened with the job's, an old own session's and an
 /// MCP client's principals (constructed here as those producers open them, not by running the
 /// producers), a task's session (a real kernel task), and a shared place are each refused, the
 /// call answered with an error; nothing is read or written.
 #[tokio::test]
 async fn a_use_keeps_the_wall_for_each_kind_of_session() {
     use theseus_kernel::Authority;
-    // The loop's turn is refused its budget while self-improvement is off: it is on, so that the
-    // refusal is the wall's.
-    let r = crate::config_change::tests::rig_with(|c, _| {
-        c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
-    });
+    let r = crate::config_change::tests::rig_with(|_, _| {});
     let d = tempfile::tempdir().unwrap();
     r.core.tools.look.set_vault(Arc::new(stub(d.path(), "ok")));
     let dir = d.path().to_path_buf();
     let mut sessions = Vec::new();
-    for principal in [
-        "job",
-        crate::rsi::backlog::PRINCIPAL,
-        crate::mcp_server::PRINCIPAL,
-    ] {
+    for principal in ["job", "self", crate::mcp_server::PRINCIPAL] {
         let sid = r.session();
         let rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
         let e = r

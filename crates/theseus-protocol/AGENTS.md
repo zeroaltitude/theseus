@@ -158,11 +158,6 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
 - `warm.rs` (theseus-tnky): `session.typing`'s params and result, health's `warm` block (`WarmHealth`, `WarmStamp`), and
   `Typist` (a client's memory of whom it told: one notice per session per `SPELL_SECS`, the caller passing the time).
 - `books.rs` (theseus-civ0): `books.list` and `books.page`'s params and results, `BOOKS` and `UNSORTED`.
-- `rsi.rs` (theseus-pw1q): self-improvement's wire types (`self.halt`, `self.resume`, `self.log`, `self.digest`),
-  and `SELF_ROWS`, the `self.*` rows later self steps write, declared with their fields before their writers: a
-  name becomes a `LedgerKind` on the commit that first writes it (the reader rule), and every such row's data
-  carries `what`, `why`, `numbers` and `undo`. `SelfState` is also health's `self_improve` (health's `self` line; its `sealed` is `SealedState`, counts of items per sealed set, present only while `[self.sealed] dir` is set);
-  `BinaryStatus` moved to `health.rs` to make room in lib.rs. `SelfChanged` is the `self.changed` notification (the switch moved; to the overview watchers, `bus::wide`).
 - `grants.rs` (theseus-lyxy): a plan question's other yes on the wire: its `GrantOffer` (kind `mode`, pattern `edits`, words,
   its key `e`, its button label and its `approve_grant` option), an answer's `GrantAnswer` (the pattern echoed), and
   `SessionGrant`, which is not on the wire: what edits mode's matching rule reads. Earned autonomy's `earned.rs` and

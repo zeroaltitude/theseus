@@ -482,9 +482,7 @@ async fn four_l1_calls_of_one_response_are_four_jobs_each_with_its_view() {
     }
 }
 
-/// No model input reaches `L1.rw` (theseus-pw1q.21.1): the only writable bind
-/// an L1 job can have is a self build's, set by `Sandbox::self_build_view`
-/// alone. A `proc.run` with every field it takes, in L1, launches views with
+/// No model input reaches `L1.rw` (theseus-pw1q.21.1): no view sets a writable bind. A `proc.run` with every field it takes, in L1, launches views with
 /// no `rw`; and a call that crafts a `sandbox` object (or any field) to name
 /// one is invalid input, which launches nothing.
 #[tokio::test]

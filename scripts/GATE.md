@@ -155,8 +155,8 @@ and for a quiet machine, can each add minutes, so give the gate's command a time
   resolves where cargo builds itself (`resolve_target_dir`, on first use: `CARGO_TARGET_DIR`, else `cargo
   metadata`'s `target_directory`, else `$PWD/target`), so the benches and the bench-binary check find the
   binaries wherever the target dir is, and a worktree needs no `target` symlink for them. Until theseus-1eemp
-  they read `target/debug` by a relative path, which is why every self build - whose tree builds into
-  `<state>/self/target/<item>`, outside the checkout - failed `test build` before its tests ran.
+  they read `target/debug` by a relative path, which is why a tree that builds into a directory outside
+  the checkout failed `test build` before its tests ran.
   `scripts/gate.sh --bench-bins <cargo message file>` runs that check alone over a planted layout, and is
   what `bench/recall/test_bench_bins.py` drives; it builds nothing and takes no lock.
 - **A lane's gate skips the bench** (`THESEUS_GATE_NO_BENCH=1`). The bench's settle step waits for a quiet machine
@@ -174,7 +174,7 @@ and for a quiet machine, can each add minutes, so give the gate's command a time
 
 (theseus-1eemp, B5, 2026-11-11.) A builder's inline `for i in 1 2 3 4 5 6 7 8; do (while :; do :; done) & done; sleep 11;
 ...; exit 0` ended with its shell and left eight immortal busy loops, which held `/proc/pressure/cpu`'s `some avg10`
-at 94 % for 11 h 48 m and so shut the self loop's start guard with nothing saying so. Load for a measurement or a test
+at 94 % for 11 h 48 m with nothing saying so. Load for a measurement or a test
 starts with `python3 -I scripts/load-rig.py [--spinners N] [--cpus 0-3] [--nice N] [--settle S] -- COMMAND...`, and
 nowhere else.
 
@@ -190,8 +190,7 @@ nowhere else.
   `collect_percpu_times` (it divides per-state deltas by `nonidle_total`), unverified against kernel `psi.c`, is that
   system-wide `some` is averaged over CPUs that were busy at all; on that reading it reads 94 % for loops pinned to
   four of sixteen cores, and 54 to 63 % for forty loops across all sixteen (a load1 of 33 to 62). `full` is a
-  constant zero for the CPU system-wide. The self pipeline's CPU hold reads the five-minute load
-  average a core instead, held at two (`crates/theseus-core/src/rsi/capacity.rs`, `CPU_LOAD_BUSY`: why two).
+  constant zero for the CPU system-wide.
 
 ## What the verdict names: the set it ran, and the commit it judged (issue 14)
 

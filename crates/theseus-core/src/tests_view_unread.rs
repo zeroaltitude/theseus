@@ -111,7 +111,6 @@ fn bare_page(core: &Core, session: &str, here: &str) -> Vec<String> {
         words: None,
         span: None,
         cut: Default::default(),
-        scope: None,
         cuts: crate::scrub::Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
         exclude: Default::default(),

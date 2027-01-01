@@ -9,7 +9,7 @@ follows is v2's own record.
 
 `capture::PACK` named `directive.v2`: `directive.v1` with the `none` and `order` answers reworded so that a request for one act,
 done once, is no standing order. It is live from the day it landed (`judge::WIRED` makes the named pack live; no ladder step). v1
-stays embedded, byte for byte, its judgments under its own text. The core guide's capture entry names v2. The rule for any new pack version is in `docs/development.md`, under Self-improvement.
+stays embedded, byte for byte, its judgments under its own text. The core guide's capture entry names v2. The rule for any new pack version is in `docs/development.md`, under "Work that Theseus proposes".
 
 ## The route pack is `route.v11`
 

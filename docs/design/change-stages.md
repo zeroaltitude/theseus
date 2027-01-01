@@ -9,7 +9,7 @@ nothing. Where the record cannot say, the row says "not known" and why.
 
 ## What a change is, and whose
 
-A change is a branch of a repository of Theseus's own: the `[self] repo`, or one that holds the running build's commit.
+A change is a branch of a repository of Theseus's own: the `[landing] repo`, or one that holds the running build's commit.
 No new record ties a session to its branch, because two old ones already do together:
 
 - `tool.job_started` rows keep each job's command, folder and session, and the action keeps when it ran;
@@ -17,8 +17,8 @@ No new record ties a session to its branch, because two old ones already do toge
 
 A session's job that names a worktree (or makes a branch with `git worktree add -b`), runs a git command that writes, and
 has an entry of that branch's reflog inside its own time, is that branch's work. Reading somebody's worktree ties
-nothing. A check task (`task.create { check_of }`) is a review of the task it names, never the change's own work. The self
-loop's branches (`self/…`) come from its own queues and rows, and a landing on the owner's word from its book.
+nothing. A check task (`task.create { check_of }`) is a review of the task it names, never the change's own work. A landing comes
+from its book.
 
 ## Where each stage is read
 
@@ -28,20 +28,19 @@ The first line that holds is the stage.
 |---|---|
 | live | the running build's own commit contains the branch's last commit (its history, by `git rev-list`); since the first `server.started` row whose build does |
 | installing | an install under way (`InstallState`) of a commit that contains it |
-| merging | the landing's book says main is being pushed; or the loop's joining queue, but for a merge that waits for main to move on, or for the owner's yes: those are ready |
+| merging | the landing's book says main is being pushed |
 | merged, not live | `origin/main`, as last fetched, contains it, and the running build does not; since the merge commit's time |
 | integrating | a bundle holds it: another branch it was merged into, that is not on main. A bundle took in two other branches or more, or one and has no commit of its own |
 | full test | a job on that bundle that runs every crate's tests (`gate.sh`, `--workspace`) has not ended |
 | building, testing | a job of its sessions that has not ended, whose command (not its quoted words) builds or tests |
-| in review | a check task of its work that has not ended; or the loop's reviewing queue |
+| in review | a check task of its work that has not ended |
 | fixing, round n | work that began, or a commit made, after review n ended; or a review whose form said `fail` |
 | working | a task tied to it has not ended |
-| failed, stopped | its last task's execution failed, was cancelled or ran out of budget; or the landing's book says it stopped, and why; or the loop holds it and has no question open about it |
+| failed, stopped | its last task's execution failed, was cancelled or ran out of budget; or the landing's book says it stopped, and why |
 | ready | its tasks ended done, it has commits, and no review found against it |
 | not known | none of the above, with the reason |
 
-What it waits on: the owner, a build or a test run, a review, another task (the execution's wake, or an open dependency),
-main to move on (a merge whose tests went red there), somebody to land it, or an install.
+What it waits on: the owner, a build or a test run, a review, another task (the execution's wake, or an open dependency), somebody to land it, or an install.
 
 **It waits on the owner only by an entry of his "Needs you" list** (`changes/asked.rs`). `ask` is the id of that entry, as
 `task.list { needs }` lists it; the row says "waits for your answer" and leads to the entry, which holds the buttons.

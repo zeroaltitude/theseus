@@ -69,7 +69,6 @@ mod late;
 pub(crate) mod loaned;
 pub mod login_env;
 mod mcp_floor;
-pub(crate) mod mint_hint;
 mod not_started;
 pub(crate) mod note;
 mod operands;
@@ -86,7 +85,6 @@ pub mod reads;
 mod result_node;
 mod resume;
 pub(crate) mod reversible;
-mod self_pr;
 pub(crate) mod session_dir;
 mod steps;
 mod time_wait;
@@ -340,8 +338,6 @@ pub struct ToolRuntime {
     pub github: Option<Arc<crate::github_acts::Acts>>,
     /// The groups of similar calls the owner allowed, their cards' offers, and the steering lines (issue 98).
     pub call_groups: Arc<crate::call_groups::Board>,
-    /// The self-made tools' hint (issue 123): trails, and lines waiting for their results.
-    pub mint_hints: mint_hint::Hints,
     /// `file.read`'s reader (theseus-c9l6): Deepgram's key and settings, and
     /// the caps.
     pub files: Arc<crate::file_read::Reader>,
@@ -420,21 +416,15 @@ pub struct ToolRuntime {
     pub profile: crate::profile_tool::Board,
     /// What `card.observed` reads (theseus-6f8t0): the core, once built.
     pub card_observed: crate::card::tool::Board,
-    /// `self.file` (theseus-cux0o): a person's finding, filed from a chat.
-    pub self_file: crate::rsi::backlog::tool::Board,
     /// Where `config.propose` reads the settings file and keeps its copies
     /// (issue 22): the daemon's own, never a tool's.
     pub config_change: crate::config_change::Where,
-    /// The install of a joined change into the root-owned program directory (issue 22).
-    pub root_install: crate::rsi::join::root_install::Board,
     /// The deferred tools' counts and each conversation's notes (theseus-7m7w.2).
     pub defer: crate::tools_defer::Board,
     /// Projects (theseus-n5ui2): the defaults of a review and a reminder.
     pub projects: crate::config::ProjectsConfig,
     /// The job tools' core and the sessions' short job ids (theseus-n8gk).
     pub jobs: jobs_tools::Board,
-    /// `self.propose_change`'s core and trees (theseus-pw1q.8).
-    pub self_pr: Arc<crate::rsi::pr::Board>,
     /// `proc.sudo`'s password and its sudo (lane D).
     pub sudo: crate::sudo::Board,
     /// The Rex servers the settings name, and each pane's names as last listed (issue 83).
@@ -636,7 +626,6 @@ impl ToolRuntime {
             tightened: Default::default(),
             modes: Default::default(),
             call_groups: Default::default(),
-            mint_hints: Default::default(),
             holds: Default::default(),
             build_hold: Default::default(),
             cpu: crate::cpu::CpuPool::for_host(),
@@ -675,13 +664,10 @@ impl ToolRuntime {
             look: Default::default(),
             profile: Default::default(),
             card_observed: Default::default(),
-            self_file: Default::default(),
             config_change: Default::default(),
-            root_install: Default::default(),
             defer: Default::default(),
             projects: Default::default(),
             jobs: Default::default(),
-            self_pr: Arc::new(crate::rsi::pr::Board::new(tmp.join("state"))),
             sudo: Default::default(),
             rex: Default::default(),
             signing: Default::default(),
@@ -944,11 +930,6 @@ impl ToolRuntime {
         r: ResultNode<'_>,
     ) -> Node {
         let mut r = self.fit_noted(r);
-        // A self-made tool's line, after any of the call's own (issue 123); the meta names it with the typed acts'
-        // line, so `content::item_text` never reads it as the program's output.
-        if let Some(line) = self.mint_hints.take(r.tool_use_id) {
-            r.say_after(line);
-        }
         // The owner's "Approve and clear" ran this call: the hold counts from here (issue 54).
         if r.correlation_id.is_some_and(|c| self.holds.take_cleared(c)) {
             crate::config_change::hold::mark_cleared(&mut r.meta);
@@ -1539,8 +1520,7 @@ impl ToolRuntime {
         g: &Gated,
     ) -> Result<Action> {
         let retry = map_retry(tool.retry());
-        let deadline =
-            Some(self.deadline_ms(tool, &call.input) + self.turns_ms(tc, tool, &call.input));
+        let deadline = Some(self.deadline_ms(tool, &call.input));
         let node = |a: &Action| {
             Self::tool_call_node(
                 tc,
@@ -1573,7 +1553,6 @@ impl ToolRuntime {
                         g.record.clone(),
                     );
                     let mut records = vec![n.record()?];
-                    records.extend(crate::owner_acts::mark(tool.name(), &a.correlation_id)?);
                     if let Some(target) = &target {
                         let (post, more) = tc.outbox.stage(
                             tc.session_id,
@@ -1667,9 +1646,10 @@ impl ToolRuntime {
         });
         // The question in plain words, for the screens that hear it pushed
         // (theseus-cudar); `confirm.list` words it again from the record.
-        if let (Some(core), Ok(nodes)) =
-            (self.self_pr.core(), tc.store.session_nodes(tc.session_id))
-        {
+        if let (Some(core), Ok(nodes)) = (
+            self.config_change.core(),
+            tc.store.session_nodes(tc.session_id),
+        ) {
             req.plain = core.plain_of(&core.display_question(&req), &nodes);
         }
         tc.record(&fact::tool::CallAsked { request: &req });
@@ -1731,8 +1711,6 @@ impl ToolRuntime {
         ran_at: Posture,
         class: sandbox::Bound,
     ) -> Result<CallOutcome> {
-        // The self-made tool's hint reads the call before it runs (issue 123).
-        self.mint_hint_call(tc, &call.id, tool.name(), &call.input);
         self.dispatch_to_backend(
             tc,
             (correlation_id, assistant_node),
@@ -1823,7 +1801,7 @@ impl ToolRuntime {
                 .task_create(tc, &call.input, correlation_id)
                 .map(|c| edit.take(c)),
             crate::project_tool::ATTACH => crate::project_tool::attach(tc, &call.input),
-            crate::verdict_form::TOOL => crate::verdict_form::take(self, tc, &call.input),
+            crate::verdict_form::TOOL => crate::verdict_form::take(tc, &call.input),
             crate::wake::AT => crate::wake::set(tc, &call.input, correlation_id),
             crate::wake_tools::CANCEL => crate::wake_tools::cancel(tc, &call.input),
             crate::wake_tools::MOVE => crate::wake_tools::move_to(tc, &call.input),
@@ -1895,9 +1873,6 @@ impl ToolRuntime {
             crate::config_change::prompt_file::READ => {
                 crate::config_change::prompt_file::tools::read(self, tc, &call.input)
             }
-            crate::rsi::pr::PROPOSE => Err(crate::rsi::pr::INTERRUPTED.into()),
-            // Read-only, and for a self session alone (theseus-cudar).
-            crate::rsi::evidence::EVIDENCE => self.run_evidence(tc, &call.input),
             // DEFCON's acknowledgement, on the owner's own press (issue 102).
             crate::defcon::ack_tool::TOOL => self.defcon_ack(tc, correlation_id, call, ran_at),
             // Judging recorded history, on the owner's own press each run (issue 125).
@@ -2122,11 +2097,8 @@ pub fn build_runtime(
         if cfg.card.observe {
             r.register(Arc::new(crate::card::tool::CardObserved));
         }
-        crate::rsi::pr::register(cfg, &mut r);
-        crate::rsi::evidence::register(cfg, &mut r);
-        crate::rsi::backlog::tool::register(cfg, &mut r);
         r.register(Arc::new(crate::rpc::hold::HoldTool));
-        crate::rsi::join::handed::asked::register(cfg, &mut r);
+        crate::landing::tool::register(cfg, &mut r);
         crate::tools_defer::register(&mut r);
         r
     } else {
@@ -2176,9 +2148,7 @@ pub fn build_runtime(
     if let Some(a) = &aws {
         broker.set_aws(a.clone());
     }
-    let self_pr = Arc::new(crate::rsi::pr::Board::new(state.clone()));
     let config_change = crate::config_change::Where::new(cfg.config_file.clone(), state.clone());
-    let root_install = crate::rsi::join::root_install::Board::new(state.clone());
     Ok(ToolRuntime {
         catalogs: catalogs::Catalogs::with(&cfg.tools),
         registry,
@@ -2230,7 +2200,6 @@ pub fn build_runtime(
         tightened: Default::default(),
         modes: Default::default(),
         call_groups: Default::default(),
-        mint_hints: Default::default(),
         holds: Default::default(),
         build_hold: Default::default(),
         cpu,
@@ -2281,13 +2250,10 @@ pub fn build_runtime(
         look: Default::default(),
         profile: Default::default(),
         card_observed: Default::default(),
-        self_file: Default::default(),
         config_change,
-        root_install,
         defer: Default::default(),
         projects: cfg.projects.clone(),
         jobs: Default::default(),
-        self_pr,
         sudo,
         rex: Arc::new(crate::rex::Board::new(&cfg.rex)),
         signing,

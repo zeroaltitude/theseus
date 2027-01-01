@@ -2,9 +2,8 @@
 """Does a pull request's test fail without its fix (issue 180)? Run on GitHub's machine, after the test build, on the merge
 that is being tested (HEAD, whose first parent is main).
 
-What Theseus's own join does with a change of its own (crates/theseus-core/src/rsi/join/planted.rs, which says why each
-rule is what it is): the new and changed tests are named and run, every change outside a tests file is undone, and those
-tests run again. A Rust test asks this of both (tests_planted_script.rs).
+The new and changed tests are named and run, every change outside a tests file is undone, and those
+tests run again.
 
     planted.py            exit 0: they passed with the fix, and one of those that passed failed without it
                           1: they do not show the fix. They pass without it, or do not pass with it

@@ -44,33 +44,6 @@ impl TurnRunner {
         held || Self::pursuit_spent(t)
     }
 
-    /// The loop boundary of self-improvement's own turn, whatever its role, while the owner holds everything or its kill
-    /// switch is halted: it stands still, its slot lent, and goes on where it was. Who runs it waits for its end, so it does
-    /// not park; one that is a task parks on a hold as any (`paused_at`).
-    pub(super) async fn stand_still(&self, t: &Turn<'_>) -> Result<()> {
-        let id = t.tc.execution_id;
-        let Some(core) = self.tools.jobs.core() else {
-            return Ok(());
-        };
-        let still = || match t.tc.task {
-            Some(_) => core.self_halted(),
-            None => core.self_still(),
-        };
-        if !still()
-            || crate::task_graph::principal_of(&self.kernel, id) != crate::rsi::SELF_PRINCIPAL
-        {
-            return Ok(());
-        }
-        let lent = self.tools.admission.lend(id);
-        while still() && !self.outbox.stopping() && stopped_by(&t.tc)?.is_none() {
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        }
-        if lent {
-            self.tools.admission.retake(id).await;
-        }
-        Ok(())
-    }
-
     /// A task's turn that the owner's input began is a message it took.
     pub(super) fn note_owner_turn(&self, req: &TurnRequest, class: Class) {
         if class == Class::Task && req.sink.owner && req.input.is_some() && req.prompt.is_none() {

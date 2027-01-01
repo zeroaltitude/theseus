@@ -372,7 +372,7 @@ class Erosions(Case):
         self.assertEqual(len(re.findall(r"\.config/nextest\.toml:\d+: ceiling-raised", out)), 1, out)
 
     def test_git_confinement_requires_the_owner(self):
-        path = "crates/theseus-core/src/rsi/tree_git.rs"
+        path = "crates/theseus-core/src/landing/tree_git.rs"
         self.assertCaught("keel-file", path, {path: "pub fn confined() {}\n"})
 
     """The eight the brief names, and the rest of the rules, each caught by name."""
@@ -1213,7 +1213,7 @@ class AckLines(Case):
 
 
 class Press(Case):
-    """The owner's press on the self loop's publish card (issue 111): THESEUS_KEEL_PRESSED acknowledges the findings of
+    """The owner's request for the work that lands (issue 111, build 325): THESEUS_KEEL_PRESSED acknowledges the findings of
     the merge of the head it names, for each file the merge holds as that head had it, and nothing else."""
 
     def merged(self):
@@ -1702,7 +1702,7 @@ class Door(GateCase):
         self.assertIn("scripts/long-files.txt:2: ceiling-raised", out)
         self.assertIn("gate: FAILED in keel", out)
 
-class SealedWatch(Case):
+class HeldWatch(Case):
     """Every file the guard holds by its place, and the exam set (theseus-pw1q.21.2)."""
 
     EXAM = "crates/theseus-exam/exam/exam-v2.toml"
@@ -1715,14 +1715,11 @@ class SealedWatch(Case):
         guard.loader.exec_module(self.mod)
         self.watched = self.mod.KEEL_FILES[3:] + (self.EXAM,)
         self.repo.git("checkout", "-q", "main")
-        self.repo.commit({p: "// the code\n" for p in self.watched if "runner" not in p and "relay" not in p},
-                         "the held files")
+        self.repo.commit({p: "// the code\n" for p in self.watched}, "the held files")
         self.repo.git("checkout", "-q", "-B", "lane")
 
-    def test_every_sealed_path_is_watched(self):
-        for want in ("rsi/sealed.rs", "rsi/sealed/check.rs", "rsi/sealed/filter.rs", "rsi/sealed/daemon.rs",
-                     "rsi/sealed/runner.rs", "rsi/sealed/relay.rs", "toolrun/guarded.rs", "config/self_improve.rs",
-                     "rsi/sealed/tests.rs", "rsi/sealed/tests_reach.rs", "rsi/sealed/hold.rs"):
+    def test_the_git_of_a_landing_and_the_floor_s_paths_are_watched(self):
+        for want in ("landing/tree_git.rs", "toolrun/guarded.rs"):
             self.assertIn(self.CORE + want, self.mod.KEEL_FILES)
         self.assertEqual(self.mod.KEEL_PREFIXES, ("crates/theseus-exam/exam/", "scripts/ci/",
                                                   "crates/theseus-core/src/owner_proof/"))
@@ -1745,16 +1742,6 @@ class SealedWatch(Case):
     def test_a_file_added_under_the_exam_set_is_a_finding(self):
         self.assertCaught("keel-file", "crates/theseus-exam/exam/exam-v3.toml",
                           {"crates/theseus-exam/exam/exam-v3.toml": "name = 'v3'\n"})
-
-    def test_the_runner_and_the_relay_are_caught_when_added(self):
-        for name in ("runner", "relay"):
-            with self.subTest(name=name):
-                self.repo.git("checkout", "-q", "-B", "lane", "main")
-                path = f"{self.CORE}rsi/sealed/{name}.rs"
-                self.repo.commit({path: "// new\n"}, f"add {name}")
-                code, out = self.findings()
-                self.assertEqual(code, 1, out)
-                self.assertRegex(out, rf"{path}:\d+: keel-file: ")
 
     def test_a_file_elsewhere_in_the_exam_crate_is_not_watched(self):
         self.assertClean({"crates/theseus-exam/src/lib.rs": "// not the exam set\n"})
@@ -2048,11 +2035,11 @@ class Acks(unittest.TestCase):
         self.assertEqual(code, 1, out)
 
     def test_an_untracked_file_added_after_its_ack_is_open(self):
-        path = "crates/theseus-core/src/rsi/sealed/runner.rs"
-        self.repo.commit({path: "// the runner\n"}, "runner")
-        self.repo.commit({}, f"ack\n\nKeel: keel-file {path} — the runner\n" + self.ACK.split("\n\n", 1)[1],
+        path = "crates/theseus-core/src/exits.rs"
+        self.repo.commit({path: "// the exits\n"}, "exits")
+        self.repo.commit({}, f"ack\n\nKeel: keel-file {path} — the exits\n" + self.ACK.split("\n\n", 1)[1],
                          sign=self.listed)
-        self.repo.write({path: "// the runner, changed after the ack\n"})
+        self.repo.write({path: "// the exits, changed after the ack\n"})
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
 
@@ -2096,10 +2083,10 @@ class Acks(unittest.TestCase):
         self.assertIn(f"signed by {self.stranger}", out)
 
     def test_a_signed_ack_passes_a_watched_path(self):
-        path = "crates/theseus-core/src/rsi/sealed/runner.rs"
-        self.repo.commit({path: "// the runner\n"}, "runner")
+        path = "crates/theseus-core/src/exits.rs"
+        self.repo.commit({path: "// the exits\n"}, "exits")
         self.repo.commit({}, "ack\n\nKeel: ceiling-raised scripts/long-files.txt — x\n"
-                             f"Keel: keel-file {path} — the runner\n", sign=self.listed)
+                             f"Keel: keel-file {path} — the exits\n", sign=self.listed)
         code, out = self.repo.guard()
         self.assertEqual(code, 0, out)
         self.assertIn(f"keel: acked: {path}:1: keel-file", out)
@@ -2342,7 +2329,7 @@ class Acks(unittest.TestCase):
         self.assertRegex(out, r"  scripts/long-files.txt:\d+: ceiling-raised")
 
     def test_each_file_a_signature_names_is_printed_once_as_it_was_signed(self):
-        """What the join asks a code for is what his signature does not name (build 307)."""
+        """What is signed is told by name (build 307)."""
         self.classed(f"signer gpg {self.listed}\n")
         self.repo.commit({"scripts/keel-ack.sh": "ask him\n", "docs/notes.md": "a note\n", "docs/other.md": "one\n"}, "more")
         self.repo.commit({}, "keel: signed\n\nKeel: ceiling-raised scripts/long-files.txt — agreed\n"
@@ -2365,16 +2352,15 @@ class Acks(unittest.TestCase):
         code, out = self.repo.guard()
         self.assertEqual(code, 0, out)
 
-    def test_the_sealed_hold_s_list_passes_only_with_the_owner_s_key(self):
-        # The list of paths a self branch may not change without the owner's card is itself the owner's (issue 15).
-        hold = "crates/theseus-core/src/rsi/sealed/hold.rs"
+    def test_the_floor_s_list_passes_only_with_the_owner_s_key(self):
+        hold = "crates/theseus-core/src/toolrun/guarded.rs"
         self.repo.git("checkout", "-q", "main")
         self.repo.commit({"scripts/keel-signers": f"# the keel's signers\nroutine gpg {self.stranger}\n"
                                                    f"owner gpg {self.listed}\n",
-                          hold: 'pub const BEHAVIOUR: &[&str] = &[\n    "src/turn.rs",\n    "src/compiler/*",\n];\n'},
-                         "the hold's list")
+                          hold: 'pub const FLOOR: &[&str] = &[\n    "src/turn.rs",\n    "src/compiler/*",\n];\n'},
+                         "the floor's list")
         self.repo.git("checkout", "-q", "-B", "lane")
-        self.repo.commit({hold: 'pub const BEHAVIOUR: &[&str] = &[\n    "src/turn.rs",\n];\n'}, "a shorter list")
+        self.repo.commit({hold: 'pub const FLOOR: &[&str] = &[\n    "src/turn.rs",\n];\n'}, "a shorter list")
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
         self.assertRegex(out, rf"{hold}:\d+: keel-file: ")

@@ -63,24 +63,6 @@ fn a_task_and_a_question_are_each_one_line() {
         question_line(&q, &Cuts::none()),
         "- 123456 · proc.run · it touches the floor\n"
     );
-    // A yes that counts in one place only: said by the rule, before the words, which may be cut.
-    let mut q = theseus_protocol::ConfirmRequest {
-        correlation_id: "act_01abcdef123456".into(),
-        tool: theseus_protocol::work::ask::OWN_CARD.into(),
-        reason: "Merge this change?".into(),
-        input: serde_json::json!({"protected": "The gate: scripts/gate.sh"}),
-        ..Default::default()
-    };
-    let said = question_line(&q, &Cuts::none());
-    let alone =
-        "THE OWNER'S YES COUNTS ONLY as his press of Approve on its card in his direct messages";
-    assert!(
-        said.contains(alone) && said.contains("not in the web UI, not at a terminal"),
-        "{said}"
-    );
-    assert!(said.ends_with(" · Merge this change?\n"), "{said}");
-    q.input = serde_json::json!({"protected": ""});
-    assert!(!question_line(&q, &Cuts::none()).contains("COUNTS ONLY"));
 }
 
 /// Every line is one line and a long one is cut; the whole answer is cut and says so.

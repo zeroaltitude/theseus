@@ -22,7 +22,7 @@ the RPC `config.history`, judged as an act (`Act::Settings`, the place rule: the
 agent's process on the CLI or the web socket is refused before that, and the refusal ledgered. The CLI
 is `theseus config history` and is refused inside a job. The MCP server does not offer the RPC, and
 `routine::grant::NEVER` names both new tools. The words carry settings and the names of secrets, which is why none of
-this is open to a job, a task, the self loop, an MCP client or a shared place.
+this is open to a job, a task, an MCP client or a shared place.
 
 ## The undo: `config.undo { change?, reason? }`
 

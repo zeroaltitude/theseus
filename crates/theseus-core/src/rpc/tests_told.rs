@@ -7,10 +7,10 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use theseus_protocol::{method, rsi::SelfPauseParams, Message, Request, Response};
+use theseus_protocol::{method, Message, Request, Response};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-use super::{ToldUndoResult, FAULT_RECEIPT, PROBED};
+use super::{probed, ToldUndoResult, FAULT_RECEIPT};
 use crate::approval::{Answerer, Client, Surface};
 use crate::owner_note::told::{self, Undo};
 use crate::rpc::Core;
@@ -25,57 +25,29 @@ fn owner() -> Answerer {
     }
 }
 
-const WHY: &str = "the tide table is wrong";
-
-/// A note that new self builds may start again, whose undo pauses them: its post id.
-fn unpaused(core: &Core) -> String {
-    let (a, frame) = told::stage(
-        &core.outbox,
-        None,
-        "Theseus let new self builds start",
-        "In “Tides”, without asking you",
-        "",
-        &Undo::SelfPause(WHY.into()),
-    )
-    .unwrap();
-    core.store.append(&frame).unwrap();
-    core.outbox.posted(&a);
-    a.correlation_id
-}
-
-/// When the pause in force was set: none while there is none, and another time for another pause.
-fn paused(core: &Core) -> Option<u64> {
-    core.self_paused().map(|p| p.at_ms)
-}
-
 fn marked(core: &Core, post: &str) -> bool {
     told::undone(&core.store, post).unwrap().is_some()
 }
 
-/// The state a crash between effect and receipt leaves: the pause set
-/// by its own method, the note not marked. A press finds the pause, marks
-/// the note, says so, and pauses nothing again.
+/// The state a crash between effect and receipt leaves: the undo done, the
+/// note not marked. A press finds it done, marks the note, says so, and does
+/// nothing again.
 #[tokio::test]
 async fn a_press_after_an_effect_whose_receipt_was_lost_marks_and_runs_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let core = crate::tests_small_core::core_in(dir.path());
-    let post = unpaused(&core);
-    let p = SelfPauseParams {
-        why: Some(WHY.into()),
-        ..Default::default()
-    };
-    core.self_pause(&p, &owner()).unwrap();
-    let was = paused(&core);
+    let post = probe_note(&core);
+    super::PROBED.lock().unwrap().push("thing_1".into());
     assert!(!marked(&core, &post));
     let done = core.told_undo(&post, &owner()).await.unwrap();
     assert!(
         done.text
-            .ends_with("\n↩️ Nothing left to undo: new self builds are paused."),
+            .ends_with("\n↩️ Nothing left to undo: it was done."),
         "{}",
         done.text
     );
     assert!(!done.text.contains("Undo: `"), "{}", done.text);
-    assert_eq!(paused(&core), was, "paused once");
+    assert_eq!(probed("thing_1"), 1, "done once");
     assert!(marked(&core, &post));
 }
 
@@ -86,22 +58,21 @@ async fn a_press_after_an_effect_whose_receipt_was_lost_marks_and_runs_nothing()
 async fn a_fault_between_effect_and_receipt_then_a_second_press_undoes_once() {
     let dir = tempfile::tempdir().unwrap();
     let core = crate::tests_small_core::core_in(dir.path());
-    let post = unpaused(&core);
+    let post = probe_note(&core);
     FAULT_RECEIPT.store(true, Ordering::SeqCst);
     let e = core.told_undo(&post, &owner()).await.unwrap_err();
     assert!(e.message.starts_with("The undo was done"), "{}", e.message);
     assert_eq!(e.data["done"], true);
-    let was = paused(&core);
-    assert!(was.is_some(), "the effect was written");
+    assert_eq!(probed("thing_1"), 1, "the effect was written");
     assert!(!marked(&core, &post), "the receipt was not");
     let done = core.told_undo(&post, &owner()).await.unwrap();
     assert!(done.found, "{}", done.text);
     assert!(done.text.contains("Nothing left to undo"), "{}", done.text);
-    assert_eq!(paused(&core), was, "nothing ran twice");
+    assert_eq!(probed("thing_1"), 1, "nothing ran twice");
     assert!(marked(&core, &post));
     let again = core.told_undo(&post, &owner()).await.unwrap_err();
     assert_eq!(again.data["undone_by"], "the CLI");
-    assert_eq!(paused(&core), was);
+    assert_eq!(probed("thing_1"), 1);
 }
 
 /// An undo whose own call fails says it did not finish, never that nothing
@@ -116,7 +87,7 @@ async fn a_failing_undo_says_it_did_not_finish_and_marks_nothing() {
         "Theseus filed an item",
         "In “Tides”, without asking you",
         "",
-        &Undo::SelfDrop("bkl_no_such_item".into()),
+        &Undo::Probe("fails_1".into()),
     )
     .unwrap();
     core.store.append(&frame).unwrap();
@@ -129,7 +100,7 @@ async fn a_failing_undo_says_it_did_not_finish_and_marks_nothing() {
         e.message
     );
     assert!(!e.message.contains("Nothing was undone"), "{}", e.message);
-    assert!(e.message.contains("`theseus self drop bkl_no_such_item`"));
+    assert!(e.message.contains(&format!("`theseus told undo {post}`")));
     assert!(!marked(&core, &post));
 }
 
@@ -138,7 +109,7 @@ async fn a_failing_undo_says_it_did_not_finish_and_marks_nothing() {
 async fn two_presses_at_once_undo_once() {
     let dir = tempfile::tempdir().unwrap();
     let core: Arc<Core> = crate::tests_small_core::core_in(dir.path());
-    let post = unpaused(&core);
+    let post = probe_note(&core);
     let press = |core: Arc<Core>, post: String| {
         tokio::spawn(async move { core.told_undo(&post, &owner()).await })
     };
@@ -151,7 +122,7 @@ async fn two_presses_at_once_undo_once() {
     assert_eq!(undone, 1, "{a:?} {b:?}");
     let refused = [a, b].into_iter().find_map(Result::err).unwrap();
     assert_eq!(refused.data["undone_by"], "the CLI");
-    assert!(paused(&core).is_some());
+    assert_eq!(probed("thing_1"), 1);
 }
 
 /// A note of the tests' undo with no method of its own: its post id.
@@ -230,12 +201,12 @@ async fn told_undo_from_the_cli_surface_undoes_once() {
     let done: ToldUndoResult = serde_json::from_value(r.result.unwrap()).unwrap();
     assert!(done.text.contains("\n↩️ Undone by "), "{}", done.text);
     assert!(!done.text.contains("Undo: `"), "{}", done.text);
-    assert_eq!(PROBED.load(Ordering::SeqCst), 1);
+    assert_eq!(probed("thing_1"), 1);
     assert!(marked(&core, &post));
     let r = call(&core, cli(), method::TOLD_UNDO, full).await;
     let e = r.error.expect("a second undo is refused");
     assert!(e.data.get("undone_by").is_some(), "{e:?}");
-    assert_eq!(PROBED.load(Ordering::SeqCst), 1, "it ran once");
+    assert_eq!(probed("thing_1"), 1, "it ran once");
 }
 
 /// Only the note's full post id names it: the end of one is not found, and
@@ -253,7 +224,7 @@ async fn only_the_full_post_id_names_a_note() {
             "{name}: {e:?}"
         );
     }
-    assert_eq!(PROBED.load(Ordering::SeqCst), 0);
+    assert_eq!(probed("thing_1"), 0);
     assert!(!marked(&core, &post));
 }
 
@@ -288,12 +259,12 @@ async fn an_agent_or_a_jobs_connection_is_refused_and_the_owners_terminal_passes
             assert!(!e.message.contains(asked), "no word of the note: {e:?}");
         }
     }
-    assert_eq!(PROBED.load(Ordering::SeqCst), 0, "nothing ran");
+    assert_eq!(probed("thing_1"), 0, "nothing ran");
     assert!(!marked(&core, &post));
     let own = Client::new("test", Surface::Cli).behind(Behind::Owner);
     let r = call(&core, own, method::TOLD_UNDO, json!({"post": &post})).await;
     assert!(r.error.is_none(), "{:?}", r.error);
-    assert_eq!(PROBED.load(Ordering::SeqCst), 1);
+    assert_eq!(probed("thing_1"), 1);
 }
 
 /// Every copy `told.undo` returns over the RPC passes the exit's masking: a

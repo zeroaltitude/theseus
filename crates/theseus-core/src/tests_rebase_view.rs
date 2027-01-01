@@ -91,7 +91,6 @@ async fn a_bare_history_call_begins_where_the_views_window_does() {
         words: None,
         span: None,
         cut: Default::default(),
-        scope: None,
         cuts: crate::scrub::Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
         exclude: Default::default(),
@@ -323,7 +322,6 @@ fn bare_page(c: &crate::Core, session: &str, here: &str) -> Vec<String> {
         words: None,
         span: None,
         cut: Default::default(),
-        scope: None,
         cuts: crate::scrub::Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
         exclude: Default::default(),
@@ -407,7 +405,7 @@ fn an_inherited_exchange_at_the_marks_millisecond_is_kept_only_after_the_mark() 
         place: theseus_memory::recall::Place::Private,
         present: RulePresent::OwnerAlone,
     });
-    let (f, _) = crate::fork::window::Fork::permit(&store, &fork, "turn_f", verified).unwrap();
+    let (f, _) = crate::fork::window::Fork::permit(&store, &fork, verified).unwrap();
     let ids = |since: Option<&crate::view::Pos>| -> Vec<String> {
         let read = f.ladder(&store).read("local", FOLD_STEP, since).unwrap();
         read.window.into_iter().map(|e| e.turn_id).collect()

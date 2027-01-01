@@ -22,8 +22,7 @@
 //! - `compare.rs`: the facts (the same last test run, the same paths changed,
 //!   the same exit codes), in the row.
 //!
-//! The owner's `turn.replay` runs it, and a minted flow's A/B replay
-//! (`rsi::mint`).
+//! The owner's `turn.replay` runs it.
 
 pub mod compare;
 pub mod hands;
@@ -33,8 +32,6 @@ pub mod undo;
 
 #[cfg(test)]
 pub(crate) mod tests;
-#[cfg(test)]
-mod tests_minted;
 
 /// The scope that runs the whole turn.
 pub const WHOLE_TURN: &str = "whole_turn";

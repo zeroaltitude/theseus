@@ -343,8 +343,8 @@ impl Tool for RestartTool {
 
     fn description(&self) -> &str {
         "Ask to restart Theseus, on the owner's word, with no change to its settings. The owner \
-         sees one card that says what a restart cuts (a running turn, a job, the \
-         self-improvement loop's build); only their yes restarts it, and Theseus then tells them \
+         sees one card that says what a restart cuts (a running turn, a \
+         job); only their yes restarts it, and Theseus then tells them \
          it is back and how long it took. Offered only to the owner, in a private place."
     }
 
@@ -408,7 +408,7 @@ pub fn restart(
     let question = card::restart_question(&card::RestartFacts {
         // The asking turn is one of them, and ends as this returns.
         running: rt.admission.load().0.saturating_sub(1),
-        // Whatever is parked on a question to the owner, a self build included.
+        // Whatever is parked on a question to the owner.
         waiting: tc
             .kernel
             .pending_confirms()

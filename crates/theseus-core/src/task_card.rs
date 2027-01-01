@@ -2,7 +2,7 @@
 //! (its record's objective, its report, its calls, the files its own edits left changed) and kept in memory. No model is
 //! called, and nothing is written.
 
-use crate::verdict_form::{given, Owed};
+use crate::verdict_form::given;
 use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
@@ -88,7 +88,7 @@ impl Core {
         let check = rec.is_some_and(|r| r.task.is_some_and(|t| t.check.is_some()));
         let part = crate::task_panel::part_of(&self.store, &e.session_id).filter(|_| check);
         if let Some(part) = part {
-            let form = given(&self.store, &e.session_id, Owed::PanelCheck);
+            let form = given(&self.store, &e.session_id);
             // One from before the form is told as its panel kept it.
             let (pass, line) = match (form, part.passed, part.verdict) {
                 (None, Some(pass), Some(line)) => (pass, line),

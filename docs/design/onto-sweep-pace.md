@@ -65,7 +65,7 @@ The store's blocking wait (`quiet_blocking`, `quiet_blocking_unless`) had the sa
 latent. A reading found ten call sites in `theseus-core`; a run of the crate's whole suite on a busy host (the
 suite's own load, CPU pressure 52 to 59 %) reached six of them: 32 calls in 18 tests, 17 of which waited, 211 s in all
 and one test 70 s (the topics import's seven waits of 10 s). Those six (`import/topics.rs`, `import/write.rs` twice,
-`own_bench/sampler.rs`, `recall/adjacency.rs`, `rsi/mine/night.rs`, whose bound is 2 s, not 10) now call
+`own_bench/sampler.rs`, `recall/adjacency.rs`, and a pattern miner that is gone, whose bound was 2 s, not 10) now call
 `pace::quiet_blocking(_unless)`, which a test build answers with zero. It waits only where the test has faked the
 pressure itself (`tests_activation_pace::INNER`): `a_clean_stop_ends_the_warm_builds_waits` holds a stop ending a
 wait that is really there, and fails if the skip is unconditional. The production bound is untouched at every site.

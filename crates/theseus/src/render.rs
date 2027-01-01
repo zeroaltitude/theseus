@@ -478,10 +478,7 @@ fn answers(out: &mut Vec<Line>, c: &ConfirmRequest) {
         let how = format!("      answer: theseus answer {} <number>", c.correlation_id);
         return push(out, Tag::Dim, &how);
     }
-    let approve = match theseus_protocol::work::ask::press_alone(&c.tool, &c.input) {
-        true => format!("      {}", theseus_protocol::work::ask::PRESS_ALONE),
-        false => format!("      approve: theseus answer {} approve", c.correlation_id),
-    };
+    let approve = format!("      approve: theseus answer {} approve", c.correlation_id);
     push(out, Tag::Dim, &approve);
     push(
         out,

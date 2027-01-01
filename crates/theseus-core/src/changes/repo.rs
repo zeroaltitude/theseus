@@ -1,11 +1,11 @@
 //! What git says of a branch: its reflog, its last commit, and whether another commit contains it. Every git runs
-//! through [`Place`], hardened as the self loop's is. Nothing is fetched here.
+//! through [`Place`], hardened as a landing's is. Nothing is fetched here.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::rsi::tree::Place;
+use crate::landing::Place;
 
 /// Where a path lies: its repository's root, and the branch its worktree is on.
 #[derive(Debug, Clone, PartialEq, Eq)]

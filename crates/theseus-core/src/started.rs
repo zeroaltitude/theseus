@@ -11,7 +11,6 @@
 //! Humans. Sessions from before the mark are sorted once, after a start, by who wrote their first message ([`sort_old`]).
 
 use theseus_kernel::{Execution, Kernel, SessionKind};
-use theseus_protocol::tasks::TaskRecord;
 use theseus_protocol::work::card::{Started, StartedBy};
 use theseus_store::{kinds, NewRecord};
 
@@ -220,20 +219,16 @@ fn own(store: &Store, kernel: &Kernel, e: &Execution) -> Option<Started> {
         _ if is_fork(store, &e.session_id) => return None,
         // A task carries the authority of what it hangs under, which is asked in its turn ([`of`]).
         theirs if e.kind == SessionKind::Task && inherits(kernel, e, theirs) => {}
-        crate::rsi::backlog::PRINCIPAL => return said(StartedBy::Theseus),
+        // What the self loop opened, until build 326.
+        "self" => return said(StartedBy::Theseus),
         other => return Some(Started::new(StartedBy::Agent, Some(other.to_string()))),
     }
     if e.kind == SessionKind::Task {
-        let id = crate::task_graph::of_session(&e.session_id);
-        let rec: Option<TaskRecord> = crate::task_graph::get(store, &id).ok().flatten();
-        return match rec {
-            Some(r) if crate::rsi::backlog::filed_by_loop(&r) => said(StartedBy::Theseus),
-            // A task whose brief its parent's session relayed was opened by that session's model; the owner's or an
-            // agent's `task.start` from before this record says neither.
-            _ => match crate::task::brief(store, &e.session_id) {
-                Ok(Some(_)) => said(StartedBy::Conversation),
-                _ => None,
-            },
+        // A task whose brief its parent's session relayed was opened by that session's model; the owner's or an
+        // agent's `task.start` from before this record says neither.
+        return match crate::task::brief(store, &e.session_id) {
+            Ok(Some(_)) => said(StartedBy::Conversation),
+            _ => None,
         };
     }
     // A routine's conversation, by the routine's own record; never by a word of its label.

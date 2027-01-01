@@ -123,7 +123,6 @@ impl JudgeService {
             return false;
         }
         !msg.task
-            && !msg.own
             && !msg.node_id.is_empty()
             && self
                 .pack(&self.placed(FOCUS_PACK, &msg.session_id))

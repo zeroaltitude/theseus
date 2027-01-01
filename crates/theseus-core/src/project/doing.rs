@@ -10,6 +10,7 @@ use theseus_protocol::tasks::TaskEvidence;
 use theseus_store::NewRecord;
 
 use super::kept::meta;
+use crate::exchange::cause::Cause;
 use crate::store::Store;
 
 const KEY: &str = "plan.do:";
@@ -95,6 +96,15 @@ pub struct Taken {
 }
 
 impl Doing {
+    /// Whose word it stands on: his own press, or the turn whose words asked for it. None where Theseus took it by itself.
+    pub fn cause(&self) -> Option<Cause> {
+        match (self.pressed, &self.asked_in, &self.turn) {
+            (true, ..) => Some(Cause::His),
+            (_, Some(session), Some(turn)) => Some(Cause::Sent(session.clone(), turn.clone())),
+            _ => None,
+        }
+    }
+
     /// The run that is not settled yet: at work, or ended a moment ago.
     pub fn at_work(&self) -> Option<&str> {
         self.run.as_deref().filter(|_| !self.settled)

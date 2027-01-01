@@ -66,6 +66,7 @@ pub mod initiative;
 pub mod judge;
 pub mod judge_runs;
 pub mod ladder;
+pub mod landing;
 pub mod limits;
 pub mod lsp;
 pub mod mcp;
@@ -90,23 +91,6 @@ pub mod resident;
 pub mod retract;
 pub mod retry;
 pub mod route;
-pub mod rsi;
-pub mod rsi_backlog;
-pub mod rsi_base_red;
-pub mod rsi_budget;
-pub mod rsi_contribute;
-pub mod rsi_exams;
-pub mod rsi_fix;
-pub mod rsi_graduate;
-pub mod rsi_install;
-pub mod rsi_join;
-pub mod rsi_mine;
-pub mod rsi_mint;
-pub mod rsi_narrow;
-pub mod rsi_pipeline;
-pub mod rsi_pr;
-pub mod rsi_revert;
-pub mod rsi_run;
 pub mod sandbox;
 pub mod signing;
 pub mod situation;
@@ -574,6 +558,7 @@ facts![
     project::ProjectChanged<'static>,
     own_file::OwnFileChanged<'static>,
     own_file::OwnFileAccepted<'static>,
+    landing::Landed,
     retry::FailureDismissed<'static>,
     retry::TaskRetried<'static>,
     ops::SessionProfileSet<'static>,
@@ -582,62 +567,9 @@ facts![
     ops::TaskRescheduled<'static>,
     task_pause::TaskPaused<'static>,
     task_pause::TaskResumed<'static>,
-    rsi::SelfHalted<'static>,
-    rsi::SelfResumed<'static>,
-    rsi_budget::BudgetReserved<'static>,
-    rsi_budget::BudgetSettled<'static>,
-    rsi_budget::BudgetOver<'static>,
-    rsi_budget::BudgetStopped<'static>,
-    rsi_backlog::BacklogFiled,
-    rsi_backlog::BacklogRanked,
-    rsi_backlog::BacklogStarted,
-    rsi_backlog::BacklogDropped,
-    rsi_graduate::GraduateProposed,
-    rsi_mine::MineRan,
-    rsi_mint::MintValidated,
-    rsi_mint::MintDeployed,
-    rsi_mint::MintRetired,
-    rsi_pr::SelfBranchBuilt<'static>,
-    rsi_pr::SelfPrechecked<'static>,
-    rsi_exams::ExamCounted<'static>,
-    rsi_exams::ExamRejected<'static>,
-    rsi_exams::ExamPass,
-    rsi_contribute::SelfContributed,
-    rsi_contribute::SelfTaken,
-    rsi_join::SelfReviewVerdict,
-    rsi_join::SelfNotReviewed<'static>,
-    rsi_join::SelfJoined,
-    rsi_join::SelfInstalled,
-    rsi_join::SelfJoinStopped,
-    rsi_join::SelfJoinReopened,
-    rsi_join::SelfJoinAgain,
-    rsi_fix::Started,
-    rsi_fix::Made,
-    rsi_fix::Refused,
-    rsi_fix::NoFix,
-    rsi_fix::Verdict,
-    rsi_base_red::BaseRed,
-    rsi_run::SelfRun,
-    rsi_install::SelfInstallNotInstalled,
-    rsi_install::SelfInstallMismatch,
-    rsi_install::SelfInstallVerified,
-    rsi_narrow::NarrowProposed,
-    rsi_narrow::NarrowApplied,
-    rsi_narrow::NarrowDeclined,
-    rsi_narrow::NarrowRed,
-    rsi_narrow::NarrowReverted,
     persona::PersonaChanged<'static>,
     persona::PersonaMigrated<'static>,
     persona::PersonaSoul<'static>,
-    rsi_revert::SelfReverted,
-    rsi_revert::SelfVetoed,
-    rsi_pipeline::Started,
-    rsi_pipeline::Held,
-    rsi_pipeline::Returned,
-    rsi_pipeline::Parked,
-    rsi_pipeline::Queued,
-    rsi_pipeline::Cleared,
-    rsi_pipeline::Ended,
     persona::PersonaEngaged<'static>,
     initiative::PromiseGuarded<'static>,
     initiative::PromiseKept<'static>,

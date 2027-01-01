@@ -16,7 +16,7 @@ particular tool.
 
 **Since issue 143 (build 267) Theseus starts no language server.** Each is a service of the machine's that it connects
 to: [`language-servers.md`](language-servers.md). What this document said of starting, stopping, capping and confining
-servers, and of a server in a self build's tree, went with that code; what follows is what still stands.
+servers went with that code; what follows is what still stands.
 
 ## Item 1: servers that stay usable
 
@@ -57,8 +57,7 @@ servers, and of a server in a self build's tree, went with that code; what follo
   deferred and nothing is recorded, so nothing changes.
 
   Since issue 142, with `[tools.defer]` on, the family is no longer listed in brief: its tools load in full, tool by
-  tool, as a pick of Jev's does (`turn::defer_step::coding_loads`), and a self build loads them from its first
-  request. They join at the next request of the very turn whose call made the place a coding place, not at the next
+  tool, as a pick of Jev's does (`turn::defer_step::coding_loads`). They join at the next request of the very turn whose call made the place a coding place, not at the next
   turn (`turn::defer_step`'s `defer_coded`, as a `tools_find` of the last loop joins): appended without the provider's
   tool search, and with it surfaced by the harness's own `tools_find` pair, written once after that loop's results,
   its result the `tool_reference`s alone. The turn's `tools.used` row says each was loaded `by: coding`, and the turns
@@ -92,30 +91,6 @@ of the new text there. New errors are listed (at most 10, with a count of the re
 an edit that changed nothing says its one line. A file's first block shows its errors and warnings as before (20
 lines) and the block ends `(a first block: later edits show what changed)`. The other files whose errors rose are
 named, at most five, with their counts (`meta.lsp.other_files`).
-
-**The pre-gate check** (`rsi/precheck.rs`). After a self branch is committed and before its gate, the gate's cheap
-reds are looked for in the builder's tree: `cargo fmt --all -- --check`, then `cargo clippy --workspace --all-targets
--q -- -D warnings` (whose check of every target compiles the tests, as the gate's test build does), the first failure
-ending it. They run in exactly the confinement the builder's own `proc.run` of the same command gets in that tree,
-by the same path (`precheck::place`, which `toolrun/job.rs` shares): the command's class from `[sandbox]` in the
-builder's session (`sandbox::bound_of_command`, the gate's rule for a call that asks no sandbox), the job's view
-(`sandbox::view_of`), then the build folder, registries and package caches (`Sandbox::for_builder`). A builder whose
-cargo runs in L1 (`[sandbox] default = "l1"`, or an `l1_argv` naming it) has its check run in L1 in the builder's view
-(the build folder its one read-write directory, the registries its only network), from the calling thread as a
-watch's command runs (`probe_run`); one whose cargo runs on the machine has its check run there under the light mask,
-the operator's umask and a cgroup of its own under the daemon's, as an L0 job. The environment is the job's (the job
-base, the session's variable, the build folder's cargo target and `TMPDIR`, the caches' homes). The row names the
-class (`self.prechecked`'s `class`: `l0`, `l1`, or `l0+l1` when `[sandbox]` puts one phase's command in L1 and not
-the other's). On the machine, both streams are read as they come, each kept to a head of 1 MiB (L1's bound),
-and at the command's end, its limit or the check's cancellation its whole process group and every process left in
-its cgroup are killed and the command reaped before the check returns. A check on the machine runs only in a cgroup of its
-own: where the daemon's cgroup is not delegated, or one cannot be made, the check is skipped and the branch goes to
-its gate as before, because a process that left the check's process group (its own session, a double fork) could
-otherwise outlive it and write on while the branch is gated. A failure goes back to the builder's turn
-with what the command said (at most 4,000 characters, its head) and the phase (`fmt`, `compile`, `clippy`); the branch is not gated, no try
-is used, and no `self.branch.built` row is written. Each check is a `self.prechecked` row (`back`, `clean`,
-`skipped`, with its milliseconds). The whole check is bounded at 20 minutes, after which the branch goes to its gate
-as before; a tree sent back three times in a row goes to its gate the fourth time. The gate itself is unchanged.
 
 ## Item 4: symbol-sized reading and searching
 
@@ -248,7 +223,7 @@ Code: `crates/theseus-core/src/lsp/code_replace.rs`. Tests: `tests_code.rs`.
     `fs.edit` carries its own proof that the model saw the text (its `old_string` must match), so a
     missing note costs nothing there. A replace by address carries none: with no hash and no read,
     nothing ties `new_text` to what the file holds, and a whole symbol is replaced from memory. The
-    refusal is answerable in one call (a `code.read`, which is itself the proof), so a self session
+    refusal is answerable in one call (a `code.read`, which is itself the proof), so a turn
     is not stopped dead: it reads and replaces. `fs.edit` keeps its own rule unchanged.
 - **The write is `fs.edit`'s path.** One `Write` resource for the gate (the floor, approvals, the
   outside-roots label: `decide_in` names the file); its first call for a root is judged at `proc.run`'s
@@ -326,7 +301,7 @@ Code: `lsp/pointers.rs`, called by the in-process run's result hook (`toolrun/in
 Tests: `tests_code_pointers` (both pointers, each way), `lsp::pointers` (the pattern, the total, the rule, the line).
 
 The code tools went unused because read and grep work everywhere (issue 142: 31 reads, 32 greps, no code-tool call in
-three self builds). So where a server is ALREADY ready, the result of the universal tool says in one line what the code
+three builds). So where a server is ALREADY ready, the result of the universal tool says in one line what the code
 tool would have given, with the numbers of that very call:
 
 - `fs.grep` whose pattern is one identifier (`Foo`, `\bfoo_bar\b`), content mode: the identifier's definition is
@@ -363,9 +338,7 @@ What holds them:
   `meta.pointer` is `{to, ms}`.
 
 The code tools' descriptions say in their first sentence what they do better than `fs_read` or `fs_grep` (exact,
-smaller, following types), because that sentence is what the menu's gloss and Jev's `tools.v1` options show. The
-self builder's rules (`rsi/backlog/brief.rs`, rule 7) say what to hand `code_read`, `lsp_references` and
-`lsp_symbols`.
+smaller, following types), because that sentence is what the menu's gloss and Jev's `tools.v1` options show.
 
 ## Tests, by item
 
@@ -377,10 +350,7 @@ All through `scripts/routine-test.sh` (gate isolation), the theseus-core ones on
   bytes the turn after; an edit of prose does nothing; first requests unchanged; a shared place never; the ceiling
   and the profile's allowlist filter first), `tools_defer::board::a_code_edit_or_a_build_makes_a_coding_place`,
   `tools_defer::terse::tests::a_coding_place_adds_the_code_family_to_the_groups_in_brief`.
-- Item 3: `lsp::delta`, `tests_lsp_life::an_edits_block_shows_what_changed_since_the_last`, `rsi::precheck`,
-  `rsi::tests_pr::gate_precheck` (the whole propose call), and the check's confinement beside the builder's own job
-  (`rsi::tests_pr::own_tree::builder_folder::an_l0_builders_precheck_runs_as_its_own_command_does`,
-  `an_l1_builders_precheck_runs_in_its_own_commands_view`).
+- Item 3: `lsp::delta`, `tests_lsp_life::an_edits_block_shows_what_changed_since_the_last`.
 - Item 4: `tests_code` (read by name path and line, candidates, widening, outline spans, definition body, references
   grouped and paged, grep symbols), `theseus-tools` `grep_budget`, per-module unit tests.
 - Item 5: `tests_code` (read then replace, refused after a change, hash, candidates, several sites, overlap, the gate's

@@ -28,7 +28,7 @@ The keys, and the setup helper's shape, are one table shared with Rex's (`crates
 | key | does |
 |---|---|
 | `prefix+a` | the answer card for the focused task's question, else the one that has waited longest |
-| `prefix+shift+a` | jump to the pane of the question that has waited longest (`theseus herdr next`); on a running install that is often a self-improvement question (a self `fs.edit`), not one of your own tasks |
+| `prefix+shift+a` | jump to the pane of the question that has waited longest (`theseus herdr next`) |
 | `prefix+t` | the terminal UI, as a 92% by 90% popup |
 | `prefix+shift+s` | stop the focused task or session: asks y/N, then cancels a task or halts a conversation |
 | `prefix+n` | start a task from one line of words (`theseus task start`), under Home (your DM): the key passes no `--in`, so the task is not under the conversation you are looking at |

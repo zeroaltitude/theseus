@@ -119,14 +119,14 @@ a setting nobody has classified counts as sensitive):
 - which AWS accounts, Google access and secrets broker it uses (the GitHub repositories the typed review acts work in,
   `[github.acts] repos`, are your own press of Approve instead: see "Hosts, AWS and budgets", below);
 - where Theseus listens and keeps its state;
-- self-improvement: its mode, its budget, and what it may change;
+- where finished work on Theseus lands, and whether it is installed (`[landing]`);
 - the proof itself, and attaching or removing an MCP server;
 - where a secret's value may be typed (`[vault] keep_by_discord`, above).
 
 Some of those ask for a **fresh code every time**, whatever else is open: a change to who the owner is (`[places]
 owner`, and `[discord] bindings_file`, the file that says who the owner is on Discord), a change to where Theseus keeps
 its state (`[server] state_dir`, which holds that file and the proof's own), a change to the proof's own settings
-(`[owner_proof]`), and turning `[self] install` to `auto` (below).
+(`[owner_proof]`), and turning `[landing] install` on (below).
 
 ## A command as root
 
@@ -145,8 +145,7 @@ held, as any program's is (`docs/design/sudo.md`).
 ## Hosts, AWS, budgets and the GitHub acts: your own press
 
 A change Theseus proposes to the work hosts (`[work_hosts]`, `[policy.hosts]`), to AWS (`[aws]`, `[policy.aws]`), to
-any budget line (every `*_usd` setting, every spend limit, ceiling or runaway line, a host's ceilings, and
-`[self.budget]`) or to the repositories the typed GitHub acts work in (`[github.acts] repos`, issue 94) is your own press of **Approve**, as a `proc.sudo` card is (`docs/design/work-hosts.md`, §1.4). The
+any budget line (every `*_usd` setting, every spend limit, ceiling or runaway line, and a host's ceilings) or to the repositories the typed GitHub acts work in (`[github.acts] repos`, issue 94) is your own press of **Approve**, as a `proc.sudo` card is (`docs/design/work-hosts.md`, §1.4). The
 card says so and names each such setting. Only your press counts: in a DM with you, from your own terminal, or in
 the web UI. A yes in words, an answer from an agent's or a job's process, and a press in a channel are refused, and
 the card keeps waiting. One press writes exactly the change the card shows, and only while the file is the one it
@@ -244,29 +243,21 @@ place and tells you, in the place you asked, that it is back and on which settin
 Theseus is not healthy within two minutes, it puts the copy of the old settings back, restarts once more onto them, and
 tells you. It never restarts twice for one change, and it never overwrites a change you made to the file by hand in the
 meantime. You can also ask for a plain restart in your own words; it has its own card. That card says how many turns are running and
-how many executions are **waiting on a question to you**. Count the second number before you say yes: a build of the
-self-improvement loop that is parked on a question is not running, but `theseus self pipeline` shows it as building,
-waiting on you, with the command to answer it; a restart is not safe for it. A restart does not answer or drop those
+how many executions are **waiting on a question to you**. A restart does not answer or drop those
 questions; they stay waiting, but anything of theirs that was running is cut.
 
-## Installing what its own loop joined
+## Installing what landed
 
-If Theseus's programs are in a directory only the administrator can write, its self-improvement loop can join a change to
-`main` but cannot make it the build that runs. `[self] install` says what it may do about that:
+`work.land` puts finished work on `main`. `[landing] install` says whether Theseus also makes it the build that runs:
 
-- `off`: nothing; the loop's own message tells you the command to run by hand.
-- `ask` (the default): Theseus builds the joined change and puts **one card** to you, which needs the code; your yes
-  installs it and restarts onto it, and goes back to the build before if the new one is not healthy.
-  An older settings file that says `install = true` is read as its own value: it installs where the loop can write the
-  program directory, and on a root-owned one it **asks**, like `ask`. Only the word `auto` installs into a root-owned
-  directory with no card.
-- `auto`: it installs each joined change with no card. Turning it on asks for a fresh code.
+- `false` (the default): it does not. You are told that the change is on main and not live.
+- `true`: it builds, installs and restarts with no card, and goes back to the build before if the new one is not healthy. Turning it on
+  asks for a fresh code.
 
-For `ask` or `auto` to work the administrator runs one command, once: `scripts/root-install.sh install --user NAME
---helper FILE` (see [root-install.md](root-install.md)). That installs a small helper that can do exactly one thing:
-put a build of a commit that `main` holds into that directory. What this gives up is written down in
-[design/self-install.md](design/self-install.md): a program running as you can then ask the helper too, so the directory
-is protected by what the helper checks, and no longer by the administrator's password.
+It works where Theseus's programs are in a directory only the administrator can write. The administrator runs one command, once:
+`scripts/root-install.sh install --user NAME --helper FILE`. That installs a small helper that can do exactly one thing: put a build of
+one commit into that directory. What this gives up is in [root-install.md](root-install.md). The other `[landing]` settings, and how to
+go from an old `[self]` section, are in [design/landing.md](design/landing.md#settings).
 
 ## What this does not protect against
 
@@ -297,5 +288,5 @@ person or program answering a card. It does not protect against a program that r
 - [design/owner-proof.md](design/owner-proof.md): how the code, the file and the windows are built.
 - [design/prompt-file-change.md](design/prompt-file-change.md): how a prompt file's change, its card and its undo are built.
 - [design/config-undo.md](design/config-undo.md), [design/mcp-attach.md](design/mcp-attach.md),
-  [design/self-install.md](design/self-install.md).
+  [design/landing.md](design/landing.md).
 - [cli.md](cli.md) for every command named here.

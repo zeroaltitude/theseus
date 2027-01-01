@@ -668,12 +668,11 @@ fn the_floor_asks_at_every_posture_and_is_never_refused_or_silent() {
             let pl = plan(root.clone(), Access::Exec, Some(argv));
             let out = p.decide(&T("proc.run"), &pl);
             assert_eq!((out.posture, out.floor), (e, false), "{}", out.reason);
-            assert!(p.fails_open(&pl), "{}", out.reason);
         }
     }
 }
 
-/// A self task's own tree (theseus-pw1q.21.9) no longer needs a rule of
+/// A landing's tree needs no rule of
 /// its own: the approve list that held the state dir is gone (the owner,
 /// 2026-11-03 09:01), so the tree, the trees root and the rest of the
 /// state dir are the posture's. What stays is the floor, and it stays
@@ -742,20 +741,6 @@ fn the_state_dirs_floor_holds_through_a_link_and_a_dotdot_and_the_rest_is_open()
             );
         }
     }
-    // And a self session's fail-open reads the same line: the tree and
-    // the rest of the state dir open, the store never.
-    assert!(
-        p.fails_open(&at(mine.join("a.rs"), Access::Write)),
-        "its tree"
-    );
-    assert!(
-        p.fails_open(&at(state.join("notes.txt"), Access::Write)),
-        "the rest of the state dir"
-    );
-    assert!(
-        !p.fails_open(&at(state.join("store/x"), Access::Read)),
-        "the store"
-    );
     // Outside the roots the tree is labelled, as any path is, and asks for
     // nothing: the roots are no gate (theseus-m9fdg).
     let outside = ToolPolicy {
@@ -769,80 +754,6 @@ fn the_state_dirs_floor_holds_through_a_link_and_a_dotdot_and_the_rest_is_open()
         "{}",
         out.reason
     );
-}
-
-/// A self session's soft holds open and its hard ones stay (theseus-cudar).
-/// Since 1.0.4 retired the approve lists the soft set is wider: a read or
-/// a write of the state dir, a read outside the roots and a once-listed
-/// program all fail open. The floor, a private address and a layer-1
-/// change still ask. Planted reverts: each `false` below.
-#[test]
-fn a_self_sessions_soft_holds_fail_open_and_the_hard_ones_stay() {
-    let (_d, root) = workspace();
-    let state = root.join("state");
-    let keys = root.join("keys");
-    let p = ToolPolicy {
-        floor_paths: vec![state.join("store")],
-        prompt: Default::default(),
-        ..policy(&root, Posture::Open)
-    };
-    let outside = tempfile::tempdir().unwrap();
-    let outside = outside.path().canonicalize().unwrap();
-    let ok = |plan: &Plan| p.fails_open(plan);
-    let read = |path: PathBuf| plan(path, Access::Read, None);
-    assert!(ok(&read(state.join("self/reports/r.md"))), "a report");
-    assert!(ok(&read(state.join("self/gates/g.sh"))), "a gate script");
-    assert!(ok(&read(outside.join("x"))), "a read outside the roots");
-    assert!(!ok(&read(state.join("store/db"))), "the store is the floor");
-    // What the retired approve list used to hold open now opens.
-    assert!(ok(&read(keys.join("id"))), "keys are no longer held");
-    assert!(
-        ok(&plan(state.join("n"), Access::Write, None)),
-        "a write to the state dir"
-    );
-    let run = |cwd: PathBuf, argv: Vec<&str>| plan(cwd, Access::Exec, Some(argv));
-    assert!(
-        ok(&run(state.clone(), vec!["ls"])),
-        "a run in the state dir"
-    );
-    assert!(
-        ok(&run(root.clone(), vec!["sudo", "ls"])),
-        "a notify-listed program notices and does not wait"
-    );
-    assert!(
-        ok(&run(
-            root.clone(),
-            vec!["cat", &keys.join("id").display().to_string()]
-        )),
-        "a key as an argument"
-    );
-    assert!(
-        ok(&run(root.clone(), vec!["cargo", "test"])),
-        "an ordinary program"
-    );
-    // A command's text is no longer the floor's (the owner, 2026-12-05), so
-    // the vault's program and the store as an argument fail open as any
-    // command does; the store as the command's working directory does not.
-    assert!(
-        ok(&run(root.clone(), vec!["op", "read", "x"])),
-        "the 1Password CLI by name is the posture's"
-    );
-    assert!(
-        ok(&run(
-            root.clone(),
-            vec!["cat", &state.join("store/db").display().to_string()]
-        )),
-        "the store as an argument is the posture's"
-    );
-    assert!(
-        !ok(&run(state.join("store"), vec!["ls"])),
-        "a command run in the store is the floor"
-    );
-    let layer1 = Plan {
-        authority: Some("abandon a task".into()),
-        ..read(root.join("a"))
-    };
-    assert!(!ok(&layer1), "a layer-1 change");
 }
 
 /// No reason the gate writes speaks of refusing: every answer runs,
@@ -1216,8 +1127,7 @@ fn a_search_never_asks_for_where_it_looks_and_is_told_by_the_path() {
 
 /// Issue 151's unchanged lines: what is not one of the three searches asks as it did. A read of a secret by its path;
 /// a command given one as its working directory; an outside tool that is a read, given one as a resource or an
-/// argument, whatever it is called; a write by any tool, a search's name on it or not. And a self session is still
-/// refused a search of the state, and never fails open for one.
+/// argument, whatever it is called; a write by any tool, a search's name on it or not.
 #[test]
 fn only_the_three_searches_are_told_of_a_secret() {
     let (_d, root) = workspace();
@@ -1248,32 +1158,7 @@ fn only_the_three_searches_are_told_of_a_secret() {
             ..Default::default()
         };
         assert!(p.decide(&R("mcp:files/fs.grep"), &handed).floor);
-        let search = plan(key.clone(), Access::Read, None);
-        assert!(p.state_of(&search).is_some(), "a self session's refusal");
-        assert!(!p.fails_open(&search), "a self session's fail-open");
     }
-}
-
-/// Issue 146, line 4: a self session's refusal and its fail-open read both kinds as before: any
-/// path of the floor, read or written, is Theseus's own state to them (issue 116).
-#[test]
-fn the_self_refusal_and_fail_open_see_both_kinds() {
-    let (_d, root) = workspace();
-    let p = two_kinds(&root, Posture::Approve);
-    for (path, access) in [
-        ("state/personas/shiva/memory/a.md", Access::Read),
-        ("state/store/wal/1", Access::Read),
-        ("state/personas/shiva/soul.md", Access::Write),
-        ("state/mcp-server-key", Access::Read),
-    ] {
-        let pl = plan(root.join(path), access, None);
-        let said = p.state_of(&pl).unwrap_or_else(|| panic!("{path}"));
-        assert!(said.contains(FLOOR_STATE), "{path}: {said}");
-        assert!(!p.fails_open(&pl), "{path}");
-    }
-    assert!(p
-        .state_of(&plan(root.join("src/x.rs"), Access::Read, None))
-        .is_none());
 }
 
 /// Review r1 of build 270, finding 1: each MCP server's kept sign-in lies inside the store, and is a secret: a read

@@ -69,8 +69,6 @@ impl Core {
             version: crate::VERSION.into(),
             protocol: theseus_protocol::VERSION.into(),
             build: crate::build(),
-            joined_not_running: self.self_joined_not_running(),
-            self_held: self.self_held(),
             own_file: self.own_file_health(),
             held_files: self.held_health(),
             uptime_secs: self.started.elapsed().as_secs(),
@@ -149,7 +147,6 @@ impl Core {
             tasks: Some(self.tasks_health()),
             resident: Some(self.resident_health()),
             tools_defer: Some(self.defer_health()),
-            self_improve: Some(self.self_state()),
             warm: Some(self.warmth.health()),
             cache: Some(self.cache_health()),
             hosts: self.tools.hosts.health(theseus_protocol::now_unix_ms()),
@@ -970,13 +967,8 @@ impl Core {
                 ..Default::default()
             });
         }
-        let held = match whole {
-            true => told(self.own_held(&records)?),
-            false => Default::default(),
-        };
         Ok(theseus_protocol::TaskListResult {
             needs,
-            held,
             more: beside.more,
             next: beside.next,
             late: beside.late,
@@ -986,13 +978,10 @@ impl Core {
             records,
             details: Vec::new(),
             shelves,
-            apart: crate::rsi::backlog::container(&self.store)
-                .into_iter()
-                .collect(),
         })
     }
 
-    /// How each task with no run of its own stands, by id (issue 167): not the self loop's own list, whose steps are its own.
+    /// How each task with no run of its own stands, by id (issue 167).
     pub(crate) fn record_stages(
         &self,
         records: &[crate::task_graph::TaskRecord],
@@ -1003,7 +992,6 @@ impl Core {
         let own = |t: &crate::task_graph::TaskRecord| {
             t.kind == TaskKind::Item
                 && t.session.is_none()
-                && !crate::rsi::backlog::filed_by_loop(t)
                 && crate::task_graph::steps::run_of(t, &by).is_none()
         };
         self.with_reads(|r| {

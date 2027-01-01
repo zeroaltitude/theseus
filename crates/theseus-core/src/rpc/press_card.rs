@@ -5,7 +5,7 @@
 //! channel is refused as a place, and the card keeps waiting: a change Theseus
 //! proposes to the host list, AWS or a budget line is his own press. A yes in
 //! words was already refused for every settings card (`judge_typed_settings`),
-//! so a self session, a task or a job can never press one. A no is anyone's
+//! so a task or a job can never press one. A no is anyone's
 //! that the place rule lets answer at all.
 //!
 //! A call the floor holds is the owner's press in person too: Theseus's settings

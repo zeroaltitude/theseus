@@ -185,7 +185,6 @@ async fn the_needs_you_post_of_a_prompt_file_card_is_whole_or_says_where() {
     let gloss = crate::needs_you::Gloss {
         state: f.r.state.clone(),
         who: "Theseus".into(),
-        own_task: None,
         model_why: None,
     };
     let words = crate::needs_you::plain(&steered, &gloss);

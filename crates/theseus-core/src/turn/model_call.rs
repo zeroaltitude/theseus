@@ -56,9 +56,6 @@ impl TurnRunner {
         // The output cap at the output price, the input estimate's upper bound at the input price.
         let reserve = price.reserve_micros(target.max_tokens, compiled.estimate.upper);
         let o0 = t.trace.now_us();
-        if let Err(f) = self.self_reserved(t, reserve) {
-            return Ok(Called::Failed(f));
-        }
         // A sum he named is judged and the call reserved in one turn, so that two tasks cannot both take the last of it.
         let one = Self::sum_turn(t)?;
         // A pursuit asks before it goes past its budget: a call that could is not made (issue 73). So does a task under a

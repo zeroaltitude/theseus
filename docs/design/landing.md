@@ -1,0 +1,176 @@
+# Landing: from a commit to the running program
+
+Finished work on Theseus himself goes live by one tool, `work.land`. The turn that did the work calls it. It merges the commit
+with main, tests the merge once, pushes main, installs the new build, and goes back by itself when that build is not healthy.
+
+The owner's request is the authority for all of it. Nobody is asked and there is no card. Who thought of the work makes no
+difference: what Theseus proposes needs the owner's yes before it is begun, and that yes makes it his request.
+
+Code: `crates/theseus-core/src/landing/`. The push is in `crates/theseus-core/src/owner_proof/door.rs`.
+
+## The call
+
+`work.land { title, review, dir?, agreed? }`
+
+| Field | What it holds |
+|---|---|
+| `title` | the change in one plain line, 120 characters at most. It is public |
+| `review` | who reviewed it, or why it needs no review, in one line. The owner reads it |
+| `dir` | the worktree whose checked-out commit lands. Without it, the working directory |
+| `agreed` | only after a finding that something may be private: the id of the question the owner answered with yes |
+
+The call is refused, with the reason, when:
+
+- the turn is not shown to be the owner's request (`config_change::wall::his`). The record is followed from the turn to his own
+  message, through each task between. A guest's turn, a routine, an agent's process and a connected client are not his;
+- the worktree holds changes that are not committed;
+- the landing clone has no `user.signingkey`;
+- the same commit is landing already.
+
+Otherwise it answers at once, and the landing goes on behind the turn. Its end comes back to the caller as a wake.
+
+## The steps
+
+Landings are merged one at a time. The book (`book.rs`) is written before each step that must not be done twice.
+
+1. **The lock** (`lock.rs`). One directory on disk. Whoever lands by hand takes the same one.
+2. **The merge** (`git.rs`). Main is fetched, and no other branch. The commit is merged into it in one fresh tree. The lines are
+   counted into `STATS.md` with main's own `scripts/stats.py`.
+3. **What becomes public** (`public.rs`). The title, the messages, the paths and every added line are read.
+4. **Main's gate** (`gate.rs`) on that merge, whole. What runs is main's copy of `scripts/gate.sh`, never the branch's.
+5. **The door** (`owner_proof/door.rs`). Main's guard reads the signed merge, then main is pushed, never by force.
+6. **The install** (`install/`), when `[landing] install` is true. Several landings that wait share one install.
+
+When main moved meanwhile, it starts again at step 2, up to three times in one pass, and again in the next pass.
+
+## What each part protects from
+
+The figures are from the maintainer's own install, over the seven weeks before this code was written: 41 landings and 36 installs.
+
+| Part | What it protects from | What happened |
+|---|---|---|
+| The gate on the merge | a red main | 14 merges were red. Main stayed clean each time |
+| Merging again | a good branch lost because a neighbour landed first | 4 of 41 needed a second try |
+| Failed tests once more, alone | a good branch stopped by a flaky test | 2 landings went in by it |
+| The lock | two landings at once | landings by hand and by Theseus fell on the same days |
+| One fresh tree | leftovers of an earlier try | it is deleted and made again each time |
+| Git that runs nothing the tree names (`tree_git.rs`) | a branch that starts a program through git's own settings | never seen; the check is cheap |
+| The door and the signature | a guarded change that nobody allowed | see below |
+| The look at what becomes public | a secret or a private matter on a public main | two findings on one day, both false alarms |
+| The install that goes back | a Theseus that does not start any more | 1 of 36 went back by itself. 5 stopped before anything changed |
+
+**Tests run again.** When the gate is red only in its suite, with at most ten failed tests, those tests run once more, one at a
+time. If all pass, the merge counts as green and the row names them. If the merge changes `Cargo.lock`, `deny.toml` or
+`scripts/gate.sh`, the whole gate runs once more, because its last checks had not run.
+
+**A lock whose owner is gone** is free at once when a Theseus held it. Anybody else's lock stands until the last line of its
+`owner` file begins with `done:`.
+
+## What becomes public
+
+Main is public, and it keeps every commit, also the lines that a later commit takes out. So every commit is read.
+
+- **The values of the vault.** One that is found stops the landing. Take it out of every commit, and change that secret.
+- **One question to Jev** (`private.v1`): does this tell strangers something private about a person or an organization? A yes stops
+  the landing and says where. If it is harmless, the caller asks the owner with `owner_ask`. That question names the commit and
+  has the answer "Publish it". After his yes the same commit lands with `agreed`.
+- **"Not sure" is no finding.** Measured on invented cases with Jev 1.16: 49 of 52 private texts were found, 2 were "not sure" and
+  1 was let through. Of 54 harmless ones none was called private. So it is a second look, and not a wall.
+- **Jev does not answer:** the landing waits and asks again each minute. With Jev turned off or without a key it stops and says so.
+- **Names** are the gate's to find (`scripts/scrub-added.sh`).
+
+## Guarded files
+
+Main's own `scripts/keel-guard.py` names the guarded files that a change touches
+([development.md](../development.md#the-keel)).
+
+- **The owner's request counts as his word on them.** `owner_proof/press.rs` reads it from the record again before the gate runs.
+  It counts for that one commit, and for a file only as that commit has it. The line he gets names each such file.
+- **The clone's key must be on main's list of signers** (`scripts/keel-signers`, `signers.rs`). Owning an install does not make
+  somebody a signer of the project it pushes to. If you keep a project of your own from this code, put your key on your list, in one
+  commit on your own main. A main with no list asks no such question.
+- **A few files pass by his signature alone**: who may sign, the guard, and the code of the proof and of the door. They are
+  `SIGNATURE_ALONE` in the guard, and [owner-proof.md](owner-proof.md) says why. Without the signature the landing stops.
+- **The door asks once more.** It runs main's guard over the very merge it pushes, whatever the gate said. A main without a guard takes
+  nothing. An unsigned merge never goes.
+
+## The install
+
+Root's directory, the helper and the way back are in [root-install.md](../root-install.md). In short:
+
+1. The merge is built as a release, and its four programs are staged.
+2. The helper copies them into `/usr/local/lib/theseus/<commit8>/`.
+3. The service's start command is pointed at them, and systemd is asked whether it will run exactly that.
+4. The service restarts. The new daemon gives its word once it is healthy.
+5. Without that word within four minutes, the old start command comes back and the service restarts onto the build before.
+
+Where the service does not run a build that the helper put in, nothing is installed. The change is on main, and you install it by
+hand ([setup.md](../setup.md)).
+
+## What stops it, and who hears it
+
+| How it ends | Who hears it |
+|---|---|
+| The new program serves | the owner, in one line: `✅ Live: …`, with the review and the guarded files. The caller too |
+| It is on main and does not run | the owner: `⚠️ On main, not live: …`, with the reason. The caller too |
+| It conflicts, the gate is red, the guard says no, or something may be private | the caller, who mends it and lands again. Main is as it was |
+| The same, and the caller's task has ended | the owner, since nobody else is there to hear it |
+
+The status lists what landed today, and what is finished and not live. Logs are under `self/gates/` in the state directory; a red
+gate's message names its log. Each landing on main is a row in the ledger, and so is each step of an install (`self.root_install`).
+
+## How to call it off
+
+- Cancel the wake that the call set (`wake_cancel`), or cancel or stop the task that called. This works until main is pushed.
+- "Pause everything" holds landings that have not begun to merge. They begin when you let work go on.
+- After the push there is nothing to call off. To take a change back, make a `git revert` of its merge and land that.
+
+## Settings
+
+```toml
+[landing]
+repo = "~/theseus-landing"           # a clone that nobody works in. Without it there is no work.land
+remote = "origin"                    # the remote whose main is read and pushed
+install = true                       # install what landed; false by default
+lock = "~/.theseus/self/join.lock"   # the lock on main; whoever lands by hand takes the same one
+min_free_gb = 40                     # free space that builds leave on the disk of [judge] build_root
+```
+
+They are read at the start. The section is sensitive: a change that Theseus proposes needs the owner's second proof, and turning
+`install` on needs a fresh code.
+
+**From the old `[self]` section:**
+
+| Old | New |
+|---|---|
+| `[self] repo`, `remote` | `[landing] repo`, `remote` |
+| `[self] install = "auto"` | `[landing] install = true` |
+| `[self] install = "ask"` or `"off"` | leave `install` out. There is no card any more |
+| `[self] join_lock` | `[landing] lock` |
+| `[self] min_free_gb` | `[landing] min_free_gb` |
+| everything else in `[self]`, and `[self_issues]`, `[self_fix]`, `[contribute]` | nothing. Remove it |
+
+An old file still loads. Each old section is ignored with one line of warning, and none of its values carry over. So without a
+`[landing]` section nothing lands.
+
+## Setting it up, once
+
+1. Make a clone of the project that nobody works in. Its remote has one address, for reading and for pushing.
+2. In the clone, set `user.name`, `user.email` and `user.signingkey`. The daemon's account must be able to sign with that key and to
+   push main.
+3. Put the key on `scripts/keel-signers`, in one commit on main, if guarded files are to land by request.
+4. Write `[landing]` and restart.
+5. For `install = true`, the administrator sets up the helper once: [root-install.md](../root-install.md).
+
+## After a stop
+
+A stop loses nothing. The next start reads the book and goes on.
+
+- **Before the push:** the merge and the gate are made again from the start.
+- **During the push:** the merge was written down first. If main holds it, the landing goes on from there. If not, it is tried again.
+- **During the build of an install:** it is built again.
+- **During the restart:** a unit of its own waits for the new daemon and goes back without it. If nothing is heard for 15
+  minutes, the owner is told that the change is on main and not live.
+- **A build that went back is not tried again.** Mend it and land the mend; that install holds both.
+- **A lock left by somebody else** has to be released by hand: add a last line `done:` to its `owner` file, once you are sure that
+  nobody is landing.

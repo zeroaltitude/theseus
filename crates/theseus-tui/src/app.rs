@@ -23,7 +23,6 @@ use crate::follow::Follow;
 use crate::notice::{Delivery, Notices};
 use theseus_client::seen::{self, Seen};
 use theseus_protocol::notices::{self, Viewer};
-use theseus_protocol::work::ask;
 
 /// What the TUI's requests carry as their author: the ledger names it, and
 /// `[approval]` counts its answers as the CLI's (the `cli` channel).
@@ -1457,11 +1456,6 @@ impl App {
             self.mode = Mode::Note(id);
             return Vec::new();
         }
-        // The daemon refuses this yes from here.
-        if matches!(q, Question::Whole(c) if ask::press_alone(&c.tool, &c.input)) {
-            self.flash = Some((Tag::Bad, ask::PRESS_ALONE.to_string()));
-            return Vec::new();
-        }
         // A settings question's card does not fit this pane whole, and a yes is
         // never taken under part of it (the card says where it is read).
         if matches!(q, Question::Whole(c) if crate::chat::ask::is_settings(c)) {
@@ -1523,14 +1517,6 @@ impl App {
                 Tag::Bad,
                 "refused: not from here; answer from the CLI (`theseus answer`), the web UI, or a private place"
                     .to_string(),
-            ));
-            return Vec::new();
-        }
-        // What its answers do is on the whole card, which this pane does not hold.
-        if matches!(q, Question::Whole(c) if c.tool == theseus_protocol::work::ask::OWN_CARD) {
-            self.flash = Some((
-                Tag::Bad,
-                "read the whole card first, and answer it there: `theseus answer`".to_string(),
             ));
             return Vec::new();
         }

@@ -1072,7 +1072,6 @@ impl Lane {
                     extra: json!({}),
                 })
             }
-            "self_build" | "self_build_red" => self.self_build_post(a, &body, corr).await,
             // A glide's post (38b): another session's words, once, here.
             "glide" => {
                 let ping = self.pings(Event::Glide);
@@ -1116,22 +1115,15 @@ impl Lane {
                     extra: json!({"place": place}),
                 })
             }
-            // Jev's notices (step 24's notices), the day ceiling's, the week's
-            // self digest (theseus-pw1q.4), and a retraction's card of the tasks
-            // to re-run (theseus-2ced), and a self branch the keel stopped
-            // (theseus-pw1q.8), a self-join's card or notice (theseus-pw1q.9), a narrower policy for a
-            // hand role and the red after its apply (theseus-pw1q.15), and Jev's privacy warning
+            // Jev's notices (step 24's notices), the day ceiling's, a retraction's card of the tasks
+            // to re-run (theseus-2ced), what became of finished work (`landed`), Jev's privacy warning
             // (theseus-gasov), and a home past its size (theseus-jg1eg): the owner's DM alone.
             // An old seal, link or standing card a store still holds is a plain note: threads and those records are gone.
-            "jev_notice" | "jev_paused" | "spend_ceiling" | "self_digest" | "retraction"
-            | "self_keel" | "seal_card" | "self_join" | "self_narrow" | "self_narrow_red"
-            | "initiative" | "standing_card" | "plan_told" | "digest" | "privacy_warning"
-            | "onto_card" | "home_size" | "link_card" | "persona_soul" | "card_question"
-            | "told" | "mcp_sign_in" | "google_sign_in" | "aws_alerts" | "defcon" => {
-                self.jev_post(a, &body).await
-            }
-            // The self-build halt's note, to the owner's DM alone, pinging (theseus-6s7ll).
-            "self_halt" | "proposal_card" => self.jev_post(a, &body).await,
+            "jev_notice" | "jev_paused" | "spend_ceiling" | "retraction" | "seal_card"
+            | "landed" | "initiative" | "standing_card" | "plan_told" | "digest"
+            | "privacy_warning" | "onto_card" | "home_size" | "link_card" | "persona_soul"
+            | "card_question" | "told" | "mcp_sign_in" | "google_sign_in" | "aws_alerts"
+            | "defcon" | "proposal_card" => self.jev_post(a, &body).await,
             "jev_labeled" => Ok(self.jev_labeled(&body)),
             // An open question pinged the owner's DM (theseus-j7cje).
             "needs_you" => self.needs_you_post(&body).await,
@@ -1627,49 +1619,6 @@ impl Lane {
         Ok(Plan {
             writes: vec![lone(key, channel, content, self.pings(Event::TurnFailed))],
             extra: json!({}),
-        })
-    }
-
-    /// A self build's gate ended (theseus-1eemp): one line where the item
-    /// reports. The loop used to push and post on green alone, so every one of
-    /// the 126 red builds since 2026-10-20 left the forum and the thread with
-    /// nothing in them. A red one is a failure and pings as one; a green one
-    /// reads as a report.
-    ///
-    /// **The item's own thread when its task has one, the operator's DM when
-    /// it has none** - which on the live daemon is every self item, since its
-    /// task hangs off the self backlog's root and no place syncs it. The
-    /// operator lane has no place of its own, so its posts go where approvals
-    /// go, exactly as `notice`'s do since theseus-haw2b; asking that lane for
-    /// a place of its own is how every operator notice once settled Failed.
-    async fn self_build_post(
-        &mut self,
-        a: &Action,
-        body: &Value,
-        corr: &str,
-    ) -> Result<Plan, SendErr> {
-        let (channel, mut extra) = match self.kind {
-            "operator" => {
-                let dm = self.operator_channel(body).await?;
-                let (channel, place) = self.announced(body, dm);
-                (channel, json!({"place": place}))
-            }
-            _ => (self.place_channel().await?, json!({})),
-        };
-        extra["item"] = body["item"].clone();
-        let event = match kind_of(a) {
-            "self_build" => Event::TaskEnded,
-            _ => Event::TaskFailed,
-        };
-        Ok(Plan {
-            // An item's builds are one message: each says what became of the last.
-            writes: vec![lone(
-                format!("self_build:{}", body["item"].as_str().unwrap_or(corr)),
-                channel,
-                body["text"].as_str().unwrap_or("").to_string(),
-                self.pings(event),
-            )],
-            extra,
         })
     }
 

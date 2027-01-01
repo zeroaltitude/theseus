@@ -32,7 +32,7 @@ in an earlier attempt, measured, and not committed.
 |---|---|---|
 | rig tests reddened | **27** | 0 by construction |
 | changes what a model may do | in every session | only on a path it read and that then changed |
-| `rsi` self-sessions | held with no fail-open path | safe (§3 below) |
+| unattended sessions | stopped with nobody to answer | safe (§3 below) |
 
 The 27-test figure is **carried from the wave-3 measurement and is unverified here**. It would be reproduced by
 building the required-read variant and running `cargo nextest run --workspace`; it is recorded because the number
@@ -42,14 +42,11 @@ The real reason is the second row. A model legitimately knows a file's contents 
 `proc.run cat`, `git.diff`, a result still in this turn's context, a summary of an earlier session. A required
 read calls every one of those a mistake, and it does so in every session on the machine.
 
-**`rsi` self-sessions are the case that made it unacceptable.** A self session's calls fail open where the
-*policy* layer would hold them for approval (`ToolPolicy::fails_open`, `crates/theseus-core/src/policy.rs`), so self-improvement is
-never stuck waiting for an owner who is asleep. A read-record refusal is not an approval: it is a `ToolFailure`,
-an ordinary tool error, and there is no fail-open path for one and no reason to invent one. Under *required*, a
-self session that knew a file by any other route would be stopped dead with nothing to answer. Under the rule in
-§1 there is nothing to fail open from: a self session that reads and then writes with nothing changing underneath
-sees no refusal at all, and one that genuinely lost a race should be told it lost. **This is the single most
-likely thing for a later reader to get wrong.**
+**Unattended sessions are the case that made it unacceptable.** A read-record refusal is not an approval: it is a `ToolFailure`, an
+ordinary tool error, and nobody can press yes to one. Under *required*, a session that knew a file by any other route would be stopped
+dead with nothing to answer. Under the rule in §1 a session that reads and then writes with nothing changing underneath sees no
+refusal at all, and one that genuinely lost a race should be told it lost. **This is the single most likely thing for a later reader
+to get wrong.**
 
 ## 3. The shape
 

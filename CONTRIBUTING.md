@@ -22,12 +22,12 @@ For people and for their agents, a Theseus among them. What is on this page is a
 ## What is never taken, and what needs a word first
 
 Some parts decide who may do what, what leaves a machine, what may be spent, and what these very checks look at. They change only by the maintainer's own hand. If one of
-them is wrong, say so in an issue. The list below is read by every Theseus: yours does not send what it names, and the project's does not offer such a change to its maintainer.
+them is wrong, say so in an issue.
 
 ```toml
 [[never]]
 what = "guarded"
-why = "the sandbox, approvals, secrets, budgets, the keel guard and what it holds, the judge's packs, the loop that changes Theseus itself"
+why = "the sandbox, approvals, secrets, budgets, the keel guard and what it holds, the judge's packs, the code that lands and installs a change of Theseus itself"
 
 [[never]]
 what = "not-text"
@@ -56,8 +56,8 @@ why = "it runs, or decides what runs, when somebody builds Theseus"
 
 ## What happens to it
 
-The project's own Theseus reads each pull request and each report, with no tool in its hand and nothing private near it, and checks it against what it claims. The maintainer
-gets a short list and decides: take it, ask something, decline it, or look later. **Only the maintainer merges, and nobody writes to you in his name without his yes to those words.**
+The maintainer looks at each pull request and each report and decides: take it, ask something, decline it, or look later. **Only the maintainer merges.** What is taken passes
+the project's own gate on the merge with main before main moves.
 
 Nobody promises you a day. This is a small project; a week without an answer means nothing. A change that is not taken is not a judgement of you, and you may
 keep it in your own copy: the licences let you.

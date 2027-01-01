@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::{
     cred, defer, extend, features, google, import, index, is_zero, judge, lsp, mcp, mcp_server,
-    memory, notice, resident, rsi, sandbox, voice, warm, AwsBudgetStatus, AwsDurabilityStatus,
+    memory, notice, resident, sandbox, voice, warm, AwsBudgetStatus, AwsDurabilityStatus,
     AwsGuardDutyStatus, AwsHandsStatus, BinaryStatus, Build, CancelCount, CrashStatus,
     DayCeilingBudget, GuildInfo, LedgerGap, OutboxStatus, PlaceCeiling, PlacesHealth,
     PromptCacheHealth, PushStatus, SecretsStatus, StoreStatus, TasksHealth, TenderStatus,
@@ -23,12 +23,6 @@ pub struct HealthResult {
     /// The binary's version and commit, as `server.started` names them (theseus-9o5n).
     #[serde(default)]
     pub build: Build,
-    /// The commit of a self change that is joined to main and is not what this service runs: its
-    /// install was not possible (the service runs a build the loop cannot replace) or did not
-    /// take. Absent when there is none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub joined_not_running: Option<String>,
     /// The owner's own instruction file, while what is on disk is not the version accepted (or none is
     /// accepted): one line, which names `theseus own-file accept`. Absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,11 +32,6 @@ pub struct HealthResult {
     /// accepted (or none is accepted), naming `theseus own-file accept --file PATH`. Empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held_files: Vec<String>,
-    /// The self loop has started nothing for longer than it should, held on its slots (issue 41):
-    /// how long, the trees that hold them, and the one act that clears each. Absent otherwise.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub self_held: Option<String>,
     pub uptime_secs: u64,
     /// The owner's own sessions: the imported and erased ones are `imported`'s (theseus-revl).
     pub sessions: u64,
@@ -237,10 +226,6 @@ pub struct HealthResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub tools_defer: Option<defer::DeferHealth>,
-    /// Self-improvement's mode, kill switch and gate (theseus-pw1q.2): health's `self` line.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub self_improve: Option<rsi::SelfState>,
     /// What a person's first keystroke warmed, and when (theseus-tnky).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

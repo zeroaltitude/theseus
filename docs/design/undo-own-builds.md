@@ -14,7 +14,7 @@ The code is `crates/theseus-core/src/toolrun/own_builds.rs` (the call), `own_bui
 ## The setting
 
 `[judge] build_root` names the directory; unset, which is the default, nothing changes. No existing setting named such
-a place (`<state>/self/builder` is the self loop's, and `[tools] roots` are whole workspaces). Every session is told it
+a place (`[tools] roots` are whole workspaces). Every session is told it
 (`session_block::builds`): one folder for a branch and all that is done on it.
 
 ## What is recognised
@@ -22,10 +22,10 @@ a place (`<state>/self/builder` is the self loop's, and `[tools] roots` are whol
 A **hold** becomes `reversible`; `irreversible_final` still raises the call to the owner, every refusal ran before, and
 the judge is asked as before. All of this must be found, by code, from the filesystem:
 
-- **The call** is the system's `rm` as a `proc.run` argv, no `env`, known flags (`own_removals::rm_paths`), every operand
+- **The call** is the system's `rm` as a `proc.run` argv, no `env`, known flags (`own_builds/rm.rs`, `rm_paths`), every operand
   a direct child of the root. The root itself, anything deeper, a `..`, a `/` at the end, a shell line, steps, or
-  one operand that is something else: held, and the hold's words say how it may be written. A self session's calls are not
-  read here: [self-own-removals.md](self-own-removals.md) is its rule.
+  one operand that is something else: held, and the hold's words say how it may be written.
+  An operand is judged as its parent resolved plus its last part as written, because `rm` removes a link and not what it points at.
 - **The folder** is a real directory of the daemon's user on the root's filesystem, with nothing mounted in it, and the
   root is reached through no link. Its first two levels hold only what cargo or nextest makes, from a closed list: the
   `.rustc_info.json`, at least one profile with `.fingerprint` and `deps`, hashed names in them, and programs that are
@@ -41,11 +41,8 @@ A look that has not ended in 30 seconds, or in 35 where one read does not come b
 
 ## Room
 
-`[self] min_free_gb` (40) is kept free on every disk a build writes to.
+`[landing] min_free_gb` (40) is kept free on the disk of `build_root`.
 
-- **A self build** starts only where `<state>/self` and every folder in it, each perhaps a mount of its own, have that
-  much (`rsi::capacity::places`). Only the trees' disk was read before: on 2026-12-31 nine builds started with 8 GB free
-  where they wrote.
 - **A conversation's build** that works on the build folders' disk, or names them, is not started under the line; the
   answer says the figure and to try again.
 - **Under the line the daemon removes folders under `build_root`** (`Core::clear_old_builds`, from the heartbeat's timer,

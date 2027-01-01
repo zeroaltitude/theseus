@@ -13,9 +13,6 @@ turn needs; "We never repeat a tool that the model already has seen"; loading is
   admitted for every private turn (`always_admitted_private = []`), and the ledger's use loads and hides nothing
   (`learn = false`). Over 30 days (525 turns) the commands were called in 57% of turns, the files in 31%, the looks in
   10%; the reminders in 6%, the tasks in 5%, the history in 3%.
-- **One exception, measured**: Theseus's own self-improvement turns (an author `self:*`) load the `self` group. Those
-  sessions called it in 58 of their 123 turns (47%), and every one of its 16 misses was theirs; no other session called
-  it once.
 - What still admits a group for one turn, as before: the plan group in plan mode, the tasks for a turn with no person's
   input and for a pursuit's own session, and a group a message names by a tool's name (`want::named`, a model without
   the provider's tool search).

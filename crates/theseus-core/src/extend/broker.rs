@@ -1,4 +1,4 @@
-//! The hands broker (theseus-pw1q.14; rsi-plan §3, wave 2): an extension the
+//! The hands broker (theseus-pw1q.14): an extension the
 //! owner loaded with `hands` may ask the daemon for hands, through one
 //! narrow channel, and never holds what launches them.
 //!
@@ -35,7 +35,7 @@
 //! extension's connection. A request that says it comes from a hand
 //! (`hand`) is refused and ledgered. Nothing on the channel grants a
 //! capability: only the owner's ack of a proposal (`extend.propose`, a
-//! model's tool) does, and the self loop's `"self"` principal acks nothing.
+//! model's tool) does.
 
 use std::sync::{Arc, Weak};
 

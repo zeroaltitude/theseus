@@ -289,10 +289,7 @@ impl ToolRuntime {
             .map_err(Blocked::Turned)?;
         // 0d. After every outright refusal, before the order.
         let (verdict, at_work) = self.undo_check(tc, tool, plan, input).await;
-        // A self session's own removals are not held (issue 20): a hold is lowered, nothing else.
-        let verdict = verdict
-            .map(|v| crate::rsi::own_removals::lowered(self, tc.session_id, tool, plan, input, v));
-        // Nor is the removal of a build folder of Theseus's own that nothing uses: looked at here, after the answer.
+        // The removal of a build folder of Theseus's own that nothing uses is not held: looked at here, after the answer.
         let (verdict, build) =
             own_builds::lowered(self, tc.session_id, tool, plan, input, verdict).await;
         // Point one, and the owner's override of it (theseus-p5kln). A hold
@@ -403,7 +400,7 @@ impl ToolRuntime {
         input: &Value,
     ) -> (undo::state::UndoCall, Option<AtWork>) {
         let is_program = tool.backend() == Backend::Job;
-        let l1 = is_program && crate::rsi::own_tree::l1_of(self, tool, plan, input).is_some();
+        let l1 = is_program && crate::sandbox::l1_of(self, tool, plan, input).is_some();
         // What this session's own record holds (`p5kln-location-facts`): the
         // read board, asked per target, one `stat` and a compare. Then, only
         // where the board says no, its own edits (issue 145): a file that is
@@ -435,9 +432,6 @@ impl ToolRuntime {
                     crate::rewind::holds_own(tc.store, tc.session_id, p) || (keeps && anothers(p))
                 })
         };
-        // The self loop's own directory, where a self branch's code writes in L1: the probe
-        // starts no git there (`state::NoGitUnder`).
-        let own = crate::rsi::own_tree::self_dir(self);
         let call = undo::state::UndoCall::of(
             tc.session_id,
             tc.turn_id,
@@ -448,7 +442,6 @@ impl ToolRuntime {
                 is_program,
                 l1,
                 holds: &holds,
-                no_git_under: Some(&own),
             },
         );
         (call, at_work.into_inner())
@@ -539,11 +532,6 @@ impl ToolRuntime {
             .and_then(|j| j.pack(&j.placed(undo::PACK_NAME, tc.session_id)))
             .and_then(|p| v.shape_means(&p));
         let why = words(&plan.summary, means.as_deref());
-        // A self session is told what does run for it (`rsi::own_removals`).
-        let why = match crate::rsi::own_removals::what_runs(self, tc.session_id) {
-            Some(runs) => format!("{why} {runs}"),
-            None => why,
-        };
         tc.record(&crate::fact::tool::ToolHeld {
             tool: tool.name(),
             judgment: &v.judgment,

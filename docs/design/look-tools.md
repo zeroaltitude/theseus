@@ -33,7 +33,7 @@ _(2026-12-05: the floor reads no command line any more (the owner: "removals of 
 
 ## The wall, and what it lets through
 
-The wall is `config.show`'s (`config_change/wall.rs`), so the tools are refused to a job, a task, the self-improvement loop,
+The wall is `config.show`'s (`config_change/wall.rs`), so the tools are refused to a job, a task,
 a session an MCP client opened and a shared place, each in the tool's own words. In the owner's own clean turn a look is
 *told* (a notice), not asked. **When the turn has read text from outside since the owner's last message, the look
 is asked first** (`look::ask_if_outside` sets the plan's `authority`, which the gate
@@ -103,7 +103,7 @@ it names the steps not run.
     about them, with the evidence lines Jev kept (`judge.call`'s context for `people.v1`) or "No evidence kept" (the people
     gate's `people_seen.v1` keeps none).
   - *The sessions* are the history tool's own read (`history_tool::category::newest_sessions`, lane 1's reverse key): the
-    same lens as a `context.history` page, so a fork's cut and the self loop's scope hold.
+    same lens as a `context.history` page, so a fork's cut holds.
   - *Held is held.* A person on the owner's never list (`[people] not_people` or a stored never) answers "Held: …" by name
     and by id, and nothing of them is read; they are in no list of names (the nearest names of an unknown name, the people
     a bare first name matches). A bare first name that two or more people hold answers "Two people hold …" with their ids

@@ -30,9 +30,9 @@ const PIECES: &[Piece] = &[
         crate::task_graph::steps::end_standing,
     ),
     (
-        "once.root_looked_again",
-        "self.root_again",
-        crate::rsi::backlog::aside::look_again,
+        "once.own_list_ended",
+        "own_list.end",
+        crate::task_graph::own_list::end,
     ),
 ];
 

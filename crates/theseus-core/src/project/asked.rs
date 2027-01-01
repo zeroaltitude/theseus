@@ -643,7 +643,6 @@ pub fn act<'a>(
         auto: tc.places.cfg.tasks.auto(),
         taker: &|name| taker(tc, name),
         max_milestones: ext.map_or(MILESTONES, |(_, c)| c.max_milestones),
-        apart: crate::rsi::backlog::container(tc.store),
         key: call.to_string(),
         origin: seen.origin.clone().unwrap_or_else(|| TaskOrigin {
             session: tc.session_id.into(),

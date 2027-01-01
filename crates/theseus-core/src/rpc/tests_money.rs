@@ -8,10 +8,26 @@ use theseus_kernel::{ExecState, Execution};
 use theseus_protocol::money::{ActionSettleParams, ExecutionReopenParams};
 
 use super::tests::test_core;
-use super::tests_self_backlog::{cli, stranger};
 use super::Core;
-use crate::approval::Refusal;
+use crate::approval::{Answerer, Refusal, Surface};
 use crate::test_support::rows;
+
+fn cli() -> Answerer {
+    Answerer::from("the CLI")
+}
+
+fn stranger() -> Answerer {
+    Answerer {
+        label: "discord:800000000000000404".into(),
+        surface: Surface::Discord,
+        discord: Some(theseus_protocol::DiscordOrigin {
+            user_id: "800000000000000404".into(),
+            channel_id: "900000000000000007".into(),
+            guild_id: Some("900000000000000001".into()),
+        }),
+        agent: None,
+    }
+}
 
 /// An execution that ended at its dollar limit (spent $5 of $5).
 fn exhausted(core: &Core) -> Execution {

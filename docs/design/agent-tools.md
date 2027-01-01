@@ -41,7 +41,7 @@ Everything this tool can set in motion was already reachable by the same turn.
 | The task's limit | a task's default: a quarter of what the turn has left, carved from it and counted in it; there is no budget argument; once it runs, the owner can change its budget (`task.update`'s `budget_usd`: `docs/design/tasking.md`, "A task's budget") | the same, `nothing_but_the_profile_and_the_work_can_be_named` |
 | The task's calls | judged by `policy.rs` exactly as any task's are (untouched); its cards go where a task's go and name the task, and an agent cannot answer one | `policy.rs` untouched; the task's turns are the existing ones |
 | Starting a task with no card where `task.create` asks | the hand-over asks when `task.create` is on `approve` (`ask_if_task_asks`), and after outside text as the other profile tools do | `where_a_task_asks_first_so_does_the_hand_over`, `the_hook_touches_only_the_hand_over_and_only_where_a_task_asks` |
-| Who may call it | the wall (`config_change::wall`): refused to a shared place, a participant who is not the owner, a task, a routine, the self loop and an MCP session; it is also in `routine::grant::NEVER` | `a_task_may_not_hand_work_to_a_profile`, the wall's own tests (`every_other_caller_is_refused_in_its_own_words`) |
+| Who may call it | the wall (`config_change::wall`): refused to a shared place, a participant who is not the owner, a task, a routine and an MCP session; it is also in `routine::grant::NEVER` | `a_task_may_not_hand_work_to_a_profile`, the wall's own tests (`every_other_caller_is_refused_in_its_own_words`) |
 
 ## Second pass: the floor, the card, the day, a restart, `theseus why`
 

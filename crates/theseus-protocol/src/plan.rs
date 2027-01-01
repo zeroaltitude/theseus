@@ -82,16 +82,6 @@ pub enum OpenGoes {
     Drop,
 }
 
-/// How an item of the self loop's own list is settled (`PlanAct::OwnSettle`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "snake_case")]
-pub enum OwnEnd {
-    Done,
-    /// Won't do.
-    Drop,
-}
-
 /// One act. A task or a project is named by its id or the end of it, and a project by its title too.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -156,18 +146,6 @@ pub enum PlanAct {
         /// With whatever is open under them now. Without it an open part refuses the act and is named.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         with_parts: bool,
-    },
-    /// Done or Won't do on one item of the self loop's own list, which no other act of the plan touches. It has no Undo.
-    OwnSettle {
-        id: String,
-        how: OwnEnd,
-        /// The version that the page showed him; without it, it is refused.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(test, ts(optional))]
-        version: Option<u64>,
-        /// The page said, before the press, that there is no Undo; without that, it is refused.
-        #[serde(default)]
-        no_undo_shown: bool,
     },
     Reopen {
         ids: Vec<String>,
@@ -521,16 +499,16 @@ pub struct ChangesResult {
     pub changes: Vec<PlanChange>,
 }
 
-/// The tasks and milestones of `records` that an act can name: no project, no run, no step a run keeps for itself, and
-/// nothing under the records `apart` (the self loop's own list). In the order given.
-pub fn tasks_of<'a>(records: &'a [TaskRecord], apart: &[String]) -> Vec<&'a TaskRecord> {
+/// The tasks and milestones of `records` that an act can name: no project, no run, and no step a run keeps for itself. In
+/// the order given.
+pub fn tasks_of(records: &[TaskRecord]) -> Vec<&TaskRecord> {
     let by: std::collections::HashMap<&str, &TaskRecord> =
         records.iter().map(|t| (t.id.as_str(), t)).collect();
     let outside = |t: &TaskRecord| {
         let mut at = Some(t);
         for _ in 0..64 {
             let Some(x) = at else { return true };
-            if x.session.is_some() || apart.contains(&x.id) {
+            if x.session.is_some() {
                 return false;
             }
             at = x.parent.as_deref().and_then(|p| by.get(p)).copied();
@@ -584,11 +562,10 @@ pub fn in_a_project(records: &[TaskRecord], t: &TaskRecord) -> bool {
         .is_some_and(|p| p.kind == crate::tasks::TaskKind::Project)
 }
 
-/// What he plans, as a list shows it: the records, and the self loop's own list, which is not his plan.
+/// What he plans, as a list shows it.
 #[derive(Debug, Clone, Default)]
 pub struct Plans {
     pub records: Vec<TaskRecord>,
-    pub apart: Vec<String>,
     /// Where each is listed (`work::shelf`, issue 166): a drawer's are not in the Inbox unless they are asked for, and
     /// what has none is told by its run.
     pub shelves: std::collections::BTreeMap<String, crate::work::shelf::Shelf>,
@@ -608,7 +585,6 @@ impl From<crate::TaskListResult> for Plans {
     fn from(l: crate::TaskListResult) -> Self {
         Self {
             records: l.records,
-            apart: l.apart,
             shelves: l.shelves,
             stages: l.stages,
             start_usd: l.start_usd,
@@ -623,7 +599,7 @@ impl Plans {
     /// The open tasks and milestones, in no order. A step that a run wrote for itself is listed nowhere, so it has no shelf,
     /// and is none of them.
     pub fn open(&self) -> Vec<&TaskRecord> {
-        let mut v = tasks_of(&self.records, &self.apart);
+        let mut v = tasks_of(&self.records);
         v.retain(|t| !t.state.is_closed() && self.shelves.contains_key(&t.id));
         v
     }

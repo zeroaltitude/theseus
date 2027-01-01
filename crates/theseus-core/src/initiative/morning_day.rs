@@ -22,8 +22,6 @@ const OWED: usize = 6;
 const NEEDS: usize = 3;
 /// What a message may hold on Discord, less a little: it counts in UTF-16.
 const ROOM: usize = 1_950;
-/// What of it is the day's, where what stands before it would take all.
-const DAYS: usize = 700;
 
 /// The day as the note says it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -163,8 +161,6 @@ pub(crate) struct Before<'a> {
     pub said: &'a str,
     /// The night's own lines, each with its Undo: they are of this day alone, and come before all else that has to fit.
     pub night: &'a str,
-    /// The starts and the ends of builds: what is not in this note is in the next.
-    pub builds: &'a [String],
 }
 
 /// The note as it goes.
@@ -173,12 +169,10 @@ pub(crate) struct Fitted {
     pub text: String,
     /// How many of what is to be said once are in it, from the first on.
     pub owed: usize,
-    /// How many of the builds' lines, from the first on.
-    pub builds: usize,
 }
 
 /// The note's text under a head of `head` characters: [`Before`], then the day, as many of its lines as fit. The night's lines
-/// go first, then what the persona said; the day has [`DAYS`] of what is left, or all of it; and the builds' lines the rest.
+/// go first, then what the persona said; and the day has what is left.
 pub(crate) fn fitted(before: &Before<'_>, day: &MorningDay, head: usize) -> Fitted {
     let room = ROOM.saturating_sub(head);
     let joined = |parts: &[&str]| -> String {
@@ -188,28 +182,9 @@ pub(crate) fn fitted(before: &Before<'_>, day: &MorningDay, head: usize) -> Fitt
     let night = whole_lines(before.night.trim(), room);
     let said = whole_lines(before.said.trim(), room.saturating_sub(long(&night) + 2));
     let first = joined(&[&said, &night]);
-    let left = room.saturating_sub(long(&first) + 2);
-    let days = match day.is_empty() {
-        true => 0,
-        false => DAYS.min(left),
-    };
-    let builds = |n: usize| -> String {
-        let mut l = before.builds[..n].to_vec();
-        if n > 0 && n < before.builds.len() {
-            l.push(format!(
-                "- {} more, in the next note",
-                before.builds.len() - n
-            ));
-        }
-        l.join("\n")
-    };
-    let fits = |n: &usize| long(&builds(*n)) + 2 + days <= left;
-    let n = (0..=before.builds.len()).rev().find(fits).unwrap_or(0);
-    let first = joined(&[&first, &builds(n)]);
     let mut out = Fitted {
         text: first.clone(),
         owed: 0,
-        builds: n,
     };
     if day.is_empty() {
         return out;
@@ -500,21 +475,6 @@ mod tests {
         };
         let f = text(good, &m);
         assert!(f.text.contains("more, on Work"), "{}", f.text);
-        // The builds' lines give way to the day, whole lines, and those that are left out are counted: the next note has them.
-        let builds: Vec<String> = (0..60)
-            .map(|i| format!("- started work on: thing {i}"))
-            .collect();
-        let long_night = Before {
-            builds: &builds,
-            ..good
-        };
-        let f = text(long_night, &m);
-        assert!(f.builds > 5 && f.builds < 60, "{}", f.builds);
-        let left = format!("- {} more, in the next note\n\n**Today, ", 60 - f.builds);
-        assert!(f.text.contains(&left) && f.text.contains(&builds[f.builds - 1]));
-        assert!(!f.text.contains(&builds[f.builds]));
-        let alone = text(long_night, &MorningDay::default());
-        assert!(alone.builds > f.builds);
         // The night's own, each with its Undo, are whole as long as they fit at all: the day takes what they leave.
         let undo = (0..22)
             .map(|i| {
@@ -525,12 +485,11 @@ mod tests {
         let f = text(
             Before {
                 night: &undo,
-                ..long_night
+                ..good
             },
             &m,
         );
         assert!(f.text.contains(&undo), "{}", f.text);
-        assert_eq!(f.builds, 0);
         let more = undo.repeat(3);
         let f = text(
             Before {

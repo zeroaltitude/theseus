@@ -338,7 +338,6 @@ impl JudgeService {
             placed: false,
             joined: false,
             task: false,
-            own: false,
             persona: Default::default(),
             todo: false,
             data_names: Default::default(),

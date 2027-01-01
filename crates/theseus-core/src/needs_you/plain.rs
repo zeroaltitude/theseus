@@ -14,12 +14,10 @@ use super::words::short;
 
 /// What the core knows around a request that the request does not carry.
 pub struct Gloss {
-    /// The daemon's state dir: its reports, gates and store live under it.
+    /// The daemon's state dir: its gates and store live under it.
     pub state: PathBuf,
     /// Who asks (`Core::asker_name`).
     pub who: String,
-    /// The asking task's id, so a report of its own can be told from another's.
-    pub own_task: Option<String>,
     /// The model's words just before the call, when it said any.
     pub model_why: Option<String>,
 }
@@ -58,24 +56,16 @@ pub fn object_of(path: &str, g: &Gloss) -> String {
     let p = crate::config::expand_home(path);
     let rel = p.strip_prefix(&g.state).ok().map(Path::to_path_buf);
     let at = |dir: &str| rel.as_ref().and_then(|r| r.strip_prefix(dir).ok());
-    if let Some(name) = at("self/reports").and_then(|r| r.file_name()) {
-        let name = name.to_string_lossy();
-        let when = clock_of(&p).map_or_else(String::new, |c| format!(" from the {c} run"));
-        return match g.own_task.as_deref().filter(|t| name.contains(*t)) {
-            Some(_) => format!("its own report{when}"),
-            None => format!("another self-repair run's report{when}"),
-        };
-    }
     if at("self/gates").is_some() {
         let when = clock_of(&p).map_or_else(String::new, |c| format!(" from the {c} run"));
-        return format!("a self-repair gate script or log{when}");
+        return format!("a gate script or log of a landing{when}");
     }
     if let Some(r) = at("self/trees") {
         let inner: PathBuf = r.components().skip(1).collect();
         return match inner.as_os_str().is_empty() {
-            true => "its working tree".into(),
+            true => "the tree of a landing".into(),
             false => format!(
-                "`{}` in its working tree",
+                "`{}` in the tree of a landing",
                 short(&inner.display().to_string(), 70)
             ),
         };
@@ -151,16 +141,6 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
         (crate::sudo::TOOL, ..) => {
             format!("run `{}` as root", short(&crate::sudo::shown(input), 110))
         }
-        ("self.evidence", ..) => match text(input, "kind") {
-            Some("cause") => format!(
-                "read the ledger rows of `{}`",
-                short(text(input, "cause").unwrap_or("a cause"), 60)
-            ),
-            Some("reports") => "read an earlier run's report".into(),
-            Some("action") => "look up how one action went, by its id".into(),
-            _ => "read an earlier run's gate files".into(),
-        },
-        ("self.open_work", ..) => "list what is open on Theseus's own development".into(),
         // Work handed to a profile, and a task: the owner reads what it is to do before the yes.
         ("profile.run", ..) => match (text(input, "profile"), text(input, "work")) {
             (Some(p), Some(w)) => format!(
@@ -254,8 +234,6 @@ pub fn risk_of(req: &ConfirmRequest) -> &'static str {
         "git.diff",
         "git.status",
         "git.show",
-        "self.evidence",
-        "self.open_work",
         "config.show",
         "look.theseus",
         "look.vault",

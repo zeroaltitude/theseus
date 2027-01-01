@@ -1,5 +1,5 @@
-//! Flows (theseus-pw1q.21.4; RSI loop 1 §1.3 and §5.2): the cheapest kind of
-//! minted tool. A flow is a frozen JSON spec of steps over tools that already
+//! Flows (theseus-pw1q.21.4): the cheapest kind of
+//! tool. A flow is a frozen JSON spec of steps over tools that already
 //! exist, and `flow:<name>` runs it. **Every step goes through
 //! `ToolRuntime` exactly as the model's own call would**: planned, gated at
 //! the model's posture, under the place rule, L0 or L1, with its ordinary

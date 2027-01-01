@@ -5,7 +5,7 @@
 //!
 //! - What an act is about is *his* (`planned::whose`): what he plans (a project, a milestone, or a task whose way up reaches
 //!   a project or the Inbox), and what a conversation of his noted for itself (*loose*), which stands in his Inbox too. A
-//!   run, a run's own steps, what an agent noted for itself and the self loop's list are not.
+//!   run, a run's own steps, and what an agent noted for itself are not.
 //! - An act ([`theseus_protocol::plan::PlanAct`]) is worked out on a copy of the records ([`Desk`]), and only the result
 //!   is judged ([`Desk::check`]), so no act needs rules of its own about circles, depth or parts left behind.
 //! - Every act leaves what gives it back ([`Undoing`]), and all the acts of one turn of a model's leave one: a press takes
@@ -135,8 +135,6 @@ pub struct World<'a> {
     pub max_milestones: usize,
     /// The running task or panel that a name says, for a task he gives to it (`given::Look::taker`); or why there is none.
     pub taker: &'a dyn Fn(&str) -> Result<theseus_protocol::plan_more::Given, String>,
-    /// The self loop's own list, which no act touches.
-    pub apart: Option<String>,
     /// How a task stands, given what is kept of it when it is Theseus's; none where nobody can say (a test's).
     pub stage: &'a StageOf<'a>,
     /// Whether the message with this id is with him (`kept::changes`).
@@ -487,7 +485,6 @@ fn name_of(a: &PlanAct) -> &'static str {
         PlanAct::Edit { .. } => "edit",
         PlanAct::Done { .. } => "done",
         PlanAct::Drop { .. } => "drop",
-        PlanAct::OwnSettle { .. } => "own_settle",
         PlanAct::Reopen { .. } => "reopen",
         PlanAct::Mine { .. } => "mine",
         PlanAct::Give { .. } => "give",
@@ -590,7 +587,7 @@ impl Desk<'_> {
         Ok(graph::resolve(&self.now, n)?.id.clone())
     }
 
-    /// A task's id, that an act may be about: no run, and nothing of the self loop's.
+    /// A task's id, that an act may be about: no run, and nothing of Theseus's own list.
     fn task(&self, name: &str) -> Result<String, No> {
         let id = self.id(name)?;
         let t = self.get(&id)?;
@@ -610,13 +607,6 @@ impl Desk<'_> {
         }
         if steps::own_step(t, &|id| by_id(&self.now, id)).is_some() {
             return no(format!("{} is a run's own step: the run ends it", named(t)));
-        }
-        if let Some(apart) = &self.w.apart {
-            if graph::subtree(&self.now, apart).iter().any(|x| x.id == id) {
-                return no(
-                    "that is Theseus's own list for improving itself: `theseus self` manages it",
-                );
-            }
         }
         Ok(id)
     }
@@ -669,12 +659,6 @@ impl Desk<'_> {
     fn resolved(&self, a: &PlanAct) -> Result<PlanAct, No> {
         let mut a = a.clone();
         match &mut a {
-            // Its own request settles it (`Core::own_settled`), and nothing of the plan.
-            PlanAct::OwnSettle { .. } => {
-                return no(
-                    "that is Theseus's own list for improving itself: `theseus self` manages it",
-                )
-            }
             PlanAct::New { .. }
             | PlanAct::Undo { .. }
             | PlanAct::Seen { .. }
@@ -742,12 +726,6 @@ impl Desk<'_> {
     /// The act on the copy; its sentence, where what became of the records does not say it.
     fn act(&mut self, a: &PlanAct) -> Result<Option<String>, No> {
         match a {
-            // Its own request settles it (`Core::own_settled`), and nothing of the plan.
-            PlanAct::OwnSettle { .. } => {
-                return no(
-                    "that is Theseus's own list for improving itself: `theseus self` manages it",
-                )
-            }
             PlanAct::New { .. } => return self.new_project(a),
             PlanAct::Add { .. } => return self.add(a),
             PlanAct::Edit { id, patch } => self.edit(id, patch)?,

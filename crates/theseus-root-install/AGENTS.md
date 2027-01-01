@@ -1,15 +1,15 @@
 # theseus-root-install
 
-The helper that does one thing (issue 22; `docs/design/self-install.md` is the design, and says what the root-owned
+The helper that does one thing (issue 22; `docs/root-install.md` is the design, and says what the root-owned
 directory protects and what this gives up): `theseus-root-install <commit>` copies the four programs of a commit from the
 fixed staging directory into `/usr/local/lib/theseus/<commit8>/`, root-owned, and changes nothing else. Standard library and
-`libc` only. Run by the daemon through `sudo -n` after the owner's yes; installed once by the administrator
+`libc` only. Run by the daemon through `sudo -n`; installed once by the administrator
 (`scripts/root-install.sh`), never by an ordinary install.
 
 Key modules: `lib.rs` (the argument, `Config`, `run`), `install.rs` (copy, check, rename), `prune.rs` (room at the
 limit: its own oldest builds go, never the running one, its rollback or the new one; issue 114), `stage.rs` (trusted
 directories, the staging directory's files), `stamp.rs` (the build stamp), `sys.rs` (the system calls, by descriptor).
-Read by: `theseus-core`'s `rsi/join/root_install` (it calls the program, not the crate).
+Read by: `theseus-core`'s `landing/install` (it calls the program, not the crate).
 
 - **Never run what is copied.** Running `--version` of an owner-written program as root hands the owner root, so the
   commit check reads the stamp out of the bytes of the copy. It catches a mistake, not an attacker.

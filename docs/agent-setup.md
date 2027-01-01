@@ -99,5 +99,5 @@ The first two make a Theseus. Offer the other three once, at the end, and set on
 | `theseus aws bootstrap` | an AWS account it can work in | nothing | `account`, `stacks` |
 <!-- its end -->
 
-More on the last three: [lsp-service.md](lsp-service.md); [self-improvement.md](self-improvement.md); and `theseus aws
+More on the last two: [lsp-service.md](lsp-service.md); and `theseus aws
 bootstrap`, which is all your person's: their account, and their money.

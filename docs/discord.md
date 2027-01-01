@@ -60,7 +60,7 @@ card still works. How: [`design/missed-messages.md`](design/missed-messages.md).
 
 ## The announcement place
 
-Theseus's own async notes (the self watch, digests, a self build's news, a restart, the disk running low, an MCP
+Theseus's own async notes (digests, a restart, the disk running low, an MCP
 change) can go to one channel of their own, `theseus-notify`, instead of your DM. Say `notify here` in a private
 channel the bindings file binds, `notify off` to give them back to the DM, or `notify where` to ask. The bindings
 file's `notify = true` does the same, and the word said in chat wins. A note born of your own turn, and anything
@@ -187,7 +187,7 @@ bots = ["<a bot's id>", "<another bot's id>"]
     one's message is in (a wake, a task's report, a job's end) acts on the last person's word in the
     conversation, so a wake a bot's message had Theseus set starts no task either, until you write;
   - answers no card or approval: its button press counts for nothing, its reply to a card is a
-    message, and its typed `/new`, `/stop` or `halt self` is words, not a command;
+    message, and its typed `/new` or `/stop` is words, not a command;
   - never joins a turn this place is running: its message waits for that turn to end and runs as a
     turn of its own (`/stop` drops what waits, and so does taking the bot off the list). If someone
     else's message joins a turn you began any other way (one you started from the CLI, say), what

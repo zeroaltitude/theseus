@@ -146,7 +146,6 @@ impl Rig {
             auto: self.auto.get(),
             max_milestones: 3,
             reached: &|_| false,
-            apart: None,
             key: format!("act_n{:04}", self.n.get()),
             origin: TaskOrigin {
                 session: "ses_talk".into(),

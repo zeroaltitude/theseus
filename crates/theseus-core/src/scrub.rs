@@ -45,6 +45,7 @@ pub(crate) mod lent;
 pub(crate) mod oracle;
 mod replay;
 pub mod safe;
+pub(crate) mod shape;
 #[cfg(test)]
 mod tests_cut;
 #[cfg(test)]

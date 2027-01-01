@@ -62,7 +62,6 @@ pub const GLOSS: &[&str] = &[
     "profile_hold",
     "project_attach",
     "project_item_add",
-    "self_propose_change",
     "sheets_write",
     "task_close",
     "tools_describe",

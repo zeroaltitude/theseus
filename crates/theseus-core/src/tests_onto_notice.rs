@@ -142,8 +142,8 @@ async fn the_card_of_a_mint_names_the_conversation_by_its_title() {
     plain(text);
 }
 
-/// A message Theseus writes to itself (the self loop's instruction to its
-/// builder) is never filed: the same message, from a person, is.
+/// A message Theseus writes to itself (an instruction to a
+/// task of its own) is never filed: the same message, from a person, is.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_theseus_wrote_to_itself_is_never_filed() {
     let jev = FakeJev::start().unwrap();

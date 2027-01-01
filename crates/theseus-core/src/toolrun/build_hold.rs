@@ -1,8 +1,7 @@
 //! A build or test run waits while the machine is short of memory (issue 84,
 //! line 2). On 2026-12-07 a turn's own build ran on a machine already out of
-//! memory, and everything on it slowed, the turn's answers included. The self
-//! pipeline's capacity guard (`rsi/capacity.rs`) already holds its builds on
-//! memory pressure; this is the same reading for the builds and test runs an
+//! memory, and everything on it slowed, the turn's answers included. This
+//! reads the machine's memory pressure for the builds and test runs an
 //! ordinary turn starts through `proc.run`.
 //!
 //! - **What is held.** A command that is, by its argv, a cargo build, check,
@@ -24,8 +23,6 @@
 //!   exists yet to hand a handle for, so the call waits (the same bounds, the
 //!   same early exits) and then answers with the handle. It is written here,
 //!   not in the tool's description: that text rides in every request.
-//! - **And its turn** (issue 171): what the self loop runs waits for its turn first, before it is held here for memory
-//!   (`crate::rsi::turns`, which keeps the book of every build this tool starts).
 //! - **What it says.** A build that waited and then started carries one line at
 //!   the head of its result, the job's notice (`Launched::note`): how long it
 //!   waited and the pressure that held it. A build that did not wait says
@@ -36,11 +33,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::rsi::capacity::MEMORY_BUSY;
-
 /// Memory pressure (`some avg10`, in %) at or over which a build waits: the
-/// self pipeline's own line.
-pub const BUSY: f64 = MEMORY_BUSY;
+/// a tenth of the time, tasks already stand still for it.
+pub const BUSY: f64 = 10.0;
 /// How often a held build looks again.
 pub const LOOK: Duration = Duration::from_secs(2);
 /// The longest a build waits for memory before the call is answered.

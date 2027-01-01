@@ -1,7 +1,7 @@
 //! The `code` family in coding places (build 263, `lsp::coding`; issue 142), through the whole core: a session
 //! that has edited code or built has the language servers' tools loaded in full, tool by tool as a pick of Jev's is
 //! (issue 137's path: appended without the provider's tool search, surfaced by reference with it), from the next
-//! request of the turn that made it one (the loop after the edit's results), the same bytes every turn after; a self build from its first request; a fresh session, and so every
+//! request of the turn that made it one (the loop after the edit's results), the same bytes every turn after; a fresh session, and so every
 //! first request, is offered what it was; a shared place never; and the place's ceiling and the profile's allowlist
 //! decide what is offered at all, first. (With the deferral off the family is listed in brief, as build 263 had it.)
 
@@ -305,47 +305,6 @@ async fn the_profiles_allowlist_still_filters_first() {
     }
 }
 
-/// A self build loads the `code` tools from its first request, by rule (issue 142: "always in a self build"), by
-/// either mechanism, and its row says each was loaded by `coding`; a person's first turn in a fresh session beside
-/// it loads none.
-#[tokio::test]
-async fn a_self_build_loads_the_code_tools_from_its_first_request() {
-    for search in [true, false] {
-        let r = rig(search, |_| {});
-        crate::tests_route::turn_by(&r.core, None, "build the item", "self:backlog").await;
-        let first = &r.requests()[0];
-        for name in code_tools() {
-            assert!(
-                loaded(first, &name, search),
-                "search {search}: {name} in {:?}",
-                offered(first)
-            );
-        }
-        let used = rows(&r.core, "tools.used");
-        let by: Vec<&str> = used[0]["loads"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|l| l["by"] == "coding")
-            .filter_map(|l| l["tool"].as_str())
-            .collect();
-        assert_eq!(by.len(), code_tools().len(), "search {search}: {used:?}");
-        // A person's first turn in a fresh session beside it loads no code tool by the rule (its row names none).
-        let fresh = session(&r.core, None);
-        turn(&r.core, &fresh, "hello").await;
-        let rows_now = rows(&r.core, "tools.used");
-        let last = rows_now.last().unwrap();
-        assert!(
-            !last["loads"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|l| l["by"] == "coding"),
-            "search {search}: {last}"
-        );
-    }
-}
-
 /// The code tools load once: a coding place's third turn loads nothing new by `coding` (each is in the session's
 /// loads already), and with the deferral off the family is listed in brief as build 263 had it.
 #[tokio::test]
@@ -487,8 +446,8 @@ async fn the_code_tools_join_the_edits_own_turn_by_reference_with_tool_search() 
 }
 
 /// A session is connected to its project's language server when the code tools are loaded for it, with no code question
-/// asked (issue 162): in the turn whose edit made it a coding place, and at the start of a turn that begins as one, as a
-/// self build's first does. No other session connects to any.
+/// asked (issue 162): in the turn whose edit made it a coding place, and at the start of a turn that begins as one.
+/// No other session connects to any.
 #[tokio::test]
 async fn a_session_that_works_on_code_is_connected_to_its_server() {
     for search in [true, false] {

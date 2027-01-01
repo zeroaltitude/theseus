@@ -2,7 +2,7 @@
 # The administrator's one-time step for "Theseus installs what its own loop joined" (issue 22): put the one-purpose
 # helper `theseus-root-install` in a root-owned place and add ONE sudoers rule that lets the service's user run exactly
 # that program, with a commit and nothing else, and no password. `docs/root-install.md` is the how-to, and
-# `docs/design/self-install.md` says what this gives up. Run it as root (`sudo`), once, by the person who is the
+# `docs/root-install.md` says what this gives up. Run it as root (`sudo`), once, by the person who is the
 # administrator of the machine. Nothing here is run by Theseus.
 #
 #   root-install.sh install --user NAME --helper FILE   install the helper, the directories and the rule
@@ -128,7 +128,7 @@ do_install() {
   local group
   group=$(id -gn "$USER_NAME")
   say "This puts the helper in /usr/local/sbin and lets $USER_NAME run it, and only it, as root without a password."
-  say "What that gives up is in docs/design/self-install.md. It is undone by: $0 remove"
+  say "What that gives up is in docs/root-install.md. It is undone by: $0 remove"
   ask "Go ahead?" || die "not done: you answered no"
   run install -d $(own root root) -m 0755 "$LIB"
   run install -d $(own root root) -m 0755 "$STATE"

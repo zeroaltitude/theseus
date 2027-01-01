@@ -2,7 +2,7 @@
 //! "notify only -- 'hey i used a key, you should know'").
 //!
 //! A conversation's own call that uses a key runs at notify, and its notice names the key in the
-//! conversation where it ran (`policy::keys`). A task's call (the self loop, a routine, a background
+//! conversation where it ran (`policy::keys`). A task's call (a routine, a background
 //! task) has no one in its conversation, so its use of a key is told as an FYI note to the operator,
 //! which the Discord binding sends to the notices place when one is bound
 //! (`docs/design/notify-channel.md`). It names the key and the work, never the key's value and

@@ -157,62 +157,6 @@ async fn a_persons_turn_with_a_tool_step_sends_its_first_step_again() {
     assert_stable(&r);
 }
 
-/// The self join's review: one check turn in a session of the self principal,
-/// the turn that failed on `claude-fable-5-2` at its second step.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_review_turn_with_a_tool_step_sends_its_first_step_again() {
-    use crate::rsi::join::review::{Ask, CheckTurn, Reviewer};
-    let r = rig_with(
-        Binding::Refuse,
-        vec![
-            thinks_then_reads("toolu_a"),
-            crate::test_support::gives("v1", "accept", &["the test fails without it"]),
-            Scripted::text("It does what it says."),
-            crate::test_support::gives("v2", "fix", &["the wrong field", "and its name"]),
-            Scripted::text("A small repair."),
-        ],
-        |c| {
-            let repo = std::path::Path::new(&c.server.state_dir).join("repo");
-            std::fs::create_dir_all(repo.join(".git")).unwrap();
-            c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
-            c.self_improve.repo = Some(repo.to_string_lossy().into_owned());
-        },
-    );
-    let (live, _) = r.core.live_profile();
-    let target = r
-        .core
-        .runner
-        .resolve_target(&live, None, None, None)
-        .unwrap();
-    let scratch = r._dir.path().join("scratch");
-    std::fs::create_dir_all(&scratch).unwrap();
-    let ask = Ask {
-        lines: None,
-        branch: "br-one".into(),
-        head: "0123abc".into(),
-        item: "sails".into(),
-        diff: String::new(),
-        report: "a report".into(),
-        evidence: "the evidence".into(),
-        proof: String::new(),
-        tests: vec![],
-        target,
-        built_ms: 0,
-        scratch: scratch.display().to_string(),
-        repo: r._dir.path().join("work").display().to_string(),
-        offer_fix: None,
-        fixed: None,
-        public: None,
-    };
-    let review = CheckTurn.review(&r.core, &ask).await.unwrap();
-    assert!(review.accept && !review.fix, "{:?}", review.reasons);
-    assert_stable(&r);
-    // Asked again, it wants a fix: that is no accept, and both its findings go along.
-    let again = CheckTurn.review(&r.core, &ask).await.unwrap();
-    assert!(again.fix && !again.accept);
-    assert_eq!(again.reasons, ["the wrong field", "and its name"]);
-}
-
 /// A task's turn: a session of the task kind, which a job or a builder runs.
 #[tokio::test]
 async fn a_task_turn_with_a_tool_step_sends_its_first_step_again() {

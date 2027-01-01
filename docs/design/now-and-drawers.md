@@ -26,10 +26,9 @@ thing in one place (`Group::shelf`): with what needs the owner when any of its t
 reported stays with it until it ends.
 
 **Nothing needs the owner that he cannot answer where it is shown** (build 318). A question with its answers, a failure he can dismiss or have done again, and a task of his with buttons for how it
-stands do. A record marked `waiting_human` with no question, a change whose card is over, a project beside the thing in it that waits, and what the self loop keeps on its own list do not: that list
-is Theseus's to go on with, until it asks by a card of its own. `theseus_protocol::work::waiting` says what can be answered, and `attention_of` calls nothing `needs_you` that has no answer
+stands do. A record marked `waiting_human` with no question, a change whose card is over, and a project beside the thing in it that waits do not. `theseus_protocol::work::waiting` says what can be answered, and `attention_of` calls nothing `needs_you` that has no answer
 (`nothing_needs_him_that_he_cannot_answer` goes through every kind). The entries themselves are one list, `needs_rows.rs` (`task.list` with `needs`): the number beside Ops, the Ops page and the Work
-page show it and count nothing of their own (`cockpit/src/ops/waits.ts`). Why something of the loop's stands still is sent beside it as `held`, shown where it is opened, and counted nowhere.
+page show it and count nothing of their own (`cockpit/src/ops/waits.ts`).
 
 A planned task that failed needs the owner. One that was begun and that no run works on is
 Open, and reads "Started, nobody on it", with who had it and since when (`TaskRecord::left`): whoever begins a step holds it by a claim, and when that runs out the task's history says whose
@@ -54,7 +53,7 @@ days are a setting, `[sessions] quiet_after_days` (3). A conversation goes quiet
 - **Before the mark** (build 275): sorted once, after a start, by the mark of the first message (`OwnerMark`, since 2026-11-21), never by a word of it. One that cannot be told is
   with Humans.
 - **A fork is with who made it** (`started::of_fork`), in the fork's own frame. It carries its source's authority, so a principal says who a conversation acts as and not whose it is: what is planned or started in a
-  fork of Theseus's own conversation is placed by the conversation, and only what the loop filed itself (`rsi::backlog::filed_by_loop`) by its principal.
+  fork of Theseus's own conversation is placed by the conversation.
 - **`web#1` was no agent.** The first builds wrote the connection's label where the principal goes, and a principal that was not the owner's was read as an agent's name. A
   connection's label says which connection opened the session and nothing of who was behind it.
 

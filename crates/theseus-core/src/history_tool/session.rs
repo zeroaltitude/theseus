@@ -11,9 +11,6 @@
 //!   relayed, is not spoken (as an exchange's open does not speak it) and is counted.
 //! - **A task's session and a harness session** are both this harness's sessions: the model's messages and any
 //!   person's, as said. A task's brief is its parent's relayed message: counted, not spoken.
-//! - **The self loop's scope** (`Lens::in_scope_session`): a self-loop session that does not build (a
-//!   reviewer, an approver, a mint's writer) opens its own session only; a builder and a fixer open any, as any
-//!   session does.
 //! - **Bounded** (D6a round 2): the session is read backwards a store page at a time ([`PAGE`] records, at
 //!   most [`MOST`] a call), each node by its newest record, never whole; a single message larger than the
 //!   allowance is cut in words, never shown past it; the page ends with an honest continuation.
@@ -67,7 +64,7 @@ const PAGE_OVERHEAD_TOKENS: u64 = 160;
 pub fn open(lens: &Lens<'_>, id: &str, before: Option<&Cursor>) -> Result<Opened, String> {
     let id = id.trim();
     let none = || format!("no session {} can be opened here", flat(id));
-    if lens.cut.names(id) || !lens.in_scope_session(id) || lens.exclude.session(lens.store, id) {
+    if lens.cut.names(id) || lens.exclude.session(lens.store, id) {
         return Err(none());
     }
     let before = match before {
@@ -149,9 +146,9 @@ pub struct Glance {
 
 /// The newest [`GLANCE_LINES`] spoken lines of session `id`, within [`GLANCE_TOKENS`] (a message larger than
 /// that is cut in words, never past a known value), newest first; none when nothing of it was said in words.
-/// The same reader as an open, so its seams hold: a fork's cut and the self loop's scope name no session here.
+/// The same reader as an open, so its seams hold: a fork's cut names no session here.
 pub fn glance(lens: &Lens<'_>, id: &str) -> Result<Option<Glance>, String> {
-    if lens.cut.names(id) || !lens.in_scope_session(id) || lens.exclude.session(lens.store, id) {
+    if lens.cut.names(id) || lens.exclude.session(lens.store, id) {
         return Ok(None);
     }
     let (lines, _, _) = match read_back_within(lens, id, None, (GLANCE_TOKENS, GLANCE_LINES)) {

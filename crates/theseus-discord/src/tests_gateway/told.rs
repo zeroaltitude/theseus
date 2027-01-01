@@ -35,16 +35,15 @@ async fn rig() -> Rig {
 
 const WHY: &str = "the tide table is wrong";
 
-/// New self builds let start again, as an act done unasked, and its note staged
-/// through the helper, whose undo pauses them: the note's post id.
-fn unpaused(r: &Rig) -> String {
+/// An act done unasked, and its note staged through the helper: the note's post id.
+fn told_of(r: &Rig) -> String {
     let (a, frame) = told::stage(
         &r.core.outbox,
         None,
-        "Theseus let new self builds start",
+        "Theseus tried the change again",
         "In “Tides”, without asking you",
         "Read the tide table in metres.",
-        &Undo::SelfPause(WHY.into()),
+        &Undo::Probe(WHY.into()),
     )
     .unwrap();
     r.core.store.append(&frame).unwrap();
@@ -52,9 +51,9 @@ fn unpaused(r: &Rig) -> String {
     a.correlation_id
 }
 
-/// When the pause in force was set: none while there is none, and another time for another pause.
-fn paused(r: &Rig) -> Option<u64> {
-    r.core.self_paused().map(|p| p.at_ms)
+/// How often the note's act was taken back.
+fn ran() -> usize {
+    theseus_core::rpc::told::probed(WHY)
 }
 
 async fn note(r: &Rig, post: &str) -> Msg {
@@ -97,17 +96,16 @@ async fn forge(r: &Rig, channel: u64, custom_id: &str) -> String {
 #[tokio::test]
 async fn a_told_note_shows_its_words_its_command_and_one_undo() {
     let r = rig().await;
-    let post = unpaused(&r);
+    let post = told_of(&r);
     let m = note(&r, &post).await;
     let (text, undo) = told::of(&r.core.kernel, &post).unwrap().unwrap();
-    assert_eq!(undo, Undo::SelfPause(WHY.into()));
+    assert_eq!(undo, Undo::Probe(WHY.into()));
     assert_eq!(m.content, text, "the words are the core's");
     assert!(theseus_core::owner_note::is_headed(&text), "{text}");
-    assert!(text.starts_with(
-        "ℹ️ FYI · Theseus let new self builds start\nIn “Tides”, without asking you\n"
-    ));
+    assert!(text
+        .starts_with("ℹ️ FYI · Theseus tried the change again\nIn “Tides”, without asking you\n"));
     assert!(
-        text.ends_with(&format!("\nUndo: `theseus self pause {WHY}`")),
+        text.ends_with(&format!("\nUndo: `theseus told undo {post}`")),
         "{text}"
     );
     let got: Vec<(&str, &str)> = m
@@ -128,7 +126,7 @@ async fn a_told_note_shows_its_words_its_command_and_one_undo() {
 #[tokio::test]
 async fn the_owners_press_in_private_undoes_once_and_no_other_press_counts() {
     let r = rig().await;
-    let post = unpaused(&r);
+    let post = told_of(&r);
     let m = note(&r, &post).await;
     let custom = format!("told:undo:{post}");
 
@@ -137,13 +135,12 @@ async fn the_owners_press_in_private_undoes_once_and_no_other_press_counts() {
     told_to(&r, &p, "🔐 Your undo did not count").await;
     let p = r.press(&copy, "Undo", (ANA, "ana"));
     told_to(&r, &p, "🔐 Your undo did not count").await;
-    assert_eq!(paused(&r), None, "nothing was undone");
+    assert_eq!(ran(), 0, "nothing was undone");
     assert!(told::undone(&r.core.store, &post).unwrap().is_none());
 
     let p = r.press(&m.id, "Undo", (ANA, "ana"));
     told_to(&r, &p, "↩️ Undone.").await;
-    let was = paused(&r);
-    assert!(was.is_some(), "paused");
+    assert_eq!(ran(), 1);
     r.until("the note says it was undone", || {
         r.fake.messages(ANA_DM).iter().any(|x| {
             x.id == m.id && x.content.ends_with("↩️ Undone by discord:ana.") && x.buttons.is_empty()
@@ -155,7 +152,7 @@ async fn the_owners_press_in_private_undoes_once_and_no_other_press_counts() {
     let again = forge(&r, ANA_DM, &custom).await;
     let p = r.press(&again, "Undo", (ANA, "ana"));
     told_to(&r, &p, "↩️ Already undone by discord:ana").await;
-    assert_eq!(paused(&r), was, "not paused again");
+    assert_eq!(ran(), 1, "not taken back again");
 }
 
 /// The notices channel, an invented id.
@@ -187,7 +184,7 @@ async fn noticed_rig(notify: bool) -> Rig {
 async fn a_told_note_stays_in_the_dm_whether_or_not_a_notices_place_is_bound() {
     for notify in [true, false] {
         let r = noticed_rig(notify).await;
-        let post = unpaused(&r);
+        let post = told_of(&r);
         let custom = format!("told:undo:{post}");
         let has = |m: &Msg| m.buttons.iter().any(|b| b.custom_id == custom);
         let (to, not) = (ANA_DM, NOTICES);
@@ -200,92 +197,9 @@ async fn a_told_note_stays_in_the_dm_whether_or_not_a_notices_place_is_bound() {
         let m = r.posted(to).into_iter().find(has).unwrap();
         let p = r.press(&m.id, "Undo", (ANA, "ana"));
         told_to(&r, &p, "↩️ Undone.").await;
-        assert!(paused(&r).is_some(), "notify={notify}");
+        assert!(ran() > 0, "notify={notify}");
         r.stop();
     }
-}
-
-/// A note of `undo`, staged through the helper; its post id.
-fn note_of(r: &Rig, undo: Undo) -> String {
-    let (a, frame) = told::stage(
-        &r.core.outbox,
-        None,
-        "Theseus did something",
-        "In “Tides”, without asking you",
-        "",
-        &undo,
-    )
-    .unwrap();
-    r.core.store.append(&frame).unwrap();
-    r.core.outbox.posted(&a);
-    a.correlation_id
-}
-
-/// Each undo runs through `told.undo` and does what its own method does; a
-/// second `told.undo` of the same note is refused by the core and does not
-/// do it twice.
-#[tokio::test]
-async fn each_undo_runs_through_told_undo_and_a_second_is_refused_by_the_core() {
-    use theseus_core::rpc::told::{ToldUndoParams, ToldUndoResult};
-    use theseus_protocol::rsi::{SelfBacklogParams, SelfFileParams, SelfFileResult};
-    let r = Rig::start_tweaked(model, guild(true), &bindings(false), &[], |c| {
-        c.self_improve.mode = theseus_core::config::self_improve::SelfMode::Act;
-        c.self_improve.backlog_starts = Some(0);
-    })
-    .await;
-    let c = theseus_core::approval::Client::new("test", theseus_core::approval::Surface::Cli);
-    let rpc = crate::rpc_client::RpcClient::connect(r.core.clone(), c).0;
-    let item: SelfFileResult = rpc
-        .call(
-            theseus_protocol::method::SELF_FILE,
-            SelfFileParams {
-                finding: "The tide table reads in feet; it should read in metres.".into(),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    let item = item.item;
-    let open = |id: &str| {
-        let all = r
-            .core
-            .self_backlog(&SelfBacklogParams { all: true })
-            .unwrap()
-            .items;
-        all.iter().any(|i| {
-            i.id == id
-                && matches!(
-                    i.state.as_str(),
-                    "proposed" | "waiting_human" | "in_progress"
-                )
-        })
-    };
-    assert!(open(&item) && paused(&r).is_none());
-
-    for undo in [Undo::SelfPause(WHY.into()), Undo::SelfDrop(item.clone())] {
-        let post = note_of(&r, undo.clone());
-        let p = ToldUndoParams {
-            post,
-            ..Default::default()
-        };
-        let done: ToldUndoResult = rpc
-            .call(theseus_protocol::method::TOLD_UNDO, &p)
-            .await
-            .unwrap();
-        assert!(
-            done.text.contains("\n↩️ Undone by "),
-            "{undo:?}: {}",
-            done.text
-        );
-        assert!(!done.text.contains("Undo: `"), "{}", done.text);
-        let again = rpc
-            .call::<_, ToldUndoResult>(theseus_protocol::method::TOLD_UNDO, &p)
-            .await
-            .unwrap_err();
-        assert!(again.data.get("undone_by").is_some(), "{undo:?}: {again:?}");
-    }
-    assert!(paused(&r).is_some(), "new self builds are paused");
-    assert!(!open(&item), "the item was dropped");
 }
 
 /// The exit's masking holds on every word a note sends: a vault value in the
@@ -303,7 +217,7 @@ async fn a_told_notes_send_its_undo_edit_and_its_replies_are_masked() {
         &format!("Let builds start about {SECRET}"),
         &format!("In “{SECRET}”, without asking you"),
         &format!("It mentions {SECRET}."),
-        &Undo::SelfPause(WHY.into()),
+        &Undo::Probe(WHY.into()),
     )
     .unwrap();
     r.core.store.append(&frame).unwrap();
@@ -316,7 +230,7 @@ async fn a_told_notes_send_its_undo_edit_and_its_replies_are_masked() {
     told_to(&r, &p, "🔐 Your undo did not count").await;
     let p = r.press(&m.id, "Undo", (ANA, "ana"));
     told_to(&r, &p, "↩️ Undone.").await;
-    assert!(paused(&r).is_some(), "paused");
+    assert_eq!(ran(), 1);
     // A repeat press, on a copy still showing the button: the core's answer
     // edits the copy too, and that edit is masked as well.
     let again = forge(&r, ANA_DM, &format!("told:undo:{post}")).await;
@@ -357,7 +271,7 @@ async fn a_note_naming_itself_reaches_discord_with_its_own_post_id() {
         "Theseus took something back",
         "In “Tides”, without asking you",
         &format!("Or from a terminal: `{}`", told::by_door()),
-        &Undo::SelfPause(WHY.into()),
+        &Undo::Probe(WHY.into()),
     )
     .unwrap();
     r.core.store.append(&frame).unwrap();

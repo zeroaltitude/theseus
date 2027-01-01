@@ -137,14 +137,12 @@ impl Core {
     /// What happened in the last day, as the note's facts: none, nothing to say.
     /// With `[google]`, the mail joins them (`google`), and the drafts that wait
     /// say so. `ontology` is how many writes the
-    /// night's sweep and dream made, and `folded` how many self-improvement
-    /// starts the caller read (once) and will list and take off.
+    /// night's sweep and dream made.
     pub(crate) fn morning_facts(
         &self,
         now: u64,
         google: Option<&Day>,
         ontology: u64,
-        folded: u64,
     ) -> Option<(String, u64)> {
         let since = now.saturating_sub(DAY_MS);
         let count = |k| {
@@ -164,10 +162,6 @@ impl Core {
                 "memory notes proposed",
             ),
             (ontology, "ontology changes by the night's sweep and dream"),
-            (
-                folded,
-                "self-improvement builds started since the last note",
-            ),
         ];
         let total: u64 =
             items.iter().map(|(n, _)| n).sum::<u64>() + google.map_or(0, Day::happened);
@@ -201,15 +195,7 @@ impl Core {
         // The ontology's writes go in verbatim after the voiced words: the
         // model never rewords an undo id (theseus-0umqz).
         let ontology = self.onto_night_lines(now);
-        // The builds the self pipeline started since the last note go in the
-        // same way: told here or in the night's note, whichever goes first.
-        let folded = self.folded_read();
-        let facts = self.morning_facts(
-            now,
-            google.as_ref(),
-            ontology.len() as u64,
-            folded.count() as u64,
-        );
+        let facts = self.morning_facts(now, google.as_ref(), ontology.len() as u64);
         let mut spoken = match &facts {
             Some((brief, n)) => {
                 let waiting = google.as_ref().is_some_and(|g| g.drafts > 0);
@@ -275,18 +261,12 @@ impl Core {
             let before = Before {
                 said: &spoken.text,
                 night: &ontology.join("\n"),
-                builds: &folded.lines(),
             };
             let note = fitted(&before, &today, head);
             spoken.text = note.text;
             // His events and his tasks reach his direct messages, and no other place and no ledger row.
             let private = !today.is_empty();
             self.initiative_post_with("morning", &spoken, private, |post| marks(note.owed, post))?;
-            // What had no room is in the next note.
-            let told = folded.first(note.builds);
-            if !told.is_empty() {
-                self.folded_told(&told);
-            }
             anyhow::Ok(())
         })();
         if let Err(e) = written {

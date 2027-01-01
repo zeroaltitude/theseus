@@ -21,9 +21,8 @@
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 use theseus_kernel::{Action, Kernel};
-use theseus_protocol::DiscordOrigin;
 use theseus_store::{kinds, NewRecord};
 
 use super::{note, Kind};
@@ -39,60 +38,25 @@ pub const KIND: &str = "told";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "id")]
 pub enum Undo {
-    /// `self.drop`: a self backlog item is dropped.
-    #[serde(rename = "self.drop")]
-    SelfDrop(String),
-    /// `self.pause`, not cleared: new self builds wait again. The id is the
-    /// pause's reason, a phrase of the caller's own, never the model's words.
-    #[serde(rename = "self.pause")]
-    SelfPause(String),
     /// The personas' files as they were before a night's sync brought them up
     /// to date (build 319), by that night's record
     /// (`persona_import::nightly`). No method of its own.
     #[serde(rename = "persona.files")]
     PersonaFiles(String),
-    /// An undo with no method of its own, for the tests: its arm in
-    /// `rpc::told` counts the times it ran.
-    #[cfg(test)]
+    /// An undo for the tests, of this crate and of those that draw a note: its
+    /// arm in `rpc::told` keeps each time it ran. No release build has it.
+    #[cfg(debug_assertions)]
     #[serde(rename = "test.probe")]
     Probe(String),
 }
 
 impl Undo {
-    /// The method a press calls.
-    pub fn method(&self) -> &'static str {
-        use theseus_protocol::method;
-        match self {
-            Undo::SelfDrop(_) => method::SELF_DROP,
-            Undo::SelfPause(_) => method::SELF_PAUSE,
-            Undo::PersonaFiles(_) => method::TOLD_UNDO,
-            #[cfg(test)]
-            Undo::Probe(_) => method::TOLD_UNDO,
-        }
-    }
-
-    /// The method's params as the presser's: their name, and where they
-    /// pressed wherever the method takes it.
-    pub fn params(&self, author: &str, discord: Option<DiscordOrigin>) -> Value {
-        match self {
-            Undo::SelfDrop(id) => json!({"item": id, "author": author, "discord": discord}),
-            Undo::SelfPause(why) => {
-                json!({"clear": false, "why": why, "author": author, "discord": discord})
-            }
-            Undo::PersonaFiles(id) => json!({"id": id, "author": author}),
-            #[cfg(test)]
-            Undo::Probe(id) => json!({"id": id, "author": author}),
-        }
-    }
-
     /// The command that does the same from a shell. An undo with no method
     /// of its own answers [`by_door`]: the note's own `theseus told undo`.
     pub fn command(&self) -> String {
         match self {
-            Undo::SelfDrop(id) => format!("theseus self drop {id}"),
-            Undo::SelfPause(why) => format!("theseus self pause {why}"),
             Undo::PersonaFiles(_) => by_door(),
-            #[cfg(test)]
+            #[cfg(debug_assertions)]
             Undo::Probe(_) => by_door(),
         }
     }
@@ -176,7 +140,11 @@ pub fn of(kernel: &Kernel, post: &str) -> Result<Option<(String, Undo)>> {
     if body["kind"] != KIND {
         return Ok(None);
     }
-    let undo = serde_json::from_value(body["undo"].clone())?;
+    let undo = serde_json::from_value(body["undo"].clone()).map_err(|_| {
+        anyhow::anyhow!(
+            "what this note told of is a part of Theseus that is gone, and so is its Undo"
+        )
+    })?;
     Ok(Some((
         filled(body["text"].as_str().unwrap_or(""), post),
         undo,
@@ -188,8 +156,7 @@ pub fn of(kernel: &Kernel, post: &str) -> Result<Option<(String, Undo)>> {
 pub struct Undone {
     pub by: String,
     pub at_ms: u64,
-    /// The note's last line once settled ([`undone_line`], [`found_line`] or
-    /// [`moved_line`]); none on a mark this lane wrote before it was kept.
+    /// The note's last line once settled ([`undone_line`] or [`found_line`]); none on a mark this lane wrote before it was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
 }
@@ -248,15 +215,6 @@ pub fn found_line(found: &str) -> String {
     format!("↩️ Nothing left to undo: {found}.")
 }
 
-/// The last line of a note whose act moved on before its Undo was pressed:
-/// the undo no longer applies, and `command` is the ordinary way now.
-pub fn moved_line(command: &str) -> String {
-    format!(
-        "↩️ This Undo no longer applies: the item has moved on since it was filed. To drop it \
-         as it is now: `{command}`."
-    )
-}
-
 /// The note's text once undone: the Undo line goes, a line says who undid it.
 pub fn undone_text(text: &str, by: &str) -> String {
     settled_text(text, &undone_line(by))
@@ -265,40 +223,6 @@ pub fn undone_text(text: &str, by: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use theseus_protocol::method;
-
-    /// Each undo is a method the core has, with the id under the name the
-    /// method reads, and the command a shell types.
-    #[test]
-    fn each_undo_names_an_existing_method_its_params_and_its_command() {
-        let id = "rtn_1".to_string();
-        let cases = [
-            (
-                Undo::SelfDrop(id.clone()),
-                method::SELF_DROP,
-                "item",
-                "theseus self drop rtn_1",
-            ),
-            (
-                Undo::SelfPause(id.clone()),
-                method::SELF_PAUSE,
-                "why",
-                "theseus self pause rtn_1",
-            ),
-        ];
-        for (u, m, field, cmd) in cases {
-            assert_eq!(u.method(), m);
-            assert!(method::ALL.contains(&m), "{m}");
-            assert_eq!(
-                serde_json::to_value(&u).unwrap(),
-                json!({"method": m, "id": id})
-            );
-            let p = u.params("ana", None);
-            assert_eq!(p[field], json!(id), "{m}");
-            assert_eq!(p["author"], json!("ana"));
-            assert_eq!(u.command(), cmd);
-        }
-    }
 
     /// A restart: the core gone and its store opened again under a new one.
     /// The note's words and undo, and that it was undone, are the store's.
@@ -306,11 +230,11 @@ mod tests {
     async fn the_note_and_its_undone_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let core = crate::tests_small_core::core_in(dir.path());
-        let undo = Undo::SelfPause("the tides".into());
+        let undo = Undo::PersonaFiles("night_1".into());
         let (a, frame) = stage(
             &core.outbox,
             None,
-            "Let new self builds start again",
+            "Brought two files up to date",
             "In “Tides”, without asking you",
             "",
             &undo,
@@ -324,8 +248,7 @@ mod tests {
         assert_eq!(got, undo);
         assert_eq!(
             text,
-            "ℹ️ FYI · Let new self builds start again\nIn “Tides”, without asking you\n\
-             Undo: `theseus self pause the tides`"
+            format!("ℹ️ FYI · Brought two files up to date\nIn “Tides”, without asking you\nUndo: `theseus told undo {post}`")
         );
         assert!(undone(&core.store, &post).unwrap().is_none());
         mark_undone(&core.store, &post, "ana", &found_line("it is gone")).unwrap();
@@ -367,13 +290,13 @@ mod tests {
     }
 
     /// A stored note whose undo names a tag this build no longer has (the cut
-    /// `wake.cancel`, `routine.delete`) is refused when read: an error, no
+    /// `wake.cancel`, `routine.delete`, `self.drop`) is refused when read: an error, no
     /// panic, nothing run.
     #[tokio::test]
     async fn a_note_with_a_cut_undo_refuses_to_decode() {
         let dir = tempfile::tempdir().unwrap();
         let core = crate::tests_small_core::core_in(dir.path());
-        for gone in ["wake.cancel", "routine.delete"] {
+        for gone in ["wake.cancel", "routine.delete", "self.drop"] {
             let (a, frame) = core
                 .outbox
                 .stage_to_operator(

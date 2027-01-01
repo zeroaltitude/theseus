@@ -343,7 +343,8 @@ impl Core {
         let opened = self.open_under(
             (&title, &brief, l.budget_micros),
             home,
-            (&t.id, graph::root_of(tasks, t)),
+            // It reads, and lands nothing: nobody's word is kept for it.
+            (&t.id, graph::root_of(tasks, t), None),
             &|session| {
                 let mut looks = all(&self.store)?;
                 if let Some(l) = looks.get_mut(&t.id) {

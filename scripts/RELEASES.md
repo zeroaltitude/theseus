@@ -62,7 +62,7 @@ on the WSL host.
     plain `cargo build --release` still works, and embeds the directory it was built in.
   - **The cockpit** (2026-12-01). `build.sh` builds it first, for every profile: `npm ci --offline` (then `npm ci` over the
     network when npm's cache lacks a package, as the gate does), then `npm run build`, in `cockpit/`, with the node and npm
-    on `PATH` (a self build's `PATH` puts its pinned node first, `sandbox/self_build.rs`). It stops before cargo, saying
+    on `PATH` (a landing's `PATH` puts its pinned node first, `sandbox/build_env.rs`). It stops before cargo, saying
     why, when node or npm is missing, a step fails, or `crates/theseusd/cockpit/dist/index.html` is not there. theseusd's
     `rust-embed` is `allow_missing`, so without this the install the self pipeline built in a fresh tree (14402c52,
     2026-11-29) was a daemon that serves "the cockpit is not built into this binary" at `/`: `build.sh` only told a human

@@ -80,6 +80,9 @@ pub fn health_of(ms: &[Manifest]) -> Option<ExtendHealth> {
     })
 }
 
+/// The days a use is counted over.
+const USAGE_DAYS: u32 = 14;
+
 impl Core {
     /// `extend.list`: every proposal, newest first.
     pub fn extend_list(&self) -> anyhow::Result<ExtendListResult> {
@@ -87,7 +90,7 @@ impl Core {
     }
 
     /// `extend.list` with its params. With `usage`, each
-    /// loaded extension carries its use over `[self] graduate_window_days`
+    /// loaded extension carries its use over the last [`USAGE_DAYS`]
     /// since it was loaded, from the ledger's tool-call rows (theseus-pw1q.13).
     pub fn extend_list_with(&self, p: &ExtendListParams) -> anyhow::Result<ExtendListResult> {
         let set = LoadedSet::read(&self.store)?;
@@ -97,7 +100,7 @@ impl Core {
             .map(|l| loaded_info(l, &self.mcp, self))
             .collect();
         if p.usage && !loaded.is_empty() {
-            let days = self.cfg.self_improve.graduate_window_days;
+            let days = USAGE_DAYS;
             let now = theseus_protocol::now_unix_ms();
             // A read the ledger's index cannot give yet leaves the usage out.
             if let Ok(calls) = self.extension_calls_cached(now, days) {

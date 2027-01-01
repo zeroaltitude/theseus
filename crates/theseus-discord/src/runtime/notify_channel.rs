@@ -397,8 +397,8 @@ impl Shared {
         let c = match found {
             Some(c) => c,
             None => {
-                let topic = "Theseus's announcements: the morning note, the digests, the \
-                             self-improvement news, and every note that asks nothing.";
+                let topic = "Theseus's announcements: the morning note, the digests, \
+                             and every note that asks nothing.";
                 self.make_private_text(guild, wanted, topic).await?
             }
         };

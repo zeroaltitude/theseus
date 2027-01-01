@@ -123,7 +123,7 @@ impl TurnRunner {
             return Ok(BTreeSet::new());
         };
         let since = crate::ladder::new_mark(store, &place)?;
-        let (fork, permit) = crate::fork::window::Fork::permit(store, sid, turn, verified)?;
+        let (fork, permit) = crate::fork::window::Fork::permit(store, sid, verified)?;
         let read = fork.sessions();
         let sources = super::StoreSources {
             store,

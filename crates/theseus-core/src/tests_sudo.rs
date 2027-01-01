@@ -681,17 +681,15 @@ async fn only_the_owners_own_private_turn_may_call_it() {
     }
 }
 
-/// Nor may the self loop, an MCP client's session, an agent's or a job's
+/// Nor may an MCP client's session, an agent's or a job's
 /// submission or a bot's turn call it, each refused before any card; and no
 /// routine's grant names it.
 #[tokio::test]
 async fn no_loop_client_agent_job_or_bot_may_call_it() {
     let call = refused_call;
-    // The self loop's and an MCP client's executions.
-    for principal in [crate::rsi::backlog::PRINCIPAL, crate::mcp_server::PRINCIPAL] {
-        let r = rig(call(), |c| {
-            c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
-        });
+    // An execution of the self loop's, from before build 326, and an MCP client's.
+    for principal in ["self", crate::mcp_server::PRINCIPAL] {
+        let r = rig(call(), |_| {});
         let sid = r.session(None);
         let rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
         let e = r

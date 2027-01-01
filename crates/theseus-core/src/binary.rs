@@ -16,8 +16,8 @@ pub fn status() -> BinaryStatus {
     match std::env::current_exe() {
         Ok(p) => BinaryStatus {
             // Only where the program is in a root-owned build directory (issue 22): whether the helper that
-            // installs what the loop joined is there.
-            helper: crate::rsi::join::root_install::helper_word(&p),
+            // installs what landed is there.
+            helper: crate::landing::install::helper_word(&p),
             ..status_of(&p)
         },
         Err(e) => BinaryStatus {

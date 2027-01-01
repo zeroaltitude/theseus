@@ -8,7 +8,7 @@
 //! refusals in the same words, a disabled server and one that is not configured.
 //!
 //! - **Who.** The owner's own turn in a private place, by the wall the settings tools keep
-//!   (`config_change::wall`: never a shared place, a task, a routine's run, the self loop, a job or a
+//!   (`config_change::wall`: never a shared place, a task, a routine's run, a job or a
 //!   connected client; another participant's turn is refused there too, issue 76: a trusted channel is
 //!   his, another speaker's turn in it is not), and one wall more, as `mcp.attach` and `proc.sudo`
 //!   keep it: a message that came through an agent's process is not his own word. A shared place is not offered the tool at all (`places`), and a call made there

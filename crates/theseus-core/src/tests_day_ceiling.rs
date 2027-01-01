@@ -606,11 +606,6 @@ fn every_fact_row_that_carries_dollars_is_counted_by_the_day_or_says_why_not() {
         ("route.decided", "the checkpoint's judgment, settled as a judge call (undecided: not read to the ceiling)"),
         ("extend.hands.settled", "an extension's hands, AWS dollars, not model spend"),
         ("turn.replayed", "a replay's own budget, [route_bench] whole_usd (undecided: not read to the ceiling)"),
-        ("self.review.verdict", "a self session's model calls are its own action rows (undecided)"),
-        ("self.joined", "a self session's model calls are its own action rows (undecided)"),
-        ("self.contributed", "a self session's model calls are its own action rows (undecided)"),
-        ("self.branch.built", "a self session's model calls are its own action rows (undecided)"),
-        ("self.exam.counted", "a self session's model calls are its own action rows (undecided)"),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/fact");
     let mut found = Vec::new();

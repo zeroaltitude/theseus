@@ -4,7 +4,6 @@
 //! floor, and the expiry as a countdown; a budget question shows spent, limit, needed, and lifetime.
 
 use theseus_client::render::{self, Tag};
-use theseus_protocol::work::ask::{press_alone, OLD_OWN_CARD, OWN_CARD, PRESS_ALONE};
 use theseus_protocol::{usd, ConfirmRequest};
 
 use crate::board::Question;
@@ -36,7 +35,6 @@ fn confirm_why(c: &ConfirmRequest) -> Vec<(Tag, String)> {
         // cannot hold the daemon's words whole (one setting is up to 800
         // characters), and a yes is never taken under part of them. It says
         // so, and where the whole card is.
-        _ if press_alone(&c.tool, &c.input) => vec![(Tag::Dim, format!("  {PRESS_ALONE}"))],
         Some(p) if !p.detail.is_empty() => vec![(
             Tag::Dim,
             format!(
@@ -60,15 +58,6 @@ fn confirm_why(c: &ConfirmRequest) -> Vec<(Tag, String)> {
             .map(|l| (Tag::Dim, format!("  {l}")))
             .collect(),
         None => vec![(Tag::Dim, format!("  why: {}", c.reason))],
-    }
-}
-
-/// The keys while the whole question is still read. Whether a yes to one of the daemon's own cards counts from here is in that, so none
-/// is offered before it.
-fn brief_keys(tool: &str) -> &'static str {
-    match matches!(tool, OWN_CARD | OLD_OWN_CARD) {
-        true => "  [n] decline",
-        false => "  [y] approve  [n] decline",
     }
 }
 
@@ -148,7 +137,6 @@ pub fn lines(
             out.push((
                 Tag::Plain,
                 match &c.grant_offer {
-                    _ if press_alone(&c.tool, &c.input) => "  [n] decline".to_string(),
                     Some(o) if o.kind == theseus_protocol::grants::KIND_CLEAR => format!(
                         "  [y] approve  [{}] approve and clear  [n] decline",
                         o.key()
@@ -178,7 +166,7 @@ pub fn lines(
             out.extend(when(p.floor, p.expires_at_ms, None, now_ms));
             out.push((Tag::Dim, "  reading the whole question…".to_string()));
             push_refusal(&mut out, refused);
-            out.push((Tag::Plain, brief_keys(&p.tool).to_string()));
+            out.push((Tag::Plain, "  [y] approve  [n] decline".to_string()));
         }
     }
     if more > 0 {
@@ -299,12 +287,6 @@ fn ask_lines(
     refused: Option<&str>,
     out: &mut Vec<(Tag, String)>,
 ) {
-    // A card of the daemon's own says what each answer does, more than these rows hold: it says where it is answered.
-    if c.tool == theseus_protocol::work::ask::OWN_CARD {
-        out.push((Tag::Ask, confirm_head(c)));
-        out.extend(confirm_why(c));
-        return push_refusal(out, refused);
-    }
     let ask = theseus_protocol::work::ask::AskInput::parse(&c.input).ok();
     out.push((
         Tag::Ask,

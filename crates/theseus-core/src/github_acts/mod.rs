@@ -254,7 +254,7 @@ fn owner_session(tc: &TurnCtx<'_>) -> Option<&'static str> {
         .flatten()
         .map(|e| e.authority.principal);
     (principal.as_deref() != Some(crate::turn::OPERATOR))
-        .then_some("this session belongs to a job, the self loop or a connected client")
+        .then_some("this session belongs to a job or a connected client")
 }
 
 /// A task: one the owner started (its origin is not self-started), and his principal's.

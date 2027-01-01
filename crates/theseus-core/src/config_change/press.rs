@@ -15,7 +15,7 @@
 //!    becomes a decision): a yes to such a card counts only from the owner in person
 //!    (`places::owner_in_person_of`): never an agent's or a job's process, never a channel. A yes
 //!    in words was already refused for every settings card (`judge_typed_settings`), so the chat's
-//!    answer tool, a self session's only way to answer, can never press it.
+//!    answer tool can never press it.
 //! 3. **The write** ([`at_yes`], in `answer.rs`): the daemon reads the settings that really change
 //!    again at the yes, and writes nothing when they need the press and the question was not asked
 //!    with it, so a card made by any other road is never written.
@@ -32,8 +32,7 @@
 //! code"), except where another of the owner's rules keeps the code for a reason that is not
 //! money, hosts or AWS ([`press_replaces_code`]): a key that names where a secret is read from,
 //! who the owner is or the sandbox's kind, an address, a gate's table. Where both apply, the card
-//! asks for both. Question 14's keel acknowledgement for a `[self.budget]` raise is the source
-//! keel's, untouched here.
+//! asks for both.
 //!
 //! Who presses a floor hold is held here too: the config file is on the floor, so a call that
 //! writes it with a file tool is held there, and that hold is the owner's press in person as well
@@ -84,14 +83,12 @@ fn under(path: &[String], shape: &str) -> bool {
 }
 
 /// Whether `path` is a budget line (D-A's named class): every `*_usd` line and every other spend
-/// key (a budget, a ceiling, a spend, a runaway line, `runaway_factor` among them), every ceiling
-/// of a work host ([`HOST_CEILINGS`]), and all of `[self.budget]`.
+/// key (a budget, a ceiling, a spend, a runaway line, `runaway_factor` among them), and every ceiling
+/// of a work host ([`HOST_CEILINGS`]).
 pub fn budget_line(path: &[String]) -> bool {
-    under(path, "self.budget")
-        || path
-            .iter()
-            .skip(1)
-            .any(|k| spend_key(&k.to_ascii_lowercase()))
+    path.iter()
+        .skip(1)
+        .any(|k| spend_key(&k.to_ascii_lowercase()))
         || (under(path, "work_hosts")
             && path.len() == 3
             && HOST_CEILINGS.contains(&path[2].as_str()))
@@ -105,10 +102,7 @@ pub fn needs_press(path: &[String]) -> bool {
 /// Whether the press replaces the code for `path` (D-A: "not an authenticator code"): for every
 /// setting it covers, except where another of the owner's rules keeps the code for a reason that
 /// is not money, hosts or AWS: a key that names where a secret is read from, who the owner is or
-/// the sandbox's kind (`KEPT_KEYS`), and an address or a gate's table (a `Group`). `[self.budget]`
-/// takes the press instead of the code like every budget line; the keel acknowledgement of
-/// question 14 is the source keel's (the type is in a keel file, and the join holds a self
-/// branch's spend-key lines), which this does not touch.
+/// the sandbox's kind (`KEPT_KEYS`), and an address or a gate's table (a `Group`).
 pub fn press_replaces_code(path: &[String]) -> bool {
     needs_press(path)
         && !path

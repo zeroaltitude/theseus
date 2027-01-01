@@ -32,8 +32,7 @@ impl Fact for FlowLoaded<'_> {
 
     fn row(&self) -> Value {
         json!({"name": self.name, "digest": self.digest, "steps": self.steps,
-            "repos": self.repos, "places": self.places, "by": self.by, "via": self.via,
-            "undo": format!("theseus self revert flow:{}", self.name)})
+            "repos": self.repos, "places": self.places, "by": self.by, "via": self.via})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {

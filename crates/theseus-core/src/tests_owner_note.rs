@@ -3,97 +3,7 @@
 //! family, through its producer's text function. The Discord binding's own
 //! families are its `tests_owner_note.rs`.
 
-use serde_json::json;
-
 use crate::owner_note::is_headed;
-
-/// Self-improvement's messages.
-fn self_families() -> Vec<(&'static str, String)> {
-    use crate::rsi::backlog::{start, Night, Started};
-    let night = Night {
-        filed: vec!["tsk_ab12".into(), "tsk_cd34".into()],
-        waiting: vec!["tsk_cd34".into()],
-        started: vec![Started {
-            item: "tsk_ef56".into(),
-            title: "Turns fail with timeout".into(),
-            session_id: "ses_1".into(),
-            objective: String::new(),
-            mint: None,
-        }],
-        trimmed: vec!["tsk_gh78".into()],
-        ..Night::default()
-    };
-    let backlog = start::night_text(&night, |id| start::Item {
-        title: format!("Calls from harness fail ({id})"),
-        count: 3,
-        since_ms: 1_790_000_000_000,
-    });
-    let week = crate::rsi::digest::week_post(&theseus_protocol::rsi::SelfDigestResult {
-        since_ms: 1_790_000_000_000,
-        until_ms: 1_790_600_000_000,
-        text: "What Theseus changed about itself this week (x to y)\nNothing changed.\n".into(),
-        rows: 0,
-    });
-    let self_notice = crate::rsi::digest::notice::notice_text(
-        &[],
-        &crate::rsi::digest::notice::Night {
-            until_ms: 1_790_000_000_000,
-            spent_usd: 1.0,
-            day_usd: 30.0,
-            waits: vec![
-                "• graduate ext-fetch asks for network (keel): theseus self backlog show 7".into(),
-            ],
-            left: Vec::new(),
-            mint_items: Default::default(),
-        },
-    )
-    .expect("a wait is something to say");
-    let joined = json!({"branch": "self/2026-10-20-lsp", "item": "tsk_ab12", "what": "w", "why": "y",
-        "gate": "green", "numbers": {"gate_secs": 30, "tries": 1}, "cost_usd": 0.5});
-    let installed = crate::rsi::join::install::notice(&joined, None, "4a1c9e0b77aa55");
-    use crate::rsi::join::joining;
-    let merge_keel = joining::merge_keel_card("self/b", "tsk_1", "/state/self/gates/b.log");
-    let unsigned = joining::unsigned_card("self/b", "tsk_1", false);
-    let conflict = joining::conflict_card("self/b", "tsk_1", "it conflicts with main in same.txt");
-    let conflict_dropped =
-        joining::conflict_dropped_card("self/b", "tsk_1", "it conflicts with main in same.txt");
-    let rejected_twice =
-        crate::rsi::pipeline::rejected_twice_text(&crate::rsi::pipeline::queues::Entry {
-            item: "tsk_1".into(),
-            title: "Trim the sails".into(),
-            findings: vec!["a".into(), "b".into()],
-            ..Default::default()
-        });
-    let j = crate::rsi::revert::attribute::Joined {
-        merge: "4a1c9e0b77aa55".into(),
-        branch: "self/b".into(),
-        item: "tsk_1".into(),
-        head: "bb".into(),
-        at_ms: 0,
-    };
-    use crate::rsi::revert::doing;
-    let revert_held = doing::held_text(&j, "gate", "main's gate is red");
-    let reverted = doing::reverted_text(&j, "cc11", "gate", 24, "a red gate", 3, Some(true));
-    let vetoed = doing::vetoed_text(&j, "cc11");
-    let narrow = crate::aws::narrow::proposal::tests::sample().card();
-    let narrow_red = crate::rsi::narrow::red_card("theseus-hand", "nar_1", "s3:GetObject", 2);
-    vec![
-        ("self backlog night", backlog),
-        ("weekly self digest", week),
-        ("self notice", self_notice),
-        ("self-join installed", installed),
-        ("self-join merge keel card", merge_keel),
-        ("self-join unsigned card", unsigned),
-        ("self-join conflict card", conflict),
-        ("self-join conflict dropped card", conflict_dropped),
-        ("self-pipeline rejected twice", rejected_twice),
-        ("revert held", revert_held),
-        ("reverted", reverted),
-        ("veto done", vetoed),
-        ("narrowed policy card", narrow),
-        ("narrowed policy red", narrow_red),
-    ]
-}
 
 /// Turn warnings, spend and AWS, Google, and personas.
 fn spend_families() -> Vec<(&'static str, String)> {
@@ -209,8 +119,7 @@ fn card_families() -> Vec<(&'static str, String)> {
 }
 
 pub(crate) fn families() -> Vec<(&'static str, String)> {
-    let mut all = self_families();
-    all.extend(spend_families());
+    let mut all = spend_families();
     all.extend(card_families());
     all
 }
@@ -251,82 +160,4 @@ fn no_unasked_message_names_the_small_model() {
         .map(|(name, text)| format!("{name}: {text:?}"))
         .collect();
     assert!(bad.is_empty(), "name the small model:\n{}", bad.join("\n"));
-}
-
-/// The owner's example: each night's item says what it is, how often and
-/// since when, and the commands come last.
-#[test]
-fn the_backlog_night_says_each_item_in_plain_words() {
-    let text = families().remove(0).1;
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(
-        lines[0],
-        "ℹ️ FYI · What Theseus means to improve in itself: 2 new, 1 started, 1 dropped"
-    );
-    assert_eq!(
-        lines[1],
-        "From last night's look at what failed and what was slow."
-    );
-    let day = crate::owner_note::day(1_790_000_000_000);
-    assert_eq!(
-        lines[2],
-        format!("- started work on: Calls from harness fail (tsk_ef56): seen 3 times since {day} (item tsk_ef56)")
-    );
-    assert!(
-        lines[4].starts_with("- new (you are asked before it goes in): "),
-        "{text}"
-    );
-    assert!(lines
-        .last()
-        .unwrap()
-        .starts_with("-# Details: `theseus self backlog` lists them, `theseus self move"));
-}
-
-/// A night that only kept candidates out (the owner's drops, or an item whose
-/// build was never judged) still tells the owner, and names the way back.
-#[test]
-fn a_night_that_only_kept_things_out_says_so_and_names_the_way_back() {
-    let night = crate::rsi::backlog::Night {
-        kept_out: 2,
-        ..Default::default()
-    };
-    assert!(!night.said_nothing(), "a keep-out-only night is not silent");
-    let text =
-        crate::rsi::backlog::start::night_text(&night, |id| crate::rsi::backlog::start::Item {
-            title: id.to_string(),
-            count: 0,
-            since_ms: 0,
-        });
-    let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(
-        lines[0], "ℹ️ FYI · What Theseus means to improve in itself: 2 kept out",
-        "{text}"
-    );
-    assert!(text.contains("2 kept out"), "{text}");
-    assert!(text.contains("`theseus self backlog --all`"), "{text}");
-    assert!(text.contains("`theseus self retry <item>`"), "{text}");
-    assert!(
-        lines.last().unwrap().starts_with("-# Details: "),
-        "the commands stay last: {text}"
-    );
-}
-
-/// The kept-out line is for a night that kept something out: the default
-/// night's words (what the pipeline's and the join's suites compare against)
-/// do not carry it.
-#[test]
-fn a_night_that_kept_nothing_out_says_nothing_of_it() {
-    let night = crate::rsi::backlog::Night {
-        filed: vec!["tsk_a".into()],
-        ..Default::default()
-    };
-    assert!(!night.said_nothing());
-    let text =
-        crate::rsi::backlog::start::night_text(&night, |id| crate::rsi::backlog::start::Item {
-            title: id.to_string(),
-            count: 0,
-            since_ms: 0,
-        });
-    assert!(!text.contains("kept out"), "{text}");
-    assert!(!text.contains("self retry"), "{text}");
 }

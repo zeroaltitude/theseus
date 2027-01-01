@@ -179,8 +179,7 @@ from every place in any company: the owner ruled on 2026-11-24 that no conversat
 shared space), and a stricter rule would be a change to that one function. The owner gets
 none of his own, by identity (every effective owner handle, those the bindings make among them, and the records
 they resolve to; a filter of what is chosen, never authority): they are in the window and the look-backs. A turn
-no person opened (a wake, an agent's process) is told none of it, and a self-loop session's turn lays none of the
-lines beside the message.
+no person opened (a wake, an agent's process) is told none of it.
 
 **EVERYWHERE** (slot F, built 2026-11-24; `view/select/everywhere.rs`) replaced "his words elsewhere lately": the
 newest 15 exchanges from every place this conversation does not already show, whoever opened them, one line each
@@ -190,7 +189,7 @@ walks every person's timeline as one, within 300 references read; a wake, which 
 It leaves out every exchange of this place (since its `/new` mark they are its window and ladder; before it, his
 past, which is never laid as anything else), a task's own workings, the exchanges of a person present but the
 owner (the people block lays their newest) and anything the gate denies. On a guest's turn the owner's own
-newest exchanges from elsewhere are laid as on his (the owner's ruling, 2026-11-24). A turn no person opened is told none of it, and a self-loop session's turn lays none. The lines end
+newest exchanges from elsewhere are laid as on his (the owner's ruling, 2026-11-24). A turn no person opened is told none of it. The lines end
 with where the every-place pager resumes, past the oldest laid (`context.history` with `place: "*"`). The
 folded ladder stays above the 30 (his answer).
 
@@ -785,7 +784,7 @@ nothing, and the search of the words index over exchanges is not built.
 - **What rung 2 brought into slot H is one open away.** Each recalled note ends with a line
   `open: <handle> (context_history)`, the handle of its exchange, and the memory page (version 5 on) says so. A note
   names a handle only where the history tool's `open` gives that exchange to the asking session, by the same
-  test (`Lens::opens`): an exchange on record, within a self-loop session's own place, not held by a fork's cut.
+  test (`Lens::opens`): an exchange on record, not held by a fork's cut.
   A node of no turn, a turn from before the ledger and an imported message name none. The line is rendered when
   the view is assembled; nothing stored changes.
 - **`leans_on` is not asked.** It is the question of issue 43's dropped line (a message's dangling reference),
@@ -805,7 +804,7 @@ The judge's `fragment`, `mentions_other_conversation` and
 - **Narrowed with no place, it reads every place** (issue 44): a span (`when`, or `from` and `to`; a day, or a
   day and a minute), words, or a label (`personal`, `secret`, `confidential`, `injection`, a topic or a thing)
   reads every place's history as one timeline, newest first, each line naming its place; `place` keeps it to
-  one. A session the self loop opened keeps to its own place. A label that is a category's id or exact name
+  one. A label that is a category's id or exact name
   (`person:…`, `topic:…`, any kind the ontology holds; `look.theseus` with `what: ["ontology"]` lists the ids, and
   `match` finds one), with no words or place, reads what is filed under the category instead (issue 85): the
   sessions that hold it, imported ones too, from the reverse keys of `ontology-members-on-demand.md`, and for a

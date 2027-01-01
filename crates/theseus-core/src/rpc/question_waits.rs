@@ -220,11 +220,8 @@ impl Core {
     }
 
     /// A question's reminder (issue 163, build 306): who waits, for how long, for what in a few words, and the way to its card.
-    fn question_wait_words(&self, a: &Action, waited_ms: u64, build: Option<&str>) -> String {
-        let who = match build {
-            Some(title) => format!("*{title}*, a change Theseus builds for itself,"),
-            None => self.who_waits(&a.session_id),
-        };
+    fn question_wait_words(&self, a: &Action, waited_ms: u64) -> String {
+        let who = self.who_waits(&a.session_id);
         let link = self
             .card_link(&a.correlation_id)
             .map(|l| format!(" [Answer it on its card]({l})."))
@@ -234,12 +231,7 @@ impl Core {
             waited_words(waited_ms),
             self.wants(a),
         );
-        let alone = (a.proposal.as_ref())
-            .is_some_and(|p| theseus_protocol::work::ask::press_alone(&a.tool, &p.args));
-        let how = match alone {
-            true => "only your press on its card counts as a yes".to_string(),
-            false => format!("`theseus answer {}`", crate::task::short(&a.correlation_id)),
-        };
+        let how = format!("`theseus answer {}`", crate::task::short(&a.correlation_id));
         crate::owner_note::detailed(&said, &[&how])
     }
 
@@ -282,7 +274,6 @@ impl Core {
         let life = ttl_ms.max(MIN_LIFE_MS);
         let waited = now.saturating_sub(a.planned_at_ms);
         // Twice a life apart and then once an hour: it can wait a night, and he is no clock.
-        let build = self.self_build_title(&a.session_id);
         let (lives, next) = paced(a.planned_at_ms, waited, life);
         let key = format!("{NOTICED_PREFIX}{}", a.correlation_id);
         let told: Option<Noticed> = self.store.get_meta(&key)?;
@@ -295,7 +286,7 @@ impl Core {
         // next sweep is a life away rather than this tick.
         let mut post = None;
         if self.runner.place_rule.owner_dm_bound() {
-            let text = self.question_wait_words(a, waited, build.as_deref());
+            let text = self.question_wait_words(a, waited);
             let (staged, more) = self.outbox.stage_to_operator(
                 Some(&a.session_id),
                 json!({
@@ -379,8 +370,7 @@ mod tests {
                 crate::ask::OWNER_ASK,
                 crate::extend::ACK,
                 super::super::packs::PROMOTE,
-                crate::config_change::ACK,
-                crate::rsi::join::root_install::ACK
+                crate::config_change::ACK
             ]
         );
     }

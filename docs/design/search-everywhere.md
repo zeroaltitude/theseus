@@ -16,7 +16,7 @@ and cannot take one) never wait for approval because of where they look.
 
 **Unchanged, and still asking:** every write of the floor's text and its secrets; `fs.read` of a secret by its path; a
 command run in a folder of the floor; an outside tool given a secret, or given Theseus's own text when it is not a read.
-A self session is still refused Theseus's own state (issue 116) and never fails open for it. A conversation that carries
+A conversation that carries
 flagged outside content is held as it was. The language servers still never show what the floor holds.
 
 ## 2. What this can send to a model's provider

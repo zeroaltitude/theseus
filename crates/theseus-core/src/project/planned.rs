@@ -9,7 +9,6 @@
 use theseus_protocol::plan::INBOX;
 use theseus_protocol::tasks::{TaskEvidence, TaskKind, TaskRecord, TaskState};
 
-use crate::rsi::backlog::filed_by_loop;
 use crate::task_graph::{steps::own_step, AGENT};
 
 /// The entry in a task's history that says it was taken up from a conversation's own list.
@@ -26,21 +25,16 @@ pub enum Whose {
     His,
     /// A run, or a step a run wrote for itself, which its card tells.
     Runs,
-    /// No person's: the self loop's list (also where it asks him something, on a card of its own), and what an agent's conversation noted for itself and that asks him nothing.
+    /// No person's: what an agent's conversation noted for itself and that asks him nothing.
     Agents,
 }
 
 /// Whether the record itself waits for the owner: a change or the whole of it is proposed to him, it waits for a person,
-/// or it failed. The self loop files its items as proposed to itself, and tries what failed again; so does a session of
-/// its own, which is with Agents. A conversation of his that carries the loop's principal, a fork, does neither.
-pub fn waits(t: &TaskRecord, agents: &dyn Fn(&str) -> bool) -> bool {
-    let to_itself = || {
-        filed_by_loop(t)
-            || (t.origin.principal == crate::rsi::SELF_PRINCIPAL && agents(&t.origin.session))
-    };
+/// or it failed.
+pub fn waits(t: &TaskRecord) -> bool {
     t.proposal.is_some()
         || t.state == TaskState::WaitingHuman
-        || (matches!(t.state, TaskState::Proposed | TaskState::Failed) && !to_itself())
+        || matches!(t.state, TaskState::Proposed | TaskState::Failed)
 }
 
 /// **Whose `t` is.** `get` reads the records above it; `agents` says whether a session is with Agents (`started::of`).
@@ -52,20 +46,12 @@ pub fn whose<'a>(
     if t.session.is_some() || own_step(t, get).is_some() {
         return Whose::Runs;
     }
-    let up = |t: &&TaskRecord| t.parent.as_deref().and_then(get);
-    let filed = || {
-        std::iter::successors(Some(t), up)
-            .take(64)
-            .any(filed_by_loop)
-    };
-    // One he took over is his to do, whoever wrote it. What an agent's own asks him is his to answer; what the self loop's
-    // asks him is answered on the loop's own card, and the loop keeps its list.
+    // One he took over is his to do, whoever wrote it. What an agent's own asks him is his to answer.
     let nobodys = t.owner == AGENT
-        && (filed()
-            || (t.origin.by_model
-                && !planned_of(t, get)
-                && agents(&t.origin.session)
-                && !waits(t, agents)));
+        && t.origin.by_model
+        && !planned_of(t, get)
+        && agents(&t.origin.session)
+        && !waits(t);
     match nobodys {
         true => Whose::Agents,
         false => Whose::His,

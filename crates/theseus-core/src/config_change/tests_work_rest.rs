@@ -1,6 +1,6 @@
 //! `look.work`'s second pass, played through the whole core (issue 28): the conversations that are running,
 //! everything that waits on the owner (cards), the limited read of
-//! the task view, and the walls of a routine's run, the self loop and an MCP session.
+//! the task view, and the walls of a routine's run and an MCP session.
 
 use serde_json::json;
 use theseus_kernel::Authority;
@@ -154,15 +154,11 @@ async fn the_tool_says_how_many_older_tasks_it_did_not_read() {
 }
 
 /// A session opened with another principal than the owner's own turn is refused, in the look's words, and
-/// reads nothing: a connected client (`mcp`) and the self-improvement loop (`self`).
+/// reads nothing: a connected client (`mcp`), and Theseus's own session from before build 326 (`self`).
 #[tokio::test]
 async fn an_mcp_session_and_the_self_loop_are_refused_and_read_nothing() {
-    for principal in [crate::mcp_server::PRINCIPAL, crate::rsi::backlog::PRINCIPAL] {
-        // The loop's turn is refused its budget while self-improvement is off: it is on, so that the
-        // call is the look's and the refusal is the wall's.
-        let r = super::tests::rig_with(|cfg, _| {
-            cfg.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
-        });
+    for principal in [crate::mcp_server::PRINCIPAL, "self"] {
+        let r = super::tests::rig_with(|_, _| {});
         let other = conversation(&r).await;
         task(&r, &other, "Chart the outer reef", None);
         let mut rec = SessionRecord::new(SessionKind::Conversation, None);
@@ -186,7 +182,7 @@ async fn an_mcp_session_and_the_self_loop_are_refused_and_read_nothing() {
         let (status, text) = latest(&r, &rec.session_id);
         assert_ne!(status, ResultStatus::Ok, "{principal}: {text}");
         assert!(
-            text.contains("belongs to a job, the self-improvement loop or a connected client"),
+            text.contains("belongs to a job or a connected client"),
             "{principal}: {text}"
         );
         assert!(

@@ -20,7 +20,7 @@ exchange from before build 239 showed no calls at all.
   arrangement, a synthesis (summaries and copies of nodes), and imported conversations (`place: "import"` with `words`).
 - **How it matches**: the text as given, any case (Unicode lower case on both sides), never stemmed or ranked.
 - **Exhaustive, bounded per call**: it walks the same timeline a page walks (`page::Lens::root`), so `place`, a span
-  (`when`, `from`/`to`), `label` and `exclude` narrow it, and a fork's cut and a self loop's scope hold as they do for a
+  (`when`, `from`/`to`), `label` and `exclude` narrow it, and a fork's cut holds as it does for a
   page. Newest exchange first, every match, no top-K. A call stops between exchanges after about 1.5 s, 60,000 records
   read, 20 matches or 9,000 characters of them (`raw::Bound::CALL`), and always searches one exchange at least. Its
   `next` continues exactly after the last exchange searched; the page ends by saying how many matches in how many

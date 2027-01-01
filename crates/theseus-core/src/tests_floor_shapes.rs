@@ -16,7 +16,7 @@
 //! Theseus's own or a floored path is decided by policy alone (it asks under a
 //! tightening, and runs at the configured posture otherwise), and the file
 //! tools and an MCP call still wait for the owner on a floored path, at every
-//! posture, with no fail-open for a self session.
+//! posture.
 
 use std::path::Path;
 
@@ -26,22 +26,16 @@ use theseus_tools::{paths, Plan};
 use crate::policy::{Decision, Posture, Tightened};
 use crate::tests_config::{own_files, OwnFiles};
 
-/// A call's decision, as the gate makes it, with the two marks that say
-/// whether the owner's protection applied: `floor`, and whether a **self**
-/// session could have gone ahead with a notice instead (`fails_open`).
-fn decide(r: &OwnFiles, tool: &str, input: Value) -> (bool, bool, String) {
-    let (d, fails_open) = decision(r, tool, input, None);
-    (d.floor, fails_open, d.reason)
+/// A call's decision, as the gate makes it, with the mark that says
+/// whether the owner's protection applied.
+fn decide(r: &OwnFiles, tool: &str, input: Value) -> (bool, String) {
+    let d = decision(r, tool, input, None);
+    (d.floor, d.reason)
 }
 
 /// The gate's whole decision for one call, under a tightening when one is
-/// given, and whether a self session's call would fail open.
-fn decision(
-    r: &OwnFiles,
-    tool: &str,
-    input: Value,
-    tightened: Option<Tightened<'_>>,
-) -> (Decision, bool) {
+/// given.
+fn decision(r: &OwnFiles, tool: &str, input: Value, tightened: Option<Tightened<'_>>) -> Decision {
     let rt = &r.core.tools;
     let t = rt
         .registry
@@ -51,19 +45,18 @@ fn decision(
     let pl = t
         .plan(&input, &rt.ctx)
         .unwrap_or_else(|why| panic!("{tool} plans {input}: {why}"));
-    let d = rt.policy.decide_with(t.as_ref(), &pl, tightened);
-    (d, rt.policy.fails_open(&pl))
+    rt.policy.decide_with(t.as_ref(), &pl, tightened)
 }
 
 /// The floor's verdict on a plan built by hand, for the shape a test registry
 /// cannot produce: an `mcp:` tool needs a live server. Its TOOL side -- that
 /// the plan carries the strings at all -- is asserted where the tool lives
 /// (`mcp/tests.rs`); this is the GATE side.
-fn decide_plan(r: &OwnFiles, pl: &Plan) -> (bool, bool, String) {
+fn decide_plan(r: &OwnFiles, pl: &Plan) -> (bool, String) {
     let rt = &r.core.tools;
     let t = rt.registry.get("proc.run").unwrap().clone();
     let d = rt.policy.decide_with(t.as_ref(), pl, None);
-    (d.floor, rt.policy.fails_open(pl), d.reason)
+    (d.floor, d.reason)
 }
 
 /// The commands the floor used to hold for their text, in every shape a
@@ -113,14 +106,14 @@ fn commands_naming_what_the_floor_holds(r: &OwnFiles) -> Vec<(&'static str, Valu
 }
 
 /// A command that names `op`, `theseusd` or a floored path is decided by
-/// policy alone: at every configured posture it runs at that posture, it is
-/// not the floor, and a self session's call fails open as any command's does.
+/// policy alone: at every configured posture it runs at that posture, and it is
+/// not the floor.
 #[tokio::test]
 async fn a_command_naming_op_theseusd_or_a_floor_path_runs_at_the_configured_posture() {
     for e in Posture::ALL {
         let r = own_files(e, |_, _, _| vec![]);
         for (what, input) in commands_naming_what_the_floor_holds(&r) {
-            let (d, fails_open) = decision(&r, "proc.run", input, None);
+            let d = decision(&r, "proc.run", input, None);
             assert_eq!(
                 (d.posture, d.floor),
                 (e, false),
@@ -134,7 +127,6 @@ async fn a_command_naming_op_theseusd_or_a_floor_path_runs_at_the_configured_pos
                 e.as_str(),
                 d.reason
             );
-            assert!(fails_open, "{what} at {}: {}", e.as_str(), d.reason);
         }
     }
 }
@@ -150,7 +142,7 @@ async fn a_command_naming_op_theseusd_or_a_floor_path_asks_under_a_tightening() 
     };
     let r = own_files(Posture::Open, |_, _, _| vec![]);
     for (what, input) in commands_naming_what_the_floor_holds(&r) {
-        let (d, _) = decision(&r, "proc.run", input, Some(t));
+        let d = decision(&r, "proc.run", input, Some(t));
         assert_eq!(
             (d.posture, d.floor),
             (Posture::Approve, false),
@@ -166,8 +158,7 @@ async fn a_command_naming_op_theseusd_or_a_floor_path_asks_under_a_tightening() 
 }
 
 /// The file tools still hold a floored path for a write, at every posture, marked as the
-/// floor and with no fail-open for a self session (a read of one is Theseus's own text,
-/// told since issue 146, and still not a self session's fail-open); and a command whose
+/// floor (a read of one is Theseus's own text, told since issue 146); and a command whose
 /// working directory is in Theseus's state is held too, since that is a path
 /// the call is given.
 #[tokio::test]
@@ -186,12 +177,11 @@ async fn the_file_tools_still_hold_a_floor_path() {
                 ),
                 ("fs.grep", json!({"pattern": "owner", "path": &p})),
             ] {
-                let (floor, fails_open, reason) = decide(&r, tool, input);
+                let (floor, reason) = decide(&r, tool, input);
                 // A read of Theseus's own text is told at its posture, never the floor's (issue 146); a
-                // write is the floor's. Neither fails open for a self session.
+                // write is the floor's.
                 let read = matches!(tool, "fs.read" | "fs.grep");
                 assert_eq!(floor, !read, "{tool} on {what} at {}: {reason}", e.as_str());
-                assert!(!fails_open, "{tool} on {what}: {reason}");
                 assert!(
                     reason.contains(if read {
                         crate::policy::OWN_TEXT_READ
@@ -206,11 +196,10 @@ async fn the_file_tools_still_hold_a_floor_path() {
                 // the call is given, so the floor holds it; the state dir
                 // itself is not on the floor.
                 let store = Path::new(&dir).join("store").to_string_lossy().into_owned();
-                let (floor, fails_open, reason) =
+                let (floor, reason) =
                     decide(&r, "proc.run", json!({"argv": ["ls"], "cwd": &store}));
-                assert!(floor && !fails_open, "a command run in the store: {reason}");
-                let (floor, _, reason) =
-                    decide(&r, "proc.run", json!({"argv": ["ls"], "cwd": &dir}));
+                assert!(floor, "a command run in the store: {reason}");
+                let (floor, reason) = decide(&r, "proc.run", json!({"argv": ["ls"], "cwd": &dir}));
                 assert!(!floor, "the state dir itself is not the floor: {reason}");
             }
         }
@@ -221,7 +210,7 @@ async fn the_file_tools_still_hold_a_floor_path() {
 /// including ~ and ~/.theseus"). Over the floor a real config makes: each of its paths, secrets and own text alike, the
 /// state folder whole and the home folder, given to each of the three searches, waits for no approval at an `open` or a
 /// `notify` line, and a floor path is told by name. The same paths read or written another way ask as they did: a
-/// secret's `fs.read`, every `fs.write`, a command run there. And a self session is still refused each.
+/// secret's `fs.read`, every `fs.write`, a command run there.
 #[tokio::test]
 async fn no_floor_path_is_an_exception_to_a_search() {
     for e in [Posture::Open, Posture::Notify] {
@@ -245,7 +234,7 @@ async fn no_floor_path_is_an_exception_to_a_search() {
                 ("fs.glob", json!({"pattern": "**/*", "path": &p})),
                 ("fs.list", json!({"path": &p})),
             ] {
-                let (d, fails_open) = decision(&r, tool, input, None);
+                let d = decision(&r, tool, input, None);
                 assert!(
                     !d.floor && d.posture < Posture::Approve,
                     "{tool} {p}: {}",
@@ -256,13 +245,12 @@ async fn no_floor_path_is_an_exception_to_a_search() {
                     let n = d.notify.expect("a notice");
                     let named = n.rule.contains(&p) || keys.contains(path);
                     assert!(named, "{tool} {p}: {}", n.rule);
-                    assert!(!fails_open || keys.contains(path), "{tool} {p}");
                 }
             }
         }
         for path in &secrets {
             let p = path.to_string_lossy().into_owned();
-            let (d, _) = decision(&r, "fs.read", json!({"path": &p}), None);
+            let d = decision(&r, "fs.read", json!({"path": &p}), None);
             assert!(
                 d.floor && d.posture == Posture::Approve,
                 "{p}: {}",
@@ -274,7 +262,7 @@ async fn no_floor_path_is_an_exception_to_a_search() {
             let write = json!({"path": &p, "content": "x\n"});
             let run = json!({"argv": ["ls"], "cwd": &p});
             for (tool, input) in [("fs.write", write), ("proc.run", run)] {
-                let (d, _) = decision(&r, tool, input, None);
+                let d = decision(&r, tool, input, None);
                 assert!(
                     d.floor && d.posture == Posture::Approve,
                     "{tool} {p}: {}",
@@ -306,14 +294,10 @@ async fn the_floor_holds_an_mcp_calls_arguments() {
             lines,
             ..Default::default()
         };
-        let (floor, fails_open, reason) = decide_plan(&r, &pl);
+        let (floor, reason) = decide_plan(&r, &pl);
         assert!(
             floor,
             "{what} naming the floored file is not held: {reason}"
-        );
-        assert!(
-            !fails_open,
-            "a self session makes the call anyway: {reason}"
         );
     }
 }
@@ -350,11 +334,8 @@ async fn an_mcp_argument_is_judged_whole_and_never_read_as_a_line() {
         ),
     ];
     for s in &held {
-        let (floor, fails_open, reason) = decide_plan(&r, &plan(s));
-        assert!(
-            floor && !fails_open,
-            "{s} is the floored file whole: {reason}"
-        );
+        let (floor, reason) = decide_plan(&r, &plan(s));
+        assert!(floor, "{s} is the floored file whole: {reason}");
     }
     let mentions = [
         format!("cat {p}"),
@@ -367,7 +348,7 @@ async fn an_mcp_argument_is_judged_whole_and_never_read_as_a_line() {
         "op read op://v/i/f".to_string(),
     ];
     for s in &mentions {
-        let (floor, _, reason) = decide_plan(&r, &plan(s));
+        let (floor, reason) = decide_plan(&r, &plan(s));
         assert!(!floor, "{s} only mentions, and is held: {reason}");
     }
 }
@@ -477,7 +458,7 @@ async fn an_ordinary_command_still_runs_with_nothing_asked() {
         ),
     ];
     for (what, input) in ordinary {
-        let (floor, _, reason) = decide(&r, "proc.run", input);
+        let (floor, reason) = decide(&r, "proc.run", input);
         assert!(!floor, "{what} is held and should not be: {reason}");
     }
 }

@@ -485,11 +485,14 @@ pub(crate) fn judged_by(c: &mut crate::Config, jev: &theseus_judge::fake::FakeJe
     }
 }
 
+/// The owner's made-up Discord id.
+pub(crate) const OWNERS_ID: u64 = 800_000_000_000_000_077;
+
 /// A stand-in for Jev on what may be public: whatever holds the owner's made-up id, or a made-up friend's address, reveals where
 /// somebody is; anything else is clear. A test of the question itself takes it away again (`JudgeService::private_with`).
 pub(crate) fn private_by_id(core: &crate::rpc::Core) {
     use crate::judge::private::Said;
-    let his = crate::rsi::join::tests_publish::OWNER.to_string();
+    let his = OWNERS_ID.to_string();
     let judge = move |i: &theseus_judge::builders::PrivateInput| {
         let private = |t: &str| t.contains(&his) || t.contains("wren@harbour.org");
         Ok(match i.leaving.iter().any(|p| private(&p.text)) {
@@ -512,10 +515,43 @@ pub(crate) fn patient(core: &crate::rpc::Core) {
         .set(std::time::Duration::from_secs(25));
 }
 
-/// A model's answer on the form (`verdict_form`), as the call `id`.
-pub(crate) fn gives(id: &str, verdict: &str, reasons: &[&str]) -> crate::provider::Scripted {
-    let form = serde_json::json!({"verdict": verdict, "reasons": reasons});
-    crate::provider::Scripted::tools("My verdict.", &[(id, "verdict_give", form)])
+/// A task's session in progress, opened by the conversation `parent` for `principal`: its session and its record's id.
+pub(crate) fn worker_of(
+    core: &crate::rpc::Core,
+    parent: &str,
+    principal: &str,
+) -> (String, String) {
+    use crate::task_graph as graph;
+    let mut rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Task, None);
+    rec.task = Some(crate::session::TaskOf {
+        parent_session: parent.into(),
+        parent_execution: "exe_none".into(),
+        by: "call_none".into(),
+        target: None,
+        arrangement: None,
+        check: None,
+        notify_done: false,
+    });
+    let sid = rec.session_id.clone();
+    core.store.put_session(&sid, &rec).unwrap();
+    let task = graph::NewTask {
+        id: graph::of_session(&sid),
+        title: "Tidy the harbour notes",
+        objective: "Tidy the harbour notes.".into(),
+        acceptance: vec![],
+        parent: None,
+        deps: vec![],
+        session: Some(sid.clone()),
+        origin: graph::TaskOrigin {
+            session: parent.into(),
+            principal: principal.into(),
+            ..Default::default()
+        },
+        state: theseus_protocol::tasks::TaskState::InProgress,
+    }
+    .build(theseus_protocol::now_unix_ms());
+    core.store.append(&[graph::record(&task).unwrap()]).unwrap();
+    (sid, task.id)
 }
 
 /// A copy of the directory `from` at `to`, every file and directory under it,

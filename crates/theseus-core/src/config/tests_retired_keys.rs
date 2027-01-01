@@ -79,18 +79,28 @@ const EVERY: &str = "[model]\n\
                      \"thread.read\" = \"open\"\n\
                      \"channel.read\" = \"notify\"\n\
                      \"memory.lookup\" = \"open\"\n\
+                     \"self.propose_change\" = \"open\"\n\
+                     \"self.evidence\" = \"open\"\n\
+                     \"self.hand_in\" = \"open\"\n\
+                     \"self.resume\" = \"approve\"\n\
+                     \"self.retry\" = \"approve\"\n\
                      [profiles.quick]\n\
                      provider = \"anthropic\"\n\
                      model = \"claude-haiku-5-5\"\n\
                      effort_fixed = true\n\
                      keep_warm_hours = 2\n\
                      [self]\n\
-                     sealed_dir = \"/srv/sealed\"\n\
-                     [self.sealed]\n\
-                     dir = \"/srv/sealed\"\n\
-                     every_branch = true\n\
-                     item_usd = 0.5\n\
-                     drift_every_days = 3\n\
+                     mode = \"act\"\n\
+                     repo = \"/srv/clone\"\n\
+                     install = \"auto\"\n\
+                     [self.budget]\n\
+                     day_usd = 30.0\n\
+                     [self_issues]\n\
+                     enabled = true\n\
+                     [self_fix]\n\
+                     lines = 50\n\
+                     [contribute]\n\
+                     fork = \"ana/theseus\"\n\
                      [judge]\n\
                      backfill_consent = true\n\
                      [import.notes]\n\

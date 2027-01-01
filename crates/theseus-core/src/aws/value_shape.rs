@@ -11,7 +11,7 @@
 //! and a shape nobody marks, went to the model whole.
 //!
 //! **This is a seam, not a second list.** The rule itself is
-//! [`crate::rsi::mine::read::secret_shaped`], borrowed whole: a prefix from
+//! [`secret_shaped`], borrowed whole: a prefix from
 //! its `SECRET_PREFIXES`, or a run of 24 or more token characters mixing
 //! letters and digits that is not a git id. It is *not* restated here, and
 //! that is deliberate. B6 carries the named pattern "a hand-maintained list
@@ -54,11 +54,11 @@
 //! fired. Nowhere else: a value rule on every unmarked scalar of every
 //! answer is a far larger blast radius and was not taken.
 
-use crate::rsi::mine::read::secret_shaped;
+use crate::scrub::shape::secret_shaped;
 
 /// Whether `v`'s characters are a credential's, for an AWS answer.
 ///
-/// [`crate::rsi::mine::read::secret_shaped`]'s rule, less this path's own
+/// [`secret_shaped`]'s rule, less this path's own
 /// negative: a value whose only credential evidence is a long hexadecimal
 /// run is a digest, not a secret (see the module doc).
 pub(super) fn credential_shaped(v: &str) -> bool {

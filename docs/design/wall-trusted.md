@@ -13,7 +13,7 @@ The wall asks four things, in this order, and refuses in the words of the first 
    channel the bindings bind `private = true` (its own word or its guild's), a thread's virtual place. The owner's word
    is the whole test: a place he did not mark stays shared and is offered the public tools only (`places::refusal`).
 2. **It is not a task's session** (a routine's run is one).
-3. **The execution's principal is the operator's**: not an MCP client (`mcp`), the self loop (`self`) or a job.
+3. **The execution's principal is the operator's**: not an MCP client (`mcp`) or a job.
 4. **The turn is not another participant's** (`TurnCtx::others_turn`, the check `proc.sudo`, `mcp.restart` and the
    MCP, Google and AWS offers already used): a guest or another agent's bot wrote the message that opened the turn or
    one that joined it while it ran, or a job's `theseus ask` did, or the turn has no input of its own and another
@@ -42,5 +42,4 @@ joined, a task, a shared channel: refused; his DM and the terminal: allowed as b
 - **Shared places** (places the owner has not marked private) keep the public tools only.
 - **Every other user of `owner_words::owner_alone`** keeps its meaning (the terminal and an owner's DM; a guild channel is
   never "alone"). Each acts on the owner's words or shows what is private to him, and a trusted channel has other
-  writers whose words can be mixed into a turn: the observer's cards,
-  `self.file` (with a wall of its own), the secret's typed value and the reply hold. The owner can revisit them one by one. The wall alone changed.
+  writers whose words can be mixed into a turn: the observer's cards, the secret's typed value and the reply hold. The owner can revisit them one by one. The wall alone changed.

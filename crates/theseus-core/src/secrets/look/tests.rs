@@ -387,13 +387,7 @@ async fn the_owners_vault_is_never_written() {
         let d = tempfile::tempdir().unwrap();
         let op = stub(d.path(), "ok");
         let r = format!("op://{vault}/Lantern key/credential");
-        let said = [
-            store(&op, &r, &v()).await.err(),
-            clear(&op, &r).await.err(),
-            op.make_item((vault, "A new one", "credential"), &v())
-                .await
-                .err(),
-        ];
+        let said = [store(&op, &r, &v()).await.err(), clear(&op, &r).await.err()];
         for s in said {
             let s = s.expect("refused");
             assert!(s.contains("never written"), "{vault}: {s}");

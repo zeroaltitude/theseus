@@ -222,7 +222,7 @@ Key modules: `main.rs`, `cmd.rs`, `render.rs`, `client.rs`. Read by: (a binary).
   `render/later.rs` is the status line's words for what a run left behind. `--spawn` takes an optional path, so
   the `Cli` sets `subcommand_precedence_over_arg`: `theseus --spawn ask "..."` runs the default `theseusd`, and a
   path (`--spawn /opt/bin/theseusd ask`, `--spawn=PATH`) still names it (`src/spawn_args_tests.rs`, theseus-4356).
-- `src/learned_cmd.rs`: `theseus learned [--since 7d] [--json]`, what Theseus changed about itself by learning (`self.log`).
+- `src/learned_cmd.rs`: `theseus learned [--since 7d] [--json]`, what Theseus changed about itself by learning (`learned.log`).
 - `src/keys.rs` (theseus-tnky): `watch --interactive`'s input. On a terminal it reads bytes (out of canonical mode and
   echo, signals on, restored on every way out, a panic's hook too) and keeps the line itself (text, backspace, Ctrl-U,
   Ctrl-W, Enter, Ctrl-D on an empty line), since a terminal's own line mode shows nothing until Enter, and the first

@@ -123,15 +123,14 @@ register and a dictionary), read from the memory index. A shelf is a sorted set 
 Theseus will write from a shelf, and none is written yet (planned for 3.0.0). [The
 ontology](docs/design/m4-boundaries.md#28-the-ontologys-first-slice).
 
-### It gets better while you sleep
+### It learns from your corrections
 
-Each night Theseus reads its own record for what went wrong and for work it keeps repeating. It fixes the faults,
-turns a repeated chore into a tool, and in the morning says what changed, why, and what it cost. It acts first and
-tells you afterwards, and a change that makes things worse reverts itself. Under the loop is a short keel that
-still needs your yes: loosening a test or a budget, security and permission changes, spending limits, and the off
-switch. [It fixes itself](docs/features/self-improvement.md).
+When you correct a judgment or a choice of model, Theseus keeps it as a label. Each night it measures its judgments against those
+labels, on cases it held back. `theseus learned` lists what it changed about itself that way, each with its undo.
 
-<p align="center"><img src="docs/assets/readme/self-improvement-loop.svg" alt="The nightly loop: Theseus reads its record, builds a fix in its own sandbox, passes the same gate as any change, is reviewed by a different model, lands the change and tells you. Under it is the keel: loosening a test or a budget, security and permissions, spending limits and the off switch still need your yes." width="820"></p>
+When it finds a fault in its own code, mending it is a task like any other. It needs your yes, it is tested and it lands by the same
+steps as all work on Theseus, and it goes back by itself when the new build is not healthy. [From a commit to the running
+program](docs/design/landing.md).
 
 ### Many characters, one mind
 

@@ -134,7 +134,6 @@ fn lens<'a>(store: &'a Store, calls: Option<bool>) -> Lens<'a> {
         words: None,
         span: None,
         cut: Default::default(),
-        scope: None,
         cuts: Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
         exclude: Default::default(),

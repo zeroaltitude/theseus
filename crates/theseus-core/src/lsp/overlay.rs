@@ -1,7 +1,7 @@
 //! Another checkout's changed files, laid over a served one for a question (issue 144).
 //!
 //! A warm server knows the served checkout, which a timer keeps at main. A question about another checkout of the
-//! same repository (a lane, a worktree, a self build's tree) is about main plus that checkout's changes, and those are
+//! same repository (a lane, a worktree, a landing's tree) is about main plus that checkout's changes, and those are
 //! exactly the files a session is working on. So, for the length of the question, the server is given that
 //! checkout's text of each changed file as an open document at the served path ([`Plan`], [`Board::hold`]), asked,
 //! and its answers are shown at the checkout's paths (`mirror`).

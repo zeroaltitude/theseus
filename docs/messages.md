@@ -41,9 +41,7 @@ plain words (a folder, a person, a topic), show its whole name, name the convers
 
 The head is built by one helper, `theseus_core::owner_note` (`head`, `note`; `is_headed` is what the tests ask). Every
 new unasked message uses it. A digest's items are one line each in plain words (what, how often, since when), never a
-bare internal label or id: a self-repair backlog item's title is plain words ("Harness tool calls failing", not "Calls
-from harness fail"; `rsi/backlog/read.rs`, and `plain_title` reads an item filed under the old words the same way,
-in the backlog and on the needs-you card's asker line, theseus-jsdj5). The key test is theseus-core's
+bare internal label or id. The key test is theseus-core's
 `tests_owner_note::every_unasked_message_starts_with_a_kind_and_a_title`, with the Discord binding's
 `tests_owner_note::every_unasked_discord_message_starts_with_a_kind_and_a_title` and `runtime/voice/deaf.rs`'s.
 
@@ -58,22 +56,7 @@ Core paths are under `crates/theseus-core/src/`, Discord's under `crates/theseus
 
 | Message | Built in | Trigger | Channel, kind | Head |
 |---|---|---|---|---|
-| Self backlog, last night | `rsi/backlog/start.rs` `night_text` | the nightly backlog read filed, started or dropped items, and the builds the pipeline started since the last note (`rsi/backlog/folded.rs`) | DM, `self_digest` | FYI, or Action when an item waits for the owner's word |
 | DEFCON worsened | `defcon/tend.rs` `dm_body` | the displayed level worsened: a hard signal's floor, Jev's reading, a judge that did not answer, or the start's recomputation; one message per worsening, naming the open signals' rows, with **Acknowledge** when a hard signal is open | DM, `defcon` | Alert |
-| Weekly self digest | `rsi/digest.rs` `week_post` | a week since the last digest, `[self]` posting | DM, `self_digest` | FYI |
-| Self notice (the night's) | `rsi/digest/notice.rs` `notice_text` | the first tick after `[initiative] morning_hour` with something landed or waiting | DM, `self_digest` | FYI, or Action when something waits |
-| Self change installed | `rsi/join/install.rs` `notice` | a joined self branch installed | DM, `self_join` | FYI |
-| Self-join keel card | `rsi/join/joining.rs` `keel_card` | a reviewed branch touches the hard keel | DM, `self_join` | Decision |
-| Self-join merge keel | `rsi/join/joining.rs` `merge_keel_card` | main's keel guard stopped the merge | DM, `self_join` | Decision |
-| Self-join unsigned | `rsi/join/joining.rs` `unsigned_card` | no `user.signingkey` in `[self] repo` | DM, `self_join` | Action |
-| Contributed change | `rsi/join/contribute/mod.rs` `contribute_tell` | a self change was sent, stays here and why, was accepted or declined, or left the build in use (issue 160) | DM, `self_join` | FYI |
-| Self-improvement setup | `rsi/join/contribute/chat.rs` `self_setup_go` | the long parts of `self setup` ended | DM, `self_join` | FYI, or Action when it stopped |
-| Keel stop | `rsi/pr.rs` `keel_text` | the keel guard stopped a self branch's push | DM, `self_keel` | Decision |
-| Revert held | `rsi/revert/doing.rs` `held_text` | an automatic revert stopped at a phase | DM, `self_join` | Action |
-| Reverted | `rsi/revert/doing.rs` `reverted_text` | a signal turned red within the revert window | DM, `self_join` | Alert |
-| Veto done | `rsi/revert/doing.rs` `vetoed_text` | the owner's veto was carried out | DM, `self_join` | FYI |
-| Narrower policy | `aws/narrow/proposal.rs` `Proposal::card` | the weekly CloudTrail read of a hand role | DM, `self_narrow` | Decision |
-| Narrower policy red | `rsi/narrow.rs` `red_card` | AccessDenied after an applied narrower policy | DM, `self_narrow_red` | Alert |
 | Home size | `turn/home_size_step.rs` `warning_text` | a place's home passed `[threads] home_warn_percent` | DM, `home_size` | FYI |
 | Day ceiling / runaway line | `day_ceiling.rs` `notice_text`, `runaway_text` | a model call refused at the day's line | DM, `spend_ceiling` | Alert |
 | Day warning | `day_ceiling.rs` `warning_text` | today's spend passed the ceiling under notify | DM, `spend_ceiling` | Alert |
@@ -113,9 +96,8 @@ Core paths are under `crates/theseus-core/src/`, Discord's under `crates/theseus
 |---|---|---|
 | The DM task flow (above) | `needs_you*.rs`, `turn/budget_step.rs`, Discord's task files | locked by the owner |
 | Bind notice | Discord `runtime/succession.rs` `bind_notice` | its words are pinned in `runtime.rs` (at its ceiling) and theseusd's tests; a follow-up |
-| Backlog's single lines | `fact/rsi_backlog.rs` | narrative lines of a session's history, one line each, not posts |
 | Ontology's night lines | `judge/onto/digest.rs` | lines inside the morning note, which has the head |
-| Self builds started | `rsi/backlog/folded.rs` | a pipeline start posts nothing of its own (the owner, 2026-11-09: five "1 started" lines in two and a half hours): its line is in the next night note or morning note, which has the head |
+| A landing's end | `landing/pass.rs` `landing_ends` | one line that says it all: `✅ Live: …`, or `⚠️ On main, not live: …` with the reason. In the DM, kind `landed` ([landing.md](design/landing.md)) |
 | Late filing line | `judge/onto/mod.rs` `filed_late` | a reply's own footer, arriving late |
 | Hands group line | `aws/hands/grid.rs` | the owner's own call's live status, edited in place |
 | Job status at a beat | `toolrun/jobs_tools/wait_status.rs` | the owner's own job's live progress |

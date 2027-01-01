@@ -360,7 +360,6 @@ fn example_template_lists_every_tool_under_policy_tools() {
         .chain(crate::google::NAMES.map(String::from))
         .chain(crate::term::NAMES.map(String::from))
         .chain(crate::lsp::NAMES.map(String::from))
-        .chain(crate::rsi::pr::NAMES.map(String::from))
         .chain(crate::sudo::NAMES.map(String::from))
         .chain(crate::mcp::restart::NAMES.map(String::from))
         .chain(crate::rex::NAMES.map(String::from))

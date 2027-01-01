@@ -679,9 +679,6 @@ fn build(core: &Core) -> String {
         let _ = write!(out, " · commit {c}");
     }
     out.push('\n');
-    if let Some(j) = &h.joined_not_running {
-        let _ = writeln!(out, "{j}");
-    }
     out
 }
 

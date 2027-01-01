@@ -16,8 +16,8 @@
 //!   retired. A person on the owner's never list (`[people] not_people`, the cockpit's Never) answers "held" and
 //!   lists nothing.
 //! - **Where.** Every place reads it (the owner's D2, 2026-12-08: the 2026-11-22 rule that history does not gate
-//!   by place stands): the one check is [`refused_in`], which refuses nowhere today. The asker's self-loop scope
-//!   and a fork's cut hold here as on any page: an exchange through `Lens::admitted`, a session through the
+//!   by place stands): the one check is [`refused_in`], which refuses nowhere today. A fork's cut
+//!   holds here as on any page: an exchange through `Lens::admitted`, a session through the
 //!   cut and the scope, as an open of it would.
 //! - **Partitions.** All of them (the owner's D4: global by default, no partner excluded); the call's `exclude`
 //!   leaves out the imported sessions holding a label it names, and the exchanges carrying a content label.
@@ -665,7 +665,6 @@ fn walk(
         }
         if it.filed {
             if !lens.cut.names(&it.session)
-                && lens.in_scope_session(&it.session)
                 && !super::exclude::erased(lens.store, &it.session)
                 && !lens.exclude.session(lens.store, &it.session)
             {

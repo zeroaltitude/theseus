@@ -119,8 +119,6 @@ fn a_default_that_is_said_is_the_default() {
         match show::effective(&text) {
             Ok(again) if again == bare => {}
             Ok(_) => wrong.push(format!("{}: another settings than with none", p.join("."))),
-            // A section that must name its fork to stand at all.
-            Err(e) if e.contains("[contribute] names no fork") => {}
             Err(e) => wrong.push(format!("{}: {e}", p.join("."))),
         }
     }
@@ -137,7 +135,7 @@ fn a_path_is_read_through_names_of_the_owners() {
         "work_hosts.order",
         "work_hosts.mill.max_job_hours",
         "secrets.lantern",
-        "self.install",
+        "landing.install",
     ] {
         assert!(setting(s), "{s}");
     }

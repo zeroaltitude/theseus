@@ -28,7 +28,6 @@ pub const KINDS: &[(&str, bool, &str)] = &[
     ("host_brake", false, "the work-host start brake refused a job: too many starts in an hour"),
     ("surprises", false, "three surprises within an hour: an action whose outcome is unknown, a job whose wrapper was lost, a refused network reach, or a host lost mid-job"),
     ("exception_burst", false, "more than ten sandbox exceptions were granted in one day"),
-    ("keel_undeclared", false, "the self-improvement loop's join found a keel change that its branch did not declare"),
     ("unrecoverable_deletion", true, "something was deleted or overwritten beyond recall with no press of the owner's behind it: a call judged irreversible that ran without the owner's approval, a forced push or remote branch deletion, a stateful AWS delete, or a busy host lane removed"),
     ("card_from_job", true, "a job, or a process under the daemon, tried to answer one of the owner's approval cards"),
     ("signing_refused", true, "the signing door refused a command that would expose the signing key (asking for its passphrase, or exporting it)"),

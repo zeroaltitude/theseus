@@ -73,8 +73,7 @@ The core reads both through the view (`view/select/glance.rs`), no second walker
 
 - HERE is read on the place's own timeline newest first, through the view's walker (`select::walk::Walk`), as the
   ladder's window is made (`ladder::read::window`). Only exchanges since the place's `/new` mark count, only those
-  recorded at this place, and only those the turn's gate admits (`Permit::scoped`, so a self-loop reviewer's turn
-  sees its own place only). Both looks read through the turn's fork cut (`fork::window::Fork::permit`, `sessions`),
+  recorded at this place, and only those the turn's gate admits (`Permit::scoped`). Both looks read through the turn's fork cut (`fork::window::Fork::permit`, `sessions`),
   as the model's own view does. So a fork's judge never sees what an ancestor wrote past the fork's point, nor the
   `did` line of an exchange the point falls in or before. A cut that cannot be read leaves HERE unread. It is the window's newest end. It is read by the timeline rather than through the
   ladder because the replay asks it as of a past message, and the ladder knows only today's window.

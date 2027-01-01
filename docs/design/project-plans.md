@@ -11,7 +11,7 @@ he asks or it helps. There is one way for all of it.
   conversation's checklist, and it is his (below). When it is moved or reopened, or he edits it or puts something under it,
   it is *taken up*: planned from then on, with an entry in its history, and still at its place in the checklist, so that a
   step's number never comes to mean another step.
-- **Runs**, their own steps, and the self loop's list: never planned.
+- **Runs** and their own steps: never planned.
 
 ## Whose it is: one question
 
@@ -23,8 +23,8 @@ in one evening with no word and no Undo. `tests_shelves` holds the two answers t
 
 - **His**: what is planned; what a conversation of his noted for itself; what an agent wrote and he took over.
 - **Runs**: a run, and the steps it wrote for itself. Its card tells them, and they end with it.
-- **Agents**: what an agent's conversation noted for itself, and everything on the self loop's list. It is in the drawer
-  Agents, and its own tools change it quietly; what the loop asks him stands under Needs you with a card of the loop's own. The moment a person has that conversation open, or writes in it, it is his.
+- **Agents**: what an agent's conversation noted for itself. It is in the drawer
+  Agents, and its own tools change it quietly. The moment a person has that conversation open, or writes in it, it is his.
 
 Three things a tool does to a task of his are no act:
 
@@ -130,7 +130,7 @@ same undo gives it back and it is his again as soon as nobody has it.
 - **It ends without closing it**: the task is his again, and one line in his direct messages says so. One that he takes back, or
   that ends otherwise, is said to be so to whoever had it.
 - **Whom he can give one to** (`project.takers`): the runs and panels that go on in his own conversations, in places that are his
-  alone. No check, no look, no run of the self loop or of another program, and none whose words others can read.
+  alone. No check, no look, no run of another program, and none whose words others can read.
 
 ## What a task has beside its record
 

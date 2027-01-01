@@ -45,13 +45,10 @@ including in a commit message, because it is stale by the next departure.
   `stats.py --range <merge>^1..<merge>` prints a landing's change in lines (before -> after), for its note.
   `stats.py --prepare-landing` is a step of preparing a landing, called after `git merge --no-commit --no-ff` on `main`
   and before the landing's own signed commit, by the person's landing steps and by any landing script: it counts the
-  index's tree and stages STATS.md alone. No hook runs it, and no commit is ever rewritten for it. The self-join folds
-  the count into its own unsigned merge before its gate, with main's copy frozen at its base (`--count-head`, in L1;
-  `rsi/join/stats.rs`). In L1 the counter's one lasting write is the tree: its build directory is a throwaway one, and
-  the repository is a private writable copy that ends with the job. Only STATS.md may change, a plain UTF-8 file of at
-  most 64 KB; the count's checks read the tree from the file system and its fold reads no attributes from the tree, so
-  neither runs anything a `.gitattributes` selects. A failed count is undone and the join goes on uncounted; only a tree that cannot be shown put back
-  stops the join.
+  index's tree and stages STATS.md alone. No hook runs it, and no commit is ever rewritten for it. `work.land` counts
+  the merge in its own tree before the gate, with main's copy of the script (`--count-head`; `landing/gate.rs`, `count`), and folds
+  STATS.md into the merge. A count that fails stops the landing. The count's checks read the tree from the file system and its
+  fold reads no attributes from the tree, so neither runs anything a `.gitattributes` selects.
 - `prompt-step.sh` (theseus-4vsrz, B7): the gate's `prompt` phase, which **never fails it**. It runs
   `theseus-sim bench prompt` on the debug binaries after the test build (like `recall-tests.sh`, and for the same
   reason: a stale daemon counts the previous head's prompt) and says `prompt: skipped: no <path>` when either
@@ -69,7 +66,7 @@ including in a commit message, because it is stale by the next departure.
   vault's names, a person's name, the configured `[privacy] sensitive_names`) exits 1 and prints the SOURCE file:line
   (a message: its commit and line), never the match. The scrubber is outside the repo, because its patterns are the names:
   `THESEUS_SCRUB_CHECK` (default `~/reports/theseus-docs-v076/scrub_check.py`), and only the WSL host has it. **Present: the
-  phase runs and must pass; absent (L1 self-build view, ARM, cloud): it SKIPS LOUDLY, `gate: scrub SKIPPED`, and the
+  phase runs and must pass; absent (an L1 view, ARM, cloud): it SKIPS LOUDLY, `gate: scrub SKIPPED`, and the
   table reads `scrub skipped` where a pass reads `scrub ok`. **Before a branch's FIRST push, run the private range
   scrubber named in the shift brief and read its output: HEAD ref FIRST, base second. Reversing that order scans
   nothing and exits 3, which is not a pass. This gate phase and a join scrub are later defences, not permission to
@@ -345,7 +342,7 @@ are looking for a paragraph that used to be here, it is there, byte for byte.
 
 ### The keel guard
 
-(theseus-pw1q.1; the owner's decisions on self-improvement, 2026-10-09 and 2026-12-24: a guarded file or a raised limit
+(theseus-pw1q.1; the owner's decisions of 2026-10-09 and 2026-12-24: a guarded file or a raised limit
 needs his yes; whether a test got weaker is the reviewer's to say.) `scripts/keel-guard.py` (standard library only) judges
 a range's net change and prints each finding as `path:line: rule: old -> new`; its header names every rule and every file
 it watches: `allow-added` (a `Cargo.toml` lint level, a clippy.toml threshold), `budget-raised` (the lifecycle, turn and
@@ -361,9 +358,8 @@ gate phase gone), `locked-flow` and `owner-reach`.
   a source file's own `#[cfg(test)]` code (a `mod tests_x;` that went), `test-input` for a fixture, a golden, a script or a
   manifest that says which tests run.
   None of them fails the gate and none takes a `Keel:` line. It reads Rust, Python and the cockpit's TypeScript, by place
-  and name; a comment is no change, and no assertion is read. Its last word on it is `keel: tests named: <n>`, always: the
-  join takes no list without that. The join's reviewer answers for each by name (`rsi/join/review.rs`); on any other
-  branch its reviewer does, in the branch's report.
+  and name; a comment is no change, and no assertion is read. Its last word on it is `keel: tests named: <n>`, always. The
+  branch's reviewer answers for each by name, in the branch's report.
 - **A guarded file or a guarded number (theseus-4vsrz).** `KEEL_FILES`, `KEEL_PREFIXES` and `LOCKED_FLOW_PREFIXES` name
   files whose edit needs an ack whatever it does; the other rules read a number or an item in a file they name. So "the file
   is not keel-class" does not mean "no `Keel:` trailer is needed". Judge at the branch's own base (`--base $(git
@@ -385,7 +381,7 @@ gate phase gone), `locked-flow` and `owner-reach`.
   judged this tree)` (a lane behind main's gate.sh is judged by main's alone). The guard calls any change to the
   door's lines, or a phase gone from `gate.sh` (by name), a `keel-file` finding.
   The door in the tree's copy holds only while that copy is honest: a branch could delete the door too. **A caller that
-  trusts nothing in the tree (a join, and Theseus's own self-join) starts main's copy itself**, which judges the tree
+  trusts nothing in the tree (a join, and `work.land`) starts main's copy itself**, which judges the tree
   and then runs the tree's own changed copy after it:
 
   ```bash

@@ -1,8 +1,8 @@
 //! The daemon's own runs (issue 63): a command a thread of the daemon starts and waits for itself, in L1
-//! (`probe_run`: a watch's look, a replay) or on the machine under a mask (`machine_run`: a self build's gate,
-//! since issue 96), instead of a job wrapper's. Such a run's thread
+//! (`probe_run`: a watch's look, a replay) or on the machine under a mask (`machine_run`: a landing's gate),
+//! instead of a job wrapper's. Such a run's thread
 //! is on the runtime's blocking pool, and a runtime's drop waits for every thread of its pool: a run that does not
-//! end by itself held a stop or a restart for as long as it ran (a self build's gate, half an hour).
+//! end by itself held a stop or a restart for as long as it ran (a gate, half an hour).
 //!
 //! The daemon's stop asks every run here to end ([`end_all`]): each one's wait stops its job, every process of it,
 //! as at its deadline (`job_l1::stop`: SIGTERM to its init, then the kill of its pid namespace; `machine_run`: its

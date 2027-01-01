@@ -1,9 +1,7 @@
 //! The paths the gate guards and no L1 view shows: the workspace's roots and
 //! the floor (Theseus's own state, the vault's token). Moved out of
 //! `toolrun.rs` (theseus-pw1q.5, for the sealed holdout sets' line, which went
-//! with the sets in issue 124). While `[self]` builds (theseus-pw1q.8), the self trees
-//! join the roots, so a self session's file tools edit its tree
-//! (`crate::rsi::pr::trees_root`).
+//! with the sets in issue 124).
 //!
 //! **The floor holds two kinds of thing, and every entry says which** ([`Class`],
 //! issue 146; the owner, Discord message 1584770428889473141, 2026-12-21 20:11
@@ -293,7 +291,6 @@ fn base_paths(cfg: &crate::Config) -> (Vec<PathBuf>, Vec<Floored>) {
         .iter()
         .chain(t.roots.iter())
         .map(|r| canon(r))
-        .chain(crate::rsi::pr::trees_root(cfg, &state))
         .collect();
     let mut floor = floor_list(cfg, &state);
     with_copies(&mut floor);
@@ -502,7 +499,6 @@ pub fn sandbox_for(cfg: &crate::Config) -> Sandbox {
 
 #[cfg(test)]
 mod tests {
-    use theseus_protocol::rsi::SelfMode;
 
     use super::{guarded_paths, state_dir_in_use};
 
@@ -514,21 +510,6 @@ mod tests {
         let mut cfg = crate::Config::example();
         cfg.server.state_dir = state.to_string_lossy().into_owned();
         cfg
-    }
-
-    /// The self trees are a root only while `[self]` builds: mode act and a
-    /// repo (theseus-pw1q.8), so a self session's file tools reach its tree.
-    #[test]
-    fn the_self_trees_are_a_root_only_while_self_builds() {
-        let state = std::path::Path::new("/nonexistent/theseus-guarded/state");
-        let trees = state.join("self").join("trees");
-        let mut cfg = cfg_over(state);
-        assert!(!guarded_paths(&cfg).0.contains(&trees), "mode off");
-        cfg.self_improve.mode = SelfMode::Act;
-        assert!(!guarded_paths(&cfg).0.contains(&trees), "no repo");
-        cfg.self_improve.repo = Some("/nonexistent/theseus-guarded/repo".into());
-        let roots = guarded_paths(&cfg).0;
-        assert!(roots.contains(&trees), "act and a repo: {roots:?}");
     }
 
     /// Every store a daemon can serve is on the floor with the spool beside
@@ -669,7 +650,7 @@ mod tests {
 
     /// The state dir the floor uses is the one the runtime resolves:
     /// `Config::state_dir()` **canonicalized**. Through a symlinked state dir
-    /// the floor and the self-trees root are under the link's target.
+    /// the floor is under the link's target.
     ///
     /// This is the drift that was representable before the parameter went:
     /// `toolrun::build_runtime` canonicalized before it called, and
@@ -684,17 +665,9 @@ mod tests {
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let canon = std::fs::canonicalize(&real).unwrap();
-        let mut cfg = cfg_over(&link);
-        cfg.self_improve.mode = SelfMode::Act;
-        cfg.self_improve.repo = Some(dir.path().join("repo").to_string_lossy().into_owned());
+        let cfg = cfg_over(&link);
         assert_eq!(state_dir_in_use(&cfg), canon, "the one resolution");
-        let (roots, floor) = guarded_paths(&cfg);
-        let trees = |d: &std::path::Path| d.join("self").join("trees");
-        assert!(roots.contains(&trees(&canon)), "canonical: {roots:?}");
-        assert!(
-            !roots.contains(&trees(&link)),
-            "the link's own path: {roots:?}"
-        );
+        let floor = guarded_paths(&cfg).1;
         assert!(floor.contains(&canon.join("store")), "floor: {floor:?}");
     }
 

@@ -224,10 +224,6 @@ impl ActRefused<'_> {
             | Act::Ladder { .. }
             | Act::Import { .. }
             | Act::Session { .. }
-            | Act::SelfResume { .. }
-            | Act::SelfBacklog { .. }
-            | Act::SelfNarrow { .. }
-            | Act::SelfRevert { .. }
             | Act::Retract { .. }
             | Act::Task { .. }
             | Act::Stop { .. }
@@ -293,16 +289,6 @@ impl Fact for ActRefused<'_> {
             Act::Revoke { name } => {
                 json!({"act": act.method(), "name": name, "who": r.who, "via": r.via,
                        "why": r.why, "by": self.by})
-            }
-            Act::SelfResume { from_job } => {
-                json!({"act": act.method(), "from_job": from_job, "who": r.who, "via": r.via,
-                       "why": r.why, "by": self.by})
-            }
-            Act::SelfBacklog { what, from_job, .. }
-            | Act::SelfNarrow { what, from_job, .. }
-            | Act::SelfRevert { what, from_job } => {
-                json!({"act": act.method(), "what": what, "from_job": from_job, "who": r.who,
-                       "via": r.via, "why": r.why, "by": self.by})
             }
         }
     }
@@ -394,10 +380,6 @@ impl Fact for ActRefused<'_> {
                 "A correction of routing, {what}, from {who} through {via}, did not count: \
                  {why}. Nothing was written, and the session runs where it ran."
             ),
-            a @ (Act::SelfResume { .. }
-            | Act::SelfNarrow { .. }
-            | Act::SelfBacklog { .. }
-            | Act::SelfRevert { .. }) => self_line(a, who, via, why),
             Act::Revoke { name } => format!(
                 "Revoking extension {name}, from {who} through {via}, did not count: {why}. It \
                  stays loaded."
@@ -408,29 +390,6 @@ impl Fact for ActRefused<'_> {
             ),
         };
         say.line(Approval, line);
-    }
-}
-
-/// A refused self-improvement act's line (`ActRefused::narrate`'s).
-fn self_line(act: Act<'_>, who: &str, via: &str, why: &str) -> String {
-    match act {
-        Act::SelfResume { .. } => format!(
-            "A resume of self-improvement, from {who} through {via}, did not count: {why}. \
-             It stays halted."
-        ),
-        Act::SelfNarrow { what, .. } => format!(
-            "A change to a hand role's policy ({what}), from {who} through {via}, did not \
-             count: {why}. The policy is as it was."
-        ),
-        Act::SelfBacklog { method, what, .. } => format!(
-            "{method} of {what} on the self backlog, from {who} through {via}, did not \
-             count: {why}. The backlog is as it was."
-        ),
-        Act::SelfRevert { what, .. } => format!(
-            "A veto of self-join {what}, from {who} through {via}, did not count: {why}. \
-             Nothing was reverted."
-        ),
-        _ => unreachable!("only the self acts come here"),
     }
 }
 
@@ -486,39 +445,6 @@ impl Fact for QuestionWithdrawn<'_> {
             withdrawn: true,
             ..Default::default()
         }))
-    }
-}
-
-/// A self build ended while a question of its own was still open (issue 20): the question is
-/// withdrawn (`confirm.resolved`, `withdrawn`), its card says so, and an answer after this is late
-/// and changes nothing. The call is declined in the kernel's own frame (`action.declined`, by
-/// `withdrawn`), so no row of this fact's is written.
-pub struct BuildQuestionWithdrawn<'a> {
-    pub action: &'a Action,
-    pub why: &'a str,
-}
-
-impl Fact for BuildQuestionWithdrawn<'_> {
-    const METHOD: Option<&'static str> = Some(notify::CONFIRM_RESOLVED);
-
-    fn event(&self) -> Option<Event> {
-        Some(Event::ConfirmResolved(ConfirmResolved {
-            session_id: self.action.session_id.clone(),
-            correlation_id: self.action.correlation_id.clone(),
-            by: Some("self".into()),
-            withdrawn: true,
-            ..Default::default()
-        }))
-    }
-
-    fn narrate(&self, say: &mut Say<'_>) {
-        say.line(
-            Approval,
-            format!(
-                "{} was withdrawn: {}; it was not run.",
-                self.action.tool, self.why
-            ),
-        );
     }
 }
 

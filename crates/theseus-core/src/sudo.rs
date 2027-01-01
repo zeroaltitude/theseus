@@ -24,7 +24,7 @@
 //! - **Only the owner, in his own private turn** ([`refusal`]): the settings'
 //!   wall (a private place, a guild channel he bound private included; his
 //!   own turn there, never a bot's or a guest's, issue 76; not a task, a
-//!   routine's run, the self loop or an MCP client's session), and no agent's
+//!   routine's run or an MCP client's session), and no agent's
 //!   or job's input. Refused at the gate, before any card. Only his own
 //!   press answers the card (`rpc/sudo_card.rs`): no agent's process, no
 //!   channel, no yes typed in words.
@@ -122,7 +122,7 @@ pub const BY_PRESS: &str = "a command run as root is allowed by the owner's own 
      or from his own terminal or the web UI: a yes in words does not count";
 
 /// Why a sudo job bound for the sandbox does not start: never reached, since
-/// the class is never L1 (`rsi::own_tree::l1_of`).
+/// the class is never L1.
 pub const AT_L1: &str =
     "proc.sudo runs outside the sandbox only, and this call was bound for it; nothing ran";
 

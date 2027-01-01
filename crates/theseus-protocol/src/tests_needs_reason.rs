@@ -26,19 +26,6 @@ fn record(title: &str, state: TaskState, evidence: Vec<TaskEvidence>) -> TaskRec
 }
 
 const ID: &str = "tsk_01a2bfdb8d0270c7910dfb3f58a96aad";
-/// What the backlog says of an item of the loop's that waits, and of one that was set aside.
-const HELD: Option<Filed> = Some(Filed {
-    set_aside: false,
-    held: true,
-    mined: true,
-});
-const ASIDE: Option<Filed> = Some(Filed {
-    set_aside: true,
-    held: true,
-    mined: true,
-});
-const FLAKY: &str = "Flaky test: theseusd::serve::tests::a_slow_reader_is_let_go";
-
 fn option(id: &str) -> crate::work::AnswerOption {
     let o = json!({"id": id, "label": id, "style": "plain", "takes_note": false, "effect": ""});
     serde_json::from_value(o).unwrap()
@@ -54,21 +41,6 @@ fn at_limit(more: serde_json::Value, no: &str) -> NeedsReason {
         ..ConfirmRequest::default()
     };
     of_question(&c, false)
-}
-
-fn at_root(note: &str) -> TaskRecord {
-    let whole = format!("{note}: https://github.com/example/harbour/pull/12");
-    record(
-        FLAKY,
-        TaskState::WaitingHuman,
-        vec![
-            evidence(
-                "at-root:https://github.com/example/harbour/pull/12",
-                Some(&whole),
-            ),
-            evidence("set-aside:owner", Some(&whole)),
-        ],
-    )
 }
 
 fn view(kind: &str, state: &str, report: serde_json::Value) -> WorkView {
@@ -107,102 +79,17 @@ fn is_plain(r: &NeedsReason) {
             assert!(!part.contains(bad), "{bad:?} stands in {part:?}");
         }
     }
-    for p in r.press.iter().chain(&r.also) {
+    if let Some(p) = &r.press {
         assert!(!p.word.is_empty() && !p.does.is_empty());
     }
 }
 
-/// The four rows of Dec 28 that said only "its record waits on a person". What nobody said whose it is waits for nobody, and
-/// has no reason (build 318).
-#[test]
-fn the_four_rows_each_say_what_why_and_what_to_do() {
-    let mint = record(
-        "Mint a tool: read, then search",
-        TaskState::WaitingHuman,
-        vec![evidence(
-            "owner-card:the tool would need the network",
-            Some("the tool would need the network: a minted tool never asks for either on its own"),
-        )],
-    );
-    let rows = [
-        of_waiting(&at_root(ROOT_ON_MAIN), ASIDE),
-        of_waiting(&at_root(ROOT_OPEN), ASIDE),
-        of_waiting(&at_root(ROOT_DECLINED), ASIDE),
-        of_waiting(&mint, HELD),
-    ];
-    rows.iter().for_each(is_plain);
-    // A judge compared words, once: a match is told as seen then, names what was seen, and suggests no answer by itself.
-    for r in &rows[..2] {
-        assert!(r.why.starts_with("When this was parked, "), "{r:?}");
-        assert!(r.why.contains("looked like a fix"), "{r:?}");
-        assert!(r.why.contains("(number 12)"), "{r:?}");
-        assert!(r.press.is_none(), "{r:?}");
-        // What brings an item back that was set aside is offered whatever is suggested.
-        assert_eq!(r.also[0].act, NeedsAct::BringBack);
-    }
-    assert!(rows[1].why.contains("may have been merged or closed since"));
-    assert!(rows[2]
-        .why
-        .contains("does not say that no other fix is coming"));
-    assert_eq!(rows[2].press.as_ref().unwrap().act, NeedsAct::BringBack);
-    // The words that records of before hold are read the same.
-    for (n, old) in ROOT_BEFORE.iter().enumerate() {
-        assert_eq!(of_waiting(&at_root(old), ASIDE), rows[n]);
-    }
-    assert_eq!(
-        said(&rows[3]),
-        [
-            "Parked by Theseus: a tool it wanted to make for itself",
-            "The tool would need the network, and a tool Theseus makes for itself may never ask for that.",
-            "Choose Won't do. Nothing can build it as it is; if you want such a tool, ask for it in a conversation.",
-            "Won't do",
-        ]
-    );
-    // `self.retry` refuses one that nobody set aside, so it is not offered.
-    assert!(rows[3].also.is_empty());
-}
-
-#[test]
-fn what_the_owner_set_aside_says_so_and_what_he_brought_back_is_not_read() {
-    let his = |note: &str| {
-        record(
-            "A lost wake",
-            TaskState::WaitingHuman,
-            vec![evidence("set-aside:owner", Some(note))],
-        )
-    };
-    let r = of_waiting(&his("not before the regatta"), ASIDE);
-    is_plain(&r);
-    assert_eq!(r.what, "Set aside by you: a fault Theseus found in itself");
-    assert_eq!(r.why, "You set it aside: Not before the regatta.");
-    assert_eq!(r.press.unwrap().act, NeedsAct::BringBack);
-    let none = of_waiting(&his("set aside by the owner"), ASIDE);
-    assert_eq!(none.why, "You set it aside, and gave no reason.");
-
-    let mut back = at_root(ROOT_OPEN);
-    back.evidence
-        .push(evidence("retried:owner", Some("retried by the owner")));
-    back.evidence
-        .push(evidence("owner-card:the tool would need a secret", None));
-    assert!(of_waiting(&back, HELD).why.contains("would need a secret"));
-    let twice = record(
-        FLAKY,
-        TaskState::WaitingHuman,
-        vec![evidence(&format!("parked:{ID}"), None)],
-    );
-    assert!(of_waiting(&twice, HELD)
-        .why
-        .starts_with("Two fixes were built"));
-}
-
-/// A record with no reason in it is said to hold none, whoever filed it.
+/// A record with no reason in it is said to hold none.
 #[test]
 fn a_reason_is_never_invented() {
-    for loops in [HELD, None] {
-        let r = of_waiting(&record("Chart", TaskState::WaitingHuman, vec![]), loops);
-        is_plain(&r);
-        assert_eq!(r.why, "The record does not say what it waits for.");
-    }
+    let r = of_waiting(&record("Chart", TaskState::WaitingHuman, vec![]));
+    is_plain(&r);
+    assert_eq!(r.why, "The record does not say what it waits for.");
     for how in [Fell::Failed, Fell::Blocked] {
         for reason in [None, Some(""), Some("  \n"), Some("tsk_01a2bfdb8d02")] {
             assert_eq!(
@@ -397,10 +284,7 @@ fn a_records_words_are_made_plain_and_cut_between_words() {
 #[test]
 fn the_consoles_fixture_is_what_these_rules_say() {
     let mask = str::to_string;
-    let put =
-        |state, ev: Vec<TaskEvidence>, title: &str| of_waiting(&record(title, state, ev), HELD);
-    let human = TaskState::WaitingHuman;
-    let mint = "owner-card:the tool would need the network";
+    let put = |title: &str, ev| of_waiting(&record(title, TaskState::WaitingHuman, ev));
     let run = |how, why: &str| of_failure(WorkKind::Task, how, Some(why), Some(5.0));
     let stage = |w: Why| w.reason("Tar the moorings", &mask).unwrap();
     let call = ConfirmRequest {
@@ -408,39 +292,18 @@ fn the_consoles_fixture_is_what_these_rules_say() {
         reason: "layer 2: it writes outside the project".into(),
         ..ConfirmRequest::default()
     };
-    let theirs = Some(Filed {
-        mined: false,
-        ..HELD.unwrap()
-    });
-    let said = "wait until the harbour work is over";
     let all: std::collections::BTreeMap<&str, NeedsReason> = [
-        ("root_has_it", of_waiting(&at_root(ROOT_ON_MAIN), ASIDE)),
-        ("root_offered", of_waiting(&at_root(ROOT_OPEN), ASIDE)),
-        ("root_declined", of_waiting(&at_root(ROOT_DECLINED), ASIDE)),
+        ("no_reason", put("A wake is lost", vec![])),
         (
-            "aside_by_him",
-            of_waiting(
-                &record(
-                    "A wake is lost",
-                    human,
-                    vec![evidence("set-aside:owner", Some(said))],
-                ),
-                ASIDE,
-            ),
-        ),
-        (
-            "mint",
-            put(human, vec![evidence(mint, None)], "Read, then search"),
-        ),
-        (
-            "tried_twice",
+            "noted",
             put(
-                human,
-                vec![evidence(&format!("parked:{ID}"), None)],
                 "A wake is lost",
+                vec![evidence(
+                    "note",
+                    Some("wait until the harbour work is over"),
+                )],
             ),
         ),
-        ("no_reason", put(human, vec![], "A wake is lost")),
         ("stopped", stage(Why::Stopped)),
         (
             "needs",
@@ -468,10 +331,6 @@ fn the_consoles_fixture_is_what_these_rules_say() {
         ("budget", at_limit(json!(null), "decline")),
         ("budget_raise", at_limit(json!(12.0), "stop")),
         ("budget_change", of_new_budget("$5.00", "$12.00")),
-        (
-            "filed_by_him",
-            of_waiting(&record("Say the tide in metres", human, vec![]), theirs),
-        ),
     ]
     .into();
     all.values().for_each(is_plain);
@@ -529,104 +388,6 @@ fn only_what_is_known_to_pass_is_said_to_pass() {
         let r = of_failure(WorkKind::Task, Fell::Failed, Some(passes), None);
         assert_eq!(r.press.unwrap().act, NeedsAct::Retry, "{passes}");
     }
-}
-
-/// The marks of the loop's evidence mean something in the loop's own items only, and whole.
-#[test]
-fn a_mark_is_read_whole_and_only_on_what_the_loop_filed() {
-    for mark in [
-        "parked:2",
-        "owner-card:",
-        "owner-card: ask the harbour master",
-        "at-root:",
-        "set-aside:owner",
-    ] {
-        let t = record(
-            "Tar the moorings",
-            TaskState::WaitingHuman,
-            vec![evidence(mark, None)],
-        );
-        for filed in [HELD, None] {
-            let r = of_waiting(&t, filed);
-            assert!(r.what.starts_with("Waiting for you"), "{mark}: {r:?}");
-            assert!(r.also.is_empty(), "{mark}: {r:?}");
-        }
-    }
-    let theirs = of_waiting(&at_root(ROOT_ON_MAIN), None);
-    assert!(theirs.what.starts_with("Waiting for you"), "{theirs:?}");
-}
-
-/// What a Done and a Won't do on an item of Theseus's own list do is said before the press, and nothing that is not so: only
-/// what the loop found itself is remembered, and only that was found by it.
-#[test]
-fn the_answers_of_the_lists_own_items_say_what_each_does() {
-    let f = |mined| Filed {
-        set_aside: false,
-        held: true,
-        mined,
-    };
-    for evidence_of in [
-        vec![evidence("owner-card:the tool would need a secret", None)],
-        vec![],
-    ] {
-        let t = record("A wake is lost", TaskState::WaitingHuman, evidence_of);
-        for mined in [true, false] {
-            let r = of_waiting(&t, Some(f(mined)));
-            assert!(r.own, "{r:?}");
-            for act in [NeedsAct::Done, NeedsAct::Drop] {
-                let does = &r.press_of(act).unwrap().does;
-                assert!(does.contains("There is no Undo."), "{does}");
-                assert!(!does.contains("You can undo"), "{does}");
-            }
-            let drop = &r.press_of(NeedsAct::Drop).unwrap().does;
-            let all = format!("{r:?}");
-            assert_eq!(drop.contains("not filed again"), mined, "{drop}");
-            assert_eq!(all.contains("is not filed again"), mined, "{all}");
-            assert!(mined || !all.contains("Theseus found"), "{all}");
-        }
-        // One that the backlog let go of cannot be closed there, so nothing is offered.
-        let gone = of_waiting(&t, Some(Filed::default()));
-        assert!(!gone.own && gone.press.is_none() && gone.answers.is_empty());
-    }
-    // A person's own, set aside for a fix that the root seemed to have: nothing says that Theseus found it.
-    let aside = Filed {
-        set_aside: true,
-        ..f(false)
-    };
-    let mut t = at_root(ROOT_ON_MAIN);
-    t.title = "A wake is lost".into();
-    let r = of_waiting(&t, Some(aside));
-    assert!(!format!("{r:?}").contains("Theseus found"), "{r:?}");
-}
-
-/// What looked like a fix is named, and is said to have looked like one: nobody read it.
-#[test]
-fn what_looked_like_a_fix_is_named_and_never_said_to_be_one() {
-    let why = |at: &str, note: &str| {
-        let e = [
-            evidence(&format!("at-root:{at}"), Some(note)),
-            evidence("set-aside:owner", Some(note)),
-        ];
-        of_waiting(&record(FLAKY, TaskState::WaitingHuman, e.into()), ASIDE).why
-    };
-    for now in [ROOT_ON_MAIN, ROOT_BEFORE[0]] {
-        let said = why("1a2b3c4d", now);
-        assert!(
-            said.starts_with(
-                "When this was parked, a change on main (commit 1a2b3c4d) looked like a fix"
-            ),
-            "{said}"
-        );
-        assert!(
-            said.contains("Nobody has checked that it is one."),
-            "{said}"
-        );
-    }
-    let said = why("https://github.com/example/harbour/pull/12", ROOT_OPEN);
-    assert!(
-        said.contains("an open pull request (number 12) looked like a fix"),
-        "{said}"
-    );
 }
 
 /// A budget is asked for in three ways, and each says its own figures and what its No does.

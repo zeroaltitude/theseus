@@ -108,65 +108,8 @@ fn turns() -> Vec<(&'static str, String)> {
     ]
 }
 
-fn own_work() -> Vec<(&'static str, String)> {
-    use crate::rsi::backlog::attempts::{notice, Try};
-    use crate::rsi::join::{install, moved, root_install, stopped_planted, unreviewable, verify};
-    let tried = [Try {
-        at_ms: 1,
-        why: "its test failed".into(),
-    }];
-    let not = install::NotInstalled {
-        why: "the service's file is the administrator's".into(),
-        target: "/srv/target".into(),
-        step: "sudo install".into(),
-    };
-    let b = "self/2026-10-20-lsp-timeouts";
+fn sweeps() -> Vec<(&'static str, String)> {
     vec![
-        (
-            "gave up after its tries",
-            notice("tsk_1", "Turns fail with timeout", &tried, 3),
-        ),
-        (
-            "reworking a change",
-            moved::moved_card(b, "tsk_1", "it conflicts with main in same.txt"),
-        ),
-        (
-            "could not be reviewed",
-            unreviewable::card(b, "tsk_1", "invalid_request", 3, "bad request"),
-        ),
-        (
-            "could not be proved",
-            stopped_planted::card(b, "tsk_1", 3, "the runner did not start", "no such file"),
-        ),
-        (
-            "done, not installed",
-            verify::not_installed_notice(
-                (b, "tsk_1", crate::fact::rsi_install::Way::Main),
-                "4a1c9e0b77aa55",
-                &not,
-            ),
-        ),
-        (
-            "came back on another build",
-            verify::mismatch_notice(
-                b,
-                crate::fact::rsi_install::Way::Main,
-                "4a1c9e0b77aa55",
-                Some("99aa00bb11"),
-            ),
-        ),
-        (
-            "done, not installed: the helper",
-            root_install::not_in(
-                "code questions time out less",
-                "It could not be built for the install.",
-                &["commit 4a1c"],
-            ),
-        ),
-        (
-            "waits for the machine",
-            crate::rsi::tree::wait_notice_for_test(b, "2 other trees compile"),
-        ),
         ("the near end of a sweep", {
             use crate::sweep_notice::{words, Stage, SweepId};
             words(
@@ -191,9 +134,9 @@ fn own_work() -> Vec<(&'static str, String)> {
         }),
         ("a line passed in one step, several times over", {
             let o = crate::rule_notice::Over {
-                what: "Today's self-improvement",
+                what: "Today's model calls",
                 scope: "2026-11-03",
-                key: "[self.budget] day_usd",
+                key: "[sessions] day_usd",
                 line: 30_000_000,
                 spent: 95_000_000,
                 stop: 150_000_000,
@@ -205,21 +148,13 @@ fn own_work() -> Vec<(&'static str, String)> {
 
 /// The lists, whose lines each name their item by its id, for the word that changes it.
 /// And the owner's own words, to the letter (`tests_onto_notice.rs`): only their head is read here.
-const LISTS: [&str; 7] = [
-    "ontology mint card",
-    "ontology ask card",
-    "self backlog night",
-    "weekly self digest",
-    "self notice",
-    "posted digest",
-    "narrowed policy card",
-];
+const LISTS: [&str; 3] = ["ontology mint card", "ontology ask card", "posted digest"];
 
 #[test]
 fn every_notice_says_first_what_happened_in_plain_words() {
     let mut book: Vec<(String, String)> = (crate::tests_owner_note::families().into_iter())
         .chain(turns())
-        .chain(own_work())
+        .chain(sweeps())
         .map(|(n, t)| (n.to_string(), t))
         .collect();
     book.extend(rules());

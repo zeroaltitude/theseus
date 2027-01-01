@@ -27,7 +27,7 @@ assembly does not make). A task's card needs the task's record today and a reada
 ranges are accepted directly. Unsupported ranges and unproven sources are not shown, and text is read only after
 that check; a fold or a card has no text a reader is given.
 
-This proof is not the assembly's whole scope check. A self-loop's permit (`view/permit.rs`) and a fork's cut
+This proof is not the assembly's whole scope check. The turn's permit (`view/permit.rs`) and a fork's cut
 (`fork/window.rs`) are kept by what the assembly lays; the reader does not apply them again, and is given the
 point of view only.
 

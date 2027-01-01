@@ -6,7 +6,7 @@ _Updated 2026-11-14 11:5x MST. Workspace version 1.0.6; newest release tag `rele
 
 **The north star:** [the plan](design/north-star-plan.md) to match or beat Claude Code at coding and delight, then crush it on memory, personality, speed, scale and task horizons ([PDF](design/north-star-plan.pdf)).
 
-**Self-improvement (RSI):** [the plan](design/rsi-plan.md) for Theseus to build its own code, yardsticks and backlog: act first and tell the owner after, inside a hard keel that still needs his yes; loop 1, the nightly dream, switched on for v1 on 2026-10-18 ([PDF](design/rsi-plan.pdf)).
+**Work on Theseus itself** is a task like any other since build 326. The self-improvement loop that ran beside ordinary work from 2026-10-18 is removed; finished work lands with [`work.land`](design/landing.md). Entries below that name the loop are history.
 
 **The killer features:** [one page](design/killer-features.md): for each feature, the sentence a developer would repeat and where it stands.
 
@@ -288,8 +288,6 @@ call that hears the owner who was already talking) and the cut's docs. The tagge
   resumed; one trial left a process running, the known limit to fix next.
 - **Recall** ([the full run](benchmarks/2026-10-18-recall-full-run.md)): 73.1% over 600 turns, against 56.9% for Pi
   and 50.7% for Claude Code; 27 of 46 across sessions, against 0 and 1.
-- **Self-improvement** is on: RSI loop 1's nightly dream (fix mining and pattern mining, $10 a branch and $30 a day),
-  with its kill switch and the keel.
 
 Next is **v1 patch1** (tag `release-1.0.1`, version 1.0.1), whose main task is the Google Workspace tools.
 
@@ -395,7 +393,6 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
     four labels, raised by Jev's content pack and by one free rule (a Google
     result), each removable with one tap; `[content_based_security] cn_models` reads them. Nothing walks a request for
     a name any more, and the old US-only allowlist is gone.
-    Self-improvement (RSI loop 1's builds, scorer and pattern miner) is built, and on since 2026-10-18 at 12:25.
 - Conversations in Discord (DMs and channels), the terminal, and the browser, with Claude and GLM models.
 - **The model for each message, picked by Jev.** `route.v1` reads each message's interaction mode as it arrives and
   picks its model from the operator's routing table, waiting at most 300 ms beside the first compile (his setting; 200
@@ -733,13 +730,8 @@ These are built, tested and installed, and off on the operator's daemon until he
   no hand yet: its stack and image wait for the operator's go (theseus-ongv).
 - **The MCP server** on loopback (`[mcp_server]`, off by default).
 - **Memory's measured arms:** `+retention`, `+activation` and `+synthesis`, each off unless `[memory] arm` names it.
-- **Self-improvement's spine** (joined October 10; switched on in the operator's config for v1 on October 18, the
-  default still off): `[self] mode = "off"` by default, so
-  nothing self-directed runs; a kill switch anyone may throw (`theseus self halt`, the cockpit's Halt, "halt self" on
-  Discord) and only the operator releases (`theseus self resume`, the web UI, or "resume self" from his own Discord
-  account), halted until his first resume; `theseus self log`, every change Theseus made to itself with its numbers
-  and its undo; a weekly digest to his DM while the mode acts; and health's `self` line. The keel guard, the gate's
-  first phase since October 9, fails a branch that deletes or loosens a test, budget or ceiling without his signed ack.
+- **The keel guard**, the gate's first phase since October 9, fails a branch that loosens a budget or a ceiling without the owner's
+  signed ack.
 
 ## Under way now
 

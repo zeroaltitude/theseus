@@ -26,8 +26,8 @@
 //!   their past judgments (`docs/design/judge-rubrics.md`).
 //!
 //! **The wall** is `config.show`'s: the owner's own turn, in a private place
-//! (`config_change::wall`; another participant's turn there, a job, a task, the
-//! self loop, a session an MCP client opened and a shared place are refused in
+//! (`config_change::wall`; another participant's turn there, a job, a task,
+//! a session an MCP client opened and a shared place are refused in
 //! their own words), told and not asked in a clean turn, and **asked first** when the
 //! turn has read text from outside since the owner's last message: a turn that
 //! was tricked must not list the vault's names, or map what Theseus runs on,

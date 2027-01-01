@@ -15,7 +15,6 @@ use crate::exchange::{
 };
 use crate::node::{Body, Node, Origin, ResultStatus};
 use crate::places::PlaceClass;
-use crate::rsi::roles::Role;
 use crate::store::Store;
 use crate::view::history::{HistoryArgs, HistoryPage, PageEnd, LOOKS_PER_TURN};
 use crate::view::timeline::Cursor;
@@ -32,7 +31,6 @@ mod keys;
 mod labels;
 mod notes;
 mod parts;
-mod self_wide;
 mod unread_tags;
 
 const HERE: &str = "local";
@@ -151,7 +149,6 @@ fn lens<'a>(store: &'a Store, here: &str) -> Lens<'a> {
         words: None,
         span: None,
         cut: Default::default(),
-        scope: None,
         cuts: crate::scrub::Cuts::none(),
         page: crate::view::history::PAGE_EXCHANGES,
         exclude: Default::default(),
@@ -1261,90 +1258,6 @@ async fn read_any_sees_a_history_result_of_another_persons_words() {
     assert_eq!(first.url, "history:turn_0002");
 }
 
-/// A session the self loop opened (its execution's principal is `self`) for `role`'s job, recorded as the loop
-/// records it before its first turn; none, a builder's.
-fn self_session(c: &crate::Core, role: Option<Role>) -> String {
-    let id = c
-        .open_session_as(
-            theseus_protocol::SessionOpenParams {
-                label: Some("self build: kelp".into()),
-                ..Default::default()
-            },
-            theseus_kernel::Authority {
-                principal: crate::rsi::SELF_PRINCIPAL.into(),
-                ..Default::default()
-            },
-            None,
-        )
-        .unwrap()
-        .session_id;
-    if let Some(role) = role {
-        c.tools.self_pr.set_role(&id, role).unwrap();
-    }
-    id
-}
-
-/// The self loop's scope stays in the history reader (D6a round 2, section 2): a session the self loop opened
-/// to judge (here a reviewer's) reads its own place only, as its view does
-/// (`view_gate::Verified::own_place_only`). Another place's exchange
-/// is neither paged (by `place` or by span) nor opened, another session's id does not open, and its own run is
-/// paged and opened. An ordinary session at the same call reads everything (anything goes, 2026-11-22).
-#[tokio::test]
-async fn a_self_loop_session_reads_its_own_place_only_in_history() {
-    use crate::tests_places::{rig, session};
-    let r = rig();
-    let me = self_session(&r.core, Some(Role::Reviewer));
-    let mine =
-        crate::view_gate::place_name(&r.core.runner, &me).unwrap_or_else(|| "unknown".into());
-    let other = session(&r.core, None);
-    put(
-        &r.core.store,
-        &Ex {
-            at: noon_nov(11),
-            ..ex(1, &mine, &me)
-        },
-    );
-    put(
-        &r.core.store,
-        &Ex {
-            at: noon_nov(11) + 1_000,
-            ..ex(2, DM, &other)
-        },
-    );
-    let at = PointOfView {
-        now_ms: noon_nov(22),
-        ..pov(&mine, Present::Open)
-    };
-    let b = Board::default();
-    let call = |s: &str, v: Value| {
-        let (s, a) = (s.to_string(), args(v));
-        let (core, b, at) = (&r.core, &b, &at);
-        async move { answer(core, b, (&s, "t"), at, &a).await }
-    };
-    let own = call(&me, json!({})).await.unwrap().text;
-    assert!(own.contains("turn_0001"), "its own run: {own}");
-    assert!(call(&me, json!({"open": "turn_0001"})).await.is_ok());
-    assert!(call(&me, json!({"open": me.clone()})).await.is_ok());
-    let there = call(&me, json!({"place": DM})).await.unwrap().text;
-    assert!(
-        !there.contains("turn_0002"),
-        "another place by place: {there}"
-    );
-    let span = call(&me, json!({"place": DM, "when": "2026-11-11"}))
-        .await
-        .unwrap()
-        .text;
-    assert!(!span.contains("turn_0002"), "another place by span: {span}");
-    let shut = call(&me, json!({"open": "turn_0002"})).await.unwrap_err();
-    assert!(shut.contains("no exchange"), "{shut}");
-    let shut = call(&me, json!({"open": other.clone()})).await.unwrap_err();
-    assert!(shut.contains("no session"), "{shut}");
-    // The control: an ordinary session reads both.
-    let wide = call(&other, json!({"place": DM})).await.unwrap().text;
-    assert!(wide.contains("turn_0002"), "{wide}");
-    assert!(call(&other, json!({"open": me.clone()})).await.is_ok());
-}
-
 /// An empty span page keeps its true ending (D6a round 2, section 4): "nothing was said there" only when the
 /// walk reached the span's start (`HistoryExhausted`); a walk stopped by its reading limit keeps its resume
 /// instruction, and a used allowance says so, never absence.
@@ -1595,219 +1508,12 @@ fn a_session_open_is_bounded_and_cuts_an_oversized_message_in_words() {
     assert!(text.contains("That is its beginning."), "{text}");
 }
 
-/// XS2's fixture: a session the self loop opened (principal `self`) for `role`'s job (none: a mint writer's),
-/// which ran two real turns at its verified anchor ("OWN-HERON", then "LATER-OWN-TERN"); another session's
-/// exchange at that same place (`turn_0002`, "SAMEPLACE-KELP"); another place's (`turn_0003`,
-/// "FOREIGN-LAMP"); all of them in the words index. A builder and a fixer are offered the history tool; a
-/// reviewer's ceiling offers it none, so its calls here are the tool's own scope, behind that ceiling.
-struct Xs2 {
-    r: crate::tests_places::Rig,
-    me: String,
-    at: String,
-    first: String,
-    later: String,
-}
-
-/// [`xs2_as`] for a reviewer: a session the self loop opened to judge.
-async fn xs2() -> Xs2 {
-    xs2_as(Some(Role::Reviewer)).await
-}
-
-async fn xs2_as(role: Option<Role>) -> Xs2 {
-    use crate::tests_places::{rig_with, session};
-    use crate::tests_view_hand_backs::unmarked;
-    let r = rig_with(|c| {
-        c.memory.mode = crate::config::MemoryMode::Live;
-        c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
-    });
-    let c = r.core.clone();
-    c.self_resume(
-        &theseus_protocol::rsi::SelfResumeParams::default(),
-        &crate::approval::Answerer::from("the CLI"),
-    )
-    .unwrap();
-    let me = self_session(&c, role);
-    let verified = crate::view_gate::Verified::of_session(&c.runner, &me);
-    let wide = role.is_some_and(Role::reads_wide);
-    assert_eq!(verified.own_place_only(), !wide, "{role:?}: its scope");
-    let at = verified.pov().anchor.clone();
-    let offered = c.runner.view_of(&me);
-    assert_eq!(
-        offered.offered(crate::view::history::HISTORY_TOOL, &[]),
-        !matches!(role, Some(Role::Reviewer | Role::Approver)),
-        "{role:?}: offered the history tool"
-    );
-    unmarked(&c, &me, "OWN-HERON").await.unwrap();
-    unmarked(&c, &me, "LATER-OWN-TERN").await.unwrap();
-    let turn_of = |w: &str| {
-        (c.store.session_nodes(&me).unwrap().into_iter())
-            .find(|(_, n)| matches!(&n.body, Body::UserMessage { text, .. } if text.contains(w)))
-            .and_then(|(_, n)| n.turn_id)
-            .expect("its turn")
-    };
-    let (first, later) = (turn_of("OWN-HERON"), turn_of("LATER-OWN-TERN"));
-    let (other, foreign) = (session(&c, None), session(&c, None));
-    let words = |i: u64, w: &str| Ex {
-        words: w.into(),
-        ..ex(i, "", "")
-    };
-    put(
-        &c.store,
-        &Ex {
-            place: &at,
-            session: &other,
-            ..words(2, "SAMEPLACE-KELP")
-        },
-    );
-    put(
-        &c.store,
-        &Ex {
-            place: DM,
-            session: &foreign,
-            ..words(3, "FOREIGN-LAMP")
-        },
-    );
-    (c.runner.memory).set_ask(crate::tests_private_view::index_of(
-        &c,
-        vec![me.clone(), other, foreign],
-    ));
-    Xs2 {
-        r,
-        me,
-        at,
-        first,
-        later,
-    }
-}
-
 /// `session`'s answer to a history call, through `pov_of` and `answer` as the tool runs them.
-async fn xs2_ask(c: &Arc<crate::Core>, session: &str, a: Value) -> Result<String, String> {
+async fn ask_as(c: &Arc<crate::Core>, session: &str, a: Value) -> Result<String, String> {
     let pov = pov_of(c, session, "t_now", None, PlaceClass::Private);
     answer(c, &Board::default(), (session, "t_now"), &pov, &args(a))
         .await
         .map(|o| o.text)
-}
-
-/// XS2: the self loop's scope holds in the history tool as in the view (`view_gate::Verified::own_place_only`).
-/// A reviewer reads its own older exchanges, by page and by handle, and nothing of another place or of another
-/// session at its own place, by page, by words or by handle.
-#[tokio::test]
-async fn a_self_loop_reviewers_history_holds_its_own_place_only() {
-    let x = xs2().await;
-    let c = &x.r.core;
-    let ask = |a: Value| xs2_ask(c, &x.me, a);
-    let text = |r: Result<String, String>| r.unwrap_or_else(|e| e);
-    let page = text(ask(json!({})).await);
-    assert!(page.contains("OWN-HERON"), "its own older history: {page}");
-    assert!(
-        !page.contains("SAMEPLACE-KELP"),
-        "another session at its place: {page}"
-    );
-    let there = text(ask(json!({"place": DM})).await);
-    assert!(
-        !there.contains("FOREIGN-LAMP"),
-        "another place's page: {there}"
-    );
-    let sought = text(ask(json!({"place": DM, "words": "FOREIGN-LAMP"})).await);
-    assert!(
-        !sought.contains("FOREIGN-LAMP"),
-        "another place's words: {sought}"
-    );
-    let near = text(ask(json!({"words": "SAMEPLACE-KELP"})).await);
-    assert!(
-        !near.contains("SAMEPLACE-KELP"),
-        "another session's words: {near}"
-    );
-    for turn in ["turn_0002", "turn_0003"] {
-        let opened = text(ask(json!({ "open": turn })).await);
-        assert!(
-            !opened.contains("KELP") && !opened.contains("LAMP"),
-            "{turn} opened: {opened}"
-        );
-    }
-    let mine = text(ask(json!({ "open": x.first })).await);
-    assert!(mine.contains("OWN-HERON"), "its own exchange opens: {mine}");
-}
-
-/// XS2: a fork of the reviewer, made at its first exchange's reply, reads the run it was handed, by page and by
-/// handle, through the fork's cut and no further, and nothing of another session.
-#[tokio::test]
-async fn a_fork_of_a_self_loop_reviewer_reads_its_handed_run_through_the_cut_only() {
-    let x = xs2().await;
-    let c = &x.r.core;
-    let reply = (c.store.session_nodes(&x.me).unwrap().into_iter())
-        .find(|(_, n)| {
-            n.turn_id.as_deref() == Some(x.first.as_str())
-                && matches!(n.body, Body::AssistantMessage { .. })
-        })
-        .map(|(_, n)| n.id)
-        .expect("the first exchange's reply");
-    let fork = c
-        .session_fork(
-            theseus_protocol::SessionForkParams {
-                session: x.me.clone(),
-                at: reply,
-                ..Default::default()
-            },
-            crate::approval::Surface::Cli,
-        )
-        .unwrap()
-        .session_id;
-    assert!(
-        crate::view_gate::Verified::of_session(&c.runner, &fork).own_place_only(),
-        "the fork keeps the reviewer's scope"
-    );
-    let ask = |a: Value| xs2_ask(c, &fork, a);
-    let text = |r: Result<String, String>| r.unwrap_or_else(|e| e);
-    let handed = text(ask(json!({ "open": x.first })).await);
-    assert!(
-        handed.contains("OWN-HERON"),
-        "the handed run opens: {handed}"
-    );
-    let page = text(ask(json!({ "place": x.at })).await);
-    assert!(page.contains("OWN-HERON"), "the handed run pages: {page}");
-    assert!(
-        !page.contains("LATER-OWN-TERN"),
-        "nothing past the cut: {page}"
-    );
-    assert!(!page.contains("SAMEPLACE-KELP"), "another session: {page}");
-    let later = text(ask(json!({ "open": x.later })).await);
-    assert!(
-        !later.contains("LATER-OWN-TERN"),
-        "past the cut, by handle: {later}"
-    );
-}
-
-/// XS2's controls: an ordinary session still reads the other place, by page, by words and by handle; a session
-/// whose scope cannot be read is answered with an error, and reads nothing.
-#[tokio::test]
-async fn an_ordinary_sessions_history_stays_wide_and_an_unread_scope_fails() {
-    use crate::tests_places::session;
-    let x = xs2().await;
-    let c = &x.r.core;
-    let plain = session(c, None);
-    let text = |r: Result<String, String>| r.unwrap_or_else(|e| e);
-    let wide = text(xs2_ask(c, &plain, json!({"place": DM})).await);
-    assert!(
-        wide.contains("FOREIGN-LAMP"),
-        "an ordinary session's page: {wide}"
-    );
-    let sought = text(xs2_ask(c, &plain, json!({"place": DM, "words": "FOREIGN-LAMP"})).await);
-    assert!(
-        sought.contains("FOREIGN-LAMP"),
-        "an ordinary session's words: {sought}"
-    );
-    let opened = text(xs2_ask(c, &plain, json!({"open": "turn_0003"})).await);
-    assert!(
-        opened.contains("FOREIGN-LAMP"),
-        "an ordinary session's open: {opened}"
-    );
-    let unread = session(c, None);
-    let mut rec: crate::session::SessionRecord = c.store.get_session(&unread).unwrap().unwrap();
-    rec.execution_id = Some("exe_gone".into());
-    c.store.put_session(&unread, &rec).unwrap();
-    let failed = xs2_ask(c, &unread, json!({"place": DM})).await;
-    assert!(failed.is_err(), "an unread scope: {failed:?}");
 }
 
 /// One exchange of `place` in `session`, its ask by `person` and its reply `said`, written as `put` writes one.
@@ -1975,37 +1681,6 @@ async fn an_imported_agent_message_beside_omitted_outside_text_is_outside() {
     assert!(
         !any && !since,
         "operator and agent only stays clean: {said}"
-    );
-}
-
-/// D6 step 6, round 3, B1: the self loop's scope holds for imported conversations too. Its reviewer may not
-/// search them (refused, as an open of another session is), while an ordinary reader's same call finds the
-/// imported words.
-#[tokio::test]
-async fn a_self_loop_reviewer_may_not_search_imports_and_an_ordinary_reader_may() {
-    use crate::tests_imports::{episode, import, index_over};
-    let x = xs2().await;
-    let c = &x.r.core;
-    let ids = import(
-        c,
-        &[episode(
-            61,
-            "personal",
-            "2026-03-03T18:00:00Z",
-            "the FOREIGN-OWL import",
-        )],
-    );
-    c.runner.memory.set_ask(index_over(c, ids.clone()));
-    let asked = json!({"place": "import", "words": "FOREIGN-OWL"});
-    let refused = xs2_ask(c, &x.me, asked.clone()).await;
-    let said = refused.clone().unwrap_or_else(|e| e);
-    assert!(refused.is_err(), "the reviewer's search is refused: {said}");
-    assert!(!said.contains("FOREIGN-OWL"), "{said}");
-    let reader = crate::tests_places::session(c, None);
-    let found = xs2_ask(c, &reader, asked).await.unwrap();
-    assert!(
-        found.contains("FOREIGN-OWL") && found.contains(&ids[0]),
-        "{found}"
     );
 }
 

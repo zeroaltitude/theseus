@@ -4,7 +4,7 @@
 //! [`ToolRuntime::outlast`]. The turn lets go of it
 //! - when a message waits for the turn and the call has had [`GIVE_WAY`];
 //! - in a conversation, once it has run `[tools] proc_sync_secs`, message or none. The waits by design ([`WAITS`]) and a
-//!   task's or the self loop's own turn, which nobody waits on, stay until a message comes.
+//!   task's turn, which nobody waits on, stay until a message comes.
 //!
 //! What the turn lets go of is not cancelled: it goes on behind. Its place in the reply is taken at once by a result
 //! that says so (`background`, as a job's), so each call has its one result; and its true result arrives by the road a
@@ -261,19 +261,12 @@ impl Board {
         Entry(self.clone(), c.correlation_id.clone())
     }
 
-    /// Why this call is not run: the same one goes on behind already. A self change is the same by its item, whoever
-    /// asks and whatever else the call says; any other by its whole input, in its conversation.
+    /// Why this call is not run: the same one goes on behind already, by its whole input, in its conversation.
     fn again(&self, session: &str, tool: &str, input: &Value) -> Option<String> {
-        let change = tool == crate::rsi::pr::PROPOSE;
-        let item = |v: &Value| v["item"].as_str().map(|s| s.trim().to_string());
         let calls = self.calls();
-        let first = calls.values().find(|b| {
-            b.tool == tool
-                && match change {
-                    true => item(&b.input) == item(input),
-                    false => b.session == session && b.input == *input,
-                }
-        })?;
+        let first = calls
+            .values()
+            .find(|b| b.tool == tool && b.session == session && b.input == *input)?;
         Some(format!(
             "the same call still runs, since {} s, and goes on by itself. Its result arrives in a later message{}",
             first.since.elapsed().as_secs(),
@@ -332,10 +325,6 @@ async fn waited(rt: &ToolRuntime, tc: &TurnCtx<'_>, c: &Called) -> Result<(Strin
     use crate::config_change::{mcp_attach, vault_keep, vault_use};
     let (input, id) = (&c.call.input, c.correlation_id.as_str());
     match c.tool.name() {
-        crate::rsi::pr::PROPOSE => {
-            let board = rt.self_pr.clone();
-            Box::pin(crate::rsi::pr::propose(&board, tc, input, id)).await
-        }
         mcp_attach::ATTACH => Box::pin(mcp_attach::attach(rt, tc, input, id)).await,
         mcp_attach::DETACH => mcp_attach::detach(rt, tc, input, id),
         // A vault item put to use, and a secret the owner will give by a form: the daemon reads the vault before the
@@ -358,8 +347,7 @@ async fn waited(rt: &ToolRuntime, tc: &TurnCtx<'_>, c: &Called) -> Result<(Strin
 
 /// Whether `tool` is one of [`waited`]'s.
 pub(crate) fn is_waited(tool: &str) -> bool {
-    tool == crate::rsi::pr::PROPOSE
-        || tool == crate::extend::PROPOSE
+    tool == crate::extend::PROPOSE
         || tool == crate::mcp::restart::RESTART
         || tool == crate::chat_acts::ALLOW
         || crate::config_change::mcp_attach::is_async(tool)
@@ -411,7 +399,7 @@ impl ToolRuntime {
 
     /// How long a call stays in its turn when no message comes; none, until it ends.
     fn stays(&self, tc: &TurnCtx<'_>, tool: &str) -> Option<Duration> {
-        let nobody_waits = tc.task.is_some() || crate::rsi::own_tree::is_self(self, tc.session_id);
+        let nobody_waits = tc.task.is_some();
         (!nobody_waits && !WAITS.contains(&tool))
             .then(|| Duration::from_secs(self.proc_sync_secs).max(GIVE_WAY))
     }
@@ -809,7 +797,6 @@ fn cut_by_a_restart(
         crate::extend::PROPOSE => crate::extend::proposed_by_call(tc, correlation_id),
         crate::web::request::REQUEST => crate::web::request::again(),
         crate::mcp::restart::RESTART => crate::mcp::restart::again(),
-        crate::rsi::pr::PROPOSE => Err(crate::rsi::pr::INTERRUPTED.into()),
         _ => Err(super::resume::INTERRUPTED.into()),
     };
     match known {

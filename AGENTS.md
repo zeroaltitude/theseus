@@ -54,7 +54,7 @@ One line each; a crate's key modules and its readers are in its own `AGENTS.md`.
 - `theseus-tui`: The terminal UI: every session in a sidebar, what needs you answered inline, a session's history and input line. A protocol client.
 - `theseus-index`: The index tender (M6): a child of the daemon that follows the WAL read-only into BM25, exact entities, and vectors, and answers on `<state>/index/sock`. An installed binary of its own, beside `theseusd`.
 - `theseus-mcp`: The Model Context Protocol by hand: the client the core's MCP board reads (36b), a fake server, and Theseus's own server (feature `server`, wired at 41b).
-- `theseus-root-install`: A privileged helper beside the binaries: copies the four programs of one commit from a fixed staging directory into a root-owned directory, and does nothing else (issue 22; `docs/design/self-install.md`).
+- `theseus-root-install`: A privileged helper beside the binaries: copies the four programs of one commit from a fixed staging directory into a root-owned directory, and does nothing else (issue 22; `docs/root-install.md`).
 - `theseus-follow`: The WAL follower: a store's log read from outside the process that writes it, from a cursor, woken by inotify.
 - `theseus-exam`: A tool beside the binaries: M6's memory exam, one scratch daemon per `[memory] arm`, and its report.
 - `theseus-sim`: A tool beside the binaries: the crash test, `kernel-sim`, the lifecycle bench and its history, fake Discord and model servers, and the Discord proof.
@@ -233,8 +233,8 @@ Then one release build and **one install for the round**, the health check, and 
   `flock` or `theseus-quiet.sh`. Chain with `&&`, never `;`. Its first phases need no build: the door (when this
   tree's `gate.sh` is not origin/main's, main's copy judges the tree first) and the keel guard (a guarded file, or a
   raised budget, cap or ceiling, or a loosened CI step fails unless a commit signed by the owner's key in
-  `scripts/keel-signers` carries the `Keel:` ack; a self-loop join's merge is acknowledged instead by his press on its
-  publish card, issue 111; a removed or changed test fails nothing and is named, and the reviewer, or with no review the
+  `scripts/keel-signers` carries the `Keel:` ack; for work that `work.land` lands, his request is that word instead,
+  `docs/design/landing.md`; a removed or changed test fails nothing and is named, and the reviewer, or with no review the
   author, answers for each by name, issue 174). A land starts
   main's copy of the gate itself. `scripts/AGENTS.md` has the rest.
 - **Commits** are signed (`git commit -S`), one per green sub-step. The subject is `area: what changed (issue N)`,

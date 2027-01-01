@@ -214,7 +214,6 @@ impl Core {
             look_micros: crate::project::look::budget(kc),
             auto: self.cfg.tasks.auto(),
             max_milestones: self.runner.tools.projects.max_milestones,
-            apart: crate::rsi::backlog::container(&self.store),
             key,
             origin: TaskOrigin {
                 session: from.to_string(),
@@ -748,9 +747,6 @@ impl Core {
             _ => {}
         }
         let hand = self.plan_hand(&who, method::PROJECT_ACT, "a change of what is planned")?;
-        if let PlanAct::OwnSettle { .. } = &p.act {
-            return self.own_settled(p, (&hand, &who));
-        }
         if matches!(p.act, PlanAct::Seen { .. }) && !hand.his {
             return Err(No::NotHis("Only the owner says what he has seen.".into()).into());
         }
@@ -806,76 +802,6 @@ impl Core {
             ends: out.ends,
             told: out.retold,
             brief: None,
-        })
-    }
-
-    /// `OwnSettle`: his Done or Won't do on an item of the self loop's own list (`self_settle`). No other act of the plan
-    /// touches that list. It has no Undo, so it is taken only from a page that said so, at the version that page showed, and
-    /// only for an item whose row offers that very act now. It is the owner's alone, as `self.drop` is.
-    fn own_settled(
-        &self,
-        p: &PlanActParams,
-        (hand, who): (&Hand, &Answerer),
-    ) -> Result<PlanActResult, RpcFailure> {
-        use theseus_protocol::needs_reason::NeedsAct;
-        use theseus_protocol::plan::OwnEnd;
-        let no = |why: &str| -> RpcFailure { No::Words(format!("{why} Nothing changed.")).into() };
-        let PlanAct::OwnSettle {
-            id,
-            how,
-            version,
-            no_undo_shown,
-        } = &p.act
-        else {
-            return Err(no("This names no item of Theseus's own list."));
-        };
-        if !hand.his {
-            let whose = "Only the owner closes what is on Theseus's own list.";
-            return Err(No::NotHis(whose.into()).into());
-        }
-        let act = Act::SelfBacklog {
-            method: method::SELF_DROP,
-            what: id,
-            from_job: None,
-        };
-        self.judge_act(who, act).map_err(failure)?;
-        if p.look || !no_undo_shown {
-            return Err(no(
-                "This has no Undo, and the page did not say that it told you so. Load the page again.",
-            ));
-        }
-        let Some(version) = *version else {
-            return Err(no(
-                "The page did not say which version of this you saw. Load the page again.",
-            ));
-        };
-        let records = self.task_records(None)?;
-        if !(records.iter()).any(|t| t.id == *id && t.version == version) {
-            let changed = "It changed since you looked. Nothing changed: look again.";
-            return Err(No::Stale(changed.into()).into());
-        }
-        let act = match how {
-            OwnEnd::Done => NeedsAct::Done,
-            OwnEnd::Drop => NeedsAct::Drop,
-        };
-        let told = (self.own_held(&records)?.into_iter())
-            .find(|r| r.id == *id && r.reason.own)
-            .and_then(|r| r.reason.press_of(act).cloned());
-        let Some(told) = told else {
-            return Err(no(
-                "This is not an item of Theseus's own list that stands still now.",
-            ));
-        };
-        let t = (self.self_settle(id, version, &who.who(), *how)).map_err(|e| {
-            match e.downcast_ref::<crate::rsi::backlog::BadItem>() {
-                Some(b) => RpcFailure::from(No::Stale(b.0.clone())),
-                None => RpcFailure::from(e),
-            }
-        })?;
-        Ok(PlanActResult {
-            said: format!("{}. {}", told.word, told.does),
-            changed: vec![t],
-            ..Default::default()
         })
     }
 

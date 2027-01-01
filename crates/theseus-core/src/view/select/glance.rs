@@ -184,7 +184,7 @@ pub fn glance(store: &Store, gate: &dyn Gate, sessions: &Sessions, at: &At<'_>) 
     };
     let here = here(store, sessions, &src, &pov, &snap, at, mark.as_ref())?;
     let mut everywhere = Vec::new();
-    if !gate.own_place_only() && at.everywhere > 0 {
+    if at.everywhere > 0 {
         let look = Everywhere::new(src).look(&pov, &snap)?;
         for p in look.pieces {
             if let Some(mut s) = seen(store, sessions, &p.range.first.id, cutoff)? {

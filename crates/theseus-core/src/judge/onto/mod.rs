@@ -51,7 +51,6 @@ pub(crate) mod name;
 pub mod renamed;
 pub(crate) mod stage;
 pub mod sweep;
-mod tidy;
 pub(crate) mod words;
 
 #[cfg(test)]
@@ -77,7 +76,7 @@ pub struct Point {
 impl JudgeService {
     /// Label a person's message in every place, never a task's or our own.
     pub(super) fn onto_wanted(&self, msg: &Inbound) -> bool {
-        !msg.task && !msg.own && self.core().is_some_and(|c| c.cfg.ontology.judge)
+        !msg.task && self.core().is_some_and(|c| c.cfg.ontology.judge)
     }
 
     /// Whether `onto.v1` goes in a request of its own (`[ontology] request`).
@@ -260,12 +259,7 @@ pub(crate) fn onto_input(core: &Core, o: &Ontology, msg: &Inbound) -> OntoInput 
         kinds,
         table,
         suggested: name::suggested(core, sid),
-        private_dirs: vec![core
-            .tools
-            .self_pr
-            .state_dir()
-            .to_string_lossy()
-            .into_owned()],
+        private_dirs: vec![core.cfg.state_dir().to_string_lossy().into_owned()],
         ..OntoInput::default()
     }
 }

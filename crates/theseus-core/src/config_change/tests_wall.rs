@@ -80,13 +80,7 @@ const CALLERS: &[(&str, &[&str])] = &[
     // The owner's acts, each on his press of a card.
     (
         "owner_acts/mod.rs",
-        &[
-            "grant.end",
-            "budget.reopen",
-            "spend.settle",
-            "self.resume",
-            "self.retry",
-        ],
+        &["grant.end", "budget.reopen", "spend.settle"],
     ),
     // Work paused, let go and stopped at his word (issue 325).
     ("rpc/hold.rs", &["work.hold"]),
@@ -135,14 +129,6 @@ const OWN_RIGS: &[(&str, &str)] = &[
     (
         "spend.settle",
         "tests_owner_acts::only_the_owners_own_private_turn_may_ask",
-    ),
-    (
-        "self.resume",
-        "tests_owner_acts::again::only_his_own_private_turn_may_ask",
-    ),
-    (
-        "self.retry",
-        "tests_owner_acts::again::only_his_own_private_turn_may_ask",
     ),
     // Refused at the gate, before any card, as `proc.sudo` is (issue 83).
     (

@@ -6,11 +6,8 @@
 //! window's exchanges.
 //!
 //! **Who sees the inherited run.** Every turn of the fork (anything goes, 2026-11-22): the permit admits it
-//! as any piece, and every piece keeps its source's place and ids. A fork of a self-loop session that does
-//! not build lays its own place only, as that session does (`view_gate::Verified::own_place_only`), and its
-//! inherited run besides: the run is handed material, as a brief is, so the scoped permit admits exactly the exchanges
-//! [`inherited`] yields, each laid through the fork's cut, and nothing else of another session
-//! (`view::permit::Permit::scoped`).
+//! as any piece, and every piece keeps its source's place and ids. Each is laid
+//! through the fork's cut.
 //!
 //! **A fork never holds what an ancestor said after the point it was forked from it** (the conductor's rule,
 //! 2026-11-22: a fork exists to take the other road). The cut is `fork::cut`: each ancestor is cut at its own
@@ -40,22 +37,17 @@ pub struct Fork {
 }
 
 impl Fork {
-    /// The fork of `session`'s turn `turn` and its permit, for the point of view `verified`. A session that
+    /// The fork of `session` and its permit, for the point of view `verified`. A session that
     /// is no fork inherits nothing. A fork whose inherited run or cut cannot be read is an error: the turn
     /// fails before anything is sent, never with its point unenforced.
     pub fn permit(
         store: &Store,
         session: &str,
-        turn: &str,
         verified: Verified,
     ) -> anyhow::Result<(Self, Permit)> {
         let inherited = inherited(store, session)?;
         let cut = Cut::of(store, session)?;
-        // A fork of a self-loop session keeps the run it was handed: the scoped permit admits exactly these
-        // exchanges besides its own place's, each laid through the cut (`Sessions::with_cut`) and no further.
-        let handed: Vec<&str> = inherited.iter().map(|e| e.turn_id.as_str()).collect();
-        let permit = Permit::scoped(store, (session, turn), &verified, &handed);
-        Ok((Self { inherited, cut }, permit))
+        Ok((Self { inherited, cut }, Permit::of(verified)))
     }
 
     /// The ladder the view reads: the store's, with the inherited run among its window's candidates.

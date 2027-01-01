@@ -1066,48 +1066,6 @@ impl Core {
     }
 }
 
-/// The weekly digest's DEFCON line: how many times it worsened in `since..until`, and how each ended (the owner
-/// acknowledged it, it decayed, or it is still open). Fixed words; an empty week says so in one line.
-pub fn week_words(rows: &[Row], since: u64, until: u64) -> String {
-    let raised: Vec<&Row> = rows
-        .iter()
-        .filter(|r| r.kind == "defcon.raised" && (since..until).contains(&r.at_ms))
-        .collect();
-    if raised.is_empty() {
-        return "DEFCON: it did not worsen this week.\n".into();
-    }
-    let (mut acked, mut decayed, mut open) = (0, 0, 0);
-    for w in &raised {
-        let to = w.data["to"].as_u64().unwrap_or(4);
-        let ended = rows.iter().find(|r| {
-            r.at_ms > w.at_ms
-                && matches!(r.kind.as_str(), "defcon.acked" | "defcon.decayed")
-                && r.data["to"].as_u64().unwrap_or(0) > to
-        });
-        match ended.map(|r| r.kind.as_str()) {
-            Some("defcon.acked") => acked += 1,
-            Some(_) => decayed += 1,
-            None => open += 1,
-        }
-    }
-    format!(
-        "DEFCON: it worsened {} time{} this week; {acked} cleared by your acknowledgement, {decayed} decayed, {open} \
-         still open (`theseus defcon`).\n",
-        raised.len(),
-        if raised.len() == 1 { "" } else { "s" }
-    )
-}
-
-impl Core {
-    /// [`week_words`] for the week, from the rows.
-    pub fn defcon_week(&self, since: u64, until: u64) -> String {
-        match read_after(&self.store, STEPS, 0, Some(since)) {
-            Ok(Some(rows)) => week_words(&rows, since, until),
-            _ => "DEFCON: this week's moves could not be read.\n".into(),
-        }
-    }
-}
-
 /// The start's read: the signal rows of the window, DEFCON's own rows of the window, and the newest DEFCON row
 /// whatever its age with its checkpoint of the open hard signals.
 struct Window {

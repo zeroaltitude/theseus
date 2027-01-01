@@ -135,20 +135,18 @@ not been measured.
 
 **More:** [it trusts its environment](../features/trusted-environment.md).
 
-## 7. It improves itself
+## 7. It works on itself
 
-**The pitch.** Theseus keeps a ledger of everything it did and closes loops on itself. It acts first and tells you
-afterwards.
+**The pitch.** Theseus keeps a ledger of everything it did, and can find its own faults in it.
 
-**Today.** Each night it reads its own record, files what it finds on a backlog of its own, builds a fix in its own
-sandbox, passes the same gate as any other change, is reviewed by a different model, and lands it. In the morning
-it says what changed, why, and what it cost. A short keel still needs the owner's yes: loosening a test or a
-budget, security and permission changes, spending limits, and the off switch.
+**Today.** Mending Theseus is a task like any other: it needs the owner's yes, has the ordinary tools, tests and limits, and lands
+with one tool that goes back by itself when the new build is not healthy. What Theseus learned (judging packs, routings, extensions)
+is listed with its undo in `theseus learned`.
 
-**Rough edges.** It has landed one change entirely by itself so far. When a build of its own cannot go green it
-retries noisily; a limit on attempts and a place for what failed are planned.
+**Rough edges.** A loop that found, built and merged its own fixes ran until build 326. It was a second way of working beside the
+ordinary one, and is removed. Nothing finds faults by itself now.
 
-**More:** [self-improvement](../features/self-improvement.md), and [the design](rsi-plan.md).
+**More:** [landing](landing.md).
 
 ## 8. Fast as a testable feature
 

@@ -227,7 +227,7 @@ pub(crate) fn worded(why: Option<&'static str>) -> Option<String> {
         w if w == wall::NOT_A_TASK => {
             "proposal cards are not for a task's session: report what is needed and the owner asks for them".into()
         }
-        _ => "proposal cards are only for the owner's own conversation: this session belongs to a job, the self-improvement loop or a connected client".into(),
+        _ => "proposal cards are only for the owner's own conversation: this session belongs to a job or a connected client".into(),
     })
 }
 

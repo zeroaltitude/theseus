@@ -21,8 +21,6 @@ lands, and their budgets are in [the development guide](development.md#budgets-t
 - **Dates in memory.** 36.7% right on one 2026-10-26 seed, against 91.3% for paths and 81.8% for hosts.
 - **Small samples.** The kill-and-resume result is twelve trials and its intervals are wide. The recall
   head-to-head is one run per harness, and about five points of any one recall number is the seed.
-- **The self-improvement loop's verified mark.** The first change the loop landed by itself carried commits the
-  forge does not show as verified.
 
 ## Work that outlives the conversation
 
@@ -73,23 +71,11 @@ More: [memory across sessions](features/memory-across-sessions.md).
 **Not measured yet.** The ontology's composition, its nightly sweep and the shelves are held by tests and are in
 daily use. Nothing has yet measured how well the map it grows matches the owner's own.
 
-## It gets better while you sleep
+## It works on itself
 
-The nightly loop has been on since 2026-10-18, and in 1.0.5 **it landed a change on `main` by itself, unattended,
-for the first time**: it mined a real defect out of its own record, built the fix inside its own sandbox view,
-passed the project's full gate there (9,879 of 9,879 tests), was reviewed by a model other than the one that wrote
-it, and joined under the join lock. The fix was small and real — `fs.edit` had answered an edit whose old text
-equals its new text as invalid input, and now answers "No change made" and leaves the file alone. The keel guard
-fails any commit range that weakens a test without a signed, quoted yes, Theseus's own commits included, and the
-file that defines what a self build may reach is itself in a class that stops a self-made join for the owner's
-word, so the loop cannot widen its own view. One thing it does **not** yet have: the two commits of that merge are
-not verified by the forge — the content commit is unsigned and the merge is signed by the machine's own key — and
-whether a self-made join should carry the verified mark is an open question, not a solved one.
-
-**Since then.** From 1.0.6 the loop signs its own content commit. No self-made change has landed since to show the
-verified mark, so that is built and not yet proven.
-
-More: [self improvement](features/self-improvement.md).
+From 2026-10-18 to the end of December a loop of its own had Theseus find faults in himself and mend them. It landed 39 changes on
+`main`, and none was taken back. Most of its effort went into a second way of working beside the ordinary one, so that loop is
+removed. Work on Theseus is now a task like any other ([landing](design/landing.md)).
 
 ## Many characters, one mind
 

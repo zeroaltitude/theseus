@@ -1071,7 +1071,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   ones among them, `press_alone`, only his press there can answer) is posted at once, screen or no screen; any other still open after `escalate_after_secs` (60) with no
   screen open (`Bus::interactive_watchers`), or `escalate_with_screen_secs` (300) with one, gets one `needs_you` outbox post to
   the owner's DM on that tick, whatever the pacer's window: the window paces the buzz, never the card (theseus-27p6w), so a post made while it is closed is `silent: true` and does not take it (the courier pings it otherwise). With `[notify] dm_cards` (on; off, the one-line posts of before byte for byte) each such question is a card of its own (theseus-suvpe): `needs_you/words.rs` words it in three lines from the request's structured fields (what, why, what yes does; the asker of a self task is "Theseus's self-repair: <backlog title>" from its task record), several due together are a header post (`header: true`, which pings) and a card post each (`silent: true`), and the Discord binding gives each its buttons, Details and a reply that answers it. The outbox indexes it as the question's card
-  **Plain words and fail open** (theseus-cudar; the owner, 2026-10-19 20:08 and 2026-10-20 07:26): an approval's request carries `plain` (`ConfirmRequest::plain`, worded once by `needs_you/plain.rs`, from `Core::plain_of` in `rpc/confirms.rs` and at ask time in `toolrun.rs`): who asks (the asker's name, never a raw id but one short tag), what (a verb and a friendly object: `object_of` names an earlier run's report "its own report from the 05:12 run", the store "Theseus's own store (conversation content)", a path keeps its end), the model's one-line reason (the last line of the assistant message that made the call, `reason_line`), a risk badge (`risk_of`: read-only, writes, runs a program, network, spends, touches secrets) and what Yes and No do. The Discord card, its settle line (`card.line`, so an Expired card keeps the whole question), the Details press, `theseus answer` and both TUI panes read it; a request with none keeps the gate's reason. **Where the reason comes from** (theseus-zcn80): `needs_you::rule_clause` reads the clause of the reason's last `— approve (…)` (the owner's own posture has none), and `plain` words it once for every surface: `held` is the floor, outside text, the clause, else "`tool` is set to ask"; `why` is the model's line, else the clause. Discord's `why it asks` reads the same clause, and `words.rs` the same `held`. A thread's session is asked by its thread's title (`Core::asker_name`). **Self-improvement fails open** (`toolrun/order.rs`, `ToolPolicy::fails_open`, `own_tree::fail_open`): a self session's call that the policy layer holds for approval runs with a notice (`tool.notified`, "self-improvement fails open") unless it is the floor (store, spool, bindings, the 1Password token, sealed sets), a task's layer 1, an AWS call, a private address, an approve-listed program or argument, an approve-listed path other than the state dir's own, a write or a run in the state dir, or an L1 call; every later layer (web text, a place's floor, a language server's start) still holds it. `self.evidence` (`rsi/evidence.rs`, registered with `[self] mode = "act"`, self sessions only) reads ledger rows of a cause key in a time range, an item's earlier reports and the gate files, plain names inside `self/reports` and `self/gates`, so a self session never searches the state dir or its store; a started item's brief names its earlier reports (`evidence::briefing`).
+  **Plain words and fail open** (theseus-cudar; the owner, 2026-10-19 20:08 and 2026-10-20 07:26): an approval's request carries `plain` (`ConfirmRequest::plain`, worded once by `needs_you/plain.rs`, from `Core::plain_of` in `rpc/confirms.rs` and at ask time in `toolrun.rs`): who asks (the asker's name, never a raw id but one short tag), what (a verb and a friendly object: `object_of` names an earlier run's report "its own report from the 05:12 run", the store "Theseus's own store (conversation content)", a path keeps its end), the model's one-line reason (the last line of the assistant message that made the call, `reason_line`), a risk badge (`risk_of`: read-only, writes, runs a program, network, spends, touches secrets) and what Yes and No do. The Discord card, its settle line (`card.line`, so an Expired card keeps the whole question), the Details press, `theseus answer` and both TUI panes read it; a request with none keeps the gate's reason. **Where the reason comes from** (theseus-zcn80): `needs_you::rule_clause` reads the clause of the reason's last `— approve (…)` (the owner's own posture has none), and `plain` words it once for every surface: `held` is the floor, outside text, the clause, else "`tool` is set to ask"; `why` is the model's line, else the clause. Discord's `why it asks` reads the same clause, and `words.rs` the same `held`. A thread's session is asked by its thread's title (`Core::asker_name`).
   (`Outbox::pinged`), so the answer's `card_closed` writes the settle that edits it; a question that has a card in a Discord place
   (`Outbox::has_card`) gets no second post; with no DM bound nothing is written. Half-way to a question's expiry the work board
   reminds (the policy's rule 2): `WorkBoard::remind`, from `Push::remind_questions` on the same tick, reading nothing until
@@ -1231,7 +1231,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `hands` (`ExtendHandsInfo::line`, the CLI's and the cockpit's words). Tests: `aws/hands/tests_broker.rs` (the hands
   rig's fake AWS), `extend/hands.rs`'s, `extend/tests.rs`' card test, `freeze.rs`'s digest test, the layouts'
   format-33 samples.
-- **Flows** (theseus-pw1q.21.4; RSI loop 1's cheapest minted tool; off until one is loaded; no store format change: the META key
+- **Flows** (theseus-pw1q.21.4; off until one is loaded; no store format change: the META key
   `flows` and three ledger kinds, `flow.loaded`, `flow.retired`, `flow.ran`): `flow/`. A flow is a frozen JSON spec
   (`flow::spec`: v1, validated, SHA-256 over a canonical form) of steps over `proc.run`, file read, list and search, and the
   git and text reading tools (`ALLOWED_TOOLS`; no `sandbox`, `env`, `background`, `command` or `steps` argument), at most 24
@@ -1246,288 +1246,15 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   does (the flow holds no state across a turn's park); a step policy refuses stops the flow with the refusal as its result. The
   flow's own call is open at the gate (`flow::quiet`, in `modes::gate`) and class `Run`, so the gate's postures still reach it.
   `flow::class` is the one reading of a result's class (`ok`, `err`, `conflict`, `test-fail`, `rerere-left`, `rerere-resolved`).
-  `Core::flow_load` (a test, the owner's CLI when it comes, R8's self-load) scrubs the spec and refuses one the scrubber would
-  change; a load or retire by the `"self"` principal asks `rsi::gate` first. `theseus self revert flow:<name>` is the owner's undo
-  (`flow_retire`: out of the record, `flow.retired`, the frozen copy kept). Not in the keep-warm, census or `context.explain`
+  `Core::flow_load` (a test, the owner's CLI when it comes) scrubs the spec and refuses one the scrubber would
+  change. Its undo is `flow_retire` (out of the record, `flow.retired`, the frozen copy kept). Not in the keep-warm, census or `context.explain`
   specs, which are built without a session's directory. Tests: `flow/tests*.rs` (a real temp git repository with an upstream).
-- **Self-improvement's spine** (theseus-pw1q.2, theseus-pw1q.4; off by default): `rsi/`. `rsi::gate(&ctx)` is the
-  one question every self step asks before it starts and between its phases: `Off` while `[self] mode = "off"`
-  (`config/self_improve.rs`, read at the start), `Halted` while the kill switch is on (whatever the mode; a store never
-  resumed is halted, so `"act"` alone starts nothing), else `Allowed`. One read of a cached state: the META record
-  `self.switch`, read at the first ask and kept by the moves (`rsi::Switch`, `Core.rsi`); unreadable is halted.
-  `self.halt` is anyone's and idempotent; `self.resume` is `judge_act(Act::SelfResume)` (the owner from any place:
-  the CLI, the web UI, or an author holding an owner handle, `places::owner_anywhere`; a `from_job`, the `THESEUS_SESSION` the CLI sends, never counts), a refusal an `approval.refused` row. Each
-  move is one frame: the record and `self.halted`/`self.resumed` (`fact/rsi.rs`), then told once as `self.changed` to the connections that watch every session (`Core::self_changed`, `Bus::publish_watchers`; no frame, no row: the TUI's self view reads the log again, theseus-pw1q.19). `self.log` (`rsi/log.rs`) reads
-  every `theseus_protocol::rsi::SELF_ROWS` name and today's self-change kinds (`rsi::TODAY`) through the ledger's
-  pages by kind, newest first, each with what, why, numbers and undo; a later self step's row carries those four in
-  its data and shows with no change here, and its kind becomes a `LedgerKind` on the commit that writes it.
-  `rsi/digest.rs`: the week's text (`self.digest`), and the driver's tick posts it to the owner's DM once a week
-  (`post_self_digest_if_due`, kind `self_digest`, META `self.digest.posted`) only while `posts_digest()` (mode act,
-  digest weekly): with the mode off it reads and writes nothing. Methods in `rpc/rsi.rs`, routed through
-  `rpc_prefixed`. Tests: `rpc/tests_self.rs`.
-  **The self budget** (theseus-pw1q.3; `rsi/budget.rs`): one account for all self-improvement, `[self.budget] branch_usd`
-  ($10) and `day_usd` ($30, the local day), the owner's hard keel. `Budget::reserve(kind, branch, worst_usd)` before
-  spending, `settle(reservation, actual)` after. A line only tells (`self.budget.over` and a notice, at the line and each
-  further multiple); a refusal (`Stopped`) comes only past `[kernel] spend_limit_hard_multiple` times it, and writes
-  `self.budget.stopped` once per branch and line. The other day lines (sweeps, card, initiative, notes, ladder) work the
-  same way (`rule_notice::stops_at`, `Outbox::notify_over`, `sweep_heads_up`): derive every figure and word from the
-  configured multiple, tell only of a call that is made or paid, and write the mark of a notice in its post's frame. A call is held on its day's stored account before it is sent and
-  settled as it comes back, whatever its work comes to; it is the day's it began (`card/money.rs`, `learning/money.rs`). The account is one META record (`self.budget`) written with each row's frame; the first use
-  after a start settles a hold the old process left open at its worst case. A task session whose record has
-  `origin.principal == rsi::SELF_PRINCIPAL` reserves each model call in `turn/self_budget_step.rs` (its branch is the
-  root task's id; a failure of class `self_budget` ends the turn with the budget's words); other sessions pay one
-  `Option` test. Mode off: every call refuses, reads and writes nothing. Tests: `rsi/tests_budget.rs`, `tests_self_budget.rs`.
-  **The sealed holdout sets are gone** (issue 124): no set was ever written, so they scored nothing. `rsi/sealed*`,
-  the join's `sealed` phase, the weekly drift check and their ledger kinds (`self.sealed.scored`, `.checked`,
-  `.drift`: old rows still read and nothing shows them) went with them; `[self.sealed]`'s keys and `[self] sealed_dir`
-  load as retired. The self-exams keep their keyed split, and the half meant for the sets is dropped unreviewed, as
-  before. Main's keel guard still holds the old paths (`rsi/join/keel.rs`'s `SEALED_PATHS`).
-- **What the owner asked for, landed** (`rsi/join/handed/asked.rs`, `docs/design/handed-in.md`): `work.land`, called by a turn that
-  `config_change::wall::his` shows to be his request's work, in his conversation or a task below it. It takes the commit in by
-  the hand-in's own readings, asks no card, and has a pass of its own, which the loop's mode, halt and reviews do not hold up. It
-  is over when the program that serves holds the merge; what stops it comes to the caller as the wake its call set. An item with
-  `owner-asked:` evidence (before build 325, `rsi/owner_work.rs`) is still in none of the loop's build queues.
-- **The self backlog** (theseus-pw1q.7; `rsi/backlog.rs` and `rsi/backlog/`): the nightly read (`backlog_night`; its
-  tender, `backlog_after_serving`, runs an hour after consolidation, only with `[self] mode = "act"`) asks `rsi::gate`
-  first and between its phases, reads the last day's ledger by kind (failed calls and turns, provider errors, invalid
-  tool input, routing corrections, wrong labels, turns past their budgets, refused acts, spend lines), health's
-  warnings and the learning report (`read.rs`), and files each cause (a stable key) as a task under one parent,
-  "Self-improvement backlog", `origin.principal = "self"`, `proposed` with no session (or `waiting_human` for a keel
-  class, `keel.rs`, which never starts). A cause open already gets the night's evidence; a dropped cause is never
-  filed again (`self.backlog` META, `state.rs`, no format change). `rank.rs` documents the score; `[self]
-  backlog_max_open` trims the lowest; `backlog_starts` (unset: `[self] pipeline_builds` less the builds in flight, `SelfImproveConfig::night_starts`) top unmarked items start in a session under the reserved
-  `"self"` principal (`start.rs`: `open_session_as`), and the first turn runs from the tender. A fix item's tree is
-  opened first (`self_tree_open`: the one open already, else `tree::open`, off the runtime's worker), the session's `dir`
-  is that tree, and its first turn's input ends "Your tree is <path> on branch <branch>; read and edit there, by
-  absolute path." (theseus-qh2tt); a tree that cannot be opened leaves the item proposed (`NoTree`, `Night.held`) and the
-  pipeline's next start held as `tree`, with the reason. A mint's start is its own and opens no tree. `word.rs`:
-  `self.backlog`, `self.drop`, `self.move` and `self.retry` (a failed item is proposed again, its session cleared, an
-  evidence row "retried by the owner"; any other state is refused with words), the owner's by `Act::SelfBacklog`
-  (`owner_anywhere`). A cause whose newest closed item's build never ran (`infra::unjudged_items`: the gate never started)
-  is not filed again either: it is kept out like a dropped one until the owner's `self retry`, and a night that only
-  kept candidates out still tells the owner, with `theseus self backlog --all` and `theseus self retry <item>`. The index dates a
-  ledger row by its frame's write time: a test seeds rows, then runs the night at a clock read after the seeding.
-  Tests: `rpc/tests_self_backlog.rs`.
-  **The branch builder** (theseus-pw1q.8, seam S6; `rsi/tree.rs`, `rsi/pr.rs`, `toolrun/self_pr.rs`, `fact/rsi_pr.rs`):
-  `rsi::tree` is the API self-join and auto-revert reuse: `open` (a worktree off `[self] repo`'s `origin/main` at
-  `<state>/self/trees/<slug>`, branch `self/<date>-<slug>`, build tree `<state>/self/target/<slug>`), `gate` (main's
-  `scripts/gate.sh` blob copied to `<state>/self/gates/` and run with `THESEUS_GATE_ROOT`, so the tree's own copy judges
-  nothing; nice 19 and `ionice -c 3`, `THESEUS_GATE_NO_BENCH=1`, no compiler wrapper, no `THESEUS_*`; main's
-  `scripts/may-build.sh` asked first when main has one, and waited on for as long as it says no, one quiet FYI notice
-  to the owner every 30 minutes carrying the rule's last line — `MAY_BUILD_WAIT` is that notice's interval, not a
-  deadline, and neither a stop nor a halt lands until the wait ends, `theseus-rexxp`; a stop that lands in the wait ends the
-  gate as `Gated::Stopped`, a value and not an error (a rewrap such as `anyhow!("{e:#}")` loses an error's type, theseus-tsfkm), and each
-  caller of `tree::gate` says what a stop means to it (`pr.rs`'s `gate_ran`: a halt; a revert or a join: a stop with no card; a probe: `.ran()`, an error); a gate stopped at `GATE_SILENCE`
-  names the phase it was in, its log's last `gate: ` line, at L0 and in a daemon's jail alike), `cleared` (a `self/*` branch, no exam's file, the
-  daemon's scrubber over every added line and message, and main's `scripts/scrub.sh` when there is one; `push` is
-  `cleared` and the push, which the loop no longer calls, issue 53), `close`.
-  `self.propose_change { item, issue, why }` is registered only under `[self] mode = "act"`, runs only for an
-  execution whose principal is `"self"`, and asks `rsi::gate` between phases: the first call opens the tree (which
-  joins the workspace roots while `[self]` builds: `toolrun/guarded.rs`; the state dir's approve-list hold does not reach it for
-  the self session that owns it, theseus-pw1q.21.9: `rsi/own_tree.rs` names the one tree of the session's task, `toolrun/order.rs` passes it to
-  `ToolPolicy::decide_in` for the `fs.*` tools that write, and for the read-only `fs.*` and `git.*` tools of any self session
-  it passes the trees root instead (`own_tree::open_to`, theseus-qh2tt: reading every tree, writing only its own), and every other path and the floor ask as before), the next commits, gates, writes the frozen
-  report (`<state>/self/reports/<branch, / as ->.md`, 0444, ending `<!-- REPORT COMPLETE -->`), runs `tree::cleared` on a
-  green branch when `[self] remote` is set (a hit stops it at `push`) and closes the tree; nothing pushes the branch. Each attempt is one `self.branch.built` row; a keel finding posts
-  a `self_keel` card to the owner's DM and marks the item (`<trees>/<slug>.keel`) so it is never retried around.
-  **A gate that never started halts the builds** (`rsi/infra.rs`, theseus-otkwu): the second infrastructure failure in a
-  row (`gate: failed`, a `red` at exit 127 or at 0 seconds) halts self builds and tells the owner in the DM, who releases it
-  with `theseus self resume` or "resume self"; the code of such an attempt was never tested, so it is marked neither red
-  nor filed as a cause. A gate cut off by a signal or the OOM killer after it ran for a while still reads as **red**, not
-  infrastructure: it errs on the safe side.
-  `self.branches` lists them (`theseus self branches`). Tests: `rsi/tests_tree.rs` (a throwaway repo and a stand-in
-  gate), `rsi/tests_pr.rs` (through the core). **Every self-code run is in L1** (theseus-pw1q.21.1; `rsi/jail.rs`,
-  `sandbox/self_build.rs`): the branch's gate, the planted revert's test runs, the merge gate with its benches,
-  auto-revert's gate and the install's build go through `Jail`, over `Sandbox::self_build_view`: the tree and its build
-  tree the only read-write binds (`L1.rw`, set nowhere else, so no model input reaches it), the repo, `~/.cargo`,
-  `~/.npm` and `~/.cache/theseus` overlays whose writes vanish, `~/.rustup`, the pinned node (`NODE_PIN`, one directory of `~/.nvm`, on `PATH` first: the gate's cockpit phase, which makes `cockpit/node_modules` by `npm ci --offline` from the `~/.npm` overlay; theseus-selom) and main's gate copy read-only, no network
-  (cargo runs `--offline`, so a branch that adds a crate the cache lacks fails its gate with the supply-chain reason,
-  `sandbox::supply_chain`), 8,192 processes (`BUILD_PIDS`; the job default of 512 stays), and the floor hidden as in
-  every view. A `Place` carries its `Jail`: a daemon's always (`Board::place`), a unit test's none
-  (its stand-in gate runs at L0 in this crate's tests only; `Place::jail` is an error anywhere else). Main's own scripts
-  (`may-build.sh`, the keel guard, `scrub.sh`) still run at L0: they are main's, not the branch's. The install builds in
-  L1, then its L0 half (`install::script`) only copies the binaries and restarts the daemon. `self.propose_change`
-  refuses only when L1 cannot run on this host (`Board::l1_unavailable`: health's refusal, else `Sandbox::self_test`).
-  Tests: `rsi/tests_jail.rs`, `tests_pr.rs`, `tests_sandbox.rs`'s `no_model_input_reaches_rw`, and
-  theseusd's `tests/self_build.rs` (real L1; an ordinary user runs them) and `tests/jail_stop.rs` (`harness = false`: a libtest binary cannot be the init `Jail::run_blocking` starts as `/proc/self/exe`; it proves a stopped job names its phase).
-  **Graduation** (theseus-pw1q.13; `extend/usage.rs`, `rsi/backlog/graduate.rs`, `fact/rsi_graduate.rs`): `Core::extension_usage`
+- **Landing** (`landing/`, `docs/design/landing.md`): `work.land`, called by a turn that
+  `config_change::wall::his` shows to be his request's work, in his conversation or a task below it.
+- **An extension's usage** (`extend/usage.rs`): `Core::extension_usage`
   counts an extension's calls, failures (an error result, a timeout, a crash, an unknown outcome) and p50/p95 from the
   ledger's `action.*` rows by kind (producer `async:mcp:ext-<name>/<tool>`); no counter on the call path. `extend.list
-  {usage: true}` carries it (cached 60 s; `theseus extend list`, the cockpit card). The night's backlog reads it too: a
-  loaded extension with `[self] graduate_min_calls` (20) calls in `graduate_window_days` (14) since it was loaded, no
-  failure and a whole read, once per digest, is the item `graduate ext-<name>` with a brief (source path, schemas,
-  declared tests, what done is) and a `self.graduate.proposed` row; a network extension's key (`graduate.ext.net:`) is
-  keel-marked. `extension_revoke_graduated` is the join's revoke (`extend.revoked` with reason `graduated`), for self-join.
-  **Self-exams** (theseus-pw1q.11; `rsi/exams.rs` and `rsi/exams/`): the nightly pass, after the learning report and
-  `rsi::gate` (`Core::self_exams_nightly`; nothing with the mode off), turns the owner's corrections
-  (`route.corrected`, `fact.corrected`), the judge's wrong labels on the train split (a judgment older than the
-  holdout window), failed tasks (`task.ended`) and over-budget turns (`budget.reached`) into items of its own
-  versioned format (`self-exam-v1`; theseus-exam's check language), scrubbed (the daemon's scrubber, handle shapes,
-  held people's names). A keyed hash (META `self.exams.key`) splits each family into an open half (written to
-  `<state>/self/exams/open/<family>/<id>.json`, `Shelf`) and a sealed half (meant for the sealed holdout sets, which are
-  gone, issue 124: its items are dropped with a count, unreviewed and unwritten, as before). An item counts only after a reviewer on another model (`CoreReviewer`, profile `fable`,
-  held on the self budget's day line) calls it fair; then `self.exam.counted`, else
-  `self.exam.rejected` with the reason (a sealed item's reason names the failed questions only). `[self]
-  exams_day_max` (10) caps reviews a local day. The proposer rule: `Writer::SelfBranch` is refused by every
-  `Shelf` write, and `exams::touches_exams` names the paths a self branch's push refuses (`rsi::tree::cleared`: `self/exams/`,
-  `crates/theseus-exam/exam/`). `self.exams` / `theseus self exams` show counts by family and half and today's
-  reviews, never a sealed item's text. Tests: `rsi/exams/tests.rs`, `rpc/tests_self_exams.rs`.
-  **The self-join** (theseus-pw1q.9; `rsi/join.rs` and `rsi/join/`, `fact/rsi_join.rs`): `Core::self_join_pass(&Seams)`,
-  from its tender (`join/tender.rs`, only with `[self] mode = "act"`: a pass 10 minutes after serving, then every 15),
-  asks `rsi::gate` before every phase and writes `self.join.stopped { phase }` on a refusal. Each green
-  `self.branch.built` row is reviewed once per head, unless that was chosen against (below): the reviewer's model (`[self] reviewer_profile`, `"fable"`, a
-  pin) must differ from the builder's session's last target, and so must the model that answered, the row's `model`
-  (else `refused`); the planted revert (`join/planted.rs`, code, not
-  the reviewer: the branch's new and changed tests pass at its head, then fail with every non-test path put back as
-  the merge-base has it) runs before any reviewer is paid; the reviewer is a check turn in a new `"self"` session
-  (`join/review.rs`, the claim through `check::render`: the diff, the frozen report, the item's evidence, never the
-  builder's transcript), its answer the form it fills in (`verdict.give`, `verdict_form.rs`: a verdict, its reasons,
-  and an answer for each test main's guard says was removed or changed; no form, or one that leaves something out, is
-  a no). The model that hands a change in may choose no review of that very commit (`review` on `self.propose_change`,
-  `rsi/review_choice.rs`; `join/unreviewed.rs`): the turn alone is left out, the row says `not-reviewed`, the card says why, and
-  no standing yes takes it. Silence is a review. One `self.review.verdict` row; a reject puts
-  the backlog item back to `proposed` with the reasons in its evidence, in the row's frame. An accepted head is
-  classified (`join/keel.rs`: `CLASSES`, one test a class, plus main's keel guard, a `MANIFEST_FORMAT` line and a
-  spend key) and a hit posts a `self_join` card to the owner's DM and holds the head (`numbers.held`). **The join is
-  the one publication the owner is asked about** (`join/contribute/`, issues 53 and 172; `docs/design/contributing.md`; what others
-  offer to the project is `join/takes/`, `docs/design/taking-in.md`: read by a turn without a tool, decided by his press, gated on
-  GitHub and never run here):
-  one commit made for sending, checked for anything of his own, one `self.contribute.ack` confirm card that shows all
-  of it (a fresh authenticator code where it names something protected; an agent's yes refused), a `self.join.stopped {phase: "publish", numbers.parked}` row,
-  and the join parks (`Pass::parked`: the pass's one join, reviews go on). The yes counts for exactly what its card
-  named; a no writes the held row; the card never expires (`rpc::confirms::expire_questions`). After the yes: a branch,
-  a pull request, and the merge below, of that commit. What the root's people say on it is read and answered on his yes
-  (`contribute/talk.rs`), and before a build the root is asked for the same fault (`pipeline/at_root.rs`; issue 160): one a person closed
-  unmerged asks him on a card, one Theseus closed itself counts for nothing. A red gate on the merge is tried again by itself on
-  later mains, then is the builder's (`join/red.rs`; build 318, `docs/design/self-loop-failure-handling.md`). The
-  revert's push (below) is not asked. Then, one a
-  pass, under the mkdir lock (`join/lock.rs`, `[self] join_lock`, its `owner` file ending `done:`): fetch, the dry
-  run (`merge-tree`), a `--no-ff` merge in a detached tree, main's gate through the door with the benches
-  (`tree::gate_with_benches`), the signature with `[self] repo`'s `user.signingkey` (none: a card, nothing pushed),
-  the push of main never forced, main moved redoing the three (`TRIES`), `self.joined`. `[self] install` (false)
-  hands the build and the restart to a `systemd-run --user` unit (`join/install.rs`); the new daemon's
-  `self_installed_after_serving` writes `self.installed` and the notice once. Tests: `rsi/join/tests.rs` (a
-  throwaway origin, a stand-in gpg, stand-in tests and reviewer), and each module's own.
-  **A branch that is handed in** (build 307; `rsi/join/handed/`, `docs/design/handed-in.md`): `intake.rs` looks at the commit and asks
-  one card (`Ask::Handed`), `land.rs` merges it with the join's own steps (`Run`). **The door to main** is `owner_proof/door.rs`: the
-  only push of main, which asks main's guard itself; `owner_proof/tests_door.rs` fails on another one, and on another file that names
-  the guard's variable. A press counts as `owner_proof::press::Pressed`, made from the record alone. `owner_proof/`, `rpc/proof_gate.rs`
-  and what else the guard's `SIGNATURE_ALONE` lists pass by the owner's signature only: put nothing there that changes often.
-  **The owner's acts** (`owner_acts/`): a model may only raise the card for one exact item; `again.rs` holds the three that take his
-  second proof (`self_resume`, `self_retry`, `task_resume`).
-  **Self-narrow** (theseus-pw1q.15; `aws/narrow/`, `rsi/narrow.rs`, `fact/rsi_narrow.rs`): Theseus proposes a narrower
-  policy for a hand role (`theseus-hand-owner`, `-read`) from what CloudTrail showed it calling, checks it, and sends it
-  to the owner's card; an IAM change is the hard keel, so nothing applies without the owner's yes. The weekly pass
-  (`Core::self_narrow_nightly`, after the exams, nothing with the mode off or the switch thrown; `[self]
-  narrow_every_days` 7, `narrow_days` 14, `narrow_read_pages` 400) reads the role's events from CloudTrail's history (a
-  page of 50 at its 2-a-second rate; `usage.rs`: distinct `service:Action` pairs and ARNs for the role, an access error
-  is not a use, the data events the history cannot show, `DATA_EVENTS`, are kept as the policy has them and named "not
-  visible"; a window cut by the page cap proposes nothing), reads the role's policies (`live.rs`: everything attached but
-  `theseus-hand-basics` is wide and replaced), and builds the candidate (`build.rs`: observed actions on the ARNs they
-  named when those sit inside the statement that allowed them, else that statement's resources; the `KEEP` list from the
-  hand's code; the denies copied). `policy::wider` proves it no wider than today on every statement (also a property
-  test over random policies). `verify.rs`: Access Analyzer's `ValidatePolicy` (an ERROR or SECURITY_WARNING blocks;
-  suggestions are listed) and `SimulateCustomPolicy` of every observed call against the candidate and what stays
-  (anything but `allowed` blocks). `apply.rs` patches the deployed hands template as text (anchors checked, read back),
-  and the guard crate's scan of it must find nothing new. The card (`self_narrow`, the owner's DM) carries the diff in
-  words (`proposal.rs`), `theseus self narrow show ID` the JSON. `theseus self narrow apply|decline|revert ID`
-  (`judge_act(Act::SelfNarrow)`: the owner, a private place, never a job's shell): apply makes a change set of the hands
-  stack from its deployed template, drops it unrun unless it touches only the role and its new policy and the guards'
-  floor is empty, runs it, and keeps the template from before in `<state>/self/narrow/<id>.before.yaml` for the revert.
-  For a week after an apply the nightly watch reads the role's AccessDenied events since it; each new denied action is
-  a `self.narrow.red` row and a `self_narrow_red` card with the revert. State is the META record `self.narrow`. The
-  pass makes AWS reads and no model call. Tests: `aws/narrow/*` (pure, with a fake account) and `rsi/tests_narrow.rs`.
-  **Auto-revert and the veto** (theseus-pw1q.10; `rsi/revert.rs` and `rsi/revert/`, `fact/rsi_revert.rs`):
-  `Core::self_revert_pass(&Seams, &mut known)`, from its tender (`revert/tender.rs`, only `[self] mode = "act"`: a pass 20
-  minutes after serving, then every 10), asks `rsi::gate` first and reads nothing with the mode off, the switch halted or
-  `[self] revert_window_hours` (24; 0 watches nothing) at zero. For each `self.joined` row inside the window and not
-  reverted, vetoed or held, `revert/signals.rs` (`Signals`; `Files` reads the gate's `gate-times.csv`, the bench
-  history and the ledger's error rows against the hour before the first join) reports a `Red`; `revert/attribute.rs`
-  says whose it is by bisecting main's first-parent commits with main's gate on a tree at each (`Prober`, `MainsGate`):
-  red at the parent of the earliest join is `Before`, the first red commit being no self-join's is `Outer`, else the
-  join; a health red is the newest join before it unless an outer commit came between. A red is remembered in `revert/known.rs`
-  (`Known`, theseus-8p1oi): *settled* once acted on (reverted, left alone, or held with the owner's card) and not tested
-  again, *attempted* when its revert halted, held with no card or errored, which the next pass tries again, three tries in
-  all and then said once as given up on; `doing::make` refuses a merge whose revert already stands on main, so a retry
-  never reverts twice. `revert/doing.rs` reverts under the self-join's lock (`git revert -m 1` in a
-  detached tree off main, `tree::gate_with_benches` through the door, `git::sign`, `git::push_main`, never forced, the
-  install by `join::install`), writes `self.reverted` or `self.vetoed` and the owner's `self_join` notice in one frame;
-  a conflict, a red or keel gate, no key or a lost race posts the owner's card and writes `self.join.stopped` (branch
-  `revert <merge>`, `numbers.held`), and the watch leaves a held merge alone. `Core::self_revert` is the owner's veto
-  (`self.revert`, `theseus self revert`, the cockpit's Revert button): `judge_act(Act::SelfRevert)` is the resume's
-  rule (`places::owner_anywhere`; a job's `THESEUS_SESSION` is refused with an `approval.refused` row), it works with
-  the mode off, finds the merge among the `self.joined` rows only (an outer-loop join is never reverted; a name of 7
-  characters or more), drops the join's backlog item for good (`Core::self_drop_vetoed`, before the revert, so a held
-  revert still keeps the item dropped), and an already-reverted merge answers `changed: false`. Tests:
-  `rsi/revert/tests.rs` (a throwaway origin, a stand-in gate and gpg, and a "world" clone that lands merges),
-  `signals.rs`'s own.
-  **The pattern miner** (theseus-pw1q.21.3; `rsi/mine/`, `config/self_mint.rs`, `fact/rsi_mine.rs`, wire `theseus_protocol::patterns`;
-  no model call, no store format change: META keys and one ledger kind): the nightly read of recurring tool-call work, off by
-  default (`[self.mint] mine = false`; the night also asks `rsi::gate`). `read.rs` folds the NODE tool calls and results
-  after a cursor (META `self.mine.cursor`, up to ten minutes ago, at most `MAX_CALLS`) into runs (a turn's calls) of
-  `shape.rs`'s tokens: tool, program, subcommand words, flags as a sorted set, typed slots (`$PATH:crates/**.rs`, `$REF`,
-  `$NUM`, `$URLHOST`, `$CRATE`, `$STR`), the result's class and features; raw values live in locals for one fold and leave as
-  a keyed digest per slot, with a constant's text kept only when it recurs, passes the scrubber and the shape check
-  (`constant_ok`). Days are META `self.mine.shapes.<date>`, names `self.mine.vocab`. `motif.rs` splits a run at authored and
-  never-mined calls (`shape::NEVER`), counts 3-to-16-grams once per run, keeps the closed ones that reach the thresholds,
-  `align.rs` aligns them to the medoid (core at 60%, optional at 25%), `slots.rs` classifies slots, `cost.rs` attributes
-  loops and scores (§2.6). `bench.rs` reads Harbor's ATIF into `bench:<suite>` runs. The types R7 reads (`Motif`, `Shape`,
-  `SlotKind`, `Occurrence`, `Motif::spec`) are public and stable. The backlog night files a motif as a cause
-  `pattern:<scope>:<digest>` (`backlog/read.rs::of_motif`, `Meta.pattern`, `rank::pattern_score`) and never starts it;
-  `theseus self patterns` (`Core::self_patterns`, the owner's, works with the mode off) runs the same pass in memory and
-  writes nothing. Tests: `rsi/mine/*/tests.rs`, `rpc/tests_self_patterns.rs`.
-  **From a motif to a checked tool** (theseus-pw1q.21.6; no store format change: one ledger kind, `self.mint.validated`;
-  `rsi/mint/`, `fact/rsi_mint.rs`; nothing is loaded by validating; deploying is below). `spec.rs`: a
-  motif's skeleton as R6's flow spec (`flow_spec`, through `flow::spec`'s types), a constant kept only past the shape check
-  and the scrubber, else an input; where arms differ by what rerere did it adds a synthetic `git rerere status` step (the
-  runtime makes those classes only from that program). `kind.rs`: the rule, in order (flow when every step is an allowed
-  tool; an owner card, never a mint, for a tool that would need the network or a secret; Rust; MCP), under `[self.mint]
-  kinds`. `brief.rs`: the occurrences split by a keyed hash (META `self.mint.key`) into a build half the writer sees and a
-  check half at `<state>/self/mint/<name>/check/`; `brief` is given the build half alone and `isolated` asserts on its
-  bytes. The data rule (`data_rule`): a private motif is written and checked only on a profile whose **origin** is not
-  restricted (`Config::profile_origin`), never by name. `validate/`: `walk.rs` (a flow's engine over any runner of steps),
-  `fixtures.rs` (one fixture per arm, `GitFixtures`: a temp repository with an upstream, clean, known and unknown
-  conflicts, red tests; an arm no fixture builds fails by name), `dry.rs` (the dry replay: 3 instances, 90% reproduce,
-  0 deviations; remote steps stubbed with recorded results), `ab.rs` (arm A the recorded tool set, arm B plus the flow,
-  each arm reserved on `[self.budget]` and held to the hard multiple of `[self.mint] usd`; 15% of tokens or time, 2 decisions removed, no loss of
-  success; a tool never called goes back to the backlog with that evidence). `run.rs` and `source.rs` are the daemon's
-  side: the writer's turn (its reply ends `MINT {json}`), the instances read from sessions (`own_bench/whole`'s
-  `scratch` and `undo`), `Hands` as the runner (`Steps for Hands`; arm B's `Minted` flow is listed in the replay's
-  request and run through the same hands). The start is `backlog/start.rs`'s `backlog_mint_start`, beside the fix start
-  with its own cap (`[self.mint] per_night`); a motif whose pending record exists is not started again. Tests:
-  `rsi/mint/tests.rs`, `validate/tests_*.rs`, `rpc/tests_self_mint.rs`, `own_bench/whole/tests_minted.rs`.
-  **Deploy, keep or retire, and the morning notice** (theseus-pw1q.21.8; no store format change: two ledger kinds,
-  `self.mint.deployed` and `self.mint.retired`, a `mint` field on `extend.acked`, and the META key `self.notice.posted`;
-  `rsi/mint/{deploy,retire,rows}.rs`, `rsi/digest/notice.rs`, `backlog/graduate.rs`; every step asks `rsi::gate` and reads
-  and writes nothing while the mode is off or the switch halted). `deploy.rs`: a flow that passed (`mint_keep_report`
-  keeps its `ValidateReport` at `<state>/self/mint/<placeholder>/report.json` beside `pending.json`) is loaded through
-  `Core::flow_load` from its frozen copy, by `"self"`, in its scope (`mint_deploy_flow`); a proposed MCP extension is
-  *self-loaded* (`mint_self_load`: the extension's own `extend.ack` card answered by `"self"` through `answer_extension`,
-  `extend.acked {by: "self", mint}`) only when `self_load_refusal` finds no network, no hands (a credential), no failed
-  test and at least one declared test, under `extend::load::minted_ceiling` (the proposing place's ceiling, its floor at
-  least `notify`: "read-only, no network", held by `Floors` on every call); no surface answers as `"self"`
-  (`Answerer` of the unnamed surface is refused by the place rule), and the one path takes a manifest's own card, never a
-  call's. A Rust mint is no deploy here: its item carries the `mint:<id>` evidence tag, its brief tells the writer to
-  call `self.propose_change` with that item, and the self-join closes it. At most `[self.mint] per_night` deploys a day
-  (the last 24 hours' `self.mint.deployed` rows) and `max_live` live minted tools (flows by `"self"`, extensions acked
-  by `"self"`); a flow with no room waits, validated, and `mint_deploy_waiting` (in the tender) tries it again.
-  `retire.rs` (`Core::mint_tend`, a tender every 6 hours after serving, `mint_tender_after_serving`): per live minted tool,
-  `decide` over `Evidence` counted from `action.*` rows (`tool_calls`, `extend/usage.rs`, a flow's producer is
-  `harness:flow:<name>`): a red health signal attributed to it (`attributed`: the only minted tool with a call within an
-  hour before the red, from the revert watch's `Signals`), more than 20% failed over at least 5 calls, fewer than 3 calls
-  in `retire_after_days` once that old, its motif's by-hand runs (the miner, `mine_run`, once a pass) not falling once
-  that old; retiring is `flow_retire` or `revoke_loaded` by `"self"` and a `self.mint.retired` row, and the frozen copy
-  is never deleted. Not built, said in the module's doc: a write outside the declared scope (nothing in the ledger can
-  show one: a flow has no authored write and an extension's are discarded) and a live measure of the saving.
-  `theseus self revert flow:<name>` and `ext:<name>` (a minted one) are the owner's one verb. **Graduation** extends to
-  flows: `graduate_flow_obs` files `graduate flow:<name>` (key `graduate.flow:<name>:<digest>`) at the extensions'
-  rule, and a tool retired for a motif that did not fall is a cause, `mint.retired:<tool>:<digest>`. **The notice**
-  (`digest/notice.rs`): `notice_text` is pure over the night's ledger rows (joins with their review, sealed score and
-  install, deploys, retires, the backlog's waits and counts); `Core::post_self_notice_if_due`, from the harness tick,
-  posts one `self_digest` post to the owner's DM from `[initiative] morning_hour`, once a local day, only with
-  `[self] mode = "act"`, never halted, scrubbed, and a night with nothing to say writes only its mark. Tests:
-  `rsi/mint/tests_retire.rs`, `rsi/digest/tests_notice.rs` (the golden), `extend/tests_load/self_load.rs`,
-  `rpc/tests_self_deploy.rs`.
+  {usage: true}` carries it (cached 60 s; `theseus extend list`, the cockpit card).
 - **The index tender's supervisor**: `tender.rs` (row 51): it starts `theseus-index` 2 s after serving
   (`START_AFTER`, so a start's aftermath stays quiet), restarts it with backoff, takes over the one an exec kept
   at once, and asks it for health and `index.query`, each call bounded (health asks only a tender that runs, and
@@ -1714,7 +1441,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     that read ahead closes no open window (theseus-gf8j); a mark without it walks everything once.
     Tests: `tests_learning.rs`, `learning::*::tests`.
   - **A background job's model** (route.v10 row 4, theseus-ej6bj; `job_model.rs`, `judge/job.rs`; design §2 rows 4 to 9
-    and 13 of a design note): at every site that is no turn (consolidation's syntheses, the self builder and reviewer, the card, initiative, people, threads, the learn writer,
+    and 13 of a design note): at every site that is no turn (consolidation's syntheses, the card, initiative, people, threads, the learn writer,
     the ontology's naming) **a configured profile key is a pin and an unset key asks Jev**, through `builders::job`: one
     paragraph, the place `job`, the route facts. `TurnRunner::job_choice(live, Site)` settles it and never waits past
     `[routing] max_wait_ms`: no answer, an answer under the pack's confirm bar, a pick the data rule refuses (private
@@ -1737,7 +1464,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     (`an_unset_synth_profile_dreams_on_sonnet_at_high_effort`, `a_set_synth_profile_still_pins_the_dream`,
     `the_cap_leaves_the_answer_room_behind_the_thinking`),
     `tests_job_ask.rs` (the rule),
-    `tests_job_sites.rs` (each site), `rsi/join/tests.rs`, `tests_task_checkpoint.rs`.
+    `tests_job_sites.rs` (each site), `tests_task_checkpoint.rs`.
     **A background call settles at the rate in force when it started** (theseus-058cl): `TurnRunner::priced(resp,
     asked, need, at_ms)` takes the call's start, as the turn's own calls do (`cost_micros_at`), so a DeepSeek call in its
     off-peak hours books at half; every site passes the clock it read just before its request, and the reserve it holds
@@ -2220,7 +1947,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     `session_id` that is a fork carries its cut (`history_tool::lens_for`, the one lens both callers build); a page
     with neither is refused (`NO_ANCHOR`). Typed lines (`memory::HistoryReadLine`); the vault's values substituted
     in every string of a reply (handles, times, the end and the cursor too) and of every error (the endpoint's
-    outer scrub). No self-loop scope (an MCP client is not the self loop), but an anchoring session whose scope
+    outer scrub). An anchoring session whose scope
     cannot be read fails the call. A line or open holding another person's words says `outside`. A session opens
     through `open_any`, bounded, its `next` as data. A retracted statement still appears in history as said; its
     correction is the note. Only `Surface::Mcp` while `[mcp_server] memory` is on (default off;
@@ -2498,7 +2225,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   transcript holds once. Tests: `tests_arrangement.rs`, `arrangement::tests`.
 - **Each change and its stage** (`changes/`, `docs/design/change-stages.md`): `work.changes`, a read. `scan` ties a session
   to the branch its job wrote (the job's row and the branch's reflog, no record of its own), `repo` asks git, `stage::place`
-  is the pure rule, `looped` the self loop's queues and the landings on the owner's word. A stage comes from evidence,
+  is the pure rule, `landed` the landings. A stage comes from evidence,
   never from a report; what the record cannot say is `not_known`. Nothing is fetched, written, or run at start. Tests:
   `changes/tests.rs` (real repository, jobs and tasks), `tests_stage.rs` (each rule).
 - **Check tasks** (M5 step 28a, theseus-vug.3): `check.rs`. `task.create { check_of, profile? }` opens a task that
@@ -2990,8 +2717,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     that tool, else a sentence. `runloop.rs` is the loop (`Core::replay_whole`) under `[route_bench] whole_loops|whole_seconds|
     whole_usd` (the last only tells, and ends it at the hard multiple of itself), each call reserved first as a first-loop replay's is (`call_model`, shared with `call_replay`), the cap
     named in the row. `compare.rs` is the deterministic half (the last test run's pass/fail by the argv's words, the
-    set of paths changed, the set of exit codes). The owner's `turn.replay` runs it, and the mint's A/B (`rsi/mint`,
-    `replay_turn_with`). The learning loop still drops the `replay` labels older builds wrote from every holdout
+    set of paths changed, the set of exit codes). The owner's `turn.replay` runs it. The learning loop still drops the `replay` labels older builds wrote from every holdout
     (`learning::without_machine`). Tests: `own_bench/whole/tests.rs`, `compare::tests`,
     `tests_learning.rs`'s holdout and `tests_learn_loop.rs`'s train-only tests; a test sets `runloop::TEST_PROGRAMS`
     (a stand-in for L1, which refuses a root test runner) under a lock.
@@ -3392,8 +3118,6 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   A new unasked message uses it and joins `tests_owner_note::every_unasked_message_starts_with_a_kind_and_a_title`. The
   Discord DM task flow (the task reply, its started and thread lines, the board, the forum, `needs_you`'s cards, the
   budget question and notice, the reports) is locked by the owner and does not.
-  Self-repair backlog titles are plain words (`rsi/backlog/read.rs`; `plain_title` maps an item filed under the old
-  labels, in every backlog read and the needs-you card's asker line, theseus-jsdj5).
 - **The frame budget.** A plain one-loop turn writes 4 frames, and each loop with one in-process tool adds 4.
   An input's turn holds its execution (`Kernel::hold_turn`, nothing written) and is admitted in its input's frame
   (`turn/admit_step.rs`, theseus-2uby), so it pays 2 syncs before its model's first byte (`syncs_before_call` on its

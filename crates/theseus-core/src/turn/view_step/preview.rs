@@ -83,7 +83,7 @@ impl TurnRunner {
             if r.imported.is_some() || r.task.is_some() || !here {
                 continue;
             }
-            let pov = Verified::of_preview(self, sid, place);
+            let pov = Verified::of_preview(place);
             if self.session_admitted(pov.pov(), sid) && self.ran_admitted(place, sid)? {
                 all.push(r);
             }
@@ -139,7 +139,7 @@ impl TurnRunner {
         spec: &RequestSpec,
     ) -> anyhow::Result<ViewPreviewResult> {
         let store: &crate::store::Store = &self.store;
-        let verified = Verified::of_preview(self, p.session, p.place);
+        let verified = Verified::of_preview(p.place);
         let gate_pov = verified.pov().clone();
         let mut notes: Vec<String> = LIMITS.iter().map(|s| (*s).to_string()).collect();
         if p.message.is_none() {

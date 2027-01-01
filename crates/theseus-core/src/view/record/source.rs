@@ -16,8 +16,8 @@
 //!   that place and its session clear.
 //! - A task's card: the task's record read today, and its home session (`task_graph::home`) clear.
 //!
-//! This is not the assembly's whole scope check: a self-loop's permit (`view::permit`) and a fork's cut
-//! (`fork::window`) are kept by what the assembly lays, and are not applied again here.
+//! This is not the assembly's whole scope check: a fork's cut
+//! (`fork::window`) is kept by what the assembly lays, and are not applied again here.
 //!
 //! What a listing promises. This reader is a read-only listing, and a source lives for ONE call (one
 //! `view.show`, one preview, one look): it is made for that call and dropped when the call answers. Every

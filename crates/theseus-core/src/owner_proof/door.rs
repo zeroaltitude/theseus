@@ -3,9 +3,8 @@
 //! [`judged`] runs main's own guard, as main has it, over the very merge that is to be pushed. It chooses the range and the
 //! guard's variables itself: whatever a gate was told before, and whatever `scripts/gate.sh` became, a merge with an open finding
 //! is not pushed, and neither is one on a main without a guard. It reads the guard from git by itself, not by the helpers other
-//! code may change. With the owner's press ([`Pressed`]) the guard takes that press for what a press may acknowledge; and every
-//! protected file must stand in the merge as it stood in the commit he pressed for. [`push_main`] takes the answer and nothing
-//! else.
+//! code may change. With the owner's word ([`Pressed`]) the guard takes it for what such a word may acknowledge, where the merge
+//! holds the file as the commit had it. [`push_main`] takes the answer and nothing else.
 //!
 //! A test here holds that no other file pushes main, sets the guard's variable, or writes a press's receipt. This directory
 //! passes main's guard by the owner's signature alone (`scripts/keel-guard.py`, `SIGNATURE_ALONE`).
@@ -17,9 +16,8 @@ use anyhow::{bail, Context as _, Result};
 use theseus_kernel::children::{self, Kind};
 
 use super::press::Pressed;
-use crate::rsi::join::git::{fetch, holds, main_of, not_yours, signed, Pushed, NO_MAIN_KEY};
-use crate::rsi::join::{contribute, keel};
-use crate::rsi::tree::Place;
+use crate::landing::git::{fetch, holds, main_of, signed, within, Pushed};
+use crate::landing::Place;
 
 /// The variable that hands main's guard the commit the owner pressed yes for (issue 111).
 pub const PRESSED_ENV: &str = "THESEUS_KEEL_PRESSED";
@@ -51,9 +49,6 @@ fn reads(p: &Place, args: &[&str]) -> Result<Output> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for (k, v) in &p.env {
-        c.env(k, v);
-    }
     c.env("GIT_TERMINAL_PROMPT", "0");
     let child = children::spawn(Kind::Owned, || c.spawn(), |c| Some(c.id()));
     let o = child.context("git could not start")?.wait_with_output()?;
@@ -88,9 +83,6 @@ pub(crate) fn guard(p: &Place, a: Asked<'_>) -> Result<Option<std::io::Result<Ou
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for (k, v) in &p.env {
-        c.env(k, v);
-    }
     c.env_remove(BASE_ENV).env_remove(PRESSED_ENV);
     if let Some(pressed) = a.pressed {
         c.env(PRESSED_ENV, pressed.commit());
@@ -100,6 +92,58 @@ pub(crate) fn guard(p: &Place, a: Asked<'_>) -> Result<Option<std::io::Result<Ou
     Ok(Some(run))
 }
 
+/// What main's guard has to say of a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Guarded {
+    /// The guarded files it changes, which the owner's word passes; none, mostly.
+    Files(Vec<String>),
+    /// Files that his signature alone passes, and that are not signed.
+    Signature(Vec<String>),
+}
+
+/// What `commit` changes of what is guarded, from where it left `main`.
+pub(crate) fn guarded(p: &Place, main: &str, commit: &str) -> Result<Guarded> {
+    let base = reads(p, &["merge-base", main, commit])?;
+    let base = String::from_utf8_lossy(&base.stdout).trim().to_string();
+    let asked = Asked {
+        dir: &p.repo,
+        main,
+        base: &base,
+        head: commit,
+        pressed: None,
+    };
+    let o = match guard(p, asked)? {
+        Some(ran) => ran.context("main's guard could not run")?,
+        None => bail!("main has no {GUARD}, which judges what may reach it"),
+    };
+    let said = String::from_utf8_lossy(&o.stdout);
+    let signature: Vec<String> = (said.lines())
+        .filter_map(|l| l.trim().strip_prefix("keel: only a signature: "))
+        .map(str::to_string)
+        .collect();
+    if !signature.is_empty() {
+        return Ok(Guarded::Signature(signature));
+    }
+    // An open finding is `  <path>:<line>: <rule>: …`.
+    let mut files: Vec<String> = (said.lines())
+        .filter_map(|l| l.strip_prefix("  ").filter(|l| !l.starts_with("Keel:")))
+        .filter_map(|l| {
+            let (path, line) = l.split_once(": ")?.0.rsplit_once(':')?;
+            line.parse::<u64>().is_ok().then(|| path.to_string())
+        })
+        .collect();
+    files.sort();
+    files.dedup();
+    // A guard that found something and named nothing did not read the commit.
+    if files.is_empty() && !o.status.success() {
+        bail!(
+            "main's guard did not say what it found: {}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        );
+    }
+    Ok(Guarded::Files(files))
+}
+
 /// A merge that main's guard passed, on the main it was made on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Judged {
@@ -107,15 +151,13 @@ pub struct Judged {
     merge: String,
 }
 
-/// Whether `merge` may be pushed over `base`: main's guard passes it, with the owner's press where it is `pressed`, and what is
-/// protected in it is what stands in the commit he pressed for, or in `signed`, the one his signature is on. Why not, in words
+/// Whether `merge` may be pushed over `base`: main's guard passes it, with the owner's word where it is `pressed`. Why not, in words
 /// for him.
 pub(crate) fn judged(
     p: &Place,
     base: &str,
     merge: &str,
     pressed: Option<&Pressed>,
-    signed: Option<&str>,
 ) -> Result<Result<Judged, String>> {
     let asked = Asked {
         dir: &p.repo,
@@ -148,16 +190,6 @@ pub(crate) fn judged(
         }
         Some(Err(e)) => bail!("main's guard could not run: {e}"),
     }
-    if let Some(his) = pressed.map(Pressed::commit).or(signed) {
-        let other = keel::held_otherwise(p, base, merge, his)?;
-        if !other.is_empty() {
-            return Ok(Err(format!(
-                "main changed the same guarded files meanwhile, so the merge holds them otherwise than the commit he said \
-                 yes to: {}",
-                other.join(", ")
-            )));
-        }
-    }
     Ok(Ok(Judged {
         base: base.to_string(),
         merge: merge.to_string(),
@@ -168,18 +200,11 @@ pub(crate) fn judged(
 ///
 /// Never forced: the merge must hold the main it was made on, so main only ever goes forward. The lease adds to that and takes
 /// nothing away: GitHub moves main only if it is there at that very moment, so nobody's push meanwhile is built over unseen
-/// (issue 172). Main is not looked at first: whoever calls this has just asked how the pull request stands, and nothing
-/// that takes time comes between the two.
+/// (issue 172).
 ///
-/// `remote` is where main is read, and `to` the address it is pushed to, as the owner's yes named it: a remote that is
-/// given another address meanwhile changes nothing of that.
+/// `remote` is where main is read, and `to` the one address it is pushed to.
 pub(crate) fn push_main(p: &Place, (remote, to): (&str, &str), j: &Judged) -> Result<Pushed> {
     let Judged { base, merge } = j;
-    // The clone `theseus self setup` made for contributing says so, and main is never pushed from it (issue 160).
-    let told = p.git(&p.repo, &["config", "--get", NO_MAIN_KEY])?;
-    if told.stdout.starts_with(b"never") {
-        bail!("refused: this clone contributes from a fork, and the root's main is not pushed from it");
-    }
     if !signed(p, merge)? {
         bail!("refused: {merge} is not signed, and an unsigned merge never reaches main");
     }
@@ -198,17 +223,9 @@ pub(crate) fn push_main(p: &Place, (remote, to): (&str, &str), j: &Judged) -> Re
         to,
         &spec,
     ];
-    // To the address as it was approved, or not at all.
-    contribute::road::as_written(p, to)?;
-    // With an end to it: a line that went dead would hold the join lock for good. What it writes in the clone is the
-    // daemon's, never a watched run's (issue 99).
-    let own = crate::rsi::watch::DaemonGit::before(&p.repo, &args);
-    // From the clone itself, as the branch goes: a merge's own tree may be given other settings than the clone.
-    let o = contribute::push::within(p.git_command(&p.repo, &args)?);
-    if let Some(own) = own {
-        own.done(o.as_ref().is_ok_and(|o| o.status.success()));
-    }
-    let o = o?;
+    // With an end to it: a line that went dead would hold the lock on main for good. From the clone itself: a merge's own tree may
+    // be given other settings than the clone.
+    let o = within(p.git_command(&p.repo, &args)?)?;
     if o.status.success() {
         return Ok(Pushed::Done);
     }
@@ -234,9 +251,5 @@ pub(crate) fn push_main(p: &Place, (remote, to): (&str, &str), j: &Judged) -> Re
             "main did not take the merge in time, and is as it was".into(),
         ));
     }
-    bail!(
-        "git refused the push of main: {}{}",
-        said.trim(),
-        not_yours(&said)
-    )
+    bail!("git refused the push of main: {}", said.trim())
 }

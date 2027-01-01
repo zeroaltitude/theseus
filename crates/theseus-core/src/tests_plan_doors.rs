@@ -561,14 +561,10 @@ const WRITERS: &[(&str, &str)] = &[
     ("rpc/retry.rs", "a run's own record, as it is tried again"),
     ("rpc/task_start.rs", "a run's own record, as he starts it"),
     ("pursuit.rs", "a run's own steps and its own end"),
-    ("rsi/backlog/word.rs", "the self loop's own list"),
-    ("rsi/join/joining.rs", "the self loop's own list"),
-    ("rsi/join/red.rs", "the self loop's own list"),
-    ("rsi/join/contribute/talk.rs", "the self loop's own list"),
-    ("rsi/join/reviewing.rs", "the self loop's own list"),
-    ("rsi/pr.rs", "the self loop's own list"),
-    ("rsi/backlog.rs", "the self loop's own list"),
-    ("rsi/pipeline.rs", "the self loop's own list"),
+    (
+        "task_graph/own_list.rs",
+        "what was on Theseus's own list until build 326",
+    ),
 ];
 
 /// Every source that makes a task's record is in [`WRITERS`]. A new one is read first: whether it can meet a

@@ -51,7 +51,7 @@ impl Core {
     /// The owner's tasks that `ask` finds, or, when it narrows nothing, those shown now: what is open first and the newest
     /// first, at most `limit`, and how many more there are; with `inbox`, of what is in no project alone. It is what Work,
     /// the terminal and Discord show him (`shelves.rs`): no run and no step of one, nothing an agent wrote down for itself,
-    /// and nothing of the self loop's own list.
+    /// and nothing of Theseus's own list.
     pub fn planned_rows(
         &self,
         limit: usize,
@@ -73,9 +73,7 @@ impl Core {
                 None => s.is_now(),
             })
         };
-        let apart = crate::rsi::backlog::container(&self.store);
-        let apart: Vec<String> = apart.into_iter().collect();
-        let mut rows = theseus_protocol::plan::tasks_of(&records, &apart);
+        let mut rows = theseus_protocol::plan::tasks_of(&records);
         rows.retain(|t| shown(t) && !(inbox && in_a_project(&records, t)));
         let beside = project::more::Beside::read(&self.store)?;
         let order = project::next::ordered(&records, &beside, None);

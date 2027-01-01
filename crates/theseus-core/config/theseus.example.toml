@@ -889,10 +889,6 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # setting, so it asks nothing and inherits enforcement, each restart a notice; only your own turn in a private
 # place may call it (`theseus mcp restart NAME` does the same from a terminal)
 # "mcp.restart" = "notify"
-# a self branch (theseus-pw1q.8), only while [self] mode = "act" and only in a self
-# session: Theseus's own source changed in a tree of its own, gated, reported and
-# pushed to self/*. Inherits enforcement, so each call is a notice
-# "self.propose_change" = "notify"
 # AWS, when an [aws.accounts] table binds an account: aws.describe reads the
 # local catalog; the others call AWS, and [policy.aws] gives each call its
 # posture unless a line here sets the tool's
@@ -1073,7 +1069,7 @@ forum_channel = "theseus"               # a forum's Discord id (15-21 digits), o
 # the DM as they were.
 task_home = "theseus-tasks"
 # One private text channel, yours and the bot's alone, for the announcements: the morning note, the
-# digests, the self-improvement news, and every note that is async and asks nothing. Found by the id
+# digests, and every note that is async and asks nothing. Found by the id
 # it was made with, else by this name (or id), else made in the trusted guild (same rule as the
 # forum). A channel the bindings mark `notify = true`, or one you choose by saying `notify here`,
 # takes its place; `notify off` keeps them in the DM. Anything that needs you stays in the DM. A
@@ -1399,7 +1395,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # yet.
 # A file is served by the entry whose root holds it, or one of whose mirrors
 # does, or, with no config at all, whose served checkout's repository the
-# file's git working tree is (a lane, a worktree, a self build's tree: git
+# file's git working tree is (a lane, a worktree: git
 # knows them by the served history's first commit), and whose extensions name
 # it. For a question about such another checkout, its changed files are laid
 # over the server as open documents (never built or run; a manifest, a build
@@ -1534,8 +1530,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # max_days = 30                           # the longest one waits before it gives up, and the default
 
 # ---------------------------------------------------------------- route
-# The caps of one replay of a whole past turn: `theseus model replay --whole`,
-# and the trial of a flow Theseus made itself. A replay moves no routing.
+# The caps of one replay of a whole past turn: `theseus model replay --whole`.
+# A replay moves no routing.
 # [route_bench]
 # whole_loops = 24                        # a whole-turn replay (`theseus model replay --whole`) makes at most this many model calls
 # whole_seconds = 300                     # ... runs at most this long
@@ -1690,69 +1686,16 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # `--write` writes its notes from your own terminal; the import_notes tool does the same on
 # your press of Approve on its card.
 
-# ---------------------------------------------------------------- self
-# Self-improvement: Theseus building its own code, yardsticks and backlog, joining
-# what passes every gate and telling you after. Off by default: with mode = "off"
-# nothing self-directed runs. With mode = "act", self steps run only while the kill
-# switch is released, and a store that has never seen your resume is halted, so
-# "act" alone starts nothing: `theseus self resume` from your own shell, the web UI,
-# or "resume self" from your own account on Discord, does; nobody else's resume
-# counts. Anyone who may speak to the daemon can halt it at once:
-# `theseus self halt [why]`, or "halt self" on Discord. `theseus self log` shows
-# every change Theseus made to itself, with its numbers and its undo; while mode =
-# "act" and digest = "weekly", the week's digest goes to your DM once a week. Read
-# at the start: a change takes a restart.
-# [self]
-# mode = "off"                            # "off" or "act"
-# digest = "weekly"                       # "weekly" or "off"
-# backlog_starts = 1                      # top backlog items started a night (unset: the pipeline's free build slots; 0: file and rank only)
-# backlog_max_open = 20                   # open backlog items kept; the lowest-ranked past it are dropped
-# repo = "/home/me/projects/theseus"     # Theseus's own checkout, self branches cut from its
-#                                         # origin/main; unset: no self branches
-# remote = "origin"                       # where self/* branches are pushed, with the credential
-#                                         # that remote already has; unset: they stay local
-# exams_day_max = 10                      # the most exam items written a night from your corrections, wrong labels, failed tasks and over-budget turns
-# graduate_min_calls = 20                 # calls with no failure that graduate a loaded extension into a self item to port it into core
-# graduate_window_days = 14               # the days those calls are counted over
-# reviewer_profile = "fable"              # a pin: the self-join's independent reviewer, a profile whose model is
-#                                         # not the branch builder's (the same model is refused, pinned or chosen).
-#                                         # Unset: Jev chooses, from US options only (until the route pack that asks
-#                                         # him is acting, unset runs as "fable")
-# join_lock = "~/.theseus/self/join.lock" # unset: <state>/self/join.lock. A mkdir lock every self-join
-#                                         # holds; point it at the outer loop's so their joins never overlap
-# install = "ask"                         # "auto": a joined merge is built and installed on this machine with no
-#                                         # card, and the daemon restarts onto it (the owner's standing OK, and the
-#                                         # only value that does so into a root-owned directory; a `true` of an older
-#                                         # file installs where the loop can write the program directory, and asks
-#                                         # on a root-owned one). "ask": where the install needs the administrator's helper
-#                                         # (docs/root-install.md), a card to the owner after a join. "off": never
-# narrow_every_days = 7                   # a hand role's policy is looked at for narrowing at most this often
-# narrow_days = 14                        # the days of CloudTrail a narrowing reads (1 to 90)
-# narrow_read_pages = 400                 # the most CloudTrail pages (50 events each) one narrowing reads
-# revert_window_hours = 24                # hours after a self-join in which a red it caused reverts it on its
-#                                         # own, with a notice; 0 watches nothing (the owner's veto always works)
-# pipeline_builds = 1                     # self builds at once: the pipeline starts another only while fewer
-#                                         # build and fewer self trees are open
-# min_free_gb = 40                        # free GB every disk a build writes to keeps, or no build starts; where
-#                                         # [judge] build_root is short of it, finished folders there are removed
-# [self.budget]                           # one spend account for all self-improvement (the owner's to raise): you are told at
-#                                         # each line and each multiple of it, and it stops at [kernel] spend_limit_hard_multiple times it
-# branch_usd = 10.0                       # one self branch, all its loops together
-# day_usd = 30.0                          # all self-improvement, per local day
-# [self.mint]                             # the pattern miner (nightly, no model): recurring tool-call work found in the ledger and the bench
-# mine = false                            # true: with [self] mode = "act", mine the window each night and file the motifs on the backlog
-# bench_dirs = []                         # directories of bench trials (Harbor jobs) mined too; absolute or ~/…
-# window_days = 14                        # the mining window
-# min_occurrences = 5                     # a motif needs this many runs ...
-# min_sessions = 3                        # ... in this many sessions ...
-# min_days = 2                            # ... on this many days, in one repository
-# per_night = 1                           # read by the mint step: motifs started a night
-# max_live = 10                           # read by the deploy step: minted tools live at once
-# usd = 2.0                               # the line of one motif, on the self budget: you are told at it and at each multiple, and it stops at [kernel] spend_limit_hard_multiple times it
-# replay_turns = 5                        # read by the mint step: check-half turns replayed with a model
-# retire_after_days = 30                  # read by the retire step: days unused before a minted tool retires
-# hint = true                             # a self-made tool's one line where its steps are done by hand (issue 123)
-# kinds = ["flow"]                        # read by the mint step: the kinds it may mint (flow, mcp, rust)
+# ---------------------------------------------------------------- landing
+# Where finished work on Theseus himself lands (`work.land`, docs/design/landing.md): a clone of the project that nobody works
+# in. Without it there is no such tool. What you asked for lands with no card: the merge with main, main's gate once, the signed
+# push, and, with `install`, the build and the restart onto it, with the way back by itself. Read at the start.
+# [landing]
+# repo = "~/theseus-landing"              # that clone; it signs with its own user.signingkey
+# remote = "origin"                       # the remote main is read from and pushed to
+# install = false                         # true: what landed is installed, where the service runs a build the administrator's helper put in (docs/root-install.md)
+# lock = "~/.theseus/self/join.lock"      # the lock on main, a directory: whoever lands by hand takes the same one
+# min_free_gb = 40                        # the free GB kept on the disk of [judge] build_root: no build starts there under it, and unused build folders go
 
 # ---------------------------------------------------------------- sandbox
 # L1, the sandbox (M4): a proc.run job in namespaces of its own, as your own
@@ -1776,60 +1719,6 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # `theseusd check` runs L1's self-test. An L1 job's memory has no limit, as an
 # L0 job's has none (memory_mb is retired: a config that still sets it loads,
 # with a warning, and it is ignored).
-
-# ---------------------------------------------------------------- self_issues
-# The owner's own GITHUB ISSUES as work for the self-improvement loop, beside the
-# causes the night mines from Theseus's own record (issue 128).
-#
-# ON by default, and it reads nothing until repo is named. Each night it reads the
-# repository's open issues LIVE, with the daemon's own GitHub token ([github]
-# token_secret), read only, and takes an issue only when BOTH hold: your account (the
-# token's own) wrote it, AND it carries the `self-improvement` label. Only its title and
-# body are the work; no comment is ever read. Agents can write under your account, so
-# the label is the lock: no Theseus session may put it on an issue or file an issue with
-# it. Every other limit holds: the nightly cap, the day budget, the keel and your
-# signature. An item names its issue, number and title (`theseus self backlog`, `theseus
-# self log`). A read that FAILS leaves the rest of the backlog as it was and says so.
-# These keys are a section of their own, not [self] ones, because the Rust type
-# behind the [self] keys lives in a file scripts/keel-guard.py locks.
-# [self_issues]
-# enabled = true                          # false: never read the issues
-# repo = "owner/name"                     # the repository whose issues to read (unset: nothing is read)
-# version_label = "1.0.6"                 # keep only the issues also carrying this label (unset: every one taken)
-# max = 20                                # the most issues one night takes, most recently updated first
-# file = "~/.theseus/github-issues.json"  # self.open_work's listing in chat (a JSON array); the night does not read it
-# endpoint = "http://127.0.0.1:7498"      # tests and scratch daemons only: a stand-in for GitHub on this machine
-
-# The self loop's repair in place (issue 36). A self build whose gate is red in
-# its own work (formatting, lint, a build error, a failing test), or whose
-# independent review answers `fix`, is given ONCE at each point to a fixer on
-# the reviewer's profile; the code makes its one commit, the gate runs again,
-# and the model that built the branch must accept that commit before the branch
-# goes on. A fix uses none of the item's tries. A red main, a fault of the
-# machine and a keel stop are never given to a fixer. These keys are a section
-# of their own for the same reason as [self_issues].
-# [self_fix]
-# mode = "on"                             # "off": nothing is repaired in place, and the loop is as it was
-# lines = 60                              # the most lines one fix may add and remove, together
-# files = 6                               # the most files one fix may change
-# turn_minutes = 60                       # the wall-clock limit of one turn of a fixer, of the approver of a fix, and of an independent reviewer
-
-# What becomes of a fix Theseus made to itself where the shared Theseus is somebody
-# else's repository (docs/self-improvement.md). `theseus self setup` checks this machine, shows
-# what it will do, and writes these for you. Each choice is "ask" (a card for each fix),
-# "yes" (your standing yes) or "no"; whether a fix is used here is [self] install above.
-# With no fork, or a fork that is the root, a fix joins the root's main as [self] says,
-# and these choices are not read.
-# [contribute]
-# root = "owner/theseus"                  # the shared Theseus (unset: the repository this build says it comes from)
-# fork = "you/theseus"                    # your fork of it, where a fix goes as a branch
-# keep = "ask"                            # push a reviewed fix to your fork, where anyone can read it
-# propose = "ask"                         # open a pull request on the root, under your name; it keeps the fix on your fork too
-# only_report = false                     # true: build nothing; report a fault to the root, after you have read it
-# key = "github_contribute"               # the [secrets] name of the GitHub key, which the daemon alone uses
-# endpoint = "http://127.0.0.1:7498"      # tests and scratch daemons only: a stand-in for GitHub's API on this machine
-# git_base = "file:///tmp/github"         # tests and scratch daemons only: where git finds <owner>/<name> instead of GitHub
-
 [sandbox]
 default = "l0"                          # l0 | l1: the class of every proc.run (built-in l0; "l1" runs every job in the sandbox)
 # l1_argv = [["npm", "install"], ["cargo", "build"], ["cargo", "test"]]   # programs that always run in L1, each an argv prefix, the program by its base name (default none)
@@ -1880,7 +1769,7 @@ audit_limit_usd = 5.0                   # the line of one `theseus judge audit`:
 holdout_days = 14                       # the holdout's days before the report's midnight; the learning loop's split from 200 labeled in it
 stop_nudge = true                       # a private turn whose last message says more work follows (loop.v3, live) goes on once more; false turns off this one note; `theseus nudge off` for one session
 reversibility = true                    # a tool call that would lose something is held (undo.v4, live) and the model re-plans it; one no reshaping could save waits for you, and its card says where the call goes; false: not asked
-# build_root = "/srv/builds/targets"     # where Theseus's own cargo build folders are, one directory each: removing one that is cargo's output and that no running program uses is not held, and Theseus removes such folders himself, the one used longest ago first, while that disk has less than [self] min_free_gb free (default: none)
+# build_root = "/srv/builds/targets"     # where Theseus's own cargo build folders are, one directory each: removing one that is cargo's output and that no running program uses is not held, and Theseus removes such folders himself, the one used longest ago first, while that disk has less than [landing] min_free_gb free (default: none)
 # api_base = "https://api.typesafe.ai"  # Jev's endpoint (tests point it at a fake)
 # A pack's own lines, by its name. A judgment is on, and decides, or it is off, and is not asked. The config turns one off, never on.
 # [judge.packs."loop.v3"]
@@ -1889,8 +1778,8 @@ reversibility = true                    # a tool call that would lose something 
 # rung = "off"                          # reranks nothing
 # security.v6 is live as notices: when it is at least 90% sure an open call
 # (one that ran without asking) was risky, your DM gets a notice after the call,
-# which never waits, with right / wrong / noise buttons (a background task's or
-# the self loop's call: an FYI in the notify place, with the same buttons). More
+# which never waits, with right / wrong / noise buttons (a background task's
+# call: an FYI in the notify place, with the same buttons). More
 # than 30 in a day, or 3 labeled noise, turns it off until tomorrow. Its five labels (secrets, self, persistence, privilege,
 # concealed) never hold or delay a call: they show beside its risk from 60% sure,
 # and one past its own notice bar (75% to 90% sure, by label; concealed only

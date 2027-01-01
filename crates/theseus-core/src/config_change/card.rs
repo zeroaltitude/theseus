@@ -108,8 +108,8 @@ pub fn too_much(settings: &[Setting]) -> Option<String> {
 pub struct RestartFacts<'a> {
     /// Turns running now.
     pub running: u32,
-    /// Executions waiting on a question to the owner now: a turn, a task, or
-    /// the self-improvement loop's build parked on one. None of them is
+    /// Executions waiting on a question to the owner now: a turn or a
+    /// task parked on one. None of them is
     /// "running", so a count of turns alone makes a restart look safe.
     pub waiting: u32,
     pub outside_text: bool,
@@ -128,16 +128,15 @@ pub fn restart_question(f: &RestartFacts<'_>) -> String {
         ),
     };
     let mut out = format!(
-        "Restart Theseus?\n{now} A restart cuts what is running (a turn, a job, the \
-         self-improvement loop's build): it waits up to {} s for a running turn to end first, \
+        "Restart Theseus?\n{now} A restart cuts what is running (a turn, a job, a \
+         landing's gate, which begins again): it waits up to {} s for a running turn to end first, \
          and a turn it interrupts resumes afterwards. Its settings do not change. If Theseus is \
          not healthy afterwards it restarts once more.\n",
         f.wait_secs
     );
     if f.waiting > 0 {
         out.push_str(&format!(
-            "{} waiting on a question to you (a self-improvement build parked on one is among them, \
-             and `theseus self pipeline` shows it as building, waiting on you). A restart does not \
+            "{} waiting on a question to you. A restart does not \
              answer them or drop them: they stay waiting, but anything of theirs that was running \
              is cut.\n",
             crate::narrative::count(u64::from(f.waiting), "execution is", "executions are")
@@ -205,7 +204,7 @@ fn lines(f: &Facts<'_>) -> String {
     {
         out.push_str(&format!(
             "Theseus restarts itself to apply this. A restart cuts what is running (a turn, a \
-             job, the self-improvement loop's build); it waits up to {} s for a running turn to \
+             job); it waits up to {} s for a running turn to \
              end first, and if the new settings do not load or Theseus is not healthy afterwards \
              it goes back to the settings it has now.\n",
             f.wait_secs
@@ -297,7 +296,7 @@ mod tests {
     #[test]
     fn a_sensitive_setting_and_outside_text_are_said() {
         let s = [setting(
-            "self.budget.usd",
+            "route_bench.whole_usd",
             Some(json!(5.0)),
             Some(json!(300.0)),
         )];
@@ -313,7 +312,7 @@ mod tests {
         // A budget line takes the owner's own press instead of the code (D-A, issue 87).
         assert!(
             q.contains("These take your own press of Approve, in person")
-                && q.contains("self.budget.usd")
+                && q.contains("route_bench.whole_usd")
                 && !q.contains("second proof"),
             "{q}"
         );

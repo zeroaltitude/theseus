@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use theseus_protocol::own_bench::{TestRun, TurnReplayParams, WholeReplay};
 
 use super::compare::{self, Facts};
-use super::hands::{Hands, InL1, Minted, Programs, Recorded};
+use super::hands::{Hands, InL1, Programs, Recorded};
 use super::scratch;
 use super::undo::{self, Recorded as Call};
 use crate::node::Body;
@@ -146,17 +146,6 @@ fn results_by_id(
     results
 }
 
-/// The request, with arm B's minted tool listed beside the recorded tool set.
-/// The model is not told to use it.
-fn armed(
-    request: &crate::provider::ProviderRequest,
-    minted: Option<&Minted>,
-) -> crate::provider::ProviderRequest {
-    let mut request = request.clone();
-    request.tools.extend(minted.map(Minted::definition));
-    request
-}
-
 impl Core {
     /// The original turn: its final reply, what it changed and ran, its
     /// recorded results, and the calls from its start on.
@@ -265,7 +254,7 @@ impl Core {
             &crate::provider::ProviderRequest,
         ),
         target: &crate::turn::Target,
-        (run, left, minted): (&str, Option<u64>, Option<Minted>),
+        run: &str,
         spent: &mut u64,
     ) -> anyhow::Result<Done> {
         let route = &self.cfg.route_bench;
@@ -281,13 +270,12 @@ impl Core {
             (orig_cwd.clone(), scratch.dir.clone()),
             read.recorded.clone(),
             programs(),
-        )
-        .with_minted(minted.clone());
+        );
         let deadline = t0 + Duration::from_secs(route.whole_seconds);
-        // The line tells, and its stop ends it; a caller's own cap (`left`) ends it before.
+        // The line tells, and its stop ends it.
         let usd_line = theseus_kernel::usd_to_micros(route.whole_usd);
         let usd_cap = self.runner.day_stop(usd_line);
-        let mut request = armed(request, minted.as_ref());
+        let mut request = request.clone();
         let (mut total, mut loops) = (0u64, 0u32);
         let mut replay = Said::default();
         let mut capped: Option<String> = None;
@@ -303,18 +291,17 @@ impl Core {
             };
             hands.seconds_left = remaining.as_secs().max(1);
             let room = usd_cap.saturating_sub(total);
-            let allowed = left.map_or(room, |l| l.saturating_sub(total).min(room));
             let mut one = 0u64;
             let called = tokio::time::timeout(
                 remaining,
-                self.call_model(run, provider, &request, target, Some(allowed), &mut one),
+                self.call_model(run, provider, &request, target, Some(room), &mut one),
             )
             .await;
-            self.replay_stopped(run, cap_of(&called), (usd_cap, total, left));
+            self.replay_stopped(run, cap_of(&called), (usd_cap, total));
             let (resp, cost) = match called {
                 Err(_) => {
                     total += one; // Its worst case, as the day has it.
-                    self.replay_over(run, left, (usd_line, usd_cap), total);
+                    self.replay_over(run, (usd_line, usd_cap), total);
                     capped = Some("seconds".into());
                     break;
                 }
@@ -330,7 +317,7 @@ impl Core {
             };
             loops += 1;
             total += cost;
-            self.replay_over(run, left, (usd_line, usd_cap), total);
+            self.replay_over(run, (usd_line, usd_cap), total);
             let said = said_of_response(&resp, cost);
             final_text = said.text.clone();
             add(&mut replay, said);
@@ -391,11 +378,7 @@ fn cap_of<T, E>(called: &Result<anyhow::Result<T>, E>) -> Option<CapReached> {
 
 impl Core {
     /// One replay is past its line, and goes on: the owner is told, once a multiple.
-    /// Not where the caller has a cap of its own (`left`), which is the caller's to tell.
-    fn replay_over(&self, run: &str, left: Option<u64>, (line, stop): (u64, u64), spent: u64) {
-        if left.is_some() {
-            return;
-        }
+    fn replay_over(&self, run: &str, (line, stop): (u64, u64), spent: u64) {
         self.outbox.notify_over(crate::rule_notice::Over {
             what: "The replay of a past turn",
             scope: run,
@@ -406,18 +389,10 @@ impl Core {
         });
     }
 
-    /// The owner is told that one replay stopped at what a replay may cost (D18), where that is what bound: it stops alone.
-    /// A caller's own cap is the caller's to tell. `(limit, spent, left)` in micros, `left` what the caller had when it began.
-    fn replay_stopped(
-        &self,
-        run: &str,
-        cap: Option<CapReached>,
-        (limit, spent, left): (u64, u64, Option<u64>),
-    ) {
-        let its_own = |_: &CapReached| {
-            left.is_none_or(|l| limit.saturating_sub(spent) < l.saturating_sub(spent))
-        };
-        let Some(CapReached { need, .. }) = cap.filter(its_own) else {
+    /// The owner is told that one replay stopped at what a replay may cost (D18): it stops alone.
+    /// `(limit, spent)` in micros.
+    fn replay_stopped(&self, run: &str, cap: Option<CapReached>, (limit, spent): (u64, u64)) {
+        let Some(CapReached { need, .. }) = cap else {
             return;
         };
         let usd = theseus_kernel::micros_to_usd;

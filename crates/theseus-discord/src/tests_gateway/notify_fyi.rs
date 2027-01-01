@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use serde_json::json;
 use theseus_core::config::discord::Category;
-use theseus_core::config::self_improve::SelfMode;
 use theseus_core::owner_note::{note, Kind};
 use theseus_core::provider::{FakeProvider, Provider};
 use theseus_kernel::ActionState;
@@ -57,8 +56,6 @@ async fn rig(notify: bool, private: bool, silent: bool) -> Rig {
         &[],
         move |c| {
             c.places.owner = Some(vec![format!("discord:{ANA}")]);
-            c.self_improve.mode = SelfMode::Act;
-            c.self_improve.backlog_starts = Some(0);
             if silent {
                 c.discord.silent = vec![Category::Notices];
             }
@@ -203,8 +200,8 @@ async fn an_fyi_that_may_have_landed_is_never_sent_to_the_dm_as_well() {
     r.stop();
 }
 
-/// Only a kind that informs moves: a card question, a retraction and a self
-/// branch's keel hold whose words are headed FYI stay in the DM.
+/// Only a kind that informs moves: a card question, a retraction and what
+/// became of a landing whose words are headed FYI stay in the DM.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_kind_that_asks_stays_in_the_dm_whatever_its_words_say() {
     let r = rig(true, true, false).await;
@@ -212,7 +209,7 @@ async fn a_kind_that_asks_stays_in_the_dm_whatever_its_words_say() {
     let kept = [
         ("card_question", "dm-fyi-headed-question"),
         ("retraction", "dm-fyi-headed-retraction"),
-        ("self_keel", "dm-fyi-headed-keel"),
+        ("landed", "dm-fyi-headed-landing"),
     ];
     for (kind, text) in kept {
         stage(

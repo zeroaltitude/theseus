@@ -47,8 +47,7 @@ fn rig(down: bool) -> Rig {
 /// A conversation, a task's session and the task.
 fn made(r: &Rig) -> (String, String, String) {
     let parent = session(&r.core, None);
-    let (sid, task) =
-        crate::tests_self_budget::principal_session(&r.core, &parent, "operator", None);
+    let (sid, task) = crate::test_support::worker_of(&r.core, &parent, "operator");
     (parent, sid, task)
 }
 

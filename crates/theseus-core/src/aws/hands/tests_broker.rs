@@ -84,7 +84,7 @@ fn refusals(r: &Rig) -> Vec<String> {
         .collect()
 }
 
-/// The measurement (rsi-plan): a seeded 200-file batch, twenty hands of ten
+/// The measurement (theseus-pw1q.14): a seeded 200-file batch, twenty hands of ten
 /// files on Lambda, done inside a $0.25 cap. The group starts through
 /// `aws.hands.run`'s path on the extension's own day session, whose limit is
 /// the cap; its hands' envelopes come home and are checked; it settles with

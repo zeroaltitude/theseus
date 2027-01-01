@@ -29,10 +29,10 @@ pub use index::IndexConfig;
 pub mod card;
 mod cockpit;
 pub mod content_based_security;
-pub mod contribute;
 pub(crate) mod import;
 mod judge;
 pub(crate) mod known;
+pub mod landing;
 mod limits;
 mod lookup;
 pub(crate) mod lsp;
@@ -52,11 +52,6 @@ pub(crate) mod route;
 mod routines;
 pub(crate) mod routing;
 mod routing_checkpoints;
-pub mod self_fix;
-pub mod self_improve;
-pub mod self_issues;
-pub mod self_mint;
-mod self_sealed;
 pub use persona::{Initiative, PersonaConfig, PersonaView, DEFAULT_NAME};
 mod initiative;
 mod persona_settings;
@@ -296,24 +291,9 @@ pub struct Config {
     /// in `config/import.rs`.
     #[serde(default)]
     pub import: import::ImportConfig,
-    /// `[self]`: self-improvement, off by default (theseus-pw1q), in `config/self_improve.rs`.
-    #[serde(default, rename = "self")]
-    pub self_improve: self_improve::SelfImproveConfig,
-    /// `[self_issues]`: the repository's own open GitHub issues as a second
-    /// backlog source (theseus-dl4pu), OFF by default, in
-    /// `config/self_issues.rs` — which says why the keys are not under
-    /// `[self]`: that section's type is in a keel-guarded file.
+    /// `[landing]`: where finished work on Theseus himself lands, in `config/landing.rs`.
     #[serde(default)]
-    pub self_issues: self_issues::SelfIssuesConfig,
-    /// `[self_fix]`: the self loop's repair in place (issue 36), ON by default, in
-    /// `config/self_fix.rs`, a section of its own for the same reason as `[self_issues]`.
-    #[serde(default)]
-    pub self_fix: self_fix::SelfFixConfig,
-    /// `[contribute]`: what becomes of a self change where the root is somebody else's (issue 160), in
-    /// `config/contribute.rs`.
-    #[serde(default, deserialize_with = "contribute::ContributeConfig::present")]
-    #[serde(skip_serializing_if = "contribute::ContributeConfig::is_default")]
-    pub contribute: contribute::ContributeConfig,
+    pub landing: landing::LandingConfig,
     /// `[sandbox]`: L1 for `proc.run` (M4 17b), in `crate::sandbox`.
     #[serde(default)]
     pub sandbox: crate::sandbox::SandboxConfig,
@@ -746,8 +726,6 @@ fn core_tools<'a>() -> impl Iterator<Item = &'a str> {
         .chain(crate::profile_tool::NAMES)
         .chain(crate::draft::NAMES)
         .chain(crate::card::tool::NAMES)
-        .chain(crate::rsi::pr::NAMES)
-        .chain(crate::rsi::evidence::NAMES)
         .chain(crate::sudo::NAMES)
         .chain(crate::defcon::ack_tool::NAMES)
         .chain(crate::learning::backfill_tool::NAMES)
@@ -768,7 +746,7 @@ pub(crate) fn every_tool() -> Vec<String> {
         .chain(crate::google::mail::NAMES)
         .chain(crate::tool_allow::RUNTIME.iter().copied())
         .chain([crate::google::offer::OFFER, crate::aws::offer::OFFER])
-        .chain([crate::rsi::join::handed::asked::LAND])
+        .chain([crate::landing::LAND])
         .map(String::from)
         .collect()
 }
@@ -1819,7 +1797,6 @@ impl Config {
     #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
     pub fn validate(&self) -> Result<()> {
         self.tui.validate()?;
-        self.contribute.validate(self)?;
         self.owner_proof.validate()?;
         for (name, r) in &self.secrets {
             if crate::secrets::is_local(r) {

@@ -88,7 +88,7 @@ fn edit_two(c: &ToolCtx) -> Result<String, String> {
     .map_err(|e| e.message)
 }
 
-/// The stale guard's refusal is the tool's own answer, marked so: the self loop files no fault
+/// The stale guard's refusal is the tool's own answer, marked so: no fault is filed
 /// for a model that wrote over a file it had not read again.
 #[test]
 fn an_edit_of_a_file_that_moved_under_the_read_is_a_marked_refusal() {
@@ -178,15 +178,6 @@ fn a_refused_session_recovers_by_reading_again_and_then_writes() {
     // The owner's own assumption, under test (`docs/design/stale-edit.md`
     // §4): "i'm assuming the model can respond to the refuse with a new read,
     // then write". If this ever fails, the feature is wrong.
-    //
-    // This is also the `rsi` self-session case. A self session fails open
-    // where the POLICY layer would hold a call for approval; a read-record
-    // refusal is a `ToolFailure`, not an approval, so it has no fail-open
-    // path -- and under this rule it needs none, because the only session
-    // that sees the refusal is one that genuinely lost a race, and it
-    // recovers here in two calls with no owner in the loop. Reaching a real
-    // `rsi` session from this crate would need a daemon, so the case is named
-    // rather than staged; what it turns on is this crate's behaviour.
     let (d, c) = guarded();
     read_it(&c);
     changed_underneath(&d);

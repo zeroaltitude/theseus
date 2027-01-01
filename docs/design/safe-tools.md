@@ -166,7 +166,7 @@ row is the pid, the parent's pid, how long it has run, its resident memory, its 
 filter the rows are the largest by resident memory, with either they are in pid order; what was left out is counted.
 
 **It is a look.** It keeps `look.*`'s wall (`look::refusal`): the owner's own turn, in a private place;
-a job, a task, the self loop, an MCP client's session and a shared place are refused in the tool's own words. A clean turn is
+a job, a task, an MCP client's session and a shared place are refused in the tool's own words. A clean turn is
 told (an FYI note, once a span), not asked; a turn that has read text from outside since the owner's last message is
 asked first at `[content_based_security] outside = "ask"` and the card offers "Approve and
 clear" (`config_change/hold.rs`: `CLEARS`, `QUIET`, `call_words`). It is in `routine::grant::NEVER`. The family is `commands`

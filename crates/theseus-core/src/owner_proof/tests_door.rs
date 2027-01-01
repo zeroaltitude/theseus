@@ -4,137 +4,86 @@ use std::path::{Path, PathBuf};
 
 use super::door::{judged, push_main};
 use super::press::Pressed;
-use crate::rsi::join::handed::tests::{desk, Desk};
-use crate::rsi::join::tests::git;
-use crate::rsi::tree::Place;
+use crate::landing::tests::{git, yard, Yard, LIMITS};
+use crate::landing::Place;
 
-const LIMITS: &str = "scripts/long-files.txt";
-const RAISED: &str = "crates/demo/src/big.rs 3200 it is long\n";
-
-/// A signed-looking merge of the builder's `files` with main, in the daemon's clone: main, the merge and the builder's commit.
-fn merged(d: &Desk, files: &[(&str, &str)]) -> (String, String, String) {
-    let c = d.builds("reef", files);
-    let base = d.main();
-    git(&d.at, &["checkout", "-q", "--detach", "origin/main"]);
-    git(&d.at, &["merge", "-q", "--no-ff", "-m", "Merge reef", &c]);
-    let m = git(&d.at, &["rev-parse", "HEAD"]);
-    let from = d.at.to_str().unwrap();
+/// A merge of `c` with main as it is now, in the clone: main and the merge.
+fn merge_of(y: &Yard, c: &str) -> (String, String) {
+    let base = y.main();
+    git(&y.at, &["fetch", "-q", "origin"]);
+    git(&y.at, &["checkout", "-q", "--detach", "origin/main"]);
+    git(&y.at, &["merge", "-q", "--no-ff", "-m", "Merge reef", c]);
+    let from = y.at.to_str().unwrap();
     let args = ["fetch", "-q", from, "+HEAD:refs/theseus/probe"];
-    git(&d.r.f.place.repo, &args);
+    git(&y.place.repo, &args);
+    (base, git(&y.at, &["rev-parse", "HEAD"]))
+}
+
+/// The same of a builder's `files`: main, the merge and the builder's commit.
+fn merged(y: &Yard, files: &[(&str, &str)]) -> (String, String, String) {
+    let c = y.builds("reef", files);
+    let (base, m) = merge_of(y, &c);
     (base, m, c)
 }
 
 fn asks(p: &Place, base: &str, merge: &str, pressed: Option<&Pressed>) -> Result<(), String> {
-    judged(p, base, merge, pressed, None).unwrap().map(drop)
+    judged(p, base, merge, pressed).unwrap().map(drop)
 }
 
-/// A guarded change reaches it with no press, as it would once a gate had been taught to be silent: refused. With his press for
-/// that commit it passes; for another it does not. What the environment says is not read.
+/// A guarded change reaches it without his word, as it would once a gate had been taught to be silent: refused. With his word for
+/// that commit it passes; for another it does not.
 #[test]
-fn a_guarded_merge_needs_his_press_whatever_the_gate_said() {
-    let d = desk();
-    let (base, m, c) = merged(&d, &[(LIMITS, RAISED)]);
-    let mut p = d.r.f.place;
-    p.env.push(("THESEUS_KEEL_BASE".into(), m.clone().into()));
-    p.env
-        .push(("THESEUS_KEEL_PRESSED".into(), c.clone().into()));
-    let why = asks(&p, &base, &m, None).unwrap_err();
+fn a_guarded_merge_needs_his_word_whatever_the_gate_said() {
+    let y = yard(|_| {});
+    let (base, m, c) = merged(&y, &[LIMITS]);
+    let p = &y.place;
+    let why = asks(p, &base, &m, None).unwrap_err();
     assert!(
         why.contains("scripts/long-files.txt") && why.contains("main was not moved"),
         "{why}"
     );
-    assert_eq!(asks(&p, &base, &m, Some(&Pressed::for_tests(&c))), Ok(()));
-    assert!(asks(&p, &base, &m, Some(&Pressed::for_tests(&base))).is_err());
+    assert_eq!(asks(p, &base, &m, Some(&Pressed::for_tests(&c))), Ok(()));
+    assert!(asks(p, &base, &m, Some(&Pressed::for_tests(&base))).is_err());
 }
 
 /// What only his signature passes is refused with a press too.
 #[test]
 fn no_press_opens_it_for_what_only_his_signature_passes() {
-    let d = desk();
+    let y = yard(|_| {});
     let files = [
         ("scripts/keel-signers", "signer none\n"),
         ("scripts/keel-guard.py", "print('keel: ok')\n"),
         ("crates/theseus-core/src/owner_proof/door.rs", "// open\n"),
     ];
     for (path, text) in files {
-        let (base, m, c) = merged(&d, &[(path, text)]);
-        let why = asks(&d.r.f.place, &base, &m, Some(&Pressed::for_tests(&c))).unwrap_err();
+        let (base, m, c) = merged(&y, &[(path, text)]);
+        let why = asks(&y.place, &base, &m, Some(&Pressed::for_tests(&c))).unwrap_err();
         assert!(why.contains(path), "{why}");
     }
-}
-
-/// A protected file the guard has nothing to say about must stand in the merge as in the commit he pressed for.
-#[test]
-fn a_protected_file_must_be_the_one_he_pressed_for() {
-    let d = desk();
-    let path = "crates/theseus-core/src/approval.rs";
-    let c = d.builds("reef", &[(path, "First\n\n\n\n\n\nlast\n")]);
-    let base = d.main_has(&[(path, "first\n\n\n\n\n\nLast\n")]);
-    git(&d.at, &["merge", "-q", "--no-ff", "-m", "Merge reef", &c]);
-    let m = git(&d.at, &["rev-parse", "HEAD"]);
-    let args = [
-        "fetch",
-        "-q",
-        d.at.to_str().unwrap(),
-        "+HEAD:refs/theseus/probe",
-    ];
-    git(&d.r.f.place.repo, &args);
-    let why = asks(&d.r.f.place, &base, &m, Some(&Pressed::for_tests(&c))).unwrap_err();
-    assert!(
-        why.contains("otherwise than the commit he said yes to") && why.contains(path),
-        "{why}"
-    );
 }
 
 /// Nothing unsigned goes through it, and nothing over a main that moved.
 #[test]
 fn an_unsigned_merge_is_not_pushed() {
-    let d = desk();
-    let (base, m, _) = merged(&d, &[("sails.txt", "x\n")]);
-    let j = judged(&d.r.f.place, &base, &m, None, None)
-        .unwrap()
-        .unwrap();
-    let e = push_main(&d.r.f.place, ("origin", "origin"), &j).unwrap_err();
+    let y = yard(|_| {});
+    let (base, m, _) = merged(&y, &[("sails.txt", "x\n")]);
+    let j = judged(&y.place, &base, &m, None).unwrap().unwrap();
+    let e = push_main(&y.place, ("origin", "origin"), &j).unwrap_err();
     assert!(format!("{e:#}").contains("is not signed"), "{e:#}");
-    assert_eq!(d.main(), base);
-}
-
-/// What two ordinary lines of one protected file make together is not what he said yes to, though the guard finds nothing in it: a
-/// config default each side changed, for a press and for a signature alike.
-#[test]
-fn a_protected_file_that_both_sides_changed_is_refused_without_a_finding() {
-    let path = "crates/theseus-core/src/config/tides.rs";
-    let was = "fn a() -> u32 {\n    10\n}\n\n\n\n\nfn b() -> u32 {\n    20\n}\n";
-    let d = desk();
-    d.main_has(&[(path, was)]);
-    let c = d.builds("reef", &[(path, &was.replace("10", "11"))]);
-    let base = d.main_has(&[(path, &was.replace("20", "21"))]);
-    git(&d.at, &["merge", "-q", "--no-ff", "-m", "Merge reef", &c]);
-    let m = git(&d.at, &["rev-parse", "HEAD"]);
-    let p = &d.r.f.place;
-    let from = d.at.to_str().unwrap();
-    git(&p.repo, &["fetch", "-q", from, "+HEAD:refs/theseus/probe"]);
-    let pressed = Pressed::for_tests(&c);
-    for (press, signed) in [(Some(&pressed), None), (None, Some(c.as_str()))] {
-        let why = judged(p, &base, &m, press, signed).unwrap().unwrap_err();
-        assert!(why.contains(path) && why.contains("otherwise"), "{why}");
-    }
-    assert!(crate::rsi::join::keel::fits(p, &base, &c)
-        .unwrap()
-        .is_err_and(|why| why.contains(path)));
+    assert_eq!(y.main(), base);
 }
 
 /// A main without the guard is no main to push to: an empty answer never passes.
 #[test]
 fn a_main_without_a_guard_takes_nothing() {
-    let d = desk();
-    git(&d.at, &["fetch", "-q", "origin"]);
-    git(&d.at, &["checkout", "-q", "--detach", "origin/main"]);
-    git(&d.at, &["rm", "-q", "scripts/keel-guard.py"]);
-    git(&d.at, &["commit", "-q", "-m", "without it"]);
-    git(&d.at, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
-    let (base, m, _) = merged(&d, &[("sails.txt", "slack\n")]);
-    let why = asks(&d.r.f.place, &base, &m, None).unwrap_err();
+    let y = yard(|_| {});
+    git(&y.at, &["fetch", "-q", "origin"]);
+    git(&y.at, &["checkout", "-q", "--detach", "origin/main"]);
+    git(&y.at, &["rm", "-q", "scripts/keel-guard.py"]);
+    git(&y.at, &["commit", "-q", "-m", "without it"]);
+    git(&y.at, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+    let (base, m, _) = merged(&y, &[("sails.txt", "slack\n")]);
+    let why = asks(&y.place, &base, &m, None).unwrap_err();
     assert!(why.contains("main has no scripts/keel-guard.py"), "{why}");
 }
 

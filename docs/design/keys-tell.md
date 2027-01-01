@@ -1,7 +1,7 @@
-# Keys tell and never ask; a self session is refused, not carded, on Theseus's own state (issue 116)
+# Keys tell and never ask (issue 116)
 
 The owner, 2026-12-13: a key he has made available to Theseus must not need his approval. A notice is enough: "I
-used a key, you should know." The same day an unattended self-improvement review searched Theseus's own store for
+used a key, you should know." The same day an unattended review searched Theseus's own store for
 an action's id, and each look asked him: a card for every `fs.list` and `fs.grep`, whose words ("touches Theseus's
 own state or a secret") read as a request to use a key.
 
@@ -24,7 +24,7 @@ say so.
    and its setting says so (`Broker::posture_of`). A tool's own `[policy.tools]` line that asks still asks: the key is
    not why. The light mask and L1's view still hide the token file from every child; nothing of the sandbox changes.
 2. **Unattended work's keys go to the notices place, once.** A conversation's own use of a key is told by its notice
-   where it ran. A task's (the self loop, a routine, a background task) is told as an FYI note to the operator, which
+   where it ran. A task's (a routine, a background task) is told as an FYI note to the operator, which
    the Discord binding sends to the notices place ([notify-channel.md](notify-channel.md)), naming the key and the work
    and quoting no value, once per piece of work and key (`toolrun/key_told.rs`). The memory of what was told is the
    process's: after a restart a running piece of work tells its key once more. The daemon's own plumbing (a model call
@@ -36,13 +36,7 @@ say so.
    and the token is none of them, so a turn that read it and quoted it sent it as written. The daemon now holds the
    token on the secrets board as a runtime secret (`OpReader::hold_token_on`, `1password-service-account-token`), and
    every copy that leaves substitutes it.
-5. **A self session is refused, never carded, on Theseus's own state.** A self session's call the floor would hold on
-   Theseus's own state (store, spool and index, bindings and settings files, crash files, prompt files; the sealed
-   sets were refused already) is refused in words that name the tool to use (`rsi/own_state.rs`). No other session
-   changes.
-6. **`self.evidence` looks up an action by id** (kind `action`): its tool, when it was planned, ran and settled, and
-   how it ended (the failure's class from its `action.failed` row), with no conversation text.
-7. **The words say which it is.** A floor card's `held` says Theseus's own state (or the CLI's sign-in), and its badge
+5. **The words say which it is.** A floor card's `held` says Theseus's own state (or the CLI's sign-in), and its badge
    `touches Theseus's own state`; a secret's path keeps `touches secrets`. No floor card says "or a secret" any more.
 
 ## What did not change

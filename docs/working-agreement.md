@@ -6,7 +6,7 @@ private value (a machine's address, a vault item, a script that lives outside th
 rule and says that the value lives in the operator's private notes.
 
 Read it after the root [`AGENTS.md`](../AGENTS.md). [`development.md`](development.md) goes deeper on the gate, the
-keel, joins, installing and self-improvement. Where the two disagree, this page is the newer one: fix the other in
+keel, joins and installing. Where the two disagree, this page is the newer one: fix the other in
 the same change.
 
 **Words.** *The owner* is the person whose Theseus this is: he decides releases, signs keel acknowledgements and
@@ -14,8 +14,7 @@ says when to install. *The coordinator* is the agent session working with him (i
 only one that writes to GitHub). **In a session the owner drives himself (a Claude Code or Codex session he
 opened), that session is the coordinator**: it keeps the issue up to date, and every go this page reserves for him
 is asked of him there. A *builder* writes code, a *reviewer* reads it, a *finisher* runs a land train.
-*The workstation* is the machine Theseus serves from. *The worker machine* is the ARM build box beside it. *The
-self loop* is Theseus building its own `self/*` branches (see [Self-improvement](development.md#self-improvement)).
+*The workstation* is the machine Theseus serves from. *The worker machine* is the ARM build box beside it.
 
 ## One way of working
 
@@ -23,8 +22,8 @@ The owner's two rules of 2026-12-31. Where a page says otherwise, these hold and
 
 - **One way of working for all work.** Who thought of a piece of work, he or Theseus, changes nothing about how it is built, tested,
   reviewed, paused, paid for, shown or landed. Self-improvement finds work and files an ordinary task, and ends there. One thing
-  differs, at the start: what he did not ask for needs his yes, and from then on it is his request like any other. (The separate
-  road of Theseus's own changes, which [development.md](development.md#self-improvement) describes, stands until it is taken out.)
+  differs, at the start: what he did not ask for needs his yes, and from then on it is his request like any other. See [Work that
+  Theseus proposes](development.md#work-that-theseus-proposes).
 - **Care follows the work, not where it came from.** Small and easy to take back: its tests, and it lands. Large, risky, or about
   money, data, permissions or privacy: one independent review, and one look at the mends ([§6](#6-review-and-done-judged-by-impact)).
   Whoever does the work judges that, and says in one line what it chose and why.
@@ -113,9 +112,9 @@ The owner's two rules of 2026-12-31. Where a page says otherwise, these hold and
   worktree: a directory for each filled a disk with 2.6 TB. One shared by two worktrees poisons both.
 - **Branch names** follow the issue's label: `fix/<slug>` for a bug, `feat/<slug>` for a feature or enhancement
   (a new pack version included, unless it fixes a wrong judgment), `docs/<slug>` for docs,
-  `integrate/<date>-<n>` for an integration branch, `land/train-<date>` for a land train. Theseus's own branches are `self/<date>-<slug>`, and
+  `integrate/<date>-<n>` for an integration branch, `land/train-<date>` for a land train, and
   cloud sessions use `cloud/<date>-<slug>`. Name the issue in each commit subject, `(issue N)`.
-- **Branch from a fresh `origin/main`.** Fetch first: the self loop lands on `main` by itself, several times a day.
+- **Branch from a fresh `origin/main`.** Fetch first: Theseus lands the owner's requests on `main` with `work.land`, several times a day.
 - **Check the namespace before you start.** Another session may already hold the work. Look for an open branch, a
   pushed ref, a standing worktree or uncommitted changes:
   `gh pr list --state all --search "<issue or slug>"`, `git ls-remote --heads origin '*<slug>*'`, `git worktree list`,
@@ -189,10 +188,10 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   must say `ok`, or list only findings already acked ([§7](#7-the-keel-and-the-owners-signed-acknowledgement)).
 - **A red is a finding, never a reason to rerun until green.** Before calling a red "not mine", prove it: it fails
   alone on plain `origin/main` too (a paired control, the same hour), or it passes alone repeatedly and fails only
-  under load. Record the control's numbers in the report. (The self loop's own gates follow a rule of their own since
-  issue 112: a red suite's failures, ten at most, run again alone once; all passing is green over a flake that is
-  recorded and filed as an item to fix ([design/self-one-press.md](design/self-one-press.md)). That rule is the
-  loop's, not a session's: an agent still proves a red as above.)
+  under load. Record the control's numbers in the report. (`work.land` runs the failed
+  tests of a red suite once more, alone, ten at most; all passing is green, and the row names them:
+  [design/landing.md](design/landing.md#what-each-part-protects-from). That rule is the landing's, not a session's: an agent still
+  proves a red as above.)
 - **Size the proof to the change.** A docs-only, comment-only, move-only or tests-only change needs the precheck and
   the docs checks (the context ceiling, the status page), not a live check. A comment or help-text change in Rust
   still goes through an integration branch.
@@ -244,18 +243,15 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   So: a lint level lowered, a budget, cap or ceiling raised, CI loosened,
   any edit to a keel file (`KEEL_FILES` in the guard: the guard itself, the scrub driver, the
   routing decision, the data rule's chokepoints and the rest of the list), the locked Discord task flow, and the
-  owner-reach functions. The hard keel outside the guard needs his yes too: a one-way store format bump, security, policy, secret, permission and IAM changes, spend limits, a dependency change in the self
-  loop, and resuming after the kill switch. (For the self loop's own changes these are named on its publish card, and
-  his press there is the yes; see the next rules.)
+  owner-reach functions. The hard keel outside the guard needs his yes too: a one-way store format bump, security, policy, secret, permission and IAM changes, and spend limits.
 - **The guard is the authority on what it holds.** The guarded files are `KEEL_FILES`, `KEEL_PREFIXES` and
   `LOCKED_FLOW_PREFIXES` in `scripts/keel-guard.py` (read the whole list, not its first screen), and its header
   names every limit it reads. Run `python3 scripts/keel-guard.py --base origin/main` early: it names every
   finding and the trailer each would need.
 - **A changed test is the reviewer's to answer for** (issue 174), and with no review the author's own (§6). The guard names every test a range removes or changes
   (`keel: test: …`) and fails nothing for it. The branch's reviewer is given that list and says of each, by name, whether
-  what it held is still held; the answers go in the branch's report, and a "no" is a blocking finding. The self loop's
-  reviewer answers on his form, and the join refuses an accept that leaves one out. Where the author answers, the report and
-  the owner's card say that the answers are its own.
+  what it held is still held; the answers go in the branch's report, and a "no" is a blocking finding. Where the author answers, the report says
+  that the answers are its own.
 - **First, avoid the finding.** Cut the words, split the file, put new logic in a module the list
   does not hold. Ask only when the change he asked for forces it.
 - **When a finding needs him, stop.** Write `OWNER NEEDED: keel ack` with the guard's exact finding lines, the paths,
@@ -265,21 +261,12 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   device asks him to approve the signature. A prompt he did not expect is his alarm, so never run anything that
   reaches his key except at his word. Never amend, rebase or squash that commit. This is how every agent's and
   person's branch, and every bundle, is acknowledged.
-- **The self loop's joins are acknowledged by his press** (issue 111). The self loop's one publish card names every
-  protected thing its head touches, each keel finding included, and only his own press in his DM answers it. The join
-  then runs main's gate on its merge with `THESEUS_KEEL_PRESSED` naming that head, and the guard counts the press as
-  the acknowledgement for that merge alone, for files exactly as the pressed head had them. Nothing in the self loop
-  is held before that press. The press counts only with a fresh code from his authenticator app (build 307). A session cannot make
-  one: the daemon sets the variable only on the gate it runs on the
-  merge it is about to push ([design/self-one-press.md](design/self-one-press.md)).
-- **What the owner asked Theseus for is acknowledged by his request** (build 325): `work.land` carries it to the running program with no
-  card ([design/handed-in.md](design/handed-in.md)), and its note names the guarded files afterwards. This holds for the work of
-  Theseus's own conversations and tasks alone.
-- **A builder's branch may take that road too** (build 307). Its builder hands it in (`theseus self hand-in`,
-  [design/handed-in.md](design/handed-in.md)); the owner gets one card, and his press with a code stands for his signature on that
-  commit. Theseus then gates, merges and installs it. Hand in once the review, if it has one, is complete and every check but the keel is green, and
-  never both hand a branch in and ask for its signature.
-- **Some files take his signature alone**, whatever he pressed: who may sign, the guard and its tests, the scripts that ask for his
+- **What the owner asked Theseus for is acknowledged by his request** (build 325). `work.land` carries it to the running program with no
+  card, runs main's gate on its merge with `THESEUS_KEEL_PRESSED` naming the landed commit, and names the guarded files in the line he
+  gets. The guard counts that for that merge alone, for files exactly as that commit had them. A session cannot make one: the daemon
+  reads the request from its own record. This holds for the work of Theseus's own conversations and tasks alone
+  ([design/landing.md](design/landing.md#guarded-files)).
+- **Some files take his signature alone**, whatever he asked for: who may sign, the guard and its tests, the scripts that ask for his
   signature, and the code of the proof (`SIGNATURE_ALONE` in `scripts/keel-guard.py`).
 - **The ack comes last, and the gate after it.** The keel guard is the gate's first phase, so no gate goes green while
   a finding is open. Finish the change first: its commits, its targeted tests and the precheck's other checks, and its
@@ -329,7 +316,7 @@ Here is how the last phase is done.
   with no trial period (as `security.v6` did, issue 105). **A judgment decides something, or it is not asked** (the
   owner, 2026-12-24, issue 176): nothing is asked only to be recorded. A new version is measured on labelled cases and
   by a replay, before it lands. The mechanics are under
-  [Self-improvement](development.md#self-improvement). Retired versions are recorded in
+  [Work that Theseus proposes](development.md#work-that-theseus-proposes). Retired versions are recorded in
   [`design/retired-judge-questions.md`](design/retired-judge-questions.md).
 - **The issue is the mandate.** A pack change the owner put in a release needs no further yes, unless it moves a keel
   file or a budget, or its measurement spends money beyond what the issue already allows.
@@ -337,8 +324,7 @@ Here is how the last phase is done.
   note. The wiring of a new version (every place that names the old one) is in
   [`crates/theseus-judge/AGENTS.md`](../crates/theseus-judge/AGENTS.md).
 - **Holdouts are frozen.** Choose the rule before the data runs, ask held-out data once, and never tune on it. A branch
-  is measured on the labelled cases. (The sealed holdout sets that once scored Theseus's own self branches at their
-  join are gone: issue 124.)
+  is measured on the labelled cases.
 - **Every benchmark run spends money only under a cap set before it starts**, per run and per host, with the owner's
   yes for the spend. Hosts stop themselves at a deadline.
 - **Every run ends in a report** under [`benchmarks/`](benchmarks/README.md) (`<date>-<suite>[-<slug>].md`, its data and

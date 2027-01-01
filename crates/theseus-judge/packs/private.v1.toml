@@ -6,10 +6,10 @@
 # itself with where each part of it stands, and `known_names`: which of the names this install knows stand in that text, and what
 # each is. A name is background, never an answer.
 # WHAT IT DECIDES. Text goes out on a no in the act band alone. A yes there is a refusal. Anything between, no answer, and an
-# answer that cannot be read hold the text here (`theseus-core`'s `judge/private.rs`, `rsi/join/contribute/private.rs`). The two
+# answer that cannot be read hold the text here (`theseus-core`'s `judge/private.rs`, `landing/public.rs`). The two
 # bars of `reveals` are one, so that the labelled cases are counted met only where the text would really go out, or be refused.
 # HOW IT WAS CHOSEN (2026-12-29, Jev 1.16). The words and the bar were tried on one half of the labelled cases and of 77 changes that were public
-# already, and asked once of the other half; the numbers are in docs/design/contributing.md. What moved most: to say that one short remark in a long
+# already, and asked once of the other half; the numbers are in docs/design/landing.md. What moved most: to say that one short remark in a long
 # file is enough, that it counts as the reason for a change or as test data that is real, and that the program's own costs, faults and deadlines do not.
 id = "private"
 version = 1

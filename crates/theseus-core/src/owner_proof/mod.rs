@@ -43,7 +43,5 @@ mod tests_floor;
 mod tests_door;
 
 #[cfg(test)]
-mod tests_press;
-
 #[cfg(test)]
 mod tests_answer;

@@ -27,10 +27,6 @@ pub enum Rule {
     A4,
     /// Jev's day budget.
     D1,
-    /// Self-improvement, per branch.
-    D2,
-    /// Self-improvement, per day.
-    D3,
     /// Minting a tool.
     D4,
     /// Sealing an item: the sealed sets are gone (issue 124), the row stays in
@@ -112,20 +108,6 @@ pub const RULES: &[Spec] = &[
         "Theseus stopped its small judgments for today",
         TOMORROW,
         "[judge] limit_usd_per_day",
-    ),
-    s(
-        Rule::D2,
-        "D2",
-        "A self-improvement build stopped at its budget: {}",
-        "What it made so far is kept, and the other builds go on. Nothing waits for you.",
-        "[self.budget] branch_usd",
-    ),
-    s(
-        Rule::D3,
-        "D3",
-        "Self-improvement stopped for today: it is at the most a day may cost",
-        TOMORROW,
-        "[self.budget] day_usd",
     ),
     s(
         Rule::D4,
@@ -252,7 +234,7 @@ pub const EXEMPT: &[(Rule, &str)] = &[
 ];
 
 impl Rule {
-    /// Whether the rule bounds background work: a sweep, a nightly writer, the self loop, a routine,
+    /// Whether the rule bounds background work: a sweep, a nightly writer, a routine,
     /// a review or a replay, which runs on its own clock and stops nothing the owner is doing. Its
     /// notice is an FYI and an announcement, to the announcement place when one is bound (issue
     /// 100, the owner: "async, timed, scheduled" vs conversational). A session's hard stop (A4), an
@@ -264,8 +246,6 @@ impl Rule {
         matches!(
             self,
             Rule::D1
-                | Rule::D2
-                | Rule::D3
                 | Rule::D4
                 | Rule::D5
                 | Rule::D6
@@ -281,7 +261,7 @@ impl Rule {
     /// What its limit is for, after the amount.
     fn period(self) -> &'static str {
         match self {
-            Rule::D1 | Rule::D3 | Rule::D6 | Rule::D7 | Rule::D8 | Rule::D9 => " a day",
+            Rule::D1 | Rule::D6 | Rule::D7 | Rule::D8 | Rule::D9 => " a day",
             Rule::D10 | Rule::D16 | Rule::D17 => " a day",
             Rule::D14 | Rule::F1 => " a month",
             _ => "",
@@ -308,7 +288,7 @@ pub fn stops_at(line: Micros, times: u64) -> Micros {
 
 /// A line passed, and the work goes on.
 pub struct Over<'a> {
-    /// What passed it, in the owner's words: "today's self-improvement".
+    /// What passed it, in the owner's words: "today's small judgments".
     pub what: &'a str,
     /// What it is told once for, with the multiple: a day, a branch.
     pub scope: &'a str,
@@ -975,13 +955,11 @@ mod tests {
                 ..Notice::default()
             })
         };
-        for rule in [Rule::D2, Rule::D3, Rule::D1] {
-            let t = held(rule, true);
-            assert!(
-                t.contains(" is spent or set aside; the next step could have cost up to $6.00."),
-                "{t}"
-            );
-        }
+        let t = held(Rule::D1, true);
+        assert!(
+            t.contains(" is spent or set aside; the next step could have cost up to $6.00."),
+            "{t}"
+        );
         let t = held(Rule::D7, false);
         assert!(t.contains("$6.00 of $10.00 a day is spent; "), "{t}");
         assert!(

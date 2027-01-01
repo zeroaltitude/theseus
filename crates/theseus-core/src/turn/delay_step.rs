@@ -98,8 +98,6 @@ pub enum DelayKind {
     Job,
     /// A question nobody has answered.
     Question,
-    /// A self build waiting for the host.
-    SelfBuild,
     /// A self-extension trial.
     Trial,
     /// A pursuit that moved nothing for two driven turns (issue 73, Phase 2).
@@ -114,7 +112,6 @@ impl DelayKind {
             DelayKind::Provider => "provider",
             DelayKind::Job => "job",
             DelayKind::Question => "question",
-            DelayKind::SelfBuild => "self_build",
             DelayKind::Trial => "trial",
             DelayKind::Pursuit => "pursuit",
         }
@@ -863,7 +860,6 @@ mod tests {
             DelayKind::Provider,
             DelayKind::Job,
             DelayKind::Question,
-            DelayKind::SelfBuild,
             DelayKind::Trial,
             DelayKind::Pursuit,
         ] {

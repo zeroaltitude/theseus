@@ -121,8 +121,7 @@ async fn a_button_drawn_before_a_restart_works_after_it() {
         .await;
 }
 
-/// The posts in the owner's DM have the button too: of a question that waited elsewhere, whose code it shows there, and of a
-/// merge, whose long parts are folded.
+/// The posts in the owner's DM have the button too: of a question that waited elsewhere, whose code it shows there.
 #[tokio::test]
 async fn the_posts_in_the_dm_have_the_button_too() {
     let r = Rig::start(
@@ -174,18 +173,4 @@ async fn the_posts_in_the_dm_have_the_button_too() {
         in_dm("Needs you").unwrap().content.contains("+bell 7")
     })
     .await;
-
-    let change = theseus_core::rsi::join::contribute::CHANGE_WHOLE;
-    let detail = format!("What: The sails trim.\n\n{change}+taut\n```\n\nThe end.");
-    post(
-        json!({"kind": "needs_you", "text": "a merge", "prompt": "a merge", "question": "act_merge",
-        "settings": {"detail": detail, "short": "feed", "folds": true}}),
-    );
-    r.until_on(&[ANA_DM], "the merge's post", || {
-        in_dm("The sails trim").is_some()
-    })
-    .await;
-    assert!(!in_dm("The sails trim").unwrap().content.contains("+taut"));
-    let has = labels("The sails trim");
-    assert!(has.iter().any(|l| l == "Show code"), "{has:?}");
 }

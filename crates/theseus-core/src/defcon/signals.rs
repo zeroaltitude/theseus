@@ -1,5 +1,5 @@
 //! DEFCON's signal classifier (issue 87, slice 4; design note "Work hosts", §4.3). **Keel**: the owner's
-//! acknowledgement is needed to change it (`scripts/keel-guard.py`, `rsi/join/keel.rs`).
+//! acknowledgement is needed to change it (`scripts/keel-guard.py`, `owner_proof/door.rs`).
 //!
 //! Deterministic code: ledger rows in, signals out. Each signal is a row that already exists (or a row a later
 //! slice adds, which simply never fires until it is written), classified as **hard** (it sets a floor on the
@@ -7,7 +7,7 @@
 //! Nothing here reads quoted content: the fields read are kinds, flags, label names, ids and times.
 //!
 //! The honest gaps, as the design states them: a deletion inside a shell command is seen only when `undo.v2` or
-//! the security pack judged the call; a self session's own removals write no row; a forced push or a remote
+//! the security pack judged the call; a forced push or a remote
 //! branch deletion run from a shell writes no typed row, so it is not seen here.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -30,7 +30,6 @@ pub const ROWS: &[&str] = &[
     "action.resolved",
     "job.wrapper_lost",
     "sandbox.egress_refused",
-    "self.join.stopped",
     "ledger.unverified",
     "defcon.locked",
     // Rows later slices write (work hosts, sandbox exceptions): none exists yet, so these never fire.
@@ -182,7 +181,7 @@ fn act_labels(d: &Value) -> Vec<String> {
 /// Every signal the rows raise, oldest first. `rows` is in time order (the ledger's), and holds every row of
 /// [`ROWS`]' kinds in the window the caller reads; any other row is ignored. An `action.outcome_unknown` whose call
 /// has a later `action.resolved` among the rows with a known outcome (succeeded or failed) is no surprise and is not
-/// counted (issue 93): the self loop's proposals outrun their deadline and settle minutes later, and each read
+/// counted (issue 93): a long call outruns its deadline and settles minutes later, and each read
 /// classifies the window again, so a surprise counted before the settlement is gone once it arrives. A resolution
 /// that leaves the outcome unknown (the owner settling only the money, or another unknown completion) settles nothing.
 pub fn classify(rows: &[Row]) -> Vec<Signal> {
@@ -285,9 +284,6 @@ fn one_row(r: &Row, approved: &HashMap<&str, bool>) -> Option<Signal> {
         "aws.runaway" => soft("aws_runaway"),
         "runner.refused" if d.get("reason").and_then(Value::as_str) == Some("brake") => {
             soft("host_brake")
-        }
-        "self.join.stopped" if d.get("phase").and_then(Value::as_str) == Some("keel") => {
-            soft("keel_undeclared")
         }
         _ => None,
     }

@@ -10,7 +10,7 @@
 //!   never a word of its own; one that needs a sign-in is said to; a restart of a ready server is
 //!   not mistaken for the connection it replaced; a wait has a bound;
 //! - **who**: the owner's own turn in a private place (a guild channel he trusts included): a shared
-//!   place is not offered the tool, and a call made there, by a task, the self loop, a client, an
+//!   place is not offered the tool, and a call made there, by a task, a client, an
 //!   agent's process, a job or another participant's turn is refused, and nothing is started;
 //! - **no card**: it asks nothing, and at the shipped `notify` enforcement the gate tells the owner it
 //!   ran (`tool.notified`).
@@ -416,10 +416,7 @@ async fn an_unknown_and_a_disabled_server_are_refused_in_the_clis_words() {
 /// restart that is wrongly allowed would show: the connections made before any call.
 async fn parked() -> (Rig, u64) {
     let doors = Doors::new(&[("docs", Door::Down("the server exited with status 3".into()))]);
-    // The self loop's execution is one of the callers the wall refuses, and a turn of it needs the loop on.
-    let r = rig_with(&[("docs", server_cfg(&[]))], doors.clone(), |c| {
-        c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
-    });
+    let r = rig_with(&[("docs", server_cfg(&[]))], doors.clone(), |_| {});
     r.core.bind_places(vec![crate::places::BoundPlace {
         target: "discord:channel:900000000000000078".into(),
         name: "#lab".into(),
@@ -508,7 +505,7 @@ async fn the_wall_is_the_owners_own_turn_in_a_private_place() {
     }
 }
 
-/// Who, the session: a task's session (a routine's run is one) and the self loop's execution are not
+/// Who, the session: a task's session (a routine's run is one) and an old own session's are not
 /// the owner's own conversation; each is refused before anything starts. An MCP client's acting calls
 /// wait at its floor (step 41b), as `mcp.attach`'s do, so its call is parked for the owner's yes before
 /// the tool's wall is reached: nothing starts either way (the wall's own principal clause is the self
@@ -531,7 +528,7 @@ async fn a_task_the_self_loop_and_a_client_are_refused_or_parked_and_nothing_sta
     r.turn_with(&rec.session_id, |s| s).await;
     let want = (ResultStatus::Error, "not for a task's session");
     refused_by(&r, &rec.session_id, want, "a task", before);
-    for principal in [crate::rsi::backlog::PRINCIPAL, crate::mcp_server::PRINCIPAL] {
+    for principal in ["self", crate::mcp_server::PRINCIPAL] {
         let sid = session(&r.core, None);
         let rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
         let e = r

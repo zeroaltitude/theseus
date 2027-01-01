@@ -35,7 +35,7 @@ is in progress, when the index holds unmerged paths, or when anything but STATS.
 commit, signed by whoever lands, then holds the count, and every gate judges the tree that lands; no commit is ever
 rewritten. A merge in progress is named by MERGE_HEAD and HEAD, the parents it will have.
 
-`--count-head` is the self-join's step (`crates/theseus-core/src/rsi/join/stats.rs`), run from main's copy frozen at the
+`--count-head` is a landing's step (`crates/theseus-core/src/landing/gate.rs`), run from main's copy frozen at the
 join's base: with HEAD a made merge (two parents, no merge in progress), it counts HEAD's tree from git's objects and
 writes STATS.md in the working tree, keeping both size parts, and stages nothing. The join checks that nothing else
 changed, stages it and folds it into its own unsigned merge.

@@ -74,7 +74,7 @@ the session ends.
 ## The tools
 
 All five are yours alone, in your own private place (your DM, the terminal, the web UI, a channel you made private;
-your own turn there, never a guest's or a bot's), and never a job's, a task's, a routine's, the self loop's or a
+your own turn there, never a guest's or a bot's), and never a job's, a task's, a routine's or a
 connected client's; a message that came through an agent's process is refused too. A shared place is not offered
 them. They are deferred: ask for them in your own words, and `tools_find` loads the `rex` family.
 
@@ -165,8 +165,8 @@ So the default is the card on every call. If you want an act to run without the 
   The card then says why it asks ("the owner's ... line tells instead of asking, but not now: ..."). The floor
   is asked again where the act runs; if it holds by then, nothing is sent and the next call asks.
 - **Who may call them does not change.** The refusals run before the posture: your own turn, in a private
-  place, never a job, a task, a routine's run, the self loop, a connected client or a message through an
-  agent's process. Grants and routines still cannot hold these acts, and the miner never proposes them.
+  place, never a job, a task, a routine's run, a connected client or a message through an
+  agent's process. Grants and routines still cannot hold these acts.
 - **The record.** A told act leaves what an approved one leaves (its call, its result, the gate's decision,
   now `notify` with your line as its setting), a `tool.notified` row, and the notice's post. It leaves no
   card and no press.

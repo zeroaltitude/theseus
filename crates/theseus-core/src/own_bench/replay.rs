@@ -93,26 +93,18 @@ impl Core {
             },
         )?;
         let mut spent = 0;
-        self.replay_turn_with(&p, BY_OWNER, None, &mut spent, None)
-            .await
+        self.replay_turn_with(&p, BY_OWNER, &mut spent).await
     }
 
     /// One turn replayed on `p.profile`, and written as a `turn.replayed`
     /// row. No owner check and no cap of its own: those are the callers'.
-    /// `minted` is a flow loaded in the replayed model's tool set (a
-    /// whole-turn replay's arm B): the mint step's A/B replay.
     ///
-    /// `left` is what a caller's cap still allows, in micros (the owner's run
-    /// has none): the call's reservation is checked against it BEFORE the call,
-    /// and `CapReached` is the refusal. `spent` is set to what the call cost,
-    /// reservation if it failed, even when the replay then fails.
+    /// `spent` is set to what the call cost, its reservation if it failed, even when the replay then fails.
     pub(crate) async fn replay_turn_with(
         self: &Arc<Self>,
         p: &TurnReplayParams,
         by: &str,
-        left: Option<u64>,
         spent: &mut u64,
-        minted: Option<super::whole::hands::Minted>,
     ) -> anyhow::Result<TurnReplayResult> {
         let t0 = Instant::now();
         let scope = p.scope.as_deref().unwrap_or(FIRST_LOOP);
@@ -152,14 +144,14 @@ impl Core {
                     &original,
                     (provider.as_ref(), &request),
                     &target,
-                    (&run, left, minted),
+                    &run,
                     spent,
                 )
                 .await?;
             (done.replay, Some(done.whole), done.original)
         } else {
             let replay = self
-                .call_replay(&run, provider.as_ref(), &request, &target, left, spent)
+                .call_replay(&run, provider.as_ref(), &request, &target, None, spent)
                 .await?;
             (replay, None, original.said.clone())
         };

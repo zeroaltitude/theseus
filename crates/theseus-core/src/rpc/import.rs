@@ -56,7 +56,7 @@ pub(super) fn prefixed(name: &str) -> bool {
         || super::people::ROUTE.contains(&name)
         || super::ontology_kinds::ROUTE.contains(&name)
         || name == method::JUDGE_LATENCY
-        || super::rsi::OWN.contains(&name)
+        || super::learned::OWN.contains(&name)
         || super::wake_owner::OWN.contains(&name)
         || super::routines::OWN.contains(&name)
         || super::watch::OWN.contains(&name)
@@ -85,8 +85,7 @@ pub(super) fn prefixed(name: &str) -> bool {
 impl Core {
     /// The ladder's methods (`pack.*`), the import's (`import.*`), the
     /// books' (`books.*`), and the owner's corrections of routing
-    /// (`route.correct`), and self-improvement's
-    /// (`self.*`, theseus-pw1q), from one arm of `dispatch`, which stays within
+    /// (`route.correct`), from one arm of `dispatch`, which stays within
     /// clippy's length that way.
     pub(super) async fn rpc_prefixed(
         self: Arc<Self>,
@@ -115,17 +114,8 @@ impl Core {
         if name == method::JUDGE_LATENCY {
             return route(or_empty(params), |p| self.judge_latency(p));
         }
-        if name == method::SELF_NARROW {
-            return self.rpc_self_narrow(params, conn).await;
-        }
-        if matches!(name, method::SELF_HAND_IN | method::SELF_REVERT) {
-            return self.rpc_self_awaited(name, params, conn).await;
-        }
-        if name == method::SELF_PATTERNS {
-            return self.rpc_self_patterns(params, conn).await;
-        }
-        if super::rsi::OWN.contains(&name) {
-            return self.rpc_self(name, params, conn);
+        if super::learned::OWN.contains(&name) {
+            return self.rpc_learned(params);
         }
         if name == method::STANDING_LIST {
             return self.rpc_standing(params, conn);

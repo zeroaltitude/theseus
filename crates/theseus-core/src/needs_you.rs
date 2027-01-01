@@ -18,13 +18,6 @@
 //!   approval, a budget's, a layer-1 change, an `owner_ask`. The outbox index
 //!   holds it (`Outbox::pinged`), rebuilt from the posts at a start, so a
 //!   restart posts none again.
-//! - **A card of Theseus's own is posted at once, screen or no screen**
-//!   (`work::ask::card_at_once`: whether a change of its is published, what
-//!   goes with that, and the install of its build), and always as a card by itself, whatever
-//!   `dm_cards` says. A guarded one can be answered on that card and
-//!   nowhere else, so no screen stands in for it; the others can be answered
-//!   on a page too, and he looks for them on Discord all the same. All other
-//!   questions have the wait above.
 //! - **A question asked in a Discord place posts its card there at once**,
 //!   pinging as it always has: it has a card (`Outbox::has_card`), and no
 //!   second post is made for it.
@@ -41,7 +34,7 @@
 use serde_json::json;
 use theseus_kernel::Action;
 use theseus_protocol::term::words::cut_marked;
-use theseus_protocol::work::ask::{card_at_once, held_tool};
+use theseus_protocol::work::ask::held_tool;
 use theseus_protocol::work::QuestionKind;
 use theseus_protocol::ConfirmRequest;
 
@@ -118,10 +111,7 @@ impl Core {
                         true => u64::MAX,
                         false => crate::ask::expiry_of(a, ttl),
                     };
-                // A card of Theseus's own waits for no screen: a guarded one no screen could answer, and he looks for any of
-                // them on Discord.
                 (now >= a.planned_at_ms.saturating_add(wait)
-                    || card_at_once(&a.tool)
                     || self.outbox.prompted.has(&a.session_id))
                     && now < expires
                     && !self.outbox.has_card(&a.correlation_id)
@@ -207,13 +197,11 @@ impl Core {
             })
         });
         let state = self.cfg.state_dir();
-        let own_task = crate::rsi::own_tree::item_slug(&self.store, &req.session_id);
         Some(plain(
             req,
             &Gloss {
                 state,
                 who: self.asker_name(req),
-                own_task,
                 model_why,
             },
         ))
@@ -255,14 +243,7 @@ impl Core {
                 )
             })
             .collect();
-        // A card of Theseus's own is always that card, by itself: in a post for several it would have no button of its own, with
-        // `dm_cards` off none at all, and a stop between the header and the cards would leave it told of and never posted.
-        let (alone, named): (Vec<_>, Vec<_>) =
-            (named.into_iter()).partition(|(a, _, _)| card_at_once(&a.tool));
-        let mut bodies: Vec<_> = (alone.iter())
-            .map(|(a, req, who)| card_body(a, req, who, None))
-            .collect();
-        bodies.extend(match (self.cfg.notify.dm_cards, named.as_slice()) {
+        let bodies: Vec<_> = match (self.cfg.notify.dm_cards, named.as_slice()) {
             (_, []) => vec![],
             (true, [(a, req, who)]) => vec![card_body(a, req, who, None)],
             (true, many) => {
@@ -276,13 +257,7 @@ impl Core {
             }
             (false, [(a, req, who)]) => vec![body_of(a, req, who)],
             (false, many) => vec![batch_body_of(many)],
-        });
-        // One of them pings, as one post for the several did.
-        if !alone.is_empty() {
-            for body in bodies.iter_mut().skip(1) {
-                body["silent"] = json!(true);
-            }
-        }
+        };
         for mut body in bodies {
             if !loud {
                 body["silent"] = json!(true);
@@ -294,8 +269,7 @@ impl Core {
         Ok(())
     }
 
-    /// Who asks: a self task as "Theseus's self-repair: <the backlog item's
-    /// title>", any other task by its own record's title, else its short id,
+    /// Who asks: a task by its own record's title, else its short id,
     /// else the conversation's title (theseus-suvpe).
     pub(crate) fn asker_name(&self, req: &ConfirmRequest) -> String {
         if req.task.is_some() {
@@ -304,13 +278,7 @@ impl Core {
                     .find(|t| t.session.as_deref() == Some(req.session_id.as_str()))
             });
             if let Some(t) = own.filter(|t| !t.title.trim().is_empty()) {
-                return match t.origin.principal == crate::rsi::SELF_PRINCIPAL {
-                    true => format!(
-                        "Theseus's self-repair: {}",
-                        crate::rsi::backlog::plain_title(&t.title)
-                    ),
-                    false => t.title,
-                };
+                return t.title;
             }
         }
         if let Some(t) = &req.task {
@@ -377,7 +345,6 @@ pub fn card_body(
                 crate::config_change::vault_keep::answer_line(&short)
             )
         }
-        _ if press_alone(a) => "\n-# only your press here counts as a yes".to_string(),
         _ => format!("\n-# answer with `theseus answer {short} approve` or `decline`"),
     });
     let mut body = json!({
@@ -387,8 +354,6 @@ pub fn card_body(
         "asked_by": who,
         "prompt": w.what,
         "choices": choices,
-        "by_press": req.tool == theseus_protocol::work::ask::OWN_CARD,
-        "press_alone": press_alone(a),
         "expires_at_ms": (req.expires_at_ms > 0).then_some(req.expires_at_ms),
         "held": is_held(req),
         "requested_at_ms": req.requested_at_ms,
@@ -404,12 +369,6 @@ pub fn card_body(
         body["code"] = json!(true);
     }
     body
-}
-
-/// Whether a yes to `a` counts only as his press on its card (`work::ask::press_alone`).
-fn press_alone(a: &Action) -> bool {
-    (a.proposal.as_ref())
-        .is_some_and(|p| theseus_protocol::work::ask::press_alone(&a.tool, &p.args))
 }
 
 /// The words a GitHub act posts, whole, for the post that draws them (issue 93): the
@@ -441,11 +400,6 @@ fn settings_of(a: &Action, req: &ConfirmRequest) -> serde_json::Value {
             // Marked only when it is one, so no other post's body changes.
             if crate::config_change::vault_keep::is_keep(a) {
                 s["keep"] = json!(true);
-            }
-            // A merge or an install: the card keeps its code and a long list behind a button.
-            let own = theseus_protocol::work::ask::OWN_CARD;
-            if [own, crate::rsi::join::root_install::ACK].contains(&req.tool.as_str()) {
-                s["folds"] = json!(true);
             }
             s
         }
@@ -509,9 +463,6 @@ pub fn body_of(a: &Action, req: &ConfirmRequest, who: &str) -> serde_json::Value
         _ if crate::config_change::vault_keep::is_keep(a) => {
             crate::config_change::vault_keep::answer_line(&short)
         }
-        _ if press_alone(a) => "answer it on its card in your direct messages with Theseus on \
-            Discord: a yes counts nowhere else"
-            .to_string(),
         _ if settings.is_some() => "this changes Theseus's own text or settings: open Theseus to \
             read the whole card, and answer it there"
             .to_string(),

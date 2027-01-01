@@ -52,11 +52,8 @@ impl theseus_kernel::Evidence for Evidence<'_> {
         self.0.stop_taken(action);
     }
 
-    /// A self build (`self.propose_change`) runs in the daemon's own process, as a provider call does: no wrapper,
-    /// no spool file. At startup one still dispatched is an earlier process's, so the first tick marks it unknown,
-    /// not its three-hour deadline (issue 108, review round 1).
     fn in_process(&self, action: &Action) -> bool {
-        action.tool == crate::rsi::pr::PROPOSE || self.0.in_process(action)
+        self.0.in_process(action)
     }
 }
 

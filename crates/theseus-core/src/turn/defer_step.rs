@@ -40,21 +40,6 @@ struct Said<'a> {
     coding: bool,
     /// Jev's picks for the message (issue 137, `turn::picks_step`), most probable first.
     picks: &'a [(String, f64)],
-    /// The turn is Theseus's own self-improvement pipeline's (`is_self`): it loads the `self` family, which those
-    /// sessions call in about half their turns (issue 137's measurement).
-    self_run: bool,
-}
-
-/// The family of Theseus's own development tools.
-const SELF: &str = "self";
-
-/// Theseus's own self-improvement turns load the `self` family (issue 137): over 30 days those sessions called it in
-/// 58 of their 123 turns, and every one of its 16 misses was theirs; no other session called it.
-fn self_loads(self_run: bool, known: &BTreeSet<String>) -> BTreeSet<String> {
-    (self_run && known.contains(SELF))
-        .then(|| SELF.to_string())
-        .into_iter()
-        .collect()
 }
 
 /// The `code` family's tools of a place's deferrable catalog, sorted by wire name, unless the family is loaded whole
@@ -82,12 +67,6 @@ impl Said<'_> {
             ..Said::default()
         }
     }
-}
-
-/// Whether a turn's author is Theseus's own pipeline (`self:backlog`, `self:mint`, `self:review`):
-/// a prefix, so a stage added later is covered.
-pub(super) fn is_self(author: &str) -> bool {
-    author.starts_with("self:")
 }
 
 /// `tools` with the chat acts `more` in it, each once, sorted by wire name with the rest, so the
@@ -169,7 +148,7 @@ impl TurnRunner {
     /// tools at the ordinary ceiling.
     pub(super) fn defer_tools(&self, t: &mut Turn<'_>, spec: &mut RequestSpec) {
         self.chat_acts_offered(t, spec);
-        self.form_offered(t, spec);
+        Self::form_offered(t, spec);
         self.flows_in_scope(t, spec);
         named_once(spec);
         // A narrowed set (issue 132) is offered whole: nothing of it is deferred.
@@ -185,14 +164,12 @@ impl TurnRunner {
             jev: t.route.families.relevant.as_deref().unwrap_or_default(),
             ceiling,
             // The turn's own read of "no input" (`Turn::continuation`: the wake, the task
-            // report, the routine's run) or its author's (the pipeline's own turns carry an
-            // objective as input), never the session's kind: a task session's typed turn is a
+            // report, the routine's run), never the session's kind: a task session's typed turn is a
             // person's (theseus-lmyvl).
-            noticed: t.continuation || t.self_authored,
+            noticed: t.continuation,
             acting: true,
             coding: t.tc.coding,
             picks: &chosen,
-            self_run: t.self_authored,
         };
         spec.defer = self.deferral_in(t.tc.session_id, kind, spec, said);
         Self::picks_applied(t);
@@ -258,7 +235,7 @@ impl TurnRunner {
             t.tc.turn_id,
             t.arrived,
             t.tc.class,
-            t.continuation || t.self_authored,
+            t.continuation,
         );
         if more.is_empty() {
             return;
@@ -268,9 +245,9 @@ impl TurnRunner {
 
     /// The form a session owes its verdict on (`verdict_form`): in no place's catalog, since it is true of one
     /// session, and with the answers that one may give.
-    fn form_offered(&self, t: &Turn<'_>, spec: &mut RequestSpec) {
-        if let Some(o) = crate::verdict_form::owes(&self.tools, &t.tc) {
-            spec.tools = with_offered(&spec.tools, vec![crate::verdict_form::definition(o)]).into();
+    fn form_offered(t: &Turn<'_>, spec: &mut RequestSpec) {
+        if crate::verdict_form::owes(&t.tc) {
+            spec.tools = with_offered(&spec.tools, vec![crate::verdict_form::definition()]).into();
         }
     }
 
@@ -395,7 +372,6 @@ impl TurnRunner {
             acting,
             coding,
             picks,
-            self_run,
         }: Said<'_>,
     ) -> Option<Deferral> {
         let cfg = &self.cfg.tools.defer;
@@ -413,7 +389,7 @@ impl TurnRunner {
         let known = tools_defer::families_of(&deferrable);
         let now = self.kernel.now_ms();
         let board = &self.tools.defer;
-        let mut extra = self.extra_in(sid, kind, self_run, &known);
+        let mut extra = self.extra_in(sid, kind);
         // Learned families stay inside the place's budget (theseus-buz3h).
         let rates = row.map_or_else(|| TokenRates::of(&spec.model), |e| e.bytes_per_token);
         let multiple = ceiling.unwrap_or(cfg.admit_ceiling);
@@ -505,8 +481,13 @@ impl TurnRunner {
             .then(|| tools_defer::family::TASKS.to_string())
             .into_iter()
             .collect();
-        let coded = coding || self_run;
-        let loads = self.loads_in(sid, (mechanism, acting, coded), &loaded, &deferrable, picks);
+        let loads = self.loads_in(
+            sid,
+            (mechanism, acting, coding),
+            &loaded,
+            &deferrable,
+            picks,
+        );
         Some(Deferral {
             mechanism,
             loaded,
@@ -522,15 +503,9 @@ impl TurnRunner {
     /// What a turn admits before its words are read: in plan mode the family that holds the plan's tools
     /// (theseus-lyxy), since the refusal in plan mode names one of them; in a pursuit's own session the tasks, which
     /// close its plan items and itself with `task_close` (issue 73, Phase 2), where any other task's session finds
-    /// them by a search; in a self-improvement turn the `self` family (issue 137, `self_loads`).
-    fn extra_in(
-        &self,
-        sid: &str,
-        kind: PlaceKind,
-        self_run: bool,
-        known: &BTreeSet<String>,
-    ) -> BTreeSet<String> {
-        let mut extra = self_loads(self_run, known);
+    /// them by a search.
+    fn extra_in(&self, sid: &str, kind: PlaceKind) -> BTreeSet<String> {
+        let mut extra = BTreeSet::new();
         if self.tools.modes.mode_of(sid) == SessionMode::Plan {
             extra.insert(tools_defer::PLAN_FAMILY.to_string());
         }
@@ -580,7 +555,7 @@ impl TurnRunner {
         }
         loads.picks = new;
         // Coding work loads the `code` tools in full, by rule and not by a pick (issue 142): a conversation that
-        // edited a code file or ran a build or a test (`lsp::coding`), and a self build from its first request. Each
+        // edited a code file or ran a build or a test (`lsp::coding`). Each
         // loads as a pick does (appended, or surfaced by reference), so the cached front holds and it stays loaded.
         if coded {
             for w in coding_loads(deferrable, loaded) {
@@ -643,12 +618,11 @@ impl TurnRunner {
     /// request, once (`picks_written`'s, at this loop). The turn's row says each was loaded by `coding`.
     ///
     /// Only where the place rule makes a coding place now (a private place, `ceiling.rs`'s `view_of`). A turn that
-    /// began as one, or a self build, loaded them at its start (`loads_in`); the next turn's spec carries them from
+    /// began as one loaded them at its start (`loads_in`); the next turn's spec carries them from
     /// the session's loads, so nothing loads twice.
     pub(super) fn defer_coded(&self, t: &mut Turn<'_>, spec: &mut RequestSpec) {
         let sid = t.tc.session_id;
         if t.tc.coding
-            || t.self_authored
             || spec.defer.as_ref().is_none_or(|d| d.resolved)
             || !self.tools.defer.coding(sid)
         {

@@ -61,7 +61,6 @@ pub mod rerank;
 pub(crate) mod route_facts;
 pub mod rubrics;
 
-pub mod same_fault;
 pub mod sink;
 pub mod spend;
 pub mod stop;
@@ -151,9 +150,6 @@ pub const WIRED: &[&str] = &[
     stuck::PACK,
     // Which project a new task of his belongs to (issue 157): each move has its Undo.
     filing::PACK,
-    // Whether the shared Theseus has a fix already (issue 160): asked before one is built here.
-    same_fault::PACK,
-    same_fault::REPORTS,
     // Whether what is about to be public reveals something private: nothing goes out without its no.
     private::PACK,
     // Whether a line of an agent's own files was planted: the nightly sync takes none without its no (build 319).
@@ -191,7 +187,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 36] = [
+pub const ASKED_IN_PLACE: [&str; 34] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -212,8 +208,6 @@ pub const ASKED_IN_PLACE: [&str; 36] = [
     content::PACK,
     LOOP_PACK,
     stuck::PACK,
-    same_fault::PACK,
-    same_fault::REPORTS,
     private::PACK,
     persona_text::PACK,
     people::PACK,

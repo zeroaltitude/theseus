@@ -738,14 +738,14 @@ fn a_stdio_restart_in_place_keeps_every_line_whole() {
     }
 }
 
-/// A restart in place ends a self build that would not end by itself (issue 63), as a stop does: a self build's
-/// command started through the gate's own launcher (the debug build's plant, `THESEUS_TEST_SELF_JOB`) runs for an
+/// A restart in place ends an own run that would not end by itself (issue 63), as a stop does: an own run's
+/// command started through the gate's own launcher (the debug build's plant, `THESEUS_TEST_OWN_JOB`) runs for an
 /// hour, and the restart onto the vault's changed note comes within seconds of the vault's answer, not an hour.
 /// After it, the same process holds nothing of the cut build: its job's processes are gone and its log is closed.
 /// The next image starts the plant again, a run of its own (another init), and its stop ends that one too.
 /// `stop_job.rs` holds the stop.
 #[test]
-fn a_restart_in_place_ends_a_self_build_that_would_not_end_by_itself() {
+fn a_restart_in_place_ends_an_own_run_that_would_not_end_by_itself() {
     if unsafe { libc::geteuid() } == 0 {
         eprintln!(
             "skipped: L1 refuses a root daemon's jobs (theseus-pv6i); run as an ordinary user"
@@ -755,7 +755,7 @@ fn a_restart_in_place_ends_a_self_build_that_would_not_end_by_itself() {
     let r = Rig::new();
     let (mut d, job) = r.planted_restart_ahead(&[]);
     let pid = d.id();
-    let dir = r.path("state").join("planted-self-job");
+    let dir = r.path("state").join("planted-own-job");
     let logs = gate_logs(&dir);
     assert_eq!(logs.len(), 1, "one gate log: {logs:?}");
     let h = r.restart_now(&mut d);
@@ -779,46 +779,6 @@ fn a_restart_in_place_ends_a_self_build_that_would_not_end_by_itself() {
             "the second image's sleep {p} outlived its stop"
         );
     }
-}
-
-/// A join cut by a restart in place does not keep its lock (issue 63): the plant takes a real join lock, as the
-/// join holds it across its merge gate, and its gate never ends by itself. The runtime's end drops the join with the
-/// lock unreleased; the stop releases it by the lock's own release, so the next image's join takes it again.
-#[test]
-fn a_restart_in_place_releases_the_join_lock_a_stop_cut() {
-    if unsafe { libc::geteuid() } == 0 {
-        eprintln!(
-            "skipped: L1 refuses a root daemon's jobs (theseus-pv6i); run as an ordinary user"
-        );
-        return;
-    }
-    let r = Rig::new();
-    let lock = r.path("locks").join("join.lock");
-    let lock_s = lock.display().to_string();
-    let (mut d, _) = r.planted_restart_ahead(&[("THESEUS_TEST_SELF_JOB_LOCK", lock_s.as_str())]);
-    r.logged("planted self job: took the join lock", 1);
-    let owner = std::fs::read_to_string(lock.join("owner")).unwrap();
-    assert!(owner.starts_with("theseus self-join planted\n"), "{owner}");
-    r.restart_now(&mut d);
-    let t0 = Instant::now();
-    loop {
-        let log = std::fs::read_to_string(r.path("theseusd.log")).unwrap_or_default();
-        if log.matches("planted self job: took the join lock").count() >= 2 {
-            break;
-        }
-        assert!(
-            !log.contains("planted self job: the join lock is held"),
-            "the restarted daemon's join found the lock still held:\n{}",
-            r.log()
-        );
-        assert!(
-            t0.elapsed() < Duration::from_secs(30),
-            "no second take:\n{}",
-            r.log()
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    r.stop(d);
 }
 
 /// systemd's end of `NOTIFY_SOCKET`, for a daemon of `r`: what it is told, message by message.
@@ -934,14 +894,14 @@ fn a_signal_during_a_restart_in_place_stops_the_daemon() {
 }
 
 impl Rig {
-    /// A daemon ahead of a restart onto the vault's note, with the plant's hour-long self build running (`env`
+    /// A daemon ahead of a restart onto the vault's note, with the plant's hour-long run running (`env`
     /// beside it), the vault's read held: the daemon, and the build's `sleep` pids.
     fn planted_restart_ahead(&self, env: &[(&str, &str)]) -> (Daemon, Vec<u32>) {
         self.restart_ahead(false);
         std::fs::write(self.path("hold-read"), "").unwrap();
         let mut d = Daemon::spawn(
             self.command()
-                .env("THESEUS_TEST_SELF_JOB", "exec sleep 3600")
+                .env("THESEUS_TEST_OWN_JOB", "exec sleep 3600")
                 .envs(env.iter().copied())
                 .stdout(Stdio::null())
                 .stderr(
@@ -1037,7 +997,7 @@ fn sleeps_below(d: &mut Daemon, r: &Rig, old: &[u32]) -> Vec<u32> {
         }
         assert!(
             t0.elapsed() < Duration::from_secs(30),
-            "the planted self job never ran:\n{}",
+            "the planted own job never ran:\n{}",
             r.log()
         );
         std::thread::sleep(Duration::from_millis(20));

@@ -53,10 +53,9 @@
 //! `git log -- tests_children_complete.rs` names nothing on such a red; walk
 //! the merged tree instead.
 //!
-//! Two of the newly visible sites were not safe and were fixed rather than
+//! One of the newly visible sites was not safe and was fixed rather than
 //! tabled, since the only reasons this table accepts are "no sweep runs in
-//! that process" and "test-only": the capture's own (above), and
-//! `rsi::mint::validate::fixtures`, whose `git` runs in the daemon.
+//! that process" and "test-only": the capture's own (above).
 //!
 //! **The blind spots, named.** `crate::spawn::spawn` (theseus-kernel's
 //! `job.rs`, `spawn_l0`) starts a child by `clone3`/posix_spawn and returns a
@@ -86,20 +85,8 @@ const BARE: &[(&str, &str)] = &[
          process, which returns before the serve path; its test spawns are test-only",
     ),
     (
-        "theseus-core/src/rsi/join/contribute/fake.rs",
-        "test-only (`#[cfg(test)] mod fake`): the stand-in for GitHub's own git over its bare repositories, waited for",
-    ),
-    (
-        "theseus-core/src/rsi/join/contribute/tests_ours.rs",
-        "test-only: which git is on the path, asked of a shell and waited for",
-    ),
-    (
         "theseus-core/src/scrub/lent.rs",
         "test-only: the shells whose quoting the scrub reads, asked to print a value and waited for",
-    ),
-    (
-        "theseus-core/src/rsi/join/handed/tests.rs",
-        "test-only: `ssh-keygen` for a throwaway key, waited for",
     ),
     (
         "theseusd/src/init.rs",
@@ -127,11 +114,6 @@ const BARE: &[(&str, &str)] = &[
         "theseus-core/src/crash/tests_cut.rs",
         "test-only: runs the test binary to see a long panic message cut in \
          its crash file",
-    ),
-    (
-        "theseus-core/src/rsi/join/install.rs",
-        "test-only: both sites are in the file's own `#[cfg(test)] mod tests`, \
-         which runs `scripts/build.sh` and the generated install script",
     ),
     (
         "theseus-core/src/blobs.rs",
@@ -173,37 +155,6 @@ const BARE: &[(&str, &str)] = &[
     ("theseus-core/src/own_bench/whole/tests.rs", "test-only"),
     ("theseus-core/src/rpc/tests_scratch.rs", "test-only"),
     ("theseus-core/src/rpc/tests_task_pause.rs", "test-only"),
-    (
-        "theseus-core/src/rsi/deps/tests_live.rs",
-        "test-only: an ignored live test that runs cargo and npm on a fleet box",
-    ),
-    ("theseus-core/src/rsi/join/tests.rs", "test-only"),
-    (
-        "theseus-core/src/rsi/join/root_install/tests.rs",
-        "test-only",
-    ),
-    (
-        "theseus-core/src/rsi/join/root_install/tests_dropin.rs",
-        "test-only: runs bash, and on a box with a user manager systemd-run, to read what systemd was given",
-    ),
-    ("theseus-core/src/rsi/join/tests_planted_real.rs", "test-only"),
-    ("theseus-core/src/rsi/join/tests_planted_script.rs", "test-only"),
-    (
-        "theseus-core/src/rsi/mint/validate/tests_dry.rs",
-        "test-only",
-    ),
-    ("theseus-core/src/rsi/revert/tests.rs", "test-only"),
-    ("theseus-core/src/rsi/watch/tests.rs", "test-only"),
-    ("theseus-core/src/rsi/watch/tests_told.rs", "test-only"),
-    (
-        "theseus-core/src/rsi/revert/tests/fetch_retry.rs",
-        "test-only",
-    ),
-    ("theseus-core/src/rsi/tests_fetch_bound.rs", "test-only"),
-    ("theseus-core/src/rsi/tests_pr.rs", "test-only"),
-    ("theseus-core/src/rsi/tests_stray.rs", "test-only"),
-    ("theseus-core/src/rsi/tests_tree.rs", "test-only"),
-    ("theseus-core/src/rsi/tests_turns.rs", "test-only"),
     (
         "theseus-core/src/sudo/tests.rs",
         "test-only: proc.sudo's script (`sudo::CHECK_THEN_RUN`) runs under /bin/sh \

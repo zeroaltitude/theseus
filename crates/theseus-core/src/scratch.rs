@@ -21,13 +21,6 @@ pub(crate) fn dir(tag: &str) -> PathBuf {
     make(&std::env::temp_dir(), tag)
 }
 
-/// A new test file's path, as `dir` makes a directory's.
-pub(crate) fn file(tag: &str, ext: &str) -> PathBuf {
-    let path = named(&std::env::temp_dir(), tag).with_extension(ext);
-    keep_track(path.clone());
-    path
-}
-
 /// A `tempfile::tempdir()` for a test whose fixture may be leaked: it drops
 /// as any does, and is removed at exit when it never does.
 pub(crate) fn tempdir() -> tempfile::TempDir {

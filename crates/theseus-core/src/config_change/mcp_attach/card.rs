@@ -487,8 +487,8 @@ pub fn detach(d: &Detach<'_>) -> String {
         false => out.push_str("It stops now, and its tools are gone from your next message.\n"),
         true => out.push_str(&format!(
             "Theseus started it from the settings file, so it stops at a restart: Theseus \
-             restarts itself to apply this. A restart cuts what is running (a turn, a job, the \
-             self-improvement loop's build); it waits up to {} s for a running turn to end \
+             restarts itself to apply this. A restart cuts what is running (a turn, a \
+             job); it waits up to {} s for a running turn to end \
              first, and if the new settings do not load or Theseus is not healthy afterwards it \
              goes back to the settings it has now.\n",
             d.wait_secs
