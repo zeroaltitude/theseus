@@ -1,6 +1,7 @@
 // The Log's made-up day for the pictures (352): two places and the terminal, a talk he went on in four times, a report, a
 // reminder, tasks beside them, one that failed and one that is out. Every word is invented. `busy` is a day of 23 talks.
 import type { LogBoat, LogResult, LogTurn, NodeInfo } from '@protocol'
+import type { Answers } from './server.ts'
 
 const MIN = 60_000
 const P = { dm: ['place:discord:dm:1', 'DM @ana', 'ses_talk1'], sea: ['place:discord:channel:7', '#harbour', 'ses_talk3'], web: ['place:web', 'The web', 'ses_talk2'], cli: ['place:cli', 'The terminal', 'ses_logcli'] } as const
@@ -87,4 +88,13 @@ export function nodesOf(log: LogResult, session: string): NodeInfo[] {
       ...(t.answer ? [node(4, 'assistant_message', t.answer)] : []),
     ]
   })
+}
+
+/** The day's world where its places are bound, one for him alone and one that others read, and a question waits in a task. */
+export const logWorld = (world: Answers, now: number): Answers => (m, p) => {
+  const was = world(m, p) as Record<string, unknown>
+  if (m === 'health') return { ...was, places: { places: [{ place: 'discord:dm:1', name: 'DM @ana', class: 'private' }, { place: 'discord:channel:7', name: '#harbour', class: 'shared' }], owners: [] } }
+  if (m !== 'confirm.list') return was
+  const options = [{ id: 'choice:1', label: 'The pilot’s yard' }, { id: 'choice:2', label: 'ben' }]
+  return { confirms: [{ correlation_id: 'q_log', session_id: 'ses_logasks', execution_id: 'e', tool: 'owner_ask', input: { question: 'The pilot’s yard, or ben?' }, reason: '', by: '', requested_at_ms: now - 4 * MIN, expires_at_ms: 0, options, may_answer: true, plain: { who: 'Look into the buoys', what: 'the pilot’s yard, or ben?', why: '', risk: '' } }] }
 }

@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { LogBoat, LogTurn } from '@protocol'
-import { blockOf, daysOf, joined, moreWords, railsOf, talksOf, took, type Line } from '../src/lib/log.ts'
+import { blockOf, daysOf, hoursOf, joined, moreWords, railsOf, shutWhy, talksOf, took, wordsGo, type Line } from '../src/lib/log.ts'
 import { NO_PENNANT, pennants } from '../src/lib/pennants.ts'
 
 const MIN = 60_000
@@ -133,4 +133,25 @@ test('a place has one colour, by the daemon’s list of places alone, and words 
   assert.deepEqual(['discord:dm:1', 'cli', 'discord:channel:7', 'web'].map(of), ['#22d3ee', '#a78bfa', '#34d399', '#f0abfc'])
   assert.equal(of('mcp'), NO_PENNANT)
   assert.deepEqual([12_000, 26 * MIN, 120 * MIN, 104 * MIN].map(took), ['12 s', '26 min', '2 h', '1 h 44 min'])
+})
+
+test('where nothing can be written, the talk says why', () => {
+  const of = (more: Partial<LogTurn>) => talksOf([turn('x', 7, 0, more)])[0]
+  const session = (others?: boolean) => ({ started: { by: 'agent', others } }) as never
+  const dm = of({})
+  assert.equal(shutWhy(dm, session(), true, false), undefined)
+  for (const [t, s, bound, past, words] of [
+    [dm, undefined, true, true, /the past/], [dm, undefined, false, false, /bound no more/], [dm, session(true), true, false, /A program/],
+    [of({ key: 'place:cli', who: 'claude' }), undefined, false, false, /A program/], [of({ key: 'place:mcp' }), undefined, false, false, /A program/], [of({ key: 'place:before' }), undefined, false, false, /Nobody wrote/],
+  ] as const) assert.match(shutWhy(t, s, bound, past) ?? 'open', words)
+  assert.equal(shutWhy(of({ key: 'place:cli' }), undefined, false, false), undefined, 'his own talk at the terminal')
+  assert.match(wordsGo(dm, [dm, dm])!, /^2 talks came after this one. Your words go below them/)
+  assert.match(wordsGo(dm, [{ ...dm, session: 'y' }])!, /^A newer conversation/)
+})
+
+test('the hours hold each talk and each coming and going of the day once', () => {
+  const hours = hoursOf(daysOf(READ, {}, at(13, 5)), at(13, 5))
+  assert.equal(hours.length, 24)
+  assert.deepEqual([hours[23].at, hours[17].talks], [at(13), ['place:discord:dm:7', 'place:web']])
+  assert.deepEqual([hours.reduce((n, h) => n + h.talks.length, 0), hours[18].work, hours[20].work], [5, 8, 1])
 })

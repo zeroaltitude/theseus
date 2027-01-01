@@ -10,7 +10,7 @@ import { ConfirmCard } from '@/components/ConfirmCard'
 import { Panel } from '@/components/ui'
 import { usd } from '@/lib/format'
 import { useTick } from '@/lib/hooks'
-import { daysOf, many, midnightOf, type Ask, moreWords, took, wentOn, type Block, type Day, type Line, type Rail, type Show, type Talk } from '@/lib/log'
+import { daysOf, hoursOf, many, midnightOf, type Ask, type Hour, moreWords, took, wentOn, type Block, type Day, type Line, type Rail, type Show, type Talk } from '@/lib/log'
 import { pennants } from '@/lib/pennants'
 import { client, useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
@@ -25,12 +25,13 @@ import './log.css'
 /** The questions that were answered while the page was open: the daemon lists one no more once it is. */
 function useAnswered(asks: readonly Ask[]): readonly Ask[] {
   const [done, set] = useState<readonly Ask[]>([])
-  const seen = useRef(asks)
-  useEffect(() => { seen.current = asks }, [asks])
+  // The list may be read again before the answer is told.
+  const [seen] = useState(() => new Map<string, Ask>())
+  useEffect(() => { for (const a of asks) seen.set(a.id, a) }, [asks, seen])
   useEffect(() => client.onNotify((method, p) => {
-    const a = method === 'confirm.resolved' && seen.current.find((x) => x.id === (p as { correlation_id?: string }).correlation_id)
+    const a = method === 'confirm.resolved' && seen.get((p as { correlation_id: string }).correlation_id)
     if (a) set((was) => [...was.filter((x) => x.id !== a.id), { ...a, answered: Date.now() }])
-  }), [])
+  }), [seen])
   return done
 }
 
@@ -133,6 +134,23 @@ const Chip = ({ on, colour, n, press, children }: { on: boolean; colour?: string
   <button type="button" className="lg-chip" aria-pressed={on} onClick={press}>{colour && <i className="lg-pen" style={{ background: colour }} />}<b>{children}</b>{n !== undefined && <span>{n}</span>}</button>
 )
 
+/** The day by the hour: a mark in its place's colour for each talk, and the grey under them for the tasks. A press goes there. */
+function Hours({ hours, colour, go }: { hours: readonly Hour[]; colour: (key: string) => string; go: (at: number) => void }) {
+  return (
+    <div className="lg-hours" role="group" aria-label="The last 24 hours">
+      {hours.map((h, i) => {
+        const [hour, held] = [new Date(h.at).getHours(), `${many(h.talks.length, 'talk')}, ${h.work} of his tasks’ comings and goings`]
+        return (
+          <button key={h.at} type="button" disabled={!h.talks.length && !h.work} data-now={i === hours.length - 1 || undefined} title={`${hm(h.at)}: ${held}`} aria-label={`${hm(h.at)}: ${held}`} onClick={() => go(h.at)}>
+            {h.talks.slice(-3).map((k, j) => <i key={j} style={{ background: colour(k.slice(6)) }} />)}<em style={{ height: Math.min(h.work, 3) * 3 }} />
+            {hour % 3 === 0 && <small aria-hidden>{String(hour).padStart(2, '0')}</small>}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 /** The foot stays in view while he is at it, and what is read above moves nothing he looks at. */
 function useFoot(mark: string, go: string | null) {
   const box = useRef<HTMLDivElement>(null)
@@ -148,9 +166,10 @@ function useFoot(mark: string, go: string | null) {
     w.mark = mark
   })
   const leave = useCallback(() => { was.current.near = false }, [])
+  const seek = useCallback(() => { was.current.went = '' }, [])
   // What he sent comes at the foot.
   const foot = useCallback(() => { was.current.near = true; if (box.current) box.current.scrollTop = box.current.scrollHeight }, [])
-  return { box, leave, foot, onScroll: () => { const el = box.current; if (el) was.current.near = el.scrollHeight - el.scrollTop - el.clientHeight < 40 } }
+  return { box, leave, foot, seek, onScroll: () => { const el = box.current; if (el) was.current.near = el.scrollHeight - el.scrollTop - el.clientHeight < 40 } }
 }
 
 function Body({ brass, then }: { brass: boolean; then?: number }) {
@@ -188,7 +207,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const near = at && !asked ? days.flatMap((d) => d.rows).map((r) => (r.k === 'work' ? r.block.at : r.at)).find((x) => x >= at) : undefined
   // A link goes where it points, once; a press on a talk leaves the page where it is.
   const [link] = useState(!!asked)
-  const { box, leave, foot, onScroll } = useFoot(String(log.since), link ? '#log-open' : near ? `[data-at="${near}"]` : null)
+  const { box, leave, foot, seek, onScroll } = useFoot(String(log.since), link ? '#log-open' : near ? `[data-at="${near}"]` : null)
   // What he opens stays where it is.
   const openTalk = talks.find((t) => t.id === open)
   const benches = (log.read?.turns ?? []).filter((t) => t.key.startsWith('place:') && !t.runs && !t.cut).sort((x, y) => x.turn.position - y.turn.position).slice(-BENCHES_N)
@@ -218,7 +237,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const body = (
     <div className="lg" data-brass={brass || undefined}>
       {filters}
-      <Panel help="log.page" className="lg-main" bodyClassName="lg-fill" title={<span className="flex items-center gap-2"><Anchor size={14} aria-hidden /> {then ? `The 24 hours before ${hm(then)}` : log.since > now - 25 * 60 * MINUTE ? 'The last 24 hours' : `Since ${dayName(log.since)}`}</span>}>
+      <Panel help="log.page" actions={brass ? undefined : <Hours hours={hoursOf(all, now)} colour={colour} go={(hour) => { seek(); put({ at: String(hour), turn: null }) }} />} className="lg-main" bodyClassName="lg-fill" title={<span className="flex items-center gap-2"><Anchor size={14} aria-hidden /> {then ? `The 24 hours before ${hm(then)}` : log.since > now - 25 * 60 * MINUTE ? 'The last 24 hours' : `Since ${dayName(log.since)}`}</span>}>
         <div ref={box} className="lg-scroll" onScroll={onScroll}>
           {!read && <p className="lg-note">{log.error ? `The log could not be read: ${log.error}` : 'Reading…'}</p>}
           {log.day && <button type="button" className="lg-older" onClick={() => { leave(); log.more() }}><ArrowUp size={13} aria-hidden /> Read on: {midnightOf(log.day.since) === midnightOf(log.since) ? 'the rest of ' : ''}{dayName(log.day.since)}{next && next.talks + next.tasks > 0 && `, ${many(next.talks, 'talk')} and ${many(next.tasks, w.task)}`}</button>}

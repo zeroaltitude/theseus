@@ -198,6 +198,19 @@ export function moreWords(more: readonly Line[], word: Record<(typeof SAID)[numb
   return `and ${more.length} more, ${parts.length === 1 ? (more.length === 1 ? '' : 'all ') + word[parts[0]] : parts.map((p) => `${n(p)} ${word[p]}`).join(', ')}`
 }
 
+export interface Hour { at: number; /** the places of its talks, by key */ talks: string[]; /** how many tasks began or ended in it */ work: number }
+/** The last 24 hours by the clock, the present one last: what of it is on the page. */
+export function hoursOf(days: readonly Day[], now: number): Hour[] {
+  const last = new Date(now).setMinutes(0, 0, 0)
+  const out: Hour[] = Array.from({ length: 24 }, (_, i) => ({ at: last - (23 - i) * 3_600_000, talks: [], work: 0 }))
+  const of = (at: number) => out[Math.floor((at - out[0].at) / 3_600_000)]
+  for (const r of days.flatMap((d) => d.rows)) {
+    if (r.k === 'talk') of(r.at)?.talks.push(r.talk.key)
+    else for (const l of [...r.block.lines, ...r.block.more]) { const h = of(l.at); if (h) h.work++ }
+  }
+  return out
+}
+
 /** Why nothing can be written in a talk; nothing where it can. `bound`: the daemon still binds its place. */
 export function shutWhy(t: Talk, s: SessionInfo | undefined, bound: boolean, past: boolean): string | undefined {
   if (past) return 'This is the past: return to now to write here.'

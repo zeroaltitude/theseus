@@ -14,6 +14,7 @@ import type { AtWork } from '../src/protocol.gen/AtWork.ts'
 import { STAGES } from '../src/simple/frame/arrange.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { longAsk, manyAsks } from './stand-in/asks.ts'
+import { logOf, logWorld } from './stand-in/log.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { big, made } from './stand-in/data.ts'
 import { measure } from './stand-in/measure.ts'
@@ -896,5 +897,65 @@ test('a page older than Theseus loads itself anew in the same place, and with wo
     await b.until('!!document.querySelector("[data-new-build]")', 30_000)
     await new Promise((r) => setTimeout(r, 5000))
     assert.equal(await b.eval('window.__same'), true)
+  } finally { await own.close() }
+})
+
+test('in the Log his words go to the talk he opened, whatever begins under him, and the button names its place', { skip }, async () => {
+  const now = Date.now(), day = logOf(now), news: typeof day.turns = []
+  const world = logWorld(answersOf(made(now)), now)
+  const own = await standIn(DIST, (m, p) => (m === 'turn.submit' ? {} : m === 'log.read' && p.after ? { turns: news, boats: [], last: 2000 + news.length } : world(m, p)))
+  const row = (words: string) => `[...document.querySelectorAll('button.lg-row')].find((e) => e.textContent.includes('${words}'))`
+  const says = () => b.eval<string>(`document.querySelector('.lg-box')?.innerText.replace(/\\s+/g, ' ') ?? 'no box'`)
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/log`, '.lg-row')
+    await b.eval(`${row('When is high water')}.click()`)
+    await b.until(`!!document.querySelector('.lg-box textarea')`)
+    assert.match(await says(), /You write in #harbour · others there see his answer, not your words[^]*Send to #harbour/)
+    await b.click('.lg-box textarea')
+    await b.send('Input.insertText', { text: 'Half past six, and' })
+    // A newer talk begins in this place, in a conversation of its own, and one in another place.
+    for (const [key, name, session_id, said] of [['place:discord:channel:7', '#harbour', 'ses_newer', 'A newer one here'], ['place:discord:dm:1', 'DM @ana', 'ses_talk1', 'And one elsewhere']] as const) {
+      const n = news.length + 1
+      news.push({ ...day.turns[0], key, name, said, turn: { ...day.turns[0].turn, turn_id: `trn_new${n}`, session_id, position: 3000 + n, at_ms: now + n, ms: 1 } })
+    }
+    own.push('execution.changed', {})
+    await b.until(`!!${row('And one elsewhere')} && /A newer conversation/.test(document.querySelector('.lg-box').innerText)`)
+    await b.send('Input.insertText', { text: ' bring the key.' })
+    assert.match(await says(), /Send to #harbour/)
+    await b.eval(`[...document.querySelectorAll('.lg-box button')].find((e) => /Send to/.test(e.textContent)).click()`)
+    await b.until(`document.querySelector('.lg-box textarea').value === ''`)
+    const sent = own.asked.filter((a) => a.method === 'turn.submit').map((a) => a.params as { session_id: string; input: string })
+    assert.deepEqual(sent.map((x) => [x.session_id, x.input]), [['ses_talk3', 'Half past six, and bring the key.']])
+    assert.ok(await b.eval<boolean>(`(() => { const e = document.querySelector('.lg-scroll'); return e.scrollHeight - e.scrollTop - e.clientHeight < 40 })()`), 'the foot is in view, where the new talk comes')
+    // His own place is told apart, and where a program spoke there is no box.
+    await b.eval(`${row('What is left for the page')}.click()`)
+    await b.until(`/only you two read it/.test(document.querySelector('.lg-box')?.innerText ?? '')`)
+    await b.eval(`${row('Check the links')}.click()`)
+    await b.until(`/A program began this talk/.test(document.querySelector('.lg-shut')?.innerText ?? '')`)
+    assert.equal(await says(), 'no box')
+  } finally { await own.close() }
+})
+
+test('a question in the Log is answered on its line, which then says when', { skip }, async () => {
+  const now = Date.now(), world = logWorld(answersOf(made(now)), now)
+  let done = false
+  const own = await standIn(DIST, (m, p) => {
+    if (m === 'work.answer') { done = true; return {} }
+    return m === 'confirm.list' && done ? { confirms: [] } : world(m, p)
+  })
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/log`, '.lg-answer')
+    await b.click('.lg-answer')
+    await b.until(`!!document.querySelector('.lg-card')`)
+    await b.eval(`[...document.querySelectorAll('.lg-card button')].find((e) => e.textContent.trim() === 'ben').click()`)
+    // The list is read again before the answer is told.
+    await b.until(`!document.querySelector('.lg-answer')`)
+    own.push('confirm.resolved', { correlation_id: 'q_log', session_id: 'ses_logasks', approved: true })
+    await b.until(`/asked you: the pilot’s yard, or ben\\? Answered \\d\\d:\\d\\d/.test(document.body.innerText)`)
+    const sent = own.asked.filter((a) => a.method === 'work.answer').map((a) => a.params as { question_id: string; option: string })
+    assert.deepEqual(sent.map((x) => [x.question_id, x.option]), [['q_log', 'choice:2']])
+    assert.equal(await b.eval<number>(`document.querySelectorAll('.lg-answer, .lg-card').length`), 0)
   } finally { await own.close() }
 })
