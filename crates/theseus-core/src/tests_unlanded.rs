@@ -150,8 +150,8 @@ impl Pier {
 
 /// KEY: what has ended and is not on main is said, with its worktree, once git has looked; the first read waits for no git, and a read
 /// again asks none.
-#[test]
-fn what_nobody_landed_is_said_once_git_has_looked() {
+#[tokio::test]
+async fn what_nobody_landed_is_said_once_git_has_looked() {
     let p = pier();
     assert_eq!(p.read(), [], "nothing before git has answered");
     assert_eq!(p.told(), ["ses_a"]);
@@ -172,8 +172,8 @@ fn what_nobody_landed_is_said_once_git_has_looked() {
 }
 
 /// KEY: a landing takes it in: while it is under way, once it is live, and not where it came back.
-#[test]
-fn a_landing_that_holds_it_ends_the_word_at_once() {
+#[tokio::test]
+async fn a_landing_that_holds_it_ends_the_word_at_once() {
     let p = pier();
     assert_eq!(p.told(), ["ses_a"]);
     // A commit on top of it, as where two pieces land as one.
@@ -190,8 +190,8 @@ fn a_landing_that_holds_it_ends_the_word_at_once() {
 }
 
 /// KEY: where it is on main, goes on, is settled, or cannot be told, nothing is said.
-#[test]
-fn what_is_landed_goes_on_or_cannot_be_told_is_not_said() {
+#[tokio::test]
+async fn what_is_landed_goes_on_or_cannot_be_told_is_not_said() {
     let quiet = |what: &str, change: &dyn Fn(&mut Pier)| {
         let mut p = pier();
         change(&mut p);
@@ -236,8 +236,8 @@ fn what_is_landed_goes_on_or_cannot_be_told_is_not_said() {
 }
 
 /// Two runs in one worktree are one piece of work, told by the later; and a planned task that Theseus closed is no word of his.
-#[test]
-fn a_worktree_is_told_once_by_its_newest_run() {
+#[tokio::test]
+async fn a_worktree_is_told_once_by_its_newest_run() {
     let mut p = pier();
     p.run("ses_b", "complete", 1);
     assert_eq!(p.told(), ["ses_b"]);
