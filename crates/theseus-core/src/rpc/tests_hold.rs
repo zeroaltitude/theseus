@@ -9,8 +9,8 @@ use theseus_kernel::{ExecState, Execution};
 use super::{words, Act, ALL};
 use crate::approval::{Answerer, Surface};
 use crate::outbox::OPERATOR_TARGET;
-use crate::provider::Scripted;
-use crate::rpc::task_pause::tests::restarted;
+use crate::provider::{FakeProvider, Scripted};
+use crate::rpc::task_pause::tests::{restarted, restarted_on};
 use crate::tests_tasks::{
     answers_a_call, arranged, exec, first_user, last_user, only_task, parent_session, posts, rig,
     turn, until, Rig, ASK,
@@ -184,6 +184,46 @@ async fn an_answered_card_wakes_no_held_task() {
     assert_eq!(child_calls(&r), 1, "the answer waits for the resume");
     r.core.steer_words("resume", &him()).await.unwrap();
     ends(&r, &task).await;
+    assert_eq!(child_calls(&r), 2);
+}
+
+/// Seen live on 2026-12-31, 20:28: a restart during the pause woke a self review and two self builds, which are
+/// conversations and no tasks. Under way they stand still at their next loop, and a restart calls no model for them.
+#[tokio::test]
+async fn self_work_under_way_stands_still_through_a_restart_too() {
+    let mut r = counting();
+    let own = theseus_kernel::Authority {
+        principal: crate::rsi::SELF_PRINCIPAL.into(),
+        ..Default::default()
+    };
+    let p = theseus_protocol::SessionOpenParams::default();
+    let rec = r
+        .core
+        .open_session_with(p, (own, None), &|_| Ok(vec![]))
+        .unwrap();
+    let (core, sid) = (r.core.clone(), rec.session_id.clone());
+    let builds = tokio::spawn(async move { turn(&core, &sid, "CHILD: a self build").await });
+    r.entered.recv().await.unwrap();
+    r.core
+        .steer_words("pause everything", &him())
+        .await
+        .unwrap();
+    r.model.gate.add_permits(2);
+    a_while().await;
+    assert_eq!(child_calls(&r), 1, "its next loop waits");
+    let model: std::sync::Arc<FakeProvider> =
+        std::sync::Arc::new(FakeProvider::scripted(vec![Scripted::text("Built.")]));
+    let again = restarted_on(&r.core, model.clone());
+    tokio::spawn(crate::harness::drive(again.clone()));
+    a_while().await;
+    assert!(model.requests().is_empty(), "the restart woke it");
+    again.steer_words("resume", &him()).await.unwrap();
+    until("it goes on after the restart", || {
+        !model.requests().is_empty()
+    })
+    .await;
+    r.core.steer_words("resume", &him()).await.unwrap();
+    builds.await.unwrap();
     assert_eq!(child_calls(&r), 2);
 }
 

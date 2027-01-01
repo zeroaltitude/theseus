@@ -4,8 +4,8 @@
 //! - **Everything** is one record, META [`KEY`], told to the kernel (`Kernel::hold_all`) at a start and at each change. It
 //!   lies over the holds of single tasks (`task_pause.rs`) and changes none: what he paused by itself stays so at the resume.
 //! - **Held**: each task and all below it park at their next loop, and a wait of theirs ends; the driver takes none on,
-//!   whatever wakes it (a job's result, an answered card); no wake, routine or question's time falls due; no self build,
-//!   review or join begins. A call already made ends. His own message is answered, and his own reminders come.
+//!   whatever wakes it (a job's result, an answered card, a restart); no wake, routine or question's time falls due; no self
+//!   build, review or join begins, and one under way stands still (`TurnRunner::stand_still`). A call already made ends. His own message is answered, and his own reminders come.
 //! - **Quiet**: what would tell him something waits in the outbox (`Outbox::waits`), and is one summary at the resume.
 //! - **The words are commands**, exact ones ([`words`]). Anything else is the model's to read, with [`TOOL`] for the same acts.
 
@@ -29,7 +29,7 @@ use crate::fact::{self, task_pause::TaskPaused, task_pause::TaskResumed};
 use crate::session::SessionRecord;
 use crate::toolrun::TurnCtx;
 
-const KEY: &str = "work.held";
+pub(super) const KEY: &str = "work.held";
 /// All work, as the one thing named.
 pub const ALL: &str = "everything";
 /// New builds of self-improvement alone (`rsi/pause.rs`).
@@ -188,7 +188,7 @@ impl Core {
             };
             let ends = self.finishing(&self.kernel.open_executions()?, asking);
             return Ok(Some(format!(
-                "⏸️ Everything is paused. {held} No wake, routine, self-improvement build, review or join begins, and \
+                "⏸️ Everything is paused. {held} Self-improvement stands still, no wake, routine or join begins, and \
                  nothing is posted until you resume; your own reminders still come.{ends}\n`resume` lets it all go on."
             )));
         }
@@ -314,6 +314,10 @@ impl Core {
         let Some(at) = self.kernel.held_since() else {
             return false;
         };
+        // Self-improvement's own: nothing in it is his word.
+        if e.authority.principal == crate::rsi::SELF_PRINCIPAL {
+            return true;
+        }
         let since = |a: &Action| {
             let after = |t: Option<u64>| t.is_some_and(|t| t >= at);
             let answered = a.dispatched_at_ms.is_none() || a.tool == BUDGET_TOOL;
@@ -376,7 +380,8 @@ impl Core {
                     _ => {}
                 }
             }
-            if e.kind != SessionKind::Task && e.state == ExecState::Running {
+            let own = e.authority.principal == crate::rsi::SELF_PRINCIPAL;
+            if e.kind != SessionKind::Task && e.state == ExecState::Running && !own {
                 says.push(format!(
                     "the answer in \"{}\" (`/stop` there ends it)",
                     self.title(e)

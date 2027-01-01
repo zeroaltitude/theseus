@@ -2017,6 +2017,7 @@ impl TurnRunner {
                 Self::stopped(t, &by);
                 break;
             }
+            self.stand_still(t).await?;
             // A task the owner holds parks here (`task.pause`).
             if self.paused_at(t) {
                 break;

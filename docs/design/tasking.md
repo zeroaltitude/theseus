@@ -166,8 +166,8 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
   exception (`Pursuit::bound`):
   - *a budget he did not name* tells him: one notice as the spend reaches it, an FYI in his notify place with a Stop, and
     the work goes on. At twice the budget (`named_sum::ASKS_AT`) it stops and asks. So does every other task, by what was
-    really spent, not by what its next call could cost: it is held with all below it, with one question, whoever of them
-    came to it first. Go on gives one budget more, or the sum he says with his yes; Stop ends it and all below it. The
+    really spent, not by what its next call could cost: it is held with all below it for as long as its one question is
+    open, whoever of them came to it first (`TurnRunner::asks_twice`). Go on gives one budget more, or the sum he says with his yes; Stop ends it and all below it. The
     kernel's hard multiple stands behind that, for what no question reaches;
   - *a sum he set* (named in his yes, typed as the task's budget on a page, or accepted on a budget's card) is a limit:
     nothing is told on the way, and it stops and asks there. His sum outranks the call's `budget_usd`, and is read from
@@ -363,9 +363,10 @@ the same with `task.hold`, in a turn his own message led to. A guest, an agent's
 
 - **Everything** is one record (META `work.held`) over the holds of single tasks, so the resume lets go what the pause held
   and no more. Held are: every task with all below it, at its next loop, whatever wakes it (a job's result, an answered
-  card); wakes, routines, questions' time; self-improvement's builds, reviews and joins. A call or a job that was begun ends,
+  card, a restart); wakes, routines, questions' time; self-improvement, which begins nothing and stands still at the next loop
+  of what runs. A start reads the record before it wakes anything. A call or a job that was begun ends,
   and the answer names it. What he says or answers in a conversation goes on, and his own reminders come.
-- **Quiet**: notes wait in the outbox (`Outbox::waits`) and the resume's answer says each once. Open questions, reports and
+- **Quiet**: notes wait in the outbox (`Outbox::waits`) and are one post at the resume. Open questions, reports and
   DEFCON's alert are posted whole after it.
 - **A hold is of the task and all below it**, but for a pursuit that waits on a question of its own that is not about
   the money of all of it: what it started goes on.

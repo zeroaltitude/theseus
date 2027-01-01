@@ -845,6 +845,9 @@ impl Core {
             kc.wakes.max_routines = cfg.routines.max_routines;
             kc
         }));
+        // What he holds is known before anything an earlier process left is queued again.
+        let held: hold::Held = store.get_meta(hold::KEY)?.unwrap_or_default();
+        kernel.hold_all(held.on.then_some(held.at_ms));
         kernel.day_ceiling().require_seed();
         let day_seed_through = store.last_position();
         let startup = kernel
@@ -1149,8 +1152,6 @@ impl Core {
         core.tools.profile.attach(&core);
         core.tools.card_observed.attach(&core);
         core.tools.self_file.attach(&core);
-        let held = core.work_held();
-        core.kernel.hold_all(held.on.then_some(held.at_ms));
         core.tools.config_change.attach(&core);
         core.tools.policy.prompt.attach(&core);
         core.tools.root_install.attach(&core);
