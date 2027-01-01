@@ -1169,6 +1169,49 @@ async fn a_job_whose_wrapper_is_killed_holds_the_key_while_anything_of_it_may_ru
     }
 }
 
+/// A wrapper killed before the daemon started is in no look for wrappers, and what it watched holds the key all the same:
+/// it is found by the spool's record and the session, and by the session's own end it is over. A shell command with no
+/// mask, his own request's, never holds it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_job_whose_wrapper_was_killed_before_the_start_holds_the_key_too() {
+    if !can_run() {
+        return;
+    }
+    for (view, holds) in [(View::Own, true), (View::Operators, false)] {
+        let (dir, base) = base();
+        let g = gnupg(&dir);
+        relaunched(&g);
+        let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+        std::fs::create_dir_all(&spool).unwrap();
+        let id = job_id("c-earlier");
+        let job = (3_600_000, false, view);
+        let mut left = left_over(&base.join("a"), &spool, &id, job, END);
+        let program = theseus_kernel::tree::descendants(left.0.id());
+        left.0.kill().unwrap();
+        left.0.wait().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let r = rig(dir, base.clone(), &g.fpr, vec![]);
+        let a = json!({"correlation_id": id, "schema": 4, "execution_id": "exe_earlier", "session_id": "ses_earlier",
+            "tool": crate::sandbox::PROC_RUN, "args_digest": "", "retry_class": {"class": "non_repeatable"}, "state": "dispatched",
+            "deadline_at_ms": theseus_protocol::now_unix_ms() + 3_600_000, "planned_at_ms": 1, "completions_seen": 0});
+        let kind = theseus_store::kinds::ACTION;
+        let rec = theseus_store::NewRecord::json(kind, Some(&id), &a).unwrap();
+        r.core.store.append(&[rec]).unwrap();
+        r.core
+            .clone()
+            .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+            .await;
+        assert_eq!(presets(&r.core), [("start".to_string(), !holds)]);
+        for p in &program {
+            theseus_kernel::tree::signal(*p, libc::SIGKILL);
+        }
+        // Its marks gone with it: as when it had left by itself.
+        drop(left);
+        let said = sign(&r, &g).await;
+        assert!(said.starts_with("OK"), "{said}");
+    }
+}
+
 /// The view a job was asked to have is no evidence of the one it has: one whose program runs in the operator's own
 /// view is not asked to stop, its report, its marker and its limit whatever they say, and the owner is told why.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

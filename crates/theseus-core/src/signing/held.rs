@@ -260,6 +260,7 @@ mod tests {
             stage,
             at_ms: theseus_protocol::now_unix_ms() - from * HOUR,
             limit_ms: Some(theseus_protocol::now_unix_ms() - from * HOUR + HOUR),
+            cgroup: None,
         }
     }
 

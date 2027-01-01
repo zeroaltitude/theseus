@@ -118,9 +118,8 @@ pub enum Buttons {
     PersonaSoul(String),
     /// An MCP server's sign-in card (issue 59): Sign in and Sign out, for this server.
     McpSignIn(String),
-    /// Accept and Reject for one proposed person: their key, whether it is ambiguous, and the
-    /// snapshot of the proposals the card showed.
-    Proposal((String, bool, String)),
+    /// A card about the people Jev proposes: each button's custom id and words, as the core named them.
+    Proposal(Vec<[String; 2]>),
     /// Google's consent card (issue 59): Connect Google and Revoke Google.
     Consent(String),
     /// What Theseus changed of his plan (issue 157): the undo's id; and what he is asked about the new ones of it (issue 167).

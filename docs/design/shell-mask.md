@@ -123,8 +123,9 @@ The rule itself has no exception: while any wrapper of before is there, nothing 
 exit is seen, and a process that cannot be told from one refuses the preset. A wrapper leaves by itself only once nothing
 of its job is left, so one killed from outside (`kill -9`, the memory running out) is no end of its job: what lives in the
 job's cgroup, or in the session its wrapper led, holds the key within the job's limit and is ended at it, when all of it
-shows a runtime directory of its own. Where there is no cgroup nothing says that all of it is gone: the key waits 15
-minutes. A wrapper killed before the daemon's start is not seen. The owner is told what holds the key the first
+shows a runtime directory of its own. Where there never was a cgroup nothing says that all of it is gone: the key waits
+15 minutes. A wrapper killed before the daemon's start is in no look for wrappers: its job is found by the jobs' cgroups
+and the spool's records. The owner is told what holds the key the first
 time a signature fails for it, and once more if it comes to need him (`signing/held.rs`).
 
 A job's report is what its writer said: nothing authenticates it, and running as the daemon's user is not the reason it is

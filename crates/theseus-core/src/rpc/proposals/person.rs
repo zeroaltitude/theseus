@@ -43,6 +43,33 @@ pub(crate) struct PersonProposals {
 }
 
 impl Core {
+    /// Every person who waits, as `ontology.proposals` groups them, with what Jev kept of each proposal, and how many
+    /// the exclusions hide: for the owner's cards (`proposal_cards`).
+    pub(crate) fn people_waiting(
+        &self,
+        min: f64,
+    ) -> Result<(
+        Vec<theseus_protocol::OntologyPersonProposals>,
+        crate::proposal_cards::Kept,
+        u32,
+    )> {
+        let o = self.runner.ontology.snapshot(&self.store)?;
+        let not = self.not_people(&[], &o);
+        let (listed, hidden) = self.proposals_listed(&o, &not, None)?;
+        let kept = listed.iter().map(|(l, pr)| {
+            let nodes = pr.judgment.context["evidence_nodes"].clone();
+            let nodes = serde_json::from_value(nodes).unwrap_or_default();
+            (l.judgment.clone(), (l.session_id.clone(), nodes))
+        });
+        let kept = kept.collect();
+        let rows = listed.into_iter().map(|(l, _)| l).collect();
+        Ok((
+            crate::rpc::proposal_groups::group(&o, &not, rows, min),
+            kept,
+            hidden,
+        ))
+    }
+
     /// The open proposals that name the held person `id`, newest first.
     pub(crate) fn person_proposals(&self, id: &CategoryId) -> Result<PersonProposals> {
         let o = self.runner.ontology.snapshot(&self.store)?;

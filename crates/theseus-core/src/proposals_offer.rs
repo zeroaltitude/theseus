@@ -1,29 +1,26 @@
 //! `ontology.proposals_offer` (theseus-p4k9): when the owner asks to go
 //! through Jev's waiting proposals in chat, a turn can only OFFER the cards.
-//! The tool posts one card per waiting PERSON to the owner's direct messages,
-//! each with **Accept** and **Reject**, and answers nothing itself: only the
-//! owner's own press does (`theseus-discord`'s `proposal_press`, as the
-//! presser, so the core judges it as it judges the cockpit's). It reads
-//! `ontology.proposals` by person, which already leaves out the owner's own
-//! and his agents' names; a card never carries a handle, a session or its
+//! The tool posts the first ten cards about the waiting PEOPLE to the owner's
+//! direct messages (`proposal_cards`: their order, what they quote, and the
+//! next ten), and answers nothing itself: only the owner's own press does
+//! (`theseus-discord`'s `proposal_press`, as the presser, so the core judges
+//! it as it judges the cockpit's). The listing already leaves out the owner's
+//! own and his agents' names; a card never carries a handle, a session or its
 //! title, or the role line Jev kept. A person whose bare first name two or
-//! more people hold is posted with Reject alone. At most [`BATCH_MAX`] cards
-//! a call, and a person already carded within the window gets none again, unless their
+//! more people hold is posted with Reject alone; a person already carded within the window gets none again, unless their
 //! proposals changed since (the old card then refuses, as stale, and says to ask again).
 
 use std::fmt::Write as _;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use theseus_protocol::{OntologyPersonProposals, OntologyProposalsParams};
+use theseus_protocol::OntologyPersonProposals;
 use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
+use crate::proposal_cards::{count, people_count, Posted, Quote, TEN};
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
 pub const OFFER: &str = "ontology.proposals_offer";
-
-/// The most cards one call posts. Fixed: no owner setting.
-pub const BATCH_MAX: u32 = 25;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,15 +31,14 @@ struct Input {
     min_confidence: Option<f64>,
 }
 
-/// The card's words for one person: their name, how many sessions, how sure
-/// Jev is. Never a handle, a session, a title or the role line.
-pub fn card_text(g: &OntologyPersonProposals) -> String {
+/// The card's words for one person: their name, in how many conversations, how sure Jev is, and the sentences that
+/// name them. Never a handle, a session, a title or the role line.
+pub fn card_text(g: &OntologyPersonProposals, quotes: &[Quote]) -> String {
     let name = crate::secrets::look::clean(&g.name);
     let mut out = format!(
-        "👤 **{name}**{} · {} session{} · Jev {:.2}",
+        "👤 **{name}**{} · {} · Jev {:.2}",
         if g.new { " (new)" } else { "" },
-        g.sessions,
-        if g.sessions == 1 { "" } else { "s" },
+        count(g.sessions as usize, "conversation", "conversations"),
         g.confidence_min
     );
     if (g.confidence_max - g.confidence_min).abs() > 0.005 {
@@ -54,6 +50,12 @@ pub fn card_text(g: &OntologyPersonProposals) -> String {
     // The real-person score (issue 117): how sure Jev is the name is a person at all.
     if let Some(r) = g.real_min {
         let _ = write!(out, " · real {r:.2}");
+    }
+    for (words, place, day) in quotes {
+        let _ = write!(out, "\n> “{words}” ({place}, {day})");
+    }
+    if quotes.is_empty() {
+        out.push_str("\n> No sentence that names them could be found.");
     }
     if !g.first_names.is_empty() {
         let names: Vec<String> = g
@@ -77,7 +79,7 @@ pub fn card_text(g: &OntologyPersonProposals) -> String {
         );
     }
     out.push_str(
-        "\n**Accept** files every one of their sessions under them. **Reject** records a no.",
+        "\n**Accept** files every one of their conversations under them. **Reject** records a no.",
     );
     out
 }
@@ -85,7 +87,7 @@ pub fn card_text(g: &OntologyPersonProposals) -> String {
 /// One card per person and per set of proposals is limited to once in the window `mcp::offer`
 /// fixes: a person whose proposals changed since their last card gets a new one at once (the old
 /// card refuses, as stale, and says to ask again), and an unchanged person is not carded twice.
-fn target_of(key: &str, judgments: &[String]) -> String {
+pub(crate) fn target_of(key: &str, judgments: &[String]) -> String {
     use sha2::{Digest, Sha256};
     let mut ids: Vec<&str> = judgments.iter().map(String::as_str).collect();
     ids.sort_unstable();
@@ -95,41 +97,18 @@ fn target_of(key: &str, judgments: &[String]) -> String {
 }
 
 /// What the tool answers: how many cards, and what was left out.
-fn answer(posted: usize, again: usize, r: &theseus_protocol::OntologyProposalsResult) -> String {
-    let mut out = format!(
-        "Posted {posted} proposal card{} to the owner's direct messages. Nothing was answered: \
-         only the owner's press of Accept or Reject does that.",
-        if posted == 1 { "" } else { "s" }
-    );
-    if again > 0 {
-        let _ = write!(
-            out,
-            " {again} person(s) already have a card there from the last fifteen minutes."
-        );
-    }
-    if r.people_more > 0 {
-        let _ = write!(
-            out,
-            " {} more people wait beyond this batch.",
-            r.people_more
-        );
-    }
-    if r.hidden > 0 {
-        let _ = write!(
-            out,
-            " {} more are the owner's and his agents' names, never carded.",
-            r.hidden
-        );
-    }
-    if !r.proposals.is_empty() {
-        let _ = write!(
-            out,
-            " {} topic proposals wait too; they are answered in the cockpit (a new topic needs a \
-             name).",
-            r.proposals.len() as u32 + r.more
-        );
-    }
-    out
+fn answer(p: &Posted) -> String {
+    format!(
+        "Posted {} about {} to the owner's direct messages. Nothing was answered: only the owner's press does that. \
+         {} had a card there already from the last fifteen minutes. {} beyond these wait: the button \"Ten more\" \
+         under the cards brings them, so do not call this again for them. {} are the owner's and his agents' names, \
+         never carded.",
+        count(p.cards, "proposal card", "proposal cards"),
+        people_count(p.people),
+        people_count(p.again),
+        people_count(p.left),
+        count(p.hidden as usize, "proposal", "proposals")
+    )
 }
 
 /// Register the tool in a daemon started from a config, as the look family is: a default test
@@ -150,10 +129,10 @@ impl Tool for Offer {
     }
 
     fn description(&self) -> &str {
-        "Offer the owner Jev's waiting proposals as cards in their direct messages, one per \
-         person, each with Accept and Reject, when they ask in words to go through them. At most \
-         25 cards a call; `min_confidence` narrows. It answers nothing: only the owner's own \
-         press does. The owner's own and his agents' names are never carded, and a bare first \
+        "Offer the owner the people Jev proposes as cards in their direct messages, when they ask in \
+         words to go through them: each quotes what was said of the person and has Accept and \
+         Reject. Ten cards a call, and a button under them for the next ten; `min_confidence` \
+         narrows. It answers nothing: only the owner's own press does. The owner's own and his agents' names are never carded, and a bare first \
          name that two people hold carries Reject alone. Offered only in the owner's own \
          conversation, in a private place."
     }
@@ -162,7 +141,7 @@ impl Tool for Offer {
         json!({
             "type": "object",
             "properties": {
-                "limit": {"type": "integer", "description": "At most this many cards (1-25, 25)."},
+                "limit": {"type": "integer", "description": "At most this many cards (1-10, 10)."},
                 "min_confidence": {"type": "number", "description": "Only people Jev is at least this sure of (0-1)."}
             },
             "additionalProperties": false
@@ -186,7 +165,7 @@ impl Tool for Offer {
         Ok(Plan {
             summary: format!(
                 "offer the owner up to {} proposal cards in their direct messages",
-                i.limit.unwrap_or(BATCH_MAX).clamp(1, BATCH_MAX)
+                i.limit.map_or(TEN, |n| n as usize).clamp(1, TEN)
             ),
             ..Default::default()
         })
@@ -241,40 +220,16 @@ pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String,
         .look
         .core_handle()
         .ok_or("the core is not built, so no card can be offered")?;
-    let limit = i.limit.unwrap_or(BATCH_MAX).clamp(1, BATCH_MAX);
-    let r = core
-        .ontology_proposals(&OntologyProposalsParams {
-            limit: Some(limit),
-            by_person: true,
-            min_confidence: i.min_confidence,
-            ..Default::default()
-        })
-        .map_err(|e| format!("the proposals could not be read: {e:#}"))?;
-    let (mut posted, mut again) = (0usize, 0usize);
-    for g in r.people.iter().take(limit as usize) {
-        let target = target_of(&g.key, &g.judgments);
-        if crate::mcp::offer::card_due(tc.store, &target).is_err() {
-            again += 1;
-            continue;
-        }
-        let (post, frame) = tc
-            .outbox
-            .stage_to_operator(
-                None,
-                json!({"kind": "proposal_card", "key": g.key, "ambiguous": !g.ambiguous.is_empty(),
-                       "judgments": g.judgments, "text": card_text(g)}),
-            )
-            .map_err(|e| format!("a card was not posted: {e:#}"))?;
-        tc.store
-            .append(&frame)
-            .map_err(|e| format!("a card was not posted: {e:#}"))?;
-        tc.outbox.posted(&post);
-        crate::mcp::offer::card_staged(tc.store, &target);
-        posted += 1;
-    }
+    let limit = i.limit.map_or(TEN, |n| n as usize).clamp(1, TEN);
+    // A person carded in the last minutes is not carded twice.
+    let window = crate::mcp::offer::ONE_CARD_PER.as_millis() as u64;
+    let since = theseus_protocol::now_unix_ms().saturating_sub(window);
+    let p = crate::proposal_cards::post(&core, since, limit, i.min_confidence.unwrap_or(0.0))
+        .map_err(|e| format!("the cards were not posted: {e:#}"))?;
     Ok((
-        answer(posted, again, &r),
-        json!({"posted": posted, "already_carded": again, "answered": false}),
+        answer(&p),
+        json!({"posted": p.cards, "people": p.people, "already_carded": p.again, "left": p.left,
+               "answered": false}),
     ))
 }
 
@@ -315,8 +270,11 @@ mod tests {
 
     #[test]
     fn a_card_names_the_person_and_never_a_handle_title_or_role() {
-        let t = card_text(&group(json!({})));
-        assert!(t.contains("Marlo Quill") && t.contains("3 sessions"), "{t}");
+        let t = card_text(&group(json!({})), &[]);
+        assert!(
+            t.contains("Marlo Quill") && t.contains("3 conversations"),
+            "{t}"
+        );
         assert!(
             t.contains("0.61–0.72") && t.contains("confirm/escalate"),
             "{t}"
@@ -328,16 +286,17 @@ mod tests {
 
     #[test]
     fn a_new_person_and_a_single_session_read_plainly() {
-        let t = card_text(&group(
-            json!({"new": true, "sessions": 1, "confidence_max": 0.61}),
-        ));
-        assert!(t.contains("(new)") && t.contains("1 session ·"), "{t}");
+        let t = card_text(
+            &group(json!({"new": true, "sessions": 1, "confidence_max": 0.61})),
+            &[],
+        );
+        assert!(t.contains("(new)") && t.contains("1 conversation ·"), "{t}");
         assert!(!t.contains("0.61–"), "{t}");
     }
 
     #[test]
     fn an_ambiguous_name_says_it_is_never_accepted_in_bulk() {
-        let t = card_text(&group(json!({"ambiguous": ["Eric A", "Eric B"]})));
+        let t = card_text(&group(json!({"ambiguous": ["Eric A", "Eric B"]})), &[]);
         assert!(
             t.contains("Eric A or Eric B") && t.contains("never accepted in bulk"),
             "{t}"
@@ -346,21 +305,42 @@ mod tests {
 
     #[test]
     fn the_answer_says_what_was_left_out_and_that_nothing_was_answered() {
-        let r = theseus_protocol::OntologyProposalsResult {
-            people_more: 4,
+        let a = answer(&Posted {
+            cards: 3,
+            people: 12,
+            again: 2,
+            left: 4,
             hidden: 7,
-            ..Default::default()
-        };
-        let a = answer(3, 2, &r);
-        assert!(
-            a.contains("Posted 3 proposal cards") && a.contains("Nothing was answered"),
-            "{a}"
+        });
+        for said in [
+            "Posted 3 proposal cards about 12 people",
+            "Nothing was answered",
+            "2 people had a card",
+            "4 people beyond these wait",
+            "7 proposals are the owner's",
+        ] {
+            assert!(a.contains(said), "{said}: {a}");
+        }
+    }
+
+    #[test]
+    fn a_card_quotes_where_and_when_or_says_it_found_nothing() {
+        let q = (
+            "Marlo Quill signed it.".into(),
+            "#dock".into(),
+            "Fri 25 Dec".into(),
         );
+        let t = card_text(&group(json!({})), &[q]);
         assert!(
-            a.contains("2 person(s) already") && a.contains("4 more people"),
-            "{a}"
+            t.contains("> “Marlo Quill signed it.” (#dock, Fri 25 Dec)"),
+            "{t}"
         );
-        assert!(a.contains("7 more are the owner's"), "{a}");
+        assert!(!t.contains("could be found"), "{t}");
+        let none = card_text(&group(json!({})), &[]);
+        assert!(
+            none.contains("No sentence that names them could be found"),
+            "{none}"
+        );
     }
 
     #[test]
@@ -391,13 +371,5 @@ mod tests {
             was.starts_with("proposal:person:per_1:") && was.len() < 60,
             "{was}"
         );
-    }
-
-    #[test]
-    fn a_batch_is_capped_at_twenty_five() {
-        let i: Input = serde_json::from_value(json!({"limit": 900})).unwrap();
-        assert_eq!(i.limit.unwrap().clamp(1, BATCH_MAX), 25);
-        let none: Input = serde_json::from_value(json!({})).unwrap();
-        assert_eq!(none.limit.unwrap_or(BATCH_MAX).clamp(1, BATCH_MAX), 25);
     }
 }
