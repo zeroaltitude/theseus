@@ -250,7 +250,7 @@ impl Core {
         Some(started.words())
     }
 
-    fn stands(&self, e: &Execution, at: Option<u64>) -> FleetState {
+    pub(super) fn stands(&self, e: &Execution, at: Option<u64>) -> FleetState {
         let over = self.ended(e, at);
         match e.state {
             // A review that did not pass did its work, and the work is not done.

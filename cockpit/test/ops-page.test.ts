@@ -40,10 +40,10 @@ test('the page reads on pushes: no timer that asks, no refetch interval', () => 
   for (const m of ['task.list', 'confirm.list', 'session.list']) assert.match(page, new RegExp(`useRpc<[^>]+>\\('${m.replace('.', '\\.')}'`))
 })
 
-test('the page is routed, on the rail second after the Ship, and in the time machine’s folds', () => {
+test('the page is routed, on the rail after the Ship and its log, and in the time machine’s folds', () => {
   assert.match(src('main.tsx'), /path: 'ops', lazy: async \(\) => \(\{ Component: \(await import\('\.\/views\/Ops'\)\)\.default \}\)/)
-  assert.match(src('components/Shell.tsx'), /\{ to: '\/ship', label: 'Ship', icon: Sailboat \},\n {2}\{ to: '\/ops', label: 'Ops', icon: ShipWheel \},/)
-  assert.match(src('lib/navgroups.ts'), /items: \['\/ship', '\/ops',/)
+  assert.match(src('components/Shell.tsx'), /\{ to: '\/ship', label: 'Ship', icon: Sailboat \},\n {2}\{ to: '\/ship\/log', label: 'Log', icon: Scroll \},\n {2}\{ to: '\/ops', label: 'Ops', icon: ShipWheel \},/)
+  assert.match(src('lib/navgroups.ts'), /items: \['\/ship', '\/ship\/log', '\/ops',/)
   assert.match(src('lib/world.ts'), /'\/ops'/)
   // The landing view is the simple pages' Ops (the owner's decision of 2026-11-14, which replaced decision 2's
   // "the Ship stays the landing view"); the Ship keeps its own address, and this page keeps `/ops`.

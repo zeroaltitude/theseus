@@ -451,6 +451,10 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'It is the exact text the model saw or produced, with nothing summarised.'),
 
   // ---- Money and Economics
+  'log.page': e(
+    'Read everything Theseus heard, said and did, every place in one line of time.',
+    'Time runs down to now. A talk is two lines: what was said to him, and his last answer; press it to read all of it. “Went on 4 times” means he worked on by himself after that. Between talks stands what his tasks did: ↗ began, ↙ is back, ✕ failed, ? asks you. The thick line is Theseus, with the flag of the place where he talked. Each thin line is one task, from where it began to where it came back, so lines side by side ran at once; there is room for five.',
+    'It answers what happened while you were away, and whether an answer came from a talk, a reminder or a report. Press a task’s name to see it alone.'),
   'money.river': e(
     'Show where every dollar went.',
     'A flow from left to right. First what it was for: Places, where somebody talks with Theseus; Work, his tasks and routines; Upkeep, what he does to stay himself, as judging and memory. Then each place and task by name, the models they ran on, the kinds of tokens they bought, and the sea, the total spent. A band’s width is its dollars, and the three add up to the sea. A task counts as Work wherever it was asked for. Press a part to see it alone, a name to open it.',

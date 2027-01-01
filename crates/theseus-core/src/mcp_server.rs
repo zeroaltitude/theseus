@@ -251,6 +251,7 @@ mod tests {
         method::FLEET_LIST,
         method::SHIP_DECK,
         method::FLEET_NOW,
+        method::LOG_READ,
         method::LEDGER_VERIFY,
         method::EXCHANGE_REPORT,
         method::EXCHANGE_REBUILD,

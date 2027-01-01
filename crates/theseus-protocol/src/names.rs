@@ -32,6 +32,8 @@ pub mod method {
         SHIP_DECK = "ship.deck",
         /// Who is at work now, and what a turn was for, by name (348).
         FLEET_NOW = "fleet.now",
+        /// A stretch of time with every place in it, for the Log (352).
+        LOG_READ = "log.read",
         /// The ledger's hash chain, walked (theseus-bmkxk).
         LEDGER_VERIFY = "ledger.verify",
         PROFILE_LIST = "profile.list", PROFILE_USE = "profile.use",

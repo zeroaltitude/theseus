@@ -6,6 +6,7 @@ export const PAGES: Record<string, string> = {
   'ops-open': '/?sel=ses_typeface',
   'ops-beside': '/?sel=ses_revi02&beside=ses_talk1',
   'ops-place': '/?sel=ses_talk1',
+  log: '/log',
   work: '/work',
   'work-place': '/work?sel=place:discord:dm:1',
   'work-open': '/work?p=tsk_tide&sel=ses_revi02',
@@ -33,7 +34,7 @@ export const TABS: Record<string, string> = Object.fromEntries([
 ])
 
 /** What must be drawn before a page's picture is taken: its own columns, or else the page. */
-export const readyOf = (id: string): string => (id.endsWith('-place') ? '[data-testid="filing"]' : id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id.startsWith('ops') ? '.simple-row, [data-turn]' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
+export const readyOf = (id: string): string => (id === 'log' ? '.lg-row' : id.endsWith('-place') ? '[data-testid="filing"]' : id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id.startsWith('ops') ? '.simple-row, [data-turn]' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
 
 /** What must be in sight on a page, whatever its size, for a person to use it (on a phone, at the step its address opens). */
 export function sightOf(id: string, arr: Arrangement): string[] {
@@ -48,6 +49,7 @@ export function sightOf(id: string, arr: Arrangement): string[] {
     case 'ops': return phone ? ['.sf-stats', '#ops-needs .simple-row'] : ['.sf-stats', '#ops-needs .simple-row', '[data-col="open"] textarea']
     case 'ops-open': return ['[data-col="open"] textarea', ...(arr === 'wide' || arr === 'extra' ? ['[data-col="details"] [data-testid="inspector-row"]'] : []), ...(phone ? ['[data-col="open"] .sf-back', '[data-col="open"] [role="tab"]'] : ['#ops-flight'])]
     case 'ops-beside': return arr === 'extra' ? ['[data-col="open"] .panel', '[data-col="beside"] textarea'] : ['[data-col="open"] .panel']
+    case 'log': return ['.lg-row .lg-said', '.lg-chip']
     case 'telemetry': return phone ? ['.sf-figures'] : ['.sf-bars', '.sf-figures']
     case 'config': return phone ? ['[data-col="list"] .simple-row'] : ['[data-col="list"] .simple-row', '[data-col="told"] h2']
     case 'memories': return phone ? ['[data-col="open"] .panel', '[data-col="open"] .sf-back'] : ['[data-col="find"] input', '[data-col="found"] .simple-row', '[data-col="open"] .panel', ...(arr === 'extra' ? ['[data-col="from"] .panel'] : [])]

@@ -23,6 +23,8 @@ pub(super) struct Rig {
     _dir: tempfile::TempDir,
     pub(super) now: u64,
     pub(super) n: u64,
+    /// What stands before the next turn's exchange (`tests_log`).
+    pub(super) first: Vec<NewRecord>,
 }
 
 impl Rig {
@@ -32,7 +34,11 @@ impl Rig {
         cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
         let store = Store::open(&dir.path().join("store")).unwrap();
         let fake = Arc::new(FakeProvider::scripted(vec![]));
-        let core = Core::build(Parts::for_tests(cfg, fake, store)).unwrap();
+        let parts = Parts {
+            secrets: crate::tests_judge::board(),
+            ..Parts::for_tests(cfg, fake, store)
+        };
+        let core = Core::build(parts).unwrap();
         core.runner.place_rule.bind_one(crate::places::BoundPlace {
             target: "discord:dm:7".into(),
             name: "DM @ada".into(),
@@ -44,6 +50,7 @@ impl Rig {
             _dir: dir,
             now,
             n: 0,
+            first: Vec::new(),
         }
     }
 

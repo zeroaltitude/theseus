@@ -12,6 +12,7 @@ use theseus_tools::ToolClass;
 
 use crate::node::{Body, Node, ResultStatus};
 use crate::rewind::Before;
+use crate::session::SessionRecord;
 use crate::Core;
 
 /// The cards kept in memory; past it they are made again as they are asked for.
@@ -36,6 +37,29 @@ impl Core {
         }
         kept.insert(e.id.clone(), card.clone());
         Some(card)
+    }
+
+    /// The card's outcome for a page of many tasks: the kept card's, else from the task's last reply alone, its talk unread.
+    pub(crate) fn outcome_line(&self, e: &Execution) -> String {
+        if let Some(c) = self.push.cards.lock().unwrap().get(&e.id) {
+            return c.outcome.clone();
+        }
+        let report = || {
+            let rec = self.store.get_session::<SessionRecord>(&e.session_id);
+            let rec = rec.ok().flatten()?;
+            let x = crate::exchange::exchange(&self.store, rec.last_turn_id.as_deref()?);
+            let (_, n) = self
+                .store
+                .get_node(&x.ok().flatten()?.reply?)
+                .ok()
+                .flatten()?;
+            let said = crate::ladder::did::words(&n).filter(|t| !t.is_empty())?;
+            let title = rec.title.unwrap_or_default();
+            let said = crate::improve::in_words(&title, said);
+            Some(self.tools.scrubber.scrub(&said).0)
+        };
+        let report = (e.state == ExecState::Complete).then(report).flatten();
+        self.outcome(e, report.as_deref())
     }
 
     fn make_card(&self, e: &Execution) -> TaskCard {
@@ -84,8 +108,7 @@ impl Core {
             ExecState::BudgetExhausted => return "Ran out of its budget before it reported".into(),
             _ => return with("Failed"),
         }
-        let rec: Option<crate::session::SessionRecord> =
-            self.store.get_session(&e.session_id).ok().flatten();
+        let rec: Option<SessionRecord> = self.store.get_session(&e.session_id).ok().flatten();
         let check = rec.is_some_and(|r| r.task.is_some_and(|t| t.check.is_some()));
         let part = crate::task_panel::part_of(&self.store, &e.session_id).filter(|_| check);
         if let Some(part) = part {

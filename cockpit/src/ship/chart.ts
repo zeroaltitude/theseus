@@ -8,6 +8,8 @@ import type { Tone } from './words'
 export interface Port {
   key: string
   name: string
+  /** Its pennant's (`lib/pennants.ts`). */
+  colour?: string
   /** When the last thing was said there, by whom, and what. */
   at: number
   yours?: boolean

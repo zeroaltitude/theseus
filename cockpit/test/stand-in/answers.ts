@@ -9,6 +9,7 @@ import type { Made } from './data.ts'
 import type { NeedsReason, Shelf } from '../../src/protocol.gen/index.ts'
 import { DRAWERS } from '../../src/protocol.gen/Shelves.ts'
 import { fleetOf, nowOf } from './fleet.ts'
+import { logOf, nodesOf } from './log.ts'
 import { healthOf, ledgerOf, ontology, talkOf } from './record.ts'
 
 /** The daemon's one list of what waits for him: every question that is open, every run that ended badly and every task of his that
@@ -99,7 +100,12 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         })
         const its = w.sessions.map((s) => of(`${s.kind === 'task' ? 'work' : 'place'}:${s.session_id}`, s.title || s.session_id, s.cost_usd ?? 0, s.turns ?? 1, s.model ?? 'sonnet-5.6', s.session_id))
         const groups = [...its, of('upkeep:judging', 'Judging', 4.5, 31_000, 'jev'), of('upkeep:memory', 'Memory', 1.2, 40, 'haiku-5')]
-        return { by: 'part', groups, more: 0, more_usd: 0, total_usd: its.reduce((a, g) => a + g.usd, 0), turns: its.reduce((a, g) => a + g.turns, 0), sessions: its.length, turns_without_cost: 0, no_cost_recorded: false, overlaps: false, building: false, beside_usd: 5.7 }
+        return { by: 'part', beside_usd: 5.7, groups, more: 0, more_usd: 0, total_usd: its.reduce((a, g) => a + g.usd, 0), turns: its.reduce((a, g) => a + g.turns, 0), sessions: its.length, turns_without_cost: 0, no_cost_recorded: false, overlaps: false, building: false, beside_usd: 5.7 }
+      }
+      case 'log.read': {
+        if (p.after) return { turns: [], boats: [], last: p.after }
+        const log = logOf(now, false, p.to ? 900 - Number(p.to) + 1 : 0)
+        return p.to || !p.until_ms ? log : { ...log, turns: log.turns.filter((t) => t.turn.at_ms <= p.until_ms), boats: log.boats.filter((b) => b.start_ms <= p.until_ms) }
       }
       case 'narrative.watch': return { lines: [] }
       case 'confirm.list': return { confirms: w.confirms ?? [] }
@@ -115,7 +121,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       }
       case 'session.history': {
         const session = w.sessions.find((s) => s.session_id === p.session_id)
-        return session ? { session: { ...session, usage: { input_tokens: 210_000, output_tokens: 44_000, cache_read_input_tokens: 2_900_000, cache_creation_input_tokens: 260_000 } }, nodes: talkOf(session.session_id, rows, now), pending_confirms: [] } : refuse()
+        return session ? { session: { ...session, usage: { input_tokens: 210_000, output_tokens: 44_000, cache_read_input_tokens: 2_900_000, cache_creation_input_tokens: 260_000 } }, nodes: p.before ? nodesOf(logOf(now), session.session_id) : talkOf(session.session_id, rows, now), pending_confirms: [] } : refuse()
       }
       // Two labelled items of the talk: a page it read, and a message of the person's.
       case 'content.list': {

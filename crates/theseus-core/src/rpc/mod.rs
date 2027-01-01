@@ -64,6 +64,7 @@ mod mcp_login;
 #[cfg(test)]
 pub(crate) use mcp_login::TEST_WSL;
 mod fleet;
+mod log;
 mod memory;
 mod methods;
 mod modes;
@@ -196,6 +197,8 @@ mod tests_lists;
 mod tests_live_pin;
 #[cfg(test)]
 mod tests_live_release;
+#[cfg(test)]
+mod tests_log;
 #[cfg(test)]
 mod tests_look;
 #[cfg(test)]

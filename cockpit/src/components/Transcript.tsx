@@ -83,7 +83,7 @@ function items(nodes: NodeInfo[]): Item[] {
 /** What a session's current turn is doing that no node holds yet: the streamed text and thinking, and the tools running. */
 export interface LiveTurn { turn_id: string; text: string; thinking?: string; running?: { id: string; tool: string; startedAt: number }[] }
 
-export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, planning, deck, partial }: {
+export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, planning, deck, partial, bare }: {
   nodes: NodeInfo[]; turns: Map<string, TurnRow>; live?: LiveTurn | null
   /** The sources the session's replies cite (`session.history`'s `cites`). */
   cites?: Citation[]
@@ -104,6 +104,8 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
   deck?: string
   /** Older messages are not here: a turn's place in what is shown is not its number, so none is said. */
   partial?: boolean
+  /** What was said and done alone: whoever shows it says the turns' times and why he went on (the Log). */
+  bare?: boolean
 }) {
   const { id: routeId } = useParams()
   // A page with the session in its route is the deck, and it draws the drawers beside this transcript; anywhere else
@@ -148,7 +150,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
         const waits = running || g.items.some((it) => it.kind === 'tool' && !!asking?.has((it.node.detail as D | null)?.correlation_id))
         return (
           <section key={`${g.turn_id}-${gi}`} className="relative" data-turn={g.turn_id ?? undefined}>
-            <div className="sticky top-0 z-10 -mx-4 mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-nowrap border-y border-line bg-hull px-4 py-1 shadow-[0_6px_12px_-8px_rgba(0,0,0,0.8)]">
+            {!bare && <div className="sticky top-0 z-10 -mx-4 mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-nowrap border-y border-line bg-hull px-4 py-1 shadow-[0_6px_12px_-8px_rgba(0,0,0,0.8)]">
               <span className="panel-title">{t?.n ? `turn ${t.n}` : partial ? 'turn' : `turn ${gi + 1}`}</span>
               {g.turn_id && sessionId && <Link to={`/session/${sessionId}/turn/${g.turn_id}`} className="rounded px-1.5 py-0.5 text-[11px] text-live ring-1 ring-inset ring-live/30 hover:bg-live/10">Inspect</Link>}
               {t && <>
@@ -164,9 +166,9 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
                 {t.stop && <span className="num text-[11px] text-ink-faint">{t.stop}</span>}
                 {t.failed && <Pill tone="fault">failed</Pill>}
               </>}
-            </div>
+            </div>}
             <div className="flex flex-col gap-2">
-              {g.turn_id && !g.items.some((it) => it.kind === 'user') && <Continuation late={late.get(g.turn_id) ?? []} callOf={callOf} />}
+              {!bare && g.turn_id && !g.items.some((it) => it.kind === 'user') && <Continuation late={late.get(g.turn_id) ?? []} callOf={callOf} />}
               {g.items.map((it, ix) => it.kind === 'user' ? <UserItem key={it.node.node_id} n={it.node} steered={g.items.slice(0, ix).some((x) => x.kind === 'user')} />
                 : it.kind === 'assistant' ? <AssistantItem key={it.node.node_id} n={it.node} cites={cites} away={away} held={it.held}
                     planning={g.turn_id && isPlanning(t, it.node, planning) ? { open: planningOpen.has(g.turn_id), toggle: () => togglePlanning(g.turn_id!) } : undefined} />

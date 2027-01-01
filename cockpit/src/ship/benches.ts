@@ -5,6 +5,7 @@
 import type { DeckSail, DeckTurn, NodeInfo, PlaceSaid, SessionInfo, ShipDeckResult } from '@protocol'
 import { buildModel, rigOf, type Plank, type ShipInput, type ShipModel } from './model.ts'
 import type { Port, Sail } from './chart.ts'
+import { pennants } from '../lib/pennants.ts'
 import { stateWord } from './words.ts'
 
 /** Her own id on the chart: no session has it. */
@@ -107,7 +108,8 @@ export function portsOf({ deck, said }: Pick<Deck, 'deck' | 'said'>, now: number
     if (p) p.at = Math.max(p.at, t.at_ms)
     else if (t.place) ports.set(t.place, { key: t.place, name: deck.places[t.place] ?? t.place, at: t.at_ms, session: t.session_id, lit: false })
   }
-  for (const p of ports.values()) p.lit = talks.has(`place:${p.key}`) || now - p.at < LIT_MS
+  const colour = pennants(said.map((p) => p.place))
+  for (const p of ports.values()) Object.assign(p, { colour: colour(p.key), lit: talks.has(`place:${p.key}`) || now - p.at < LIT_MS })
   return [...ports.values()].sort((a, b) => b.at - a.at).slice(0, PORTS_N)
 }
 
