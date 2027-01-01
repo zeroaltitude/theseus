@@ -51,6 +51,7 @@ fn as_read(q: &QuestionDef) -> QuestionDef {
     q.thresholds = crate::band::Thresholds::CONSERVATIVE;
     q.decides = false;
     q.decide_above = None;
+    q.own_bars.clear();
     q
 }
 

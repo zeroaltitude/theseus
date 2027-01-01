@@ -68,7 +68,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::band::Band;
+use crate::band::{confidence_band, Band};
 use crate::builders::{Input, Prepared};
 use crate::client::Answer;
 use crate::judge::{Ask, Judgment, Mode};
@@ -787,8 +787,14 @@ fn check(want: &str, j: Option<&Judgment>, pack: &Pack, q: &str, stays: Option<&
         .unwrap_or_else(|| raw.clone());
     // The bar the pick had to reach: its option's own, where it has one.
     let own = def.and_then(|d| d.own_bars.get(&raw)).map(|o| o.confirm);
-    let ran = match stays {
-        Some(on) if q == "model" && got == "parent" => on,
+    // What the turn runs, given the model it is on: an answer that names none keeps it, except on an option with a bar
+    // of its own (Fable), which only its name keeps, and at the question's bar (`routing::model`'s `decide` and
+    // `leave_dear`; `the_replay_grades_what_a_task_on_any_model_runs` in theseus-core holds the two together).
+    let dear = |on: &str| def.and_then(|d| d.own_bars.get(on));
+    let clears = def.is_some_and(|d| confidence_band(confidence, d.thresholds) != Band::Escalate);
+    let ran = match stays.filter(|_| q == "model") {
+        Some(on) if raw == on && clears => on,
+        Some(on) if got == "parent" => dear(on).map_or(on, |own| own.under.as_str()),
         _ => &got,
     };
     let (agrees, close) = agrees_close(q, want, ran);

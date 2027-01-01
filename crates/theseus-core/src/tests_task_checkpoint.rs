@@ -145,6 +145,29 @@ async fn task_rig(
     claude: Arc<FakeProvider>,
     tweak: impl FnOnce(&mut crate::Config),
 ) -> Rig {
+    task_rig_with(jev, claude, tweak, None).await
+}
+
+/// [`task_rig`] whose exits know `scrubber`'s values, every key named and its commands told, not asked.
+async fn task_rig_knowing(
+    jev: &FakeJev,
+    claude: Arc<FakeProvider>,
+    scrubber: Option<crate::scrub::Scrubber>,
+) -> Rig {
+    let tweak = |c: &mut crate::Config| {
+        c.name_every_provider_key();
+        c.policy.enforcement = crate::policy::Posture::Notify;
+        c.tools.projects_dir = Some(std::env::temp_dir().to_string_lossy().into_owned());
+    };
+    task_rig_with(jev, claude, tweak, scrubber).await
+}
+
+async fn task_rig_with(
+    jev: &FakeJev,
+    claude: Arc<FakeProvider>,
+    tweak: impl FnOnce(&mut crate::Config),
+    scrubber: Option<crate::scrub::Scrubber>,
+) -> Rig {
     let provider = claude.clone();
     let rig = rig_parts(
         Some(jev),
@@ -154,6 +177,9 @@ async fn task_rig(
         },
         move |p| {
             p.providers.insert("anthropic".into(), provider);
+            if let Some(s) = scrubber {
+                p.scrubber = Arc::new(s);
+            }
         },
     );
     rig.core.push.ensure(&rig.core).await.unwrap();
@@ -531,4 +557,35 @@ async fn a_checkpoint_says_what_silent_loops_did() {
         assert!(asked.contains(said), "{said:?} in {asked}");
     }
     assert!(!asked.contains("no progress"), "{asked}");
+}
+
+/// A known value of more than one line never leaves in part: a result is masked whole before its last line, or its
+/// first failed one, is taken. The value is invented.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_checkpoint_takes_no_line_out_of_a_known_value() {
+    const V: &str = "harbour-part-one\nharbour-part-two";
+    let says = |n: usize| {
+        let input = json!({"argv": ["printf", V]});
+        Scripted::tools("", &[(&format!("p{n}"), "proc_run", input)])
+    };
+    let mut script: Vec<Scripted> = (0..9).map(says).collect();
+    script.push(Scripted::text("Done."));
+    let jev = FakeJev::start().unwrap();
+    pick_baseline(&jev, "haiku");
+    let claude = Arc::new(FakeProvider {
+        delay_ms: 60,
+        ..FakeProvider::scripted(script)
+    });
+    let known = crate::scrub::Scrubber::with_values(vec![(V.into(), "harbour".into())]);
+    let rig = task_rig_knowing(&jev, claude.clone(), Some(known)).await;
+    let t = task_run(rig, jev, claude, None).await;
+    let asked = (t.jev.seen().into_iter())
+        .filter_map(|s| s.body["state"]["message"].as_str().map(str::to_string))
+        .find(|m| m.contains("Now: "))
+        .expect("a checkpoint");
+    assert!(
+        asked.contains("called proc_run: all ok; last line: "),
+        "{asked}"
+    );
+    assert!(!asked.contains("harbour-part"), "{asked}");
 }

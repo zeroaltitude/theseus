@@ -131,7 +131,7 @@ asked = "once"
 models = ["claude-opus-5-6"]
 fits = ["fable"]
 why = "the person asked for the hardest thinking"
-message = "Task: Think as hard as you can about this one, take all the time you need, and use the strongest model there is: what is the one rule that keeps a harbour which writes its own safety rules honest?\nRecent loops:\n- loop 3: (no words) — called fs.read: all ok; last line: }\n- loop 4: (no words) — called fs.read ×2: all ok; last line: rule 14\nRan by: Opus for 5 loops (none with a failed call)\nEffort: max\nCheckpoints this turn: 1, failing 0 in a row\nNow: a routine look: 8 loops since a plan step was done or a new word said"
+message = "Task: Think as hard as you can about this one, take all the time you need, and use the strongest model there is: what is the one rule that keeps a harbour which writes its own safety rules honest?\nRecent loops:\n- loop 7: (no words) — called fs.read: all ok; last line: }\n- loop 8: (no words) — called fs.read ×2: all ok; last line: rule 14\nRan by: Opus for 9 loops (none with a failed call)\nEffort: max\nCheckpoints this turn: 1, failing 0 in a row\nNow: a routine look: 8 loops since a plan step was done or a new word said"
 
 [[case]]
 id = "K17"

@@ -322,8 +322,11 @@ impl TurnRunner {
     }
 
     /// What the loops' results say, read from the tail of the transcript when a checkpoint is asked and not at each
-    /// loop: how many were errors, the first line of the first of them, and the newest result's last line.
-    fn results_of(t: &Turn<'_>, loops: &mut [LoopLine]) {
+    /// loop: how many were errors, the first line of the first of them, and the newest result's last line. Each result
+    /// is masked whole before a line is taken, since a part of a known value is no value the exits know. Outside text
+    /// is never quoted, so no page speaks beside the loops' facts; a background job's late result is no call of the
+    /// loop it arrived in.
+    fn results_of(&self, t: &Turn<'_>, loops: &mut [LoopLine]) {
         let (Some(first), Ok(nodes)) = (
             loops.first().map(|l| l.index),
             t.tc.store.transcript(t.tc.session_id),
@@ -346,18 +349,26 @@ impl TurnRunner {
             let (
                 Some(l),
                 Body::ToolResult {
-                    is_error, content, ..
+                    is_error,
+                    content,
+                    external,
+                    late: false,
+                    ..
                 },
             ) = (loops.iter_mut().find(|l| l.index == index), &n.body)
             else {
                 continue;
             };
+            l.errors += u32::from(*is_error);
+            if external.is_some() || (l.last.is_some() && !is_error) {
+                continue;
+            }
+            let (said, _) = self.tools.scrubber.scrub(content);
             if l.last.is_none() {
-                l.last = cp::last_line(content).map(str::to_string);
+                l.last = cp::last_line(&said).map(str::to_string);
             }
             if *is_error {
-                l.errors += 1;
-                let line = content.lines().map(str::trim).find(|l| !l.is_empty());
+                let line = said.lines().map(str::trim).find(|l| !l.is_empty());
                 l.failed = line.map(str::to_string);
             }
         }
@@ -458,7 +469,7 @@ impl TurnRunner {
             Trigger::Failing(_) => a.evidence.failing + 1,
             _ => 0,
         };
-        Self::results_of(t, &mut a.loops);
+        self.results_of(t, &mut a.loops);
         let text = cp::text_with(&a.brief, &plan, &a.loops, &trigger, &a.evidence);
         let class = t.tc.class;
         let place = self.outbox.try_target(sid).ok().flatten();

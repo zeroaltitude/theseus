@@ -1435,10 +1435,19 @@ impl TurnRunner {
         let detail = cold.or_else(|| match reason {
             // route.v14: an unsure answer that moved the session up says so.
             Reason::Unsure => d.filter(|d| d.switch).map(|d| {
-                format!(
-                    "an unsure answer leans up: {} to {}, the mode model",
-                    t.target.profile, d.profile
-                )
+                let (from, to) = (&t.target.profile, &d.profile);
+                match m.and_then(|m| Some((m, m.ran()?))) {
+                    // A pick under its option's own bar (build 324).
+                    Some((m, ran)) if ran != routing::model::PARENT => {
+                        format!("{} under its own bar runs {ran}", m.choice)
+                    }
+                    _ if routing::model::option_of(&t.target.model)
+                        == Some(routing::model::DEAR) =>
+                    {
+                        format!("an unsure answer keeps nothing on {from}: to {to}")
+                    }
+                    _ => format!("an unsure answer leans up: {from} to {to}, the mode model"),
+                }
             }),
             Reason::Pinned => t.target.chosen.as_deref().map(routing::pin_words),
             Reason::Fallback => m.map(|m| self.fallback_words(t, &m.choice)),

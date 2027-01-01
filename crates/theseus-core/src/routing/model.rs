@@ -497,8 +497,8 @@ pub const REST: &str = "opus";
 /// model; on Fable it is a pick of Opus. A task that went to Fable at 0.51 ran 83 calls there while twelve answers in
 /// a row named Sonnet or Opus, nearly all just under the bar.
 ///
-/// - **Fable stays on Fable's name alone**, at the question's own bar: the higher one the pack gives `fable`
-///   (`theseus_judge::pack::OwnBar`) is for going there, so work is not sent back and forth between the two.
+/// - **Work stays on Fable on its name alone**, at the question's bar: the higher one the pack gives `fable`
+///   (`theseus_judge::pack::OwnBar`) is for going there ([`decide`]), so work is not sent back and forth.
 /// - **The cache weighs as in any move**: the cache hold waits one agreeing answer on a long context, and a move back
 ///   to Opus while its cache lives goes at once, since there is nothing to write.
 /// - **What the owner put there stays**: `put` is the profile a conversation runs on without routing, none for a task,
@@ -513,20 +513,8 @@ pub fn leave_dear(
     warm: &dyn Fn(&str) -> bool,
 ) -> Decision {
     let dear = |name: &str| (profiles.get(name)).is_some_and(|p| option_of(&p.model) == Some(DEAR));
-    let Some(m) = a.verdict.model.as_ref() else {
-        return d;
-    };
     if !dear(a.base) || put.is_some_and(dear) {
         return d;
-    }
-    let stay = |reason| Decision {
-        profile: a.base.to_string(),
-        reason,
-        switch: false,
-        hold: HoldNext::Clear,
-    };
-    if m.choice == DEAR && !m.sure && m.ran() == Some(REST) {
-        return stay(Reason::Unsure);
     }
     let down = match names_no_model(a.verdict) {
         true => {
@@ -699,6 +687,17 @@ pub fn decide(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>) -> Decision
             false => Reason::Unsure,
         });
     }
+    // An answer under its bar that runs a model all the same is a pick under its option's own bar
+    // (`theseus_judge::pack::OwnBar`): what runs is Jev's only in part, and its row says `unsure`. That bar is for
+    // going to the option's model: work already there stays on it (build 324).
+    let reason = match m.sure {
+        true => Reason::Verdict,
+        false => Reason::Unsure,
+    };
+    let on = profiles.get(a.base).and_then(|p| option_of(&p.model));
+    if !m.sure && on == Some(m.choice.as_str()) {
+        return stay(reason);
+    }
     let Some(name) = profile_for(choice, profiles) else {
         return stay(Reason::Fallback);
     };
@@ -706,13 +705,13 @@ pub fn decide(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>) -> Decision
         return stay(why);
     }
     if name == a.base {
-        return stay(Reason::Verdict);
+        return stay(reason);
     }
     let agreed = a.hold.is_some_and(|h| h.profile == name);
     if a.context_tokens < cfg.cold_switch_tokens || agreed {
         return Decision {
             profile: name.to_string(),
-            reason: Reason::Verdict,
+            reason,
             switch: true,
             hold: HoldNext::Clear,
         };

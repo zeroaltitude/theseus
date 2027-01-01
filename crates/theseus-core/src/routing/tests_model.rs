@@ -226,8 +226,8 @@ fn the_declared_default_is_what_the_live_path_runs() {
     // 4. Read, not agreed with: a planted default that names a model routes
     //    there, and one the daemon cannot run is a `fallback`, not a stay.
     for (planted, want) in [
-        (Some("sonnet"), ("sonnet", Reason::Verdict, true)),
-        (Some("fable"), ("fable", Reason::Verdict, true)),
+        (Some("sonnet"), ("sonnet", Reason::Unsure, true)),
+        (Some("fable"), ("fable", Reason::Unsure, true)),
         (Some("kimi"), ("haiku", Reason::Fallback, false)),
         (None, ("haiku", Reason::Unsure, false)),
     ] {
@@ -993,14 +993,33 @@ fn an_answer_that_names_no_model_takes_work_off_fable_to_opus() {
     assert_eq!((d.profile.as_str(), d.reason), ("fable", Reason::NoVerdict));
 }
 
+/// A Fable pick that reached the question's bar and not Fable's own, as `theseus_judge`'s record of it reads.
+fn thin_fable() -> Verdict {
+    let mut v = open("fable");
+    let m = v.model.as_mut().unwrap();
+    (m.sure, m.confidence, m.no_match) = (false, 0.51, Some(model::REST.into()));
+    v
+}
+
+/// On every path, and whoever put the work on Fable: a task, a conversation of his own on Fable, one gone cold, and a
+/// quick reply, which takes no detour off it. From any other model the same answer runs Opus, and says `unsure`.
 #[test]
 fn fables_name_keeps_work_on_fable_under_its_own_bar_too() {
-    let mut v = open("fable");
-    assert!(!left(&v, 1_000, None, &[], None).switch);
-    let m = v.model.as_mut().unwrap();
-    (m.sure, m.confidence, m.no_match) = (false, 0.45, Some(model::REST.into()));
-    let d = left(&v, 1_000, None, &[], None);
-    assert_eq!((d.profile.as_str(), d.switch), ("fable", false));
+    let (v, ps) = (thin_fable(), five_options());
+    for (est, put) in [(1_000, None), (COLD, Some("fable")), (COLD, Some("sonnet"))] {
+        let d = left(&v, est, put, &[], None);
+        assert_eq!((d.profile.as_str(), d.switch), ("fable", false), "{put:?}");
+        assert_eq!(d.hold, HoldNext::Clear, "{put:?}");
+    }
+    let on = ask(&v, "fable", 1_000);
+    let cold = model::fresh(&cfg(), &ps, &on, "sonnet");
+    assert_eq!((cold.profile.as_str(), cold.switch), ("fable", false));
+    assert!(model::detour(&cfg(), &ps, &on).is_none());
+    let from = decide(&cfg(), &ps, &ask(&v, "sonnet", 1_000));
+    assert_eq!(
+        (from.profile.as_str(), from.reason, from.switch),
+        ("opus", Reason::Unsure, true)
+    );
 }
 
 /// On a long context the move back waits one agreeing answer, as any does; while Opus's cache lives it goes at once.
@@ -1019,4 +1038,46 @@ fn the_way_back_weighs_the_cache() {
     assert_eq!((next.profile.as_str(), next.switch), ("opus", true));
     let warm = left(&unsure(false), COLD, None, &[model::OPUS], None);
     assert_eq!((warm.profile.as_str(), warm.switch), ("opus", true));
+}
+
+/// The grade and the daemon cannot part on a model with a bar of its own (build 324): for work on each model, and each
+/// answer Jev may give, a case is right exactly when its label is the model the running task would be on.
+#[test]
+fn the_replay_grades_what_a_task_on_any_model_runs() {
+    use theseus_judge::route_cases::{grade, CaseSet, V10};
+    let pack = theseus_judge::pack::by_name(crate::judge::inbound::ROUTE_PACK).unwrap();
+    let set = CaseSet::parse(V10, &pack).unwrap();
+    for on in ["sonnet", "opus", "fable"] {
+        for raw in ["sonnet", "opus", "fable", "parent"] {
+            for confidence in [0.36, 0.51, 0.69, 0.8] {
+                let choice = crate::tests_route_data::choice("model", raw, confidence);
+                let answers = theseus_judge::replay::reband(&[choice], &pack);
+                let a = &answers[0];
+                let verdict = Verdict {
+                    model: Some(Box::new(Pick {
+                        choice: raw.into(),
+                        confidence,
+                        sure: a.band.band != theseus_judge::band::Band::Escalate,
+                        no_match: a.no_match.clone(),
+                    })),
+                    ..super::tests::verdict("", confidence)
+                };
+                let (ps, a) = (five_options(), ask(&verdict, on, 0));
+                let d = decide(&cfg(), &ps, &a);
+                let d = model::leave_dear(&cfg(), d, &a, None, &ps, &|_| false);
+                let j = crate::tests_route_data::judgment(answers.clone(), false);
+                for label in ["sonnet", "opus", "fable"] {
+                    let mut case = set.cases[0].clone();
+                    case.want.model = label.into();
+                    let g = grade(&pack, &case, Some(&j), Some(on));
+                    assert_eq!(
+                        g.model.agrees,
+                        label == d.profile,
+                        "on {on}, {raw} {confidence}: runs {}, label {label}",
+                        d.profile
+                    );
+                }
+            }
+        }
+    }
 }

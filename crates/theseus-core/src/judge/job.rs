@@ -152,6 +152,14 @@ fn picked(j: &Judgment) -> JobAnswer {
             option: choice.clone(),
             confidence: *confidence,
         },
+        // A pick under its option's own bar runs what the option says (`theseus_judge::pack::OwnBar`), as a turn's does.
+        Answer::Choice { confidence, .. } => match a.ran() {
+            Some(under) if under != crate::routing::model::PARENT => JobAnswer::Picked {
+                option: under.to_string(),
+                confidence: *confidence,
+            },
+            _ => JobAnswer::Unsure,
+        },
         _ => JobAnswer::Unsure,
     }
 }
@@ -206,5 +214,31 @@ async fn judge_job(
         );
         let spent = j.cost_micros.unwrap_or(if unknown { need } else { 0 });
         svc.budget.settle(&today, need, spent, called, failed);
+    }
+}
+
+#[cfg(test)]
+mod tests_picked {
+    use super::*;
+
+    /// A job reads the option's own bar as a turn does (build 324): a thin Fable pick is Opus's, never the live
+    /// profile's, and an answer under the question's bar is still nobody's.
+    #[test]
+    fn a_job_runs_what_a_thin_fable_pick_runs() {
+        let pack = theseus_judge::pack::by_name(ROUTE_PACK).unwrap();
+        for (confidence, want) in [(0.39, None), (0.51, Some("opus")), (0.7, Some("fable"))] {
+            let mut j = crate::tests_route_data::judgment(
+                vec![crate::tests_route_data::choice(
+                    "model", "fable", confidence,
+                )],
+                false,
+            );
+            j.answers = theseus_judge::replay::reband(&j.answers, &pack);
+            let got = match picked(&j) {
+                JobAnswer::Picked { option, .. } => Some(option),
+                _ => None,
+            };
+            assert_eq!(got.as_deref(), want, "at {confidence}");
+        }
     }
 }
