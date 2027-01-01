@@ -37,8 +37,10 @@ Landings are merged one at a time. The book (`book.rs`) is written before each s
 2. **The merge** (`git.rs`). Main is fetched, and no other branch. The commit is merged into it in one fresh tree. The lines are
    counted into `STATS.md` with main's own `scripts/stats.py`.
 3. **What becomes public** (`public.rs`). The title, the messages, the paths and every added line are read.
-4. **Main's gate** (`gate.rs`) on that merge, whole. What runs is main's copy of `scripts/gate.sh`, never the branch's.
-5. **The door** (`owner_proof/door.rs`). Main's guard reads the signed merge, then main is pushed, never by force.
+4. **The signature, then main's gate** (`gate.rs`) on that signed merge, whole. What runs is main's copy of `scripts/gate.sh`,
+   never the branch's. Beside it goes the release build of the same commit (`ahead.rs`), in a tree of its own and at the lowest
+   weight. A gate that is not green throws it away.
+5. **The door** (`owner_proof/door.rs`). Main's guard reads that merge, then main is pushed, never by force.
 6. **The install** (`install/`), when `[landing] install` is true. Several landings that wait share one install.
 
 When main moved meanwhile, it starts again at step 2, up to three times in one pass, and again in the next pass.
@@ -58,6 +60,10 @@ The figures are from the maintainer's own install, over the seven weeks before t
 | The door and the signature | a guarded change that nobody allowed | see below |
 | The look at what becomes public | a secret or a private matter on a public main | two findings on one day, both false alarms |
 | The install that goes back | a Theseus that does not start any more | 1 of 36 went back by itself. 5 stopped before anything changed |
+
+**The release build beside the gate** is used only when main holds the very commit it was built of. If it fails there, it is made
+once more after the push. The build directory stays for the next landing while its disk has 150 GB free. The tree is fresh each
+time, so every crate of ours is compiled again, and only the packages from outside are not.
 
 **Tests run again.** When the gate is red only in its suite, with at most ten failed tests, those tests run once more, one at a
 time. If all pass, the merge counts as green and the row names them. If the merge changes `Cargo.lock`, `deny.toml` or
@@ -164,13 +170,19 @@ An old file still loads. Each old section is ignored with one line of warning, a
 4. Write `[landing]` and restart.
 5. For `install = true`, the administrator sets up the helper once: [root-install.md](../root-install.md).
 
+## In the morning note
+
+One line (`day.rs`): what went live since yesterday, the hours from `work.land` to live, the dollars for each piece, and what is
+open and why. It comes from the book and from what the tasks spent, and no model is asked. With nothing to say there is no line. A
+piece that a conversation landed has no dollars, because its spend is not that piece's alone.
+
 ## After a stop
 
 A stop loses nothing. The next start reads the book and goes on.
 
 - **Before the push:** the merge and the gate are made again from the start.
 - **During the push:** the merge was written down first. If main holds it, the landing goes on from there. If not, it is tried again.
-- **During the build of an install:** it is built again.
+- **During a release build,** beside the gate or after it: it is built again.
 - **During the restart:** a unit of its own waits for the new daemon and goes back without it. If nothing is heard for 15
   minutes, the owner is told that the change is on main and not live.
 - **While a new program is on trial, the owner is not told that anything it holds is live.** It may yet go back.

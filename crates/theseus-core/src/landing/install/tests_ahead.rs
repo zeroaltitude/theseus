@@ -27,9 +27,9 @@ async fn the_programs_are_built_beside_the_gate_and_installed_after_it() {
     std::fs::write(&go, "").unwrap();
     assert_eq!(pass.await.unwrap(), 1, "{:?}", t.y.told());
     let main = t.y.main();
-    assert_eq!(asked(&t), [main.clone()]);
     assert_eq!(std::fs::read_to_string(&built).unwrap().trim(), main);
-    assert_eq!(*t.helper.installed.lock().unwrap(), [main]);
+    assert_eq!(*t.helper.installed.lock().unwrap(), asked(&t));
+    assert_eq!(asked(&t), [main]);
 }
 
 /// KEY: a red gate ends the build beside it, all of it, and nothing is installed.

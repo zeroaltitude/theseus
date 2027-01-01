@@ -176,8 +176,8 @@ mod tests {
     use super::*;
 
     /// The build stays for the next landing, and goes where the disk is short.
-    #[test]
-    fn the_build_is_kept_while_the_disk_has_room() {
+    #[tokio::test]
+    async fn the_build_is_kept_while_the_disk_has_room() {
         let y = crate::landing::tests::yard(|_| {});
         let at = y.place.target().join("debug");
         std::fs::create_dir_all(&at).unwrap();

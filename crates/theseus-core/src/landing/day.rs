@@ -65,8 +65,8 @@ fn line(all: &[Landing], since: u64, cost: &dyn Fn(&Landing) -> Option<Micros>) 
         let pieces = tasks.len() as u64;
         tasks.sort_unstable();
         tasks.dedup();
-        if pieces > 0 {
-            let each = tasks.iter().map(|(_, m)| m).sum::<Micros>() / pieces;
+        let whole: Micros = tasks.iter().map(|(_, m)| m).sum();
+        if let Some(each) = whole.checked_div(pieces) {
             line.push_str(&format!(", {} each", usd(each)));
         }
         said.push(line);
