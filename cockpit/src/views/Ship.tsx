@@ -15,7 +15,7 @@ import { seaHeight, seaTarget, seaWord } from '@/ship/sea'
 import { useShipSound } from '@/ship/useShipSound'
 import '@/ship/ship.css'
 import { useShipLive, useShipSynthetic, type ShipData } from '@/ship/useShipData'
-import type { Span } from '@/ship/benches'
+import { spanCounts, type Span } from '@/ship/benches'
 import type { ShipModel } from '@/ship/model'
 import { Crew, ShipList, ShipPanel, VesselCard } from '@/ship/ShipCards'
 import { HoverCard } from '@/ship/HoverCard'
@@ -243,8 +243,8 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
           const b = m.benches[hit.bench]
           setParams((p) => { p.set('s', m.vessels[b.vessel].id); p.set('b', b.turnId); for (const k of ['n', 'call', 'msg', 'plank', 'open']) p.delete(k); return p }, { replace: true })
           engine.flyToBench(hit.bench)
-        } else if (hit.kind === 'port' || hit.kind === 'plank') {
-          const [k, to] = hit.kind === 'port' ? ['open', m.formations[hit.port].port!.session] : ['plank', String(m.planks[hit.plank].id)]
+        } else if (hit.kind === 'port' || hit.kind === 'plank' || hit.kind === 'sail') {
+          const [k, to] = hit.kind === 'port' ? ['open', m.formations[hit.port].port!.session] : hit.kind === 'sail' ? ['open', m.sails[hit.sail].id] : ['plank', String(m.planks[hit.plank].id)]
           setParams((p) => { for (const x of ['n', 'b', 'call', 'msg', 'plank', 'open']) p.delete(x); p.set(k, to); return p }, { replace: true })
         } else {
           const l = m.lights[hit.light]
@@ -473,10 +473,10 @@ function Cartouche({ model, synthetic, live, asOf, deck, span }: { model: ShipMo
   const n = (x: number | undefined, tone = 'text-ink') => <b className={cn('num', tone)}>{x ?? '…'}</b>
   const boats = model?.vessels.filter((v) => v.kind === 'task') ?? []
   const waiting = model?.vessels.filter((v) => v.rig === 'lantern').length ?? 0
-  const failed = boats.filter((v) => v.rig === 'flare').length
-  // The chart draws twenty boats; the Fleet page has every one.
-  const back = deck ? { out: 0, day: deck.back_day, week: deck.back_week }[span] : 0
-  const more = deck ? deck.out + back - boats.length : 0
+  const failed = boats.filter((v) => v.rig === 'flare').length + (model?.sails.filter((s) => s.tone === 'fault').length ?? 0)
+  const held = deck ? spanCounts(deck)[span] : 0
+  // Each of them is on the chart, a boat or a sail; past a few hundred the Fleet page has the rest.
+  const more = model ? held - boats.length - model.sails.length : 0
   return (
     <div data-ship-ui className="ship-cartouche pointer-events-none absolute left-4 top-4">
       <div className="flex items-baseline gap-3">
@@ -488,7 +488,7 @@ function Cartouche({ model, synthetic, live, asOf, deck, span }: { model: ShipMo
         <span>{n(model?.vessels[0]?.kind === 'task' ? 0 : model?.vessels[0]?.benches.length)} turns on deck</span>
         <span>{n(model?.formations.filter((f) => f.port).length)} places</span>
         <span className="text-live">{n(deck?.out ?? boats.filter((v) => v.out).length, '')} boats out</span>
-        {span !== 'out' && <span>{n(back)} back</span>}
+        {span !== 'out' && <span>{n(held - (deck?.out ?? 0))} back</span>}
         {more > 0 && <span className="text-ink-faint">{more} more on the Fleet page</span>}
         {!!waiting && <span className="text-wait">{n(waiting, '')} waiting for you</span>}
         {!!failed && <span className="text-fault">{n(failed, '')} failed</span>}
@@ -500,7 +500,7 @@ function Cartouche({ model, synthetic, live, asOf, deck, span }: { model: ShipMo
 
 /** Out now · And back today · And this week, each with how many boats that is, as the daemon counts them. */
 function SpanBar({ span, deck, onPick }: { span: Span; deck: NonNullable<ShipData['deck']>; onPick: (f: Span) => void }) {
-  const counts = { out: deck.out, day: deck.out + deck.back_day, week: deck.out + deck.back_week }
+  const counts = spanCounts(deck)
   return (
     <div data-ship-ui className="ship-statebar pointer-events-auto absolute left-4 top-[98px] flex items-center gap-1" role="radiogroup" aria-label="Which boats the chart holds">
       {SPANS.map((f) => (

@@ -17,6 +17,7 @@ import { SEA_ROLL, seaPace, seaStep } from './sea'
 import { oarReach, type Light, type ShipModel } from './model'
 import { Post } from './post'
 import { softwareRenderer } from './webgl'
+import type { Tone } from './words'
 import {
   BEACON_FRAG, BEACON_VERT, FLOW_FRAG, FLOW_VERT, HULL_FRAG, HULL_VERT, LIGHT_FRAG, LIGHT_VERT, LINE_FRAG,
   LINE_VERT, MARK_FRAG, MARK_VERT, OAR_FRAG, OAR_VERT, RING_FRAG, RING_VERT, SAIL_FRAG, SAIL_VERT, SEA_FRAG, SEA_VERT,
@@ -25,7 +26,7 @@ import {
 
 /** What is under the pointer: a vessel (a session or a task), a bench (a turn), or a light (a node: a message, a model
  *  call, a tool call, its result), a port (an index into the formations), or one of her planks. */
-export type Hit = { kind: 'vessel'; vessel: number } | { kind: 'bench'; bench: number } | { kind: 'light'; light: number } | { kind: 'port'; port: number } | { kind: 'plank'; plank: number }
+export type Hit = { kind: 'vessel'; vessel: number } | { kind: 'bench'; bench: number } | { kind: 'light'; light: number } | { kind: 'port'; port: number } | { kind: 'plank'; plank: number } | { kind: 'sail'; sail: number }
 
 export interface EngineHooks {
   onHover?: (hit: Hit | null, x: number, y: number) => void
@@ -65,6 +66,9 @@ const OAR_LOOK = {
   /** Wood: how it ended is not read. */
   plain: [0.62, 0.48, 0.27],
 } as const satisfies Record<string, readonly [number, number, number]>
+
+/** A sail's colour: canvas for one that is back, and its state's own where there is more to say. */
+const SAIL_LOOK: Record<Tone, readonly [number, number, number]> = { ok: [0.62, 0.55, 0.42], idle: [0.4, 0.38, 0.34], wait: [0.9, 0.66, 0.2], fault: [0.9, 0.38, 0.46], live: [0.13, 0.83, 0.93] }
 
 /** The hull's half-width at a local x (the hull shader's `halfWidth`, the galley's plan), less a little for the rail. */
 function halfWidthAt(v: { length: number; beam: number }, x: number): number {
@@ -951,6 +955,7 @@ export class ShipEngine {
     }
     // The ports, lit while he talks there, each with a line to the bench his words reached; and the convoys' rings.
     for (const f of m.formations) {
+      if (f.day) continue
       const r = f.radius
       const c: [number, number, number, number] = f.port?.lit ? [0.13, 0.83, 0.93, 1] : f.port ? [0.5, 0.39, 0.22, 0.95] : [0.35, 0.28, 0.17, 0.9]
       circle(f.x, f.z, r, c)
@@ -958,6 +963,14 @@ export class ShipEngine {
       if (!f.to) continue
       const at = (t: number): [number, number, number] => [f.x + (f.to!.x - f.x) * t, 0.03, f.z + r + (f.to!.z - f.z - r) * t]
       for (let k = 0; k < 22; k++) if (k % 3 !== 2) seg(-1, at(k / 22), at((k + 1) / 22), [0.13, 0.83, 0.93, 0.9])
+    }
+    // The boats further out: a sail filled with strokes over the line of its hull, in the one draw the lines are.
+    for (const s of m.sails) {
+      const c: [number, number, number, number] = [...SAIL_LOOK[s.out ? 'live' : s.tone], 0.95]
+      const w = s.size * 0.62
+      for (let q = 0; q < 6; q++) seg(-1, [s.x, 0.03, s.z - (s.size * q) / 6], [s.x + w * (1 - q / 6), 0.03, s.z - (s.size * q) / 6], c)
+      seg(-1, [s.x, 0.03, s.z], [s.x, 0.03, s.z - s.size], c)
+      seg(-1, [s.x - w * 0.6, 0.03, s.z + s.size * 0.16], [s.x + w * 1.1, 0.03, s.z + s.size * 0.16], c)
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -1204,6 +1217,8 @@ export class ShipEngine {
     if (!sea) return null
     const port = m.formations.findIndex((f) => f.port && Math.hypot(sea.x - f.x, sea.z - f.z) <= f.radius * 1.15)
     if (port >= 0) return { kind: 'port', port }
+    const sail = m.sails.findIndex((s) => Math.abs(sea.x - s.x - s.size * 0.25) < 1.6 && Math.abs(sea.z - s.z + s.size * 0.4) < s.size * 0.7)
+    if (sail >= 0) return { kind: 'sail', sail }
     // A bench (a turn): on the deck of a vessel drawn big, between its thwarts.
     for (const i of big) {
       const v = m.vessels[i]

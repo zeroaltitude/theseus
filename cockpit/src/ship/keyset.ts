@@ -47,7 +47,7 @@ export function keyLines(m: ShipModel): KeyLine[] {
   const lines: KeyLine[] = [
     line('place', 'The fleet', 'harbour', m.formations.filter((f) => f.port).length, [], []),
     line('session', 'The fleet', 'ship', V.filter((v) => v.kind === 'conversation').length, ids((i) => V[i].kind === 'conversation'), []),
-    line('task', 'The fleet', 'boat', V.filter((v) => v.kind === 'task').length, ids((i) => V[i].kind === 'task'), []),
+    line('task', 'The fleet', 'boat', V.filter((v) => v.kind === 'task').length + m.sails.length, ids((i) => V[i].kind === 'task'), []),
     line('turn', 'A ship', 'bench', m.benches.length, ids((i) => V[i].benches.length > 0), []),
     line('message', 'A ship', 'message', L.filter((l) => l.kind === 'user').length, [], lightIds((i) => L[i].kind === 'user')),
     line('model', 'A ship', 'model', L.filter((l) => l.kind === 'model').length, [], lightIds((i) => L[i].kind === 'model')),

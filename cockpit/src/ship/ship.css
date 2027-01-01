@@ -49,6 +49,7 @@ html.calm .sonar-box, .calm .sonar-box { display: none; }
 .ship-root [data-drawer] { position: absolute; top: 0; }
 .ship-talk { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .ship-talk > * { flex: 1; min-height: 0; }
+.ship-formation[data-day] { font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .ship-list { display: none; }
 @media (max-width: 1439px) { .ship-console { left: 292px; translate: none; } }
 @media (max-width: 1179px) { .ship-crew { display: none; } }

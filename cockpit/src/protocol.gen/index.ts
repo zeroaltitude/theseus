@@ -157,6 +157,7 @@ export type * from './DayEvent';
 export type * from './DayItem';
 export type * from './DayKind';
 export type * from './DeckBoat';
+export type * from './DeckSail';
 export type * from './DeckTurn';
 export type * from './Decode';
 export type * from './DefconAckParams';

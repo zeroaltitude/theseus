@@ -143,9 +143,9 @@ export function ShipPanel({ params, set, model, deck, h }: { params: URLSearchPa
   if (turn) return <TurnPanel turn={turn} h={h} head={head(turn.place === undefined ? 'a turn' : `a turn in ${deck.places[turn.place] ?? turn.place}`, when(turn.at_ms - turn.ms))} onClose={close} />
   if (!talk) return null
   const v = model.vessels[model.byId.get(talk) ?? -1]
-  const name = model.formations.find((f) => f.port?.session === talk)?.label ?? model.names?.get(talk) ?? v?.title ?? short(talk)
+  const name = model.formations.find((f) => f.port?.session === talk)?.label ?? model.names?.get(talk) ?? v?.title ?? model.sails.find((x) => x.id === talk)?.title ?? short(talk)
   return (
-    <Drawer onClose={close} head={head(v?.kind === 'task' ? 'task' : 'place', name)}>
+    <Drawer onClose={close} head={head(v?.kind === 'task' || model.sails.some((x) => x.id === talk) ? 'task' : 'place', name)}>
       <div className="ship-talk"><HeldTalk key={talk} sid={talk} /></div>
     </Drawer>
   )
@@ -196,10 +196,13 @@ export function ShipList({ model, set }: { model: ShipModel; set: SetURLSearchPa
   )
   const boats = (out: boolean) => model.vessels.filter((v) => v.kind === 'task' && !!v.out === out)
     .map((v) => { const st = stateWord(v); return row(v.id, v.title, `${st.word} · ${usdShort(v.cost)}`, TONE[st.tone], () => go('open', v.id)) })
+  const [all, showAll] = useState(false)
+  const sails = all ? model.sails.map((x) => row(x.id, x.title, x.tone === 'ok' ? when(x.at) : `${x.word} · ${when(x.at)}`, TONE[x.tone], () => go('open', x.id)))
+    : model.sails.length ? [<button key="more" type="button" className="ship-list-row" onClick={() => showAll(true)}><b className="text-live">and {model.sails.length} more</b></button>] : []
   const groups: [string, React.ReactNode[]][] = [
     ['Boats out', boats(true)],
     ['Ports', model.formations.flatMap((f) => (f.port ? [row(f.key, f.label, f.port.lit ? 'talking' : ago(f.port.at, model.now), f.port.lit ? 'text-live' : 'text-ink-faint', () => go('open', f.port!.session))] : []))],
-    ['Back, with their reports', boats(false)],
+    ['Back, with their reports', [...boats(false), ...sails]],
     ['New planks', model.planks.slice(0, 5).map((p) => row(String(p.id), p.title, when(p.at), 'text-money', () => go('plank', String(p.id))))],
   ]
   return (
