@@ -7,8 +7,12 @@
 //! jobs in a group with a memory bound (build 313): the kernel kills there and
 //! nowhere else, each kind of job says so, and a unit with `DelegateSubgroup=`
 //! restarts while a job lives in it. Each
-//! needs systemd's user manager (`systemd-run --user`), and says on stderr
-//! when it skips.
+//! needs systemd's user manager (`systemd-run --user`), and says `SKIPPED` in
+//! one line when it has none: nothing was tested then, though the test
+//! passes. On the gate all of them do, which hides the user's systemd from
+//! every test, and nextest keeps a passing test's lines to itself: run them
+//! in a login session, `cargo nextest run -p theseusd --test cgroup
+//! --success-output final`.
 
 mod common;
 
@@ -134,7 +138,7 @@ impl Drop for Scope {
 }
 
 fn skip(why: &str) {
-    eprintln!("skipped: {why}: no delegated scope (systemd-run --user) here");
+    eprintln!("SKIPPED, nothing was tested: {why}: no delegated scope (systemd-run --user) here");
 }
 
 /// A spool, and `sh -c script` under a detached wrapper with `jobs` as its
