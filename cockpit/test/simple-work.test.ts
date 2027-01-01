@@ -582,4 +582,12 @@ test('a task of his and the run at it are one line on Work and on Ops: the run w
     const b = bookOf({ ...m, tasks, views, shelves: { [moor]: shelf }, stages, working: [{ id: 'ses_run', session: 'ses_run', pill: 'coding' }], now: NOW })
     assert.deepEqual(workingOf(b).map((e) => [e.id, e.pill]), [['ses_run', 'coding']])
   }
+  // A look into it is a run under it too, and the task stays where it is planned.
+  const w = new World(NOW)
+  const moor = w.record('moor', 'Moor the ferry', {})
+  w.task('look', 'Look into it', { state: 'running', cost: 0, ago: MIN, record: { parent: moor } })
+  const m = w.done()
+  const on = <T extends object>(x: T): T => ({ ...x, shelf: 'in_flight' })
+  const set = workSetOf({ ...m, tasks: m.tasks.map(on), views: m.views.map(on), shelves: { [moor]: 'open' }, confirms: [], sessions: [], history: [], now: NOW })
+  assert.deepEqual([set.flight.map((r) => r.sessionId), set.next.map((r) => r.recordId)], [['ses_look'], [moor]])
 })
