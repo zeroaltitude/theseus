@@ -62,7 +62,7 @@ Six other documents go deeper, and this page links to them rather than repeating
 - **The owner decides the keel and the install; everything else acts, then tells.** Some changes need the owner's
   signed yes: deleting or loosening a test, budget or ceiling; a one-way store change; a security, policy or spend
   change. Everything else is built, gated and landed, and the owner is told afterwards what changed. An agent's land
-  is installed only on the owner's go ([working-agreement.md](working-agreement.md#8-land-trains-builds-and-installs));
+  is installed once at the end of a round ([working-agreement.md](working-agreement.md#8-rounds-builds-and-installs));
   Theseus's own loop installs its joins where `[self] install` lets it.
 
 ## Where work happens
@@ -440,9 +440,9 @@ A finding is fixed before the join, or recorded as an issue.
 
 ## Joins
 
-A join takes reviewed work onto `main`. Only one join runs at a time. The agents land reviewed branches together as a
-land train: one integration branch, one main gate, one build
-([working-agreement.md](working-agreement.md#8-land-trains-builds-and-installs)). Theseus's own loop joins too, so
+A join takes reviewed work onto `main`. Only one join runs at a time. Finished branches go together in
+bundles: one integration branch and one main gate for each, and one build for the round
+([working-agreement.md](working-agreement.md#8-rounds-builds-and-installs)). Theseus's own loop joins too, so
 fetch `origin/main` again before the push and merge in whatever it landed.
 
 1. **Dry run.** `git merge-tree --write-tree origin/main <branch>` (git 2.38 or newer) shows the conflicts without
@@ -487,14 +487,13 @@ fetch `origin/main` again before the push and merge in whatever it landed.
    push, redo the dry run, the merge and the gate.
 7. **Clean up.** Delete each joined branch, remote and local, together with its worktree and build directory, when
    you created them ([Branch hygiene](#branch-hygiene)).
-8. **Record.** Tick the issue's lines and build the release. The install waits for the owner's go
+8. **Record.** Tick the issue's lines and build the release once for the round, then install it
    ([Installing](#installing)).
 
 ## Installing
 
-The owner runs Theseus as a systemd user service. A landed build is installed only on the owner's go: one install per
-land train, run by the coordinating agent, agreed with the Theseus agent, and never while a turn runs. The standing yes
-for installs that this section once recorded is withdrawn.
+The owner runs Theseus as a systemd user service. A round is installed once, after its last bundle
+landed ([How we build Theseus](../AGENTS.md#how-we-build-theseus)), by whoever runs the round, and never while a turn runs.
 
 1. **Build** the joined commit, from a clean `main` equal to `origin/main`:
    - Run `scripts/build.sh --profile release`. It builds the cockpit first (`npm ci`, then `npm run build`, in
