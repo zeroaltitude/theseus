@@ -20,7 +20,7 @@ use crate::history_tool::{category, exclude};
 use crate::judge::people;
 use crate::mcp::offer::{card_at, card_staged};
 use crate::proposals_offer::{card_text, target_of};
-use crate::scrub::safe;
+use crate::scrub::{safe, Cuts};
 use crate::secrets::look::clean;
 use crate::Core;
 
@@ -180,12 +180,14 @@ fn list_text(people: &[&Person], answer: &str, q: &Quoting) -> String {
 /// A sentence, where it was said and on which day.
 pub(crate) type Quote = (String, String, String);
 
-/// What quotes are read with: the never list's names as [`spaced`] has them, and the filter of Jev's `secret` mark.
+/// What quotes are read with: the never list's names as [`spaced`] has them, the filter of Jev's `secret` mark, and
+/// the secrets known now.
 struct Quoting<'a> {
     core: &'a Core,
     kept: &'a Kept,
     never: Vec<String>,
     secret: exclude::Exclude,
+    cuts: Cuts,
 }
 
 impl<'a> Quoting<'a> {
@@ -201,6 +203,7 @@ impl<'a> Quoting<'a> {
             kept,
             never: never.map(|n| spaced(&n)).collect(),
             secret: exclude::Exclude::new(secret),
+            cuts: Cuts::live(),
         })
     }
 
@@ -251,8 +254,7 @@ impl<'a> Quoting<'a> {
             if never(&spaced(&l.author)) || self.secret.node(&self.core.store, &l.node) {
                 continue;
             }
-            let text =
-                crate::scrub::leave_unmaskable_out(&self.core.tools.scrubber.scrub(&l.text).0);
+            let text = crate::scrub::leave_unmaskable_out(self.cuts.mask(&l.text).text());
             // A word of the name speaks for it only where the whole name is not said: two people share a first name.
             let names = match spaced(&text).contains(&whole) {
                 true => std::slice::from_ref(&whole),
