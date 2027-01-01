@@ -400,10 +400,10 @@ mod tests {
     /// The review's two examples and their like: nothing is quoted that may be of somebody, or something, else.
     #[test]
     fn a_word_of_the_name_alone_is_no_name_where_it_may_be_another() {
-        let at = |s: &str, name: &str| {
+        fn at<'s>(s: &'s str, name: &str) -> Option<&'s str> {
             let name: Vec<&str> = people::name_words(name).collect();
             named(s, &name, false).map(|i| &s[i..])
-        };
+        }
         for (said, name) in [
             ("Pell Marsh slept", "Pell Garrow"),
             ("They woke Pell Marsh", "Pell Garrow"),
