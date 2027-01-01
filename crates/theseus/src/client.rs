@@ -310,7 +310,7 @@ pub fn job_session() -> Option<String> {
 /// Operations page's verbs (theseus-5iqf8: a session's model hold, a task's home and its start), and an MCP
 /// server's sign-in and sign-out (issue 55: it keeps a credential the daemon renews unattended), and the
 /// terminal UI's clears (issue 139: a job that could clear rows would hide work from the owner's list).
-pub const OPERATORS: [(&str, &str); 116] = [
+pub const OPERATORS: [(&str, &str); 109] = [
     (method::CONFIG_HISTORY, "theseus config history"),
     (method::MCP_LOGIN_BEGIN, "theseus mcp login"),
     (method::MCP_LOGIN_FINISH, "theseus mcp login"),
@@ -406,14 +406,7 @@ pub const OPERATORS: [(&str, &str); 116] = [
     (method::GRANTS_END, "theseus grants end"),
     (method::DEFCON_ACK, "theseus defcon ack"),
     (method::DEFCON_LOCK, "theseus defcon lock"),
-    (method::SELF_DROP, "theseus self drop"),
-    (method::SELF_MOVE, "theseus self move"),
-    (method::SELF_RETRY, "theseus self retry"),
-    (method::SELF_FILE, "theseus self file"),
-    (method::SELF_HAND_IN, "theseus self hand-in"),
-    (method::SELF_PATTERNS, "theseus self patterns"),
     (method::WATCH_CREATE, "theseus watch-for add"),
-    (method::SELF_NARROW, "theseus self narrow"),
     (method::ROUTINE_CREATE, "theseus routine add"),
     (method::ROUTINE_PAUSE, "theseus routine pause"),
     (method::ROUTINE_RESUME, "theseus routine resume"),

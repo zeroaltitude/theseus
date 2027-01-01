@@ -65,7 +65,6 @@ mod resident;
 pub mod rewind;
 #[cfg(test)]
 mod route_data;
-mod rsi;
 mod sandbox;
 pub mod session_dir;
 pub mod sessions;
@@ -101,7 +100,6 @@ pub use ontology::{
 };
 pub use parked::parked_lines;
 pub use places::{places_health_line, places_lines};
-pub use rsi::{budget_lines, self_state_line};
 pub use sandbox::sandbox_line;
 pub use store::{crash_line, node_cache_line, store_lines, store_reads_line};
 pub use task_graph::{task_tree_lines, tree_line};
@@ -1903,12 +1901,6 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
     }
     places::push_health(o, h.places.as_ref());
     judge::push_health(o, h.judge.as_ref());
-    rsi::push_health(o, h.self_improve.as_ref());
-    rsi::push_joined(
-        o,
-        h.joined_not_running.as_deref(),
-        h.build.commit.as_deref(),
-    );
     push_accepted(o, h);
     memory::push_health(o, h.memory.as_ref(), now_ms);
     ledger_gap::push_health(o, h.ledger_gap.as_ref());

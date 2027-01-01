@@ -53,6 +53,7 @@ mod jobout;
 mod judge_correct;
 mod judge_runs;
 mod keys;
+mod learned_cmd;
 mod ledger_verify;
 mod mcp;
 mod mode_cmd;
@@ -83,7 +84,6 @@ mod rewind_cmd;
 mod rex_setup;
 mod routine;
 mod same_build;
-mod self_cmd;
 #[cfg(test)]
 mod spawn_args_tests;
 mod spend;
@@ -850,13 +850,16 @@ enum Cmd {
         #[command(subcommand)]
         cmd: extend::ExtendCmd,
     },
-    /// Self-improvement: `self log` shows what Theseus changed about itself,
-    /// `self halt [WHY]` stops all self-directed work at once, `self resume` (the owner's) releases.
-    #[command(name = "self")]
+    /// What Theseus changed about itself by learning, newest first: judging packs, extensions and
+    /// corrected routings, each with what, why, its numbers and its undo.
     #[command(hide = true)]
-    SelfImprove {
-        #[command(subcommand)]
-        cmd: self_cmd::SelfCmd,
+    Learned {
+        /// Only changes this recent: `7d`, `12h`, `30m`, `2w`
+        #[arg(long, value_name = "AGE")]
+        since: Option<String>,
+        /// At most this many rows
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
     },
     /// The persona as data: `persona` shows every persona (name, emoji, voice,
     /// initiative, files with digest and edit time, the compiles that carried it, its places);
@@ -1525,15 +1528,6 @@ fn main() {
         eprintln!("theseus: {e:#}");
         std::process::exit(2);
     }
-    // Nor does `theseus self setup`: it becomes `theseusd self-setup` (issue 160).
-    if let Cmd::SelfImprove {
-        cmd: self_cmd::SelfCmd::Setup { args },
-    } = &cli.cmd
-    {
-        let e = cmd::become_theseusd("self-setup", args).unwrap_err();
-        eprintln!("theseus: {e:#}");
-        std::process::exit(2);
-    }
     // Nor does `theseus lsp`: it becomes `theseus-lspd` (issue 161).
     if let Cmd::Lsp { args } = &cli.cmd {
         let e = cmd::lsp(args).unwrap_err();
@@ -1785,7 +1779,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Import { cmd } => import::run(c, json, cmd.unwrap_or(import::ImportCmd::List)).await,
         Cmd::Mcp { cmd } => mcp::run(c, json, cmd).await,
         Cmd::Extend { cmd } => extend::run(c, json, cmd).await,
-        Cmd::SelfImprove { cmd } => self_cmd::run(c, json, cmd).await,
+        Cmd::Learned { since, limit } => learned_cmd::run(c, json, since, limit).await,
         Cmd::Persona { cmd } => persona_cmd::run(c, json, cmd.unwrap_or_default()).await,
         Cmd::Standing => standing_cmd::run(c, json).await,
         Cmd::Grants { cmd } => grants_cmd::run(c, json, cmd).await,

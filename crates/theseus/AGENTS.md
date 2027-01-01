@@ -222,13 +222,7 @@ Key modules: `main.rs`, `cmd.rs`, `render.rs`, `client.rs`. Read by: (a binary).
   `render/later.rs` is the status line's words for what a run left behind. `--spawn` takes an optional path, so
   the `Cli` sets `subcommand_precedence_over_arg`: `theseus --spawn ask "..."` runs the default `theseusd`, and a
   path (`--spawn /opt/bin/theseusd ask`, `--spawn=PATH`) still names it (`src/spawn_args_tests.rs`, theseus-4356).
-- `src/self_cmd.rs` (theseus-pw1q): `theseus self log [--since 7d] [--json]`, `self halt [why]`, `self resume`
-  (sends the shell's `THESEUS_SESSION` as `from_job`, so the daemon refuses a job's resume and ledgers it, rather
-  than the CLI refusing it unseen), `self digest`, `self retry ITEM` (`self_cmd/backlog.rs`, theseus-czlzg: queues a failed backlog item again, or one set aside, as `self bring-back ITEM`; on an item whose finished change its join holds at the owner's card, the daemon has the join check it again from its first check, and `retry_words` says so, as it is not a try; the owner's, sent with `from_job` as `drop` and `move` are), `self set-aside ITEM [WHY]` (issue 6 of 1.0.7: `self.drop` with `set_aside`, so nothing starts the item and nothing is forbidden; `aside_words` refuses to say it worked when an older daemon dropped the item instead), and `self revert MERGE` (`self_cmd/revert.rs`, theseus-pw1q.10: the owner's
-  veto of a self-join, sent with `from_job` as the resume is; the daemon runs main's gate on the revert before it answers). `self hand-in FILE|-` and `self handed` (`self_cmd/handed.rs`, build 307: one JSON file that puts a builder's branch before the owner; sent with `from_job`, since a job of Theseus's own may not). `self narrow [list|show ID|run [--profile owner|read] [--dry]|apply ID|decline ID|revert ID]`
-  (`self_cmd/narrow.rs`, theseus-pw1q.15) is the narrower policies Theseus proposes for its hand roles: `list` and `show` read; `run`,
-  `apply`, `decline` and `revert` are the owner's (`client::OPERATORS`; the daemon refuses a non-owner and a job's shell and ledgers it). The state's words are the library's `render/rsi.rs`
-  (`self_state_line`), which health's `self` line uses too (`HealthResult.self_improve`).
+- `src/learned_cmd.rs`: `theseus learned [--since 7d] [--json]`, what Theseus changed about itself by learning (`self.log`).
 - `src/keys.rs` (theseus-tnky): `watch --interactive`'s input. On a terminal it reads bytes (out of canonical mode and
   echo, signals on, restored on every way out, a panic's hook too) and keeps the line itself (text, backspace, Ctrl-U,
   Ctrl-W, Enter, Ctrl-D on an empty line), since a terminal's own line mode shows nothing until Enter, and the first

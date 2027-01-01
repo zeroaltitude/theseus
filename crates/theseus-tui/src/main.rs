@@ -23,7 +23,6 @@ mod notice;
 mod one_turn;
 mod panels;
 mod run;
-mod selfview;
 mod styled;
 mod task_return;
 mod term;
@@ -78,8 +77,6 @@ mod tests_planning;
 mod tests_progress;
 #[cfg(test)]
 mod tests_questions;
-#[cfg(test)]
-mod tests_self;
 #[cfg(test)]
 mod tests_stop_all;
 #[cfg(test)]

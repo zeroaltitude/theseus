@@ -42,10 +42,7 @@ pub fn draw(app: &App, buf: &mut Buffer) -> Option<(u16, u16)> {
     } else {
         sidebar_width(area.width)
     };
-    if app.mode == Mode::SelfView {
-        // The self view takes the whole body (theseus-pw1q.19).
-        self_view(app, body, buf);
-    } else if app.wide() {
+    if app.wide() {
         sidebar(app, Rect::new(0, body.y, side, body.height), buf);
         for y in body.y..body.y + body.height {
             buf.set_string(side, y, "│", dim());
@@ -76,23 +73,6 @@ pub fn sidebar_width(width: u16) -> u16 {
 /// 36 to 64 columns (theseus-k2vca).
 pub fn work_sidebar_width(width: u16) -> u16 {
     (width * 2 / 5).clamp(36, 64)
-}
-
-/// The self view: its lines, as many as fit.
-fn self_view(app: &App, area: Rect, buf: &mut Buffer) {
-    for (i, (tag, line)) in app
-        .self_lines(area.width)
-        .iter()
-        .enumerate()
-        .take(area.height as usize)
-    {
-        let style = if i == 0 {
-            Style::default().add_modifier(Modifier::BOLD)
-        } else {
-            tag_style(*tag)
-        };
-        buf.set_stringn(area.x, area.y + i as u16, line, area.width as usize, style);
-    }
 }
 
 fn header(app: &App, area: Rect, buf: &mut Buffer) {
@@ -653,10 +633,7 @@ pub(crate) fn put(buf: &mut Buffer, x: u16, y: u16, text: &str, width: usize, ta
 }
 
 fn footer(app: &App, area: Rect, buf: &mut Buffer) -> Option<(u16, u16)> {
-    let keys = match app.mode {
-        Mode::SelfView => app.self_keys(),
-        _ => "[l] self  [?] help  [q] quit ",
-    };
+    let keys = "[?] help  [q] quit ";
     let prompt = app.input_prompt();
     let new_task = match &app.mode {
         Mode::NewTask(home) => app.new_task_words(home.as_deref()),
@@ -762,7 +739,7 @@ fn tail_fit(text: &str, room: usize) -> String {
 
 /// The keys (design §2.9), over the body.
 fn help(area: Rect, buf: &mut Buffer) {
-    const KEYS: [&str; 28] = [
+    const KEYS: [&str; 27] = [
         " keys",
         " ↑ ↓  j k   move (on a narrow screen's session: scroll it)",
         " enter      open the session under the cursor",
@@ -783,7 +760,6 @@ fn help(area: Rect, buf: &mut Buffer) {
         " x X        reviewed: clear the row (or its panel) from every list / in bulk (asks once; nothing is deleted)",
         " O          the drawers: done, failed, dismissed, won't do, agents, quiet, each by its number; 0 is back to now, k keeps the open ones open",
         " r d o      on a failed row: retry (a task) / dismiss / open it; d on a panel dismisses its failures as one",
-        " L          what Theseus changed about itself (esc closes)",
         " p          in a task, back to its parent (⌫ too)",
         " I          the open session's newest turn in the inspector: its link",
         " H          the Horizon (reminders, routines, watches): j k move, z snooze, p pause, r run now, x cancel",

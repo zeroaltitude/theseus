@@ -21,7 +21,6 @@ use crate::board::{short, Board, Moved, Only, Question, Row};
 use crate::detail::Detail;
 use crate::follow::Follow;
 use crate::notice::{Delivery, Notices};
-use crate::selfview::SelfView;
 use theseus_client::seen::{self, Seen};
 use theseus_protocol::notices::{self, Viewer};
 use theseus_protocol::work::ask;
@@ -74,8 +73,6 @@ pub enum Purpose {
     Typing,
     /// `health`, for the OpenClaw sync's warning in the header (theseus-pjmj7).
     Health,
-    /// `self.log`, for the self view (theseus-pw1q.19).
-    SelfLog,
     /// `work.digest`: what happened since the operator last looked (theseus-qkoi3).
     Digest,
     /// `work.look`: the operator was shown the board here (issue 46).
@@ -195,8 +192,6 @@ pub enum Mode {
     Drawers,
     /// `?`: the keys.
     Help,
-    /// `l`: what Theseus changed about itself (theseus-pw1q.19).
-    SelfView,
     /// `H`: the Horizon section has the keys (theseus-nuhsz).
     Horizon,
 }
@@ -264,8 +259,6 @@ pub struct App {
     /// The OpenClaw sync's warning, from `health` at each connect: a failed or
     /// a missed night (theseus-pjmj7).
     pub sync_warn: Option<String>,
-    /// The self view's last read (theseus-pw1q.19).
-    pub selfview: SelfView,
     /// The daemon's own work (theseus-jn17m): the `Theseus` root and its jobs,
     /// from `work.watch` naming `system`, by id, kept by the position rule.
     /// The header says the root collapsed (`⚙ importing 41/120`).
@@ -335,7 +328,6 @@ impl App {
             tui_notify: None,
             follow: None,
             follow_generation: 0,
-            selfview: SelfView::default(),
             system: Default::default(),
             horizon: Default::default(),
         }
@@ -662,9 +654,6 @@ impl App {
             out.extend(read_session(&sid));
         }
         out.extend(self.follow_reconnected());
-        if self.mode == Mode::SelfView {
-            out.extend(self.self_read());
-        }
         // This daemon may serve another store, or a restored one: no position
         // from before counts, and no look goes before the digest has read the
         // store's (`digest_said` sends it).
@@ -677,7 +666,6 @@ impl App {
 
     /// The connection closed, or a connect failed: the loop tries again.
     pub fn disconnected(&mut self, attempt: u32) {
-        self.selfview.dropped();
         self.link = Link::Down { attempt };
         self.asking_questions = false;
     }
@@ -691,7 +679,7 @@ impl App {
             // A newer daemon's notification, or one that does not decode.
             Ok(None) | Err(_) => return Vec::new(),
         };
-        let mut out = self.self_moved(&event);
+        let mut out = Vec::new();
         if let Some(d) = self.detail.as_mut() {
             d.event(&event);
             if let Event::NodeWritten(n) = &event {
@@ -816,9 +804,6 @@ impl App {
             self.board.work.reconnected();
             out.push(work_watch());
         }
-        if self.mode == Mode::SelfView && all {
-            out.extend(self.self_read());
-        }
         if let Some(sid) = self.detail.as_ref().map(|d| d.session_id.clone()) {
             let stream = format!("session:{sid}");
             if all || lost.streams.contains(&stream) {
@@ -864,9 +849,6 @@ impl App {
 
     /// An answer to one of the TUI's requests.
     pub fn answered(&mut self, purpose: Purpose, result: Result<Value, RpcError>) -> Vec<Effect> {
-        if purpose == Purpose::SelfLog {
-            return self.self_answered(result);
-        }
         let v = match result {
             Ok(v) => v,
             Err(e) => return self.request_failed(&purpose, &e),
@@ -963,7 +945,7 @@ impl App {
             Purpose::Digest => return self.digest_said(v),
             Purpose::Mode(sid) => self.mode_read(&sid, v),
             Purpose::Look => self.look_said(v),
-            Purpose::Watch | Purpose::Typing | Purpose::SelfLog => {}
+            Purpose::Watch | Purpose::Typing => {}
             Purpose::FollowStart(..) | Purpose::Unfollow => {}
         }
         Vec::new()
@@ -1107,7 +1089,6 @@ impl App {
                 return self.follow_failed(purpose, method::ACTION_OUTPUT, e)
             }
             Purpose::Unfollow => return,
-            Purpose::SelfLog => method::SELF_LOG,
             Purpose::HorizonAct(_) => "the Horizon section",
             Purpose::Digest => method::WORK_DIGEST,
             Purpose::Look => method::WORK_LOOK,
@@ -1204,7 +1185,6 @@ impl App {
                 self.mode = Mode::Normal;
                 Vec::new()
             }
-            Mode::SelfView => self.selfview_key(k),
             Mode::Filter => {
                 self.filter_key(k);
                 Vec::new()
@@ -1276,7 +1256,6 @@ impl App {
         match k.code {
             KeyCode::Char('q') => return vec![Effect::Quit],
             KeyCode::Char('?') => self.mode = Mode::Help,
-            KeyCode::Char('L') => return self.open_self(),
             // In a task, `p` and Backspace go back to the conversation that started it (theseus-mu0e6).
             KeyCode::Backspace => {
                 if let Some(out) = self.parent_key() {
@@ -1798,8 +1777,7 @@ impl App {
             Mode::Bulk(ref mut days) => {
                 days.extend(text.chars().filter(char::is_ascii_digit).take(5))
             }
-            // The self view takes no paste.
-            Mode::SelfView | Mode::Drawers => {}
+            Mode::Drawers => {}
             Mode::Normal | Mode::Help | Mode::Horizon | Mode::Armed(..) => {
                 if let Mode::Armed(arm, _) = self.mode {
                     let not = match arm {
