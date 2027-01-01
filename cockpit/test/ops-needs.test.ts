@@ -94,7 +94,7 @@ const on = async (path: string, ready: string, run: () => Promise<void>) => {
 const text = (q: string) => b.eval<string>(`document.querySelector(${JSON.stringify(q)})?.innerText ?? ''`)
 // Every call that changes something, whatever it is: all but what is known to read. `project.act` with `look` only looks, and `session.mode`
 // with no mode only asks.
-const READS = /\.(list|show|get|status|read|history|inspect|explain|digest|report|next|links|week|today|changes|habits|takers|attachments|kept|peek|window|tail|agenda|watch|unwatch|cites|recalls|resolved?)$|^(health|initialize|client\.\w+|ledger\.\w+)$/
+const READS = /\.(list|now|show|get|status|read|history|inspect|explain|digest|report|next|links|week|today|changes|habits|takers|attachments|kept|peek|window|tail|agenda|watch|unwatch|cites|recalls|resolved?)$|^(health|initialize|client\.\w+|ledger\.\w+)$/
 const sent = () => s.asked.filter((a) => !READS.test(a.method) && !(a.method === 'project.act' && (a.params as { look?: boolean }).look) && !(a.method === 'session.mode' && !(a.params as { mode?: string }).mode)).map((a) => [a.method, a.params])
 const press = (words: string) => b.eval(`(() => { const e = [...document.querySelectorAll('[data-testid="needs-why"] button')].find((x) => x.textContent.trim().startsWith(${JSON.stringify(words)})); if (!e) throw new Error('no button'); e.click() })()`)
 
