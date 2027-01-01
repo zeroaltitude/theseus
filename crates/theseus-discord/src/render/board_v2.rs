@@ -539,17 +539,6 @@ fn build(p: &Parts<'_>, caps: [usize; 7]) -> Vec<Value> {
 /// its cap.
 fn future_parts(inner: &mut Vec<Value>, f: &FutureParts, now_ms: u64, caps: [usize; 3]) {
     let [cc, cr, cp] = caps;
-    if !f.not_landed.is_empty() {
-        let titles: Vec<String> = f.not_landed.iter().take(3).map(|t| clip(t, 80)).collect();
-        let (n, more) = (f.not_landed.len(), f.not_landed.len().saturating_sub(3));
-        let more = (more > 0).then(|| format!(" · +{more} more"));
-        inner.push(separator());
-        inner.push(text(format!(
-            "⚓ **{n} finished, not landed** · {}{}\n-# Say \u{201c}land it\u{201d} and it goes.",
-            titles.join(" · "),
-            more.unwrap_or_default()
-        )));
-    }
     if !f.coming.is_empty() && cc > 0 {
         inner.push(separator());
         inner.push(horizon::coming_text(&f.coming, now_ms, cc, &f.names));

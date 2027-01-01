@@ -221,8 +221,6 @@ impl Core {
     /// Take in the commit that is checked out in `dir`, as `l`. What its caller reads.
     pub(super) async fn land(&self, mut l: Landing, dir: PathBuf) -> Result<String> {
         let place = self.landing_place()?;
-        let tree = crate::unlanded::tree_of(&dir).unwrap_or_else(|| dir.clone());
-        l.tree = tree.to_string_lossy().into();
         l.commit = blocking(move || {
             ensure!(
                 place.signing_key().is_some(),

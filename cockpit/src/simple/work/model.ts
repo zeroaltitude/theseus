@@ -260,7 +260,8 @@ export function bookOf({ tasks, records, views, projects = [], involved = [], sh
       continue
     }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' ? 'subtask' : 'task', stand, pill, beside, tree: trees.get(stage?.run ?? ''), reviewedMs: runs.get(stage?.run ?? '')?.reviewedMs, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r, shelves[r.id]), line, waits, shelf: shelves[r.id], had, stage, more: more[r.id], late: isLate.has(r.id), from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    const tree = trees.get(stage?.run ?? '')
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' ? 'subtask' : 'task', stand, pill: tree ? 'not_landed' : pill, beside, tree, reviewedMs: runs.get(stage?.run ?? '')?.reviewedMs, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r, shelves[r.id]), line, waits, shelf: shelves[r.id], had, stage, more: more[r.id], late: isLate.has(r.id), from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   // A conversation at work is work like any other, and so is what it lands; one at rest is in no list, and is only opened.
   const talkOf = (id: string, v: WorkView | undefined): Entry => ({ id, talk: id, title: called(id) || 'A conversation', kind: 'conversation', stand: 'open', view: v, line: 'nothing works in it now', starter: 'unknown', startedMs: v?.state_since_ms, updatedMs: v?.at_ms ?? now })

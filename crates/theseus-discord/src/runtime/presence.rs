@@ -26,7 +26,7 @@ use tokio::time::Instant;
 use twilight_gateway::Shard;
 
 use super::tasks::Counts;
-use super::{PlaceMsg, Shared};
+use super::Shared;
 
 /// The shortest time between two presence updates.
 pub(crate) const EVERY: Duration = Duration::from_secs(10);
@@ -142,14 +142,7 @@ async fn needs_counted(s: Arc<Shared>) {
             })
         });
         match read.await {
-            Ok(Ok(r)) => {
-                s.tasks.set_needs(r.needs_count().unwrap_or(0));
-                let new: Vec<String> = r.not_landed.into_iter().filter_map(|w| w.title).collect();
-                let was = std::mem::replace(&mut *s.tasks.not_landed.lock().unwrap(), new.clone());
-                if was != new {
-                    s.broadcast(|| PlaceMsg::Tasks);
-                }
-            }
+            Ok(Ok(r)) => (s.tasks).set_needs(r.needs_count().unwrap_or(0)),
             Ok(Err(e)) => tracing::warn!(error = %e.message, "discord: what waits was not counted"),
             Err(_) => return,
         }

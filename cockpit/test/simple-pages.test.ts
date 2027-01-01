@@ -596,6 +596,28 @@ test('on Ops a row that is pressed takes the keys, Escape keeps a typed answer, 
   } finally { await own.close() }
 })
 
+test('what nobody landed stands first in Finished, and one press has Theseus land it', { skip }, async () => {
+  const world = answersOf(made(Date.now()))
+  const own = await standIn(DIST, (m, p) => (m === 'task.list' ? { ...(world(m, p) as object), not_landed: [{ id: 'ses_rope', session: 'ses_rope', pill: 'not_landed', beside: '/work/rope' }] } : m === 'task.start' ? { task_id: 'ses_new' } : world(m, p)))
+  const at = `http://127.0.0.1:${own.port}`
+  try {
+    await b.size(1920, 1080)
+    await b.go(`${at}/work`, '[data-col="main"] [data-id]')
+    await b.click('.wk-views button:last-child')
+    await b.until('!!document.querySelector(".wk-span[aria-label=\'Not landed\'] .wk-card")')
+    assert.equal(await b.eval('document.querySelector("[data-col=main] .wk-span").getAttribute("aria-label")'), 'Not landed')
+    assert.equal(await b.eval('document.querySelectorAll("[data-col=main] .wk-card[data-id=ses_rope]").length'), 1, 'and in no other part')
+    await b.click('.wk-span[aria-label="Not landed"] .wk-card')
+    const button = '[...document.querySelectorAll("[data-col=item] button")].find((x) => x.textContent.includes("Have Theseus land it"))'
+    await b.until(`!!${button}`)
+    await b.eval(`${button}.click()`)
+    await b.until(`${button}.disabled`)
+    const sent = own.asked.filter((a) => a.method === 'task.start').map((a) => a.params as { title: string; brief: string })
+    assert.equal(sent.length, 1)
+    assert.ok(sent[0].title.startsWith('Land: ') && sent[0].brief.includes('/work/rope') && sent[0].brief.includes('ses_rope'), sent[0].brief)
+  } finally { await own.close() }
+})
+
 test('an empty Inbox says so, and a search still finds what is in a project', { skip }, async () => {
   const w = made(Date.now())
   w.records = w.records.filter((r) => r.parent || r.kind === 'project' || r.session).filter((r) => r.parent !== 'tsk_inbox' && r.id !== 'tsk_bellask')

@@ -8,9 +8,7 @@ import { useAsOf } from '@/lib/timemachine'
 import { usePlanSaid } from '@/plan/usePlan'
 import { wordsOf } from '@/ops/refusal'
 
-const briefOf = (title: string, id: string, tree: string) => `Land the finished work of the task \u201c${title}\u201d (${id}): its commit is checked out in ${tree}.
-
-Read what it changed and which review it had. Where it had none and its risk asks for one, have it reviewed first. Then call work.land with that worktree as \`dir\`. What stops it, mend in that worktree, and land it again. Where it is landed already, or no longer wanted, land nothing and say so.`
+const briefOf = (title: string, id: string, tree: string) => `Land the finished work of the task \u201c${title}\u201d (${id}): its commit is checked out in ${tree}. Read what it changed and which review it had. Where it had none and its risk asks for one, have it reviewed first. Then call work.land with that worktree as \`dir\`. What stops it, mend in that worktree, and land it again. Where it is landed already, or no longer wanted, land nothing and say so.`
 
 export function Land({ title, id, tree }: { title: string; /** the run's session */ id: string; tree: string }) {
   const past = useAsOf((s) => s.t !== null)
