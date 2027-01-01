@@ -14,7 +14,7 @@ import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import type { LedgerEntry, LedgerTailResult } from '@protocol'
 import { call, inSight, useConn, usePaused } from './rpc'
-import { enough, joined, type Ask } from './walk.ts'
+import { enough, joined, Shelf, type Ask } from './walk.ts'
 
 export const DAY_MS = 86_400_000
 const LEAST = 2000
@@ -132,12 +132,8 @@ class Copy {
 
 const whole = new Copy()
 export const useLedgerHistory = whole.store
-const copies = new Map<string, Copy>()
-const copyOf = (key: string): Copy => {
-  let c = copies.get(key)
-  if (!c) { c = new Copy(JSON.parse(key) as ConstructorParameters<typeof Copy>[0]); copies.set(key, c) }
-  return c
-}
+/** The copies of some kinds or of a session, each let go five minutes after its last reader; the whole copy stays. */
+const copies = new Shelf((key) => new Copy(JSON.parse(key) as ConstructorParameters<typeof Copy>[0]), 5 * 60_000)
 
 /** Read the rows after the last one now: the heartbeat bar's refresh, paused or not. */
 export const readNow = (): void => whole.follow()
@@ -181,7 +177,9 @@ export const NO_KINDS: readonly string[] = []
 export function useKindRows(kinds: readonly string[], back = Infinity, least = 0, session?: string): LedgerHistory {
   // The whole copy says when a row of them came.
   useAsk(whole, 0, 1, UNHURRIED_MS)
-  return useCopy(kinds.length || session ? copyOf(JSON.stringify({ kinds: kinds.length ? kinds : undefined, session_id: session })) : whole, back, least)
+  const key = kinds.length || session ? JSON.stringify({ kinds: kinds.length ? kinds : undefined, session_id: session }) : undefined
+  useEffect(() => (key ? copies.use(key) : undefined), [key])
+  return useCopy(key ? copies.get(key) : whole, back, least)
 }
 
 /** Hear the rows the page's copy gains at its end from now on, each batch oldest first: for a hook that acts on new rows
