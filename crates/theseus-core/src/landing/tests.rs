@@ -10,6 +10,7 @@ use theseus_kernel::{wake_id, Authority, NewWake, Proposal, RetryClass, SessionK
 
 use super::book::{self, Landing, Step};
 use super::{Place, LAND};
+use crate::judge::private::Said;
 use crate::owner_proof::press::Pressed;
 use crate::rpc::Core;
 use crate::test_support::{private_by_id, until_within, OWNERS_ID};
@@ -503,6 +504,65 @@ async fn what_may_be_private_is_his_to_let_go() {
     l.cleared = Some(super::short(&c).into());
     let e = y.core.land(l, y.at.clone()).await.unwrap_err();
     assert!(format!("{e:#}").contains("to another commit"), "{e:#}");
+}
+
+/// What nobody could say of it stops nothing, and he hears where it is, by name and not by its words: what Jev is not sure of, and a file
+/// that is no text. The vault's values are looked for in that one too.
+#[tokio::test]
+async fn what_nobody_could_say_of_it_goes_out_and_he_hears_where() {
+    let y = yard(|_| {});
+    let unsure = |i: &theseus_judge::builders::PrivateInput| {
+        let hit = i
+            .leaving
+            .iter()
+            .any(|l| l.text.contains("the harbour master"));
+        Ok(if hit { Said::Unsure } else { Said::Clear })
+    };
+    y.core.runner.judge.private_with(Some(Arc::new(unsure)));
+    let files = [("log.txt", "the harbour master\n"), ("chart.png", "a\0b\n")];
+    y.builds("sails", &files);
+    let (main, l) = (y.main(), y.lands().await.unwrap());
+    assert_eq!(y.pass().await, 0);
+    assert_ne!(y.main(), main, "{}", y.heard(&l));
+    let told = y.told();
+    assert_eq!(told.len(), 1, "{told:?}");
+    for word in ["nobody could say", "log.txt", "chart.png (no text"] {
+        assert!(told[0].contains(word), "{word}: {told:?}");
+    }
+    assert!(!told[0].contains("harbour"), "{told:?}");
+    y.builds("oars", &[("oars.txt", "long\n")]);
+    y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    assert!(!y.told()[1].contains("nobody"), "{:?}", y.told());
+    let value = "harbour-light-7731";
+    let held = crate::secrets::Secret::new(value.into());
+    y.core.secrets.hold("lamp", held);
+    y.builds("lamp", &[("lamp.bin", &format!("\0 {value}\n"))]);
+    let (main, l) = (y.main(), y.lands().await.unwrap());
+    assert_eq!(y.pass().await, 0);
+    let heard = y.heard(&l);
+    assert!(
+        heard.contains("no text holds a secret") && !heard.contains(value),
+        "{heard}"
+    );
+    assert_eq!(y.main(), main);
+}
+
+/// His yes lets the whole commit go, so what he is asked names every finding, and not the first alone.
+#[tokio::test]
+async fn every_finding_is_named_before_he_is_asked() {
+    let y = yard(|_| {});
+    // Each fills a question of its own.
+    let much = "~".repeat((theseus_judge::builders::PRIVATE_PIECE - 500) / 2 - 40);
+    let text = format!("write to {OWNERS_ID} {much}\n");
+    y.builds("sails", &[("a.txt", &text), ("b.txt", &text)]);
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    let heard = y.heard(&l);
+    assert!(
+        heard.contains("a.txt (") && heard.contains("b.txt ("),
+        "{heard}"
+    );
 }
 
 /// A stop right after the push, or an answer that was lost: the next start finds the merge on main and says so, and merges nothing.

@@ -1,6 +1,6 @@
 //! Main is public. Before a landing is pushed, the values of the vault are looked for in it, and Jev is asked one question of all that
-//! would be new there: does it tell strangers something private? A yes of his goes to the owner. "Not sure" is no finding. Names are
-//! the gate's to find (`scripts/scrub-added.sh`).
+//! would be new there: does it tell strangers something private? A yes of his goes to the owner. What he is not sure of, and a file that
+//! is no text, goes out, and the owner hears of it with the landing's end. Names are the gate's to find (`scripts/scrub-added.sh`).
 
 use anyhow::{bail, ensure, Result};
 use theseus_judge::builders::{PrivateInput, PrivatePart, PRIVATE_PIECE};
@@ -16,51 +16,79 @@ use crate::toolrun::TurnCtx;
 const PIECE: usize = PRIVATE_PIECE - 500;
 /// How many pieces are asked about at once.
 const AT_ONCE: usize = 8;
+/// How many places his line names.
+const NAMED: usize = 5;
 /// The answer by which he lets a finding go out.
 const PUBLISH: &str = "Publish it";
 
 /// What was found.
 pub(super) enum Found {
-    Nothing,
+    /// It goes, and where nobody could say whether it may: the owner hears that.
+    Goes(Vec<String>),
     /// He has to say, and what stands for it, for whoever called.
     Ask(String),
     /// Nobody has judged it yet: asked again at the next pass.
     Later(&'static str),
 }
 
-/// All that `commit` would make public on `main`, each part with where it stands: its messages, its paths, and the lines it adds.
-fn parts(p: &Place, main: &str, commit: &str, title: &str) -> Result<Vec<(String, String)>> {
+/// Where something stands, and what it says.
+type Part = (String, String);
+
+/// All that `commit` would make public on `main`, each part with where it stands: its messages, its paths, and the lines it adds. Then
+/// the files that are no text, which nobody can read here, and all they hold as git prints it.
+fn parts(
+    p: &Place,
+    main: &str,
+    commit: &str,
+    title: &str,
+) -> Result<(Vec<Part>, Vec<String>, String)> {
     let range = format!("{main}..{commit}");
     let of = |args: &[&str]| p.git_ok(&p.repo, args);
     let mut all = vec![("its title".to_string(), title.to_string())];
     all.push(("its messages".into(), of(&["log", "--format=%B", &range])?));
     // Each commit's own lines: main keeps every one, also what a later one takes out again, and what a merge has of its own.
-    let diff = of(&[
-        "-c",
-        "core.quotePath=false",
-        "log",
-        "--format=",
-        "-p",
-        "--cc",
-        "-U0",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-renames",
-        &range,
-    ])?;
-    all.extend(added(&diff));
-    Ok(all)
+    let diff = |how: &str| {
+        of(&[
+            "-c",
+            "core.quotePath=false",
+            "log",
+            "--format=",
+            how,
+            "--cc",
+            "-U0",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-renames",
+            &range,
+        ])
+    };
+    let (lines, unread) = added(&diff("-p")?);
+    all.extend(lines);
+    let raw = match unread.is_empty() {
+        true => String::new(),
+        false => diff("--text")?,
+    };
+    Ok((all, unread, raw))
 }
 
 /// The paths of `diff`, and the lines it adds under each. A merge's lines begin with a sign for each parent, and are its own where all
-/// of them say so.
-fn added(diff: &str) -> Vec<(String, String)> {
-    let mut all: Vec<(String, String)> = vec![];
+/// of them say so. Then the files of which git shows no lines, since they are no text.
+fn added(diff: &str) -> (Vec<Part>, Vec<String>) {
+    let (mut all, mut unread): (Vec<Part>, _) = (vec![], vec![]);
     let (mut file, mut signs) = (String::new(), 0);
     for line in diff.lines() {
         let ats = line.bytes().take_while(|b| *b == b'@').count();
         if line.starts_with("diff --") {
             signs = 0;
+            // `diff --git a/<path> b/<path>`, or `diff --cc <path>` of a merge.
+            let both = line.strip_prefix("diff --git ");
+            let one = both.and_then(|b| b.get(b.len() / 2 + 3..));
+            file = (one.or(line.strip_prefix("diff --cc ")).unwrap_or(line)).to_string();
+        } else if signs == 0 && line.starts_with("Binary files ") {
+            if !line.ends_with(" and /dev/null differ") {
+                all.push((file.clone(), file.clone()));
+                unread.push(file.clone());
+            }
         } else if ats > 1 {
             signs = ats - 1;
         } else if let (0, Some(f)) = (signs, line.strip_prefix("+++ b/")) {
@@ -76,7 +104,7 @@ fn added(diff: &str) -> Vec<(String, String)> {
             }
         }
     }
-    all
+    (all, unread)
 }
 
 /// How long `s` is as Jev is shown it: a sign of its own may take six.
@@ -133,19 +161,28 @@ impl Core {
             title.to_string(),
         );
         let scrubber = self.tools.scrubber.clone();
-        let parts = blocking(move || {
-            let parts = parts(&place, &m, &c, &t)?;
+        let (parts, unread) = blocking(move || {
+            let (parts, unread, raw) = parts(&place, &m, &c, &t)?;
             if let Some((at, _)) = parts.iter().find(|(_, t)| scrubber.scrub(t).1 > 0) {
                 // The place is a path of the branch's own, and was looked at with the rest.
                 let at = scrubber.scrub(at).0;
                 bail!("it holds a secret of the vault's, in {at}: take it out of every commit, and change that secret");
             }
+            ensure!(
+                scrubber.scrub(&raw).1 == 0,
+                "a file in it that is no text holds a secret of the vault's: take it out of every commit, and change that secret"
+            );
             let cuts = |(at, text): (String, String)| cut(&text).into_iter().map(move |t| (at.clone(), t));
-            Ok(parts.into_iter().flat_map(cuts).collect())
+            let parts = parts.into_iter().flat_map(cuts).collect();
+            Ok((parts, unread))
         })
         .await?;
+        let mut unsure: Vec<String> = (unread.iter())
+            .map(|f| format!("{f} (no text, so nobody read it)"))
+            .collect();
         if l.cleared.as_ref() == Some(commit) {
-            return Ok(Found::Nothing);
+            unsure.extend(l.unsure.iter().cloned());
+            return Ok(Found::Goes(once(unsure)));
         }
         let judge = &self.runner.judge;
         let basis = match judge.private_basis() {
@@ -155,32 +192,66 @@ impl Core {
             }
             Err(why) => return Ok(Found::Later(why.words())),
         };
+        // All of it is asked about before he is: his yes lets the whole commit go.
+        let mut private = vec![];
         for some in questions(parts).chunks(AT_ONCE) {
             let asked = some
                 .iter()
                 .map(|i| judge.judge_private(&basis, commit, i.clone()));
             for (i, said) in some.iter().zip(futures_util::future::join_all(asked).await) {
+                let at = || once(i.leaving.iter().map(|l| l.of.clone()).collect());
                 match said {
-                    Ok(Said::Clear | Said::Unsure) => {}
+                    Ok(Said::Clear) => {}
+                    Ok(Said::Unsure) => unsure.extend(at()),
                     Ok(Said::Private(kind)) => {
-                        let mut at: Vec<&str> = i.leaving.iter().map(|l| l.of.as_str()).collect();
-                        at.dedup();
-                        return Ok(Found::Ask(asks(commit, title, &kind, &at.join(", "))));
+                        private.push(format!("{} ({kind})", at().join(", ")));
                     }
                     Err(why) => return Ok(Found::Later(why.words())),
                 }
             }
         }
-        Ok(Found::Nothing)
+        let unsure = once(unsure);
+        Ok(match private.is_empty() {
+            true => Found::Goes(unsure),
+            false => Found::Ask(asks(commit, title, &once(private), &unsure)),
+        })
     }
 }
 
-/// What whoever called does about a finding.
-fn asks(commit: &str, title: &str, kind: &str, at: &str) -> String {
+/// Each of `all` once.
+fn once(mut all: Vec<String>) -> Vec<String> {
+    all.sort();
+    all.dedup();
+    all
+}
+
+/// What the owner hears of `unsure` once it is public.
+pub(super) fn told(unsure: &[String]) -> String {
+    let more = match unsure.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    match unsure {
+        [] => String::new(),
+        some => format!(
+            " It is public now, and nobody could say whether these may be: {}{more}. Say so and it is taken out again; the history keeps it.",
+            some[..some.len().min(NAMED)].join(", ")
+        ),
+    }
+}
+
+/// What whoever called does about the findings in `private`, and what else he is to hear before he says yes to all of it.
+fn asks(commit: &str, title: &str, private: &[String], unsure: &[String]) -> String {
+    let too = match unsure {
+        [] => String::new(),
+        some => format!(" Tell him too where nobody could say: {}.", some.join(", ")),
+    };
     format!(
-        "main is public, and Jev found something that may be private in it ({kind}), in {at}. Take it out if it is, in every commit. \
-         If it is harmless, ask the owner with {}, quoting the line to him: the question names {} (\"{title}\"), its first answer is \
-         \"{PUBLISH}\" and its default is not that one. After his yes, land the same commit with `agreed` set to that question's id",
+        "main is public, and Jev found something that may be private in it, in {}. Take out what is, in every commit. \
+         If all of it is harmless, ask the owner with {}, quoting each such line to him, since his yes lets the whole commit go.{too} \
+         The question names {} (\"{title}\"), its first answer is \"{PUBLISH}\" and its default is not that one. After his yes, land the \
+         same commit with `agreed` set to that question's id",
+        private.join("; "),
         ask::OWNER_ASK,
         short(commit),
     )
@@ -223,13 +294,19 @@ mod tests {
     #[test]
     fn what_a_merge_has_of_its_own_is_read_too() {
         let diff = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n-old\n+new\n+++ b/no path\n\n\
-                    diff --cc a.txt\n--- a/a.txt\n+++ b/a.txt\n@@@ -1,2 -1,2 +1,3 @@@\n+ mine\n +theirs\n++both\n";
+                    diff --cc a.txt\n--- a/a.txt\n+++ b/a.txt\n@@@ -1,2 -1,2 +1,3 @@@\n+ mine\n +theirs\n++both\n\
+                    diff --git a/a b.png b/a b.png\nBinary files /dev/null and b/a b.png differ\n\
+                    diff --git a/old.png b/old.png\nBinary files a/old.png and /dev/null differ\n\
+                    diff --cc c.png\nBinary files differ\n";
         let of = |p: &str, t: &str| (p.to_string(), t.to_string());
         let want = [
             of("a.txt", "a.txt\nnew\n++ b/no path"),
             of("a.txt", "a.txt\nboth"),
+            of("a b.png", "a b.png"),
+            of("c.png", "c.png"),
         ];
-        assert_eq!(added(diff), want);
+        let unread = vec!["a b.png".to_string(), "c.png".into()];
+        assert_eq!(added(diff), (want.to_vec(), unread));
     }
 
     #[test]
