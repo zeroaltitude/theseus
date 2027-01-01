@@ -96,7 +96,7 @@ pub fn card(req: &ConfirmRequest, p: &PlainWords, route: &Route, elsewhere: &str
     let who = if req.task.is_some() {
         "the task"
     } else {
-        "the work"
+        "the conversation"
     };
     let place = match route {
         Route::Dm { place, .. } => format!("for {place} · "),

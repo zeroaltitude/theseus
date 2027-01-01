@@ -741,7 +741,7 @@ mod tests {
         };
         assert_eq!(
             propose("tern-2026-05", false, &stopped, 40.0),
-            "people proposed from tern-2026-05: 2 of 4 sessions read (1 done before, 1 with no \
+            "people proposed from tern-2026-05: 2 of 4 conversations read (1 done before, 1 with no \
              human-facing text), 3 candidates (1 excluded), 2 judged by Jev, 0 failed; spent \
              $0.5000 of $0.4 (40 ms)\nstopped at the cap: go on from the tag's mark\n"
         );
