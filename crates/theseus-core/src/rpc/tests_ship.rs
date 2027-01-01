@@ -15,6 +15,10 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
     let web = r.open(Conversation, "operator", "A look at the tides", None);
     let task = r.open(Task, "operator", "Chart the harbour", Some(&dm));
     let check = r.open(Task, "operator", "Check the chart", Some(&task));
+    for (e, state) in [(&web, ExecState::Running), (&check, ExecState::Running)] {
+        let e = theseus_kernel::Execution { state, ..e.clone() };
+        r.put(&e.id, kinds::EXECUTION, &e);
+    }
     let mut back = r.open(Task, "operator", "Count the gulls", Some(&dm));
     let mut old = r.open(Task, "operator", "Mend the net", Some(&dm));
     for (e, days) in [(&mut back, 0), (&mut old, 9)] {
@@ -41,7 +45,8 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
             .filter(|t| t.place.as_deref() == Some(p))
             .count()
     };
-    assert_eq!((of("discord:dm:7"), of("web")), (20, 20));
+    // The long one has no exchange, so nothing says where it was asked.
+    assert_eq!((of("discord:dm:7"), of("web"), of("before")), (19, 20, 1));
     assert_eq!(d.places["discord:dm:7"], "DM @ada");
     let last = hers.last().unwrap();
     assert_eq!((last.loops, last.calls, last.ms), (4, 9, 60_000));
@@ -61,6 +66,11 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
     assert_eq!(d.hands[&check.session_id], task.session_id);
     let rows = d.turns.iter().filter(|t| t.session_id == task.session_id);
     assert_eq!(rows.count(), 12, "a boat's newest twelve");
+    let boat = format!("work:{}", task.session_id);
+    assert_eq!(
+        (d.now[&web.session_id].as_str(), &d.now[&check.session_id]),
+        ("place:web", &boat)
+    );
     assert_eq!(d.sessions.len(), 4, "the two she speaks in, and two boats");
 
     // Before the first word there is a hull and nothing on it.

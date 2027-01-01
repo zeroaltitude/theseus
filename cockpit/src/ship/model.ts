@@ -1,17 +1,16 @@
 // The Ship's model (theseus-logs): the whole graph as a fleet, built from what the protocol says and nothing else.
 // Pure: no three.js and no React, so the layout is the same whoever draws it, and a test or a bench can build it.
 //
-// - Each session is a vessel, sized by its node count and rigged by its state. Tasks are boats that trail their
-//   parent, tethered to it.
-// - Sessions from one place (a Discord DM, a channel, the web UI, the CLI) sail together, as a formation.
+// - There is one ship, Theseus: her benches are the newest turns of his one stream, whatever place each came from (344,
+//   design 340). A task is a boat she launches, tethered to her while it is out. A place is a port (`chart.ts`).
 // - Every node is a light along its vessel's keel, in order: messages and model calls on the keel, each tool call an
 //   oar out to its side, with its result at the blade.
-// - Each turn is a bench (a thwart across the deck), stern to bow, oldest to newest (theseus-hnof): a ship grows a
-//   bench for every turn, and a turn's tool calls are the oars of its bench.
+// - Each turn is a bench (a thwart across the deck), stern to bow, oldest to newest (theseus-hnof), and a turn's tool
+//   calls are the oars of its bench.
 //
-// Positions are deterministic and stable: a vessel keeps its slot when others arrive, and (given `placesSeen`) a
-// harbour keeps its place as its ships grow, so the map never reshuffles under the operator's eye. `asOf` is the seam for the time machine (a later round): it shows the fleet as it was.
+// Positions are deterministic. `asOf` is the time machine's moment: it shows the chart as it was.
 import type { Attention, ConfirmRequest, ExecutionInfo, NodeInfo, SessionInfo, SessionLink, SessionRetired, SessionState, TaskInfo } from '@protocol'
+import { chart, type Port } from './chart.ts'
 
 export type LightKind = 'user' | 'model' | 'call' | 'result'
 /** How a vessel is rigged: at anchor (nothing running), under sail (working), a lantern (waiting for the
@@ -64,7 +63,6 @@ export interface Vessel {
   kind: 'conversation' | 'task'
   title: string
   label: string | null
-  place: string
   parentId?: string
   taskShort?: string
   depth: number
@@ -103,6 +101,11 @@ export interface Vessel {
   /** The session its place moved to, and the one it replaced: a superseded ship flies a signal toward its successor. */
   supersededBy?: SessionLink
   supersedes?: SessionLink
+  /** The sessions aboard that work now: hers in every place, a boat's own and its helpers'. */
+  talks?: string[]
+  /** A boat that is not back yet, and the project it sails for. */
+  out?: boolean
+  project?: string
   /** Its titles before the re-title. */
   titleWas?: string[]
   // layout, world units
@@ -142,6 +145,9 @@ export interface Bench {
   waiting: boolean
   /** Its lights, indices into `ShipModel.lights`. */
   lights: number[]
+  /** The session it ran in, and the port its words came from. */
+  session?: string
+  place?: string
 }
 
 export interface Tether {
@@ -162,6 +168,7 @@ export interface Current {
   via: string
 }
 
+/** A ring on the chart: a port, or the convoy of a project's boats. */
 export interface Formation {
   key: string
   label: string
@@ -169,7 +176,13 @@ export interface Formation {
   z: number
   radius: number
   members: number[]
+  port?: Port
+  /** A lit port's line ends at the bench its words reached. */
+  to?: { x: number; z: number }
 }
+
+/** A change to himself that runs now, as the ledger tells it (`planks.ts`). */
+export interface Plank { id: number; at: number; title: string; commit?: string; session?: string; review?: string }
 
 export interface ShipModel {
   vessels: Vessel[]
@@ -178,6 +191,12 @@ export interface ShipModel {
   tethers: Tether[]
   currents: Current[]
   formations: Formation[]
+  /** Her newest planks, the last one first. */
+  planks: Plank[]
+  /** The moment it shows. */
+  now: number
+  /** What a session with no vessel of its own is called: the place it talks in. */
+  names?: Map<string, string>
   /** Half extents of the whole fleet, for "fit". */
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number }
   byId: Map<string, number>
@@ -220,28 +239,11 @@ export interface ShipInput {
   now: number
   /** The time machine's seam: show only what existed at this instant (unix ms). Undefined is live. */
   asOf?: number
-  /** Where each place's formation was last placed, kept by the caller across builds: a formation stays where it was
-   *  while it is still clear of those placed before it, so a ship that grows a bench doesn't send its harbour, and the
-   *  camera following it, across the map (theseus-hnof). The layout writes it back. */
-  placesSeen?: Map<string, { x: number; z: number }>
-}
-
-// ---------------------------------------------------------------- places
-
-/** Where a session sails from: its label's place, as the operator says it. */
-export function placeOf(s: Pick<SessionInfo, 'label' | 'kind'>): { key: string; label: string } {
-  const raw = (s.label ?? '').trim()
-  if (!raw) return { key: s.kind === 'task' ? 'tasks' : 'cli', label: s.kind === 'task' ? 'Tasks' : 'CLI' }
-  const lower = raw.toLowerCase()
-  if (lower.startsWith('discord ')) {
-    const rest = raw.slice(8).trim()
-    if (rest.startsWith('#')) return { key: `discord:${rest}`, label: rest }
-    return { key: `discord:${rest}`, label: `Discord ${rest}` }
-  }
-  if (lower === 'web' || lower.startsWith('web ')) return { key: 'web', label: 'Web' }
-  if (lower === 'cli' || lower.startsWith('cli ')) return { key: 'cli', label: 'CLI' }
-  if (lower === 'tui' || lower.startsWith('tui ')) return { key: 'tui', label: 'Terminal' }
-  return { key: `place:${lower}`, label: raw }
+  /** The places, and her newest planks. */
+  ports?: Port[]
+  planks?: Plank[]
+  /** What `ship.deck` says of each boat, by its session. */
+  boats?: Map<string, { out: boolean; project?: string }>
 }
 
 export function rigOf(state: string | undefined, attention: Attention | undefined, pending: number): Rig {
@@ -271,6 +273,8 @@ function previewOf(n: NodeInfo, kind: LightKind): string {
 
 /** Hull length from the node count: a session with no nodes is a dinghy; a long one a quinquereme. */
 export const hullLength = (nodes: number, task: boolean) => (task ? 0.72 : 1) * (7 + 2.3 * Math.sqrt(nodes))
+/** A long stream makes no longer ship: the chart holds the whole fleet at once. */
+const drawnLength = (nodes: number, task: boolean) => Math.min(task ? 15 : 54, hullLength(nodes, task))
 const hullBeam = (len: number) => Math.max(1.9, len * 0.165)
 /** How far a result's oar reaches past the hull's side. */
 export const oarReach = (beam: number) => Math.max(1.1, beam * 0.55)
@@ -312,21 +316,19 @@ export function buildModel(input: ShipInput): ShipModel {
     const parentId = s.parent_session_id ?? task?.parent_session_id
     const nodes = nodesBy.get(s.session_id) ?? []
     const isTask = s.kind === 'task'
-    const len = hullLength(nodes.length, isTask)
+    const len = drawnLength(nodes.length, isTask)
     const pending = Math.max(s.pending_confirms ?? 0, pendingBySession.get(s.session_id) ?? 0)
     const state = e?.state ?? s.execution_state ?? 'idle'
     const attention = s.attention ?? e?.attention
     const recentTurns = new Set(nodes.filter((n) => n.turn_id && n.at_unix_ms > now - 3_600_000).map((n) => n.turn_id))
-    const place = placeOf(s)
     byId.set(s.session_id, vessels.length)
     vessels.push({
       id: s.session_id,
       kind: s.kind,
       title: s.title || task?.title || s.label || 'untitled',
       label: s.label,
-      place: isTask && parentId && ids.has(parentId) ? '' : place.key,
       parentId: parentId && ids.has(parentId) ? parentId : undefined,
-      taskShort: task?.short,
+      taskShort: task?.short ?? (isTask ? s.session_id.slice(-6) : undefined),
       depth: 0,
       state,
       attention,
@@ -337,7 +339,7 @@ export function buildModel(input: ShipInput): ShipModel {
       cost: s.cost_usd,
       limit: e?.budget.limit_usd ?? s.limit_usd,
       spent: e?.budget.spent_usd,
-      reserved: (e ? input.reserved.get(e.execution_id) : undefined) ?? e?.budget.reserved_usd ?? 0,
+      reserved: (s.execution_id ? input.reserved.get(s.execution_id) : undefined) ?? e?.budget.reserved_usd ?? 0,
       pendingConfirms: pending,
       created: s.created_at_unix_ms,
       lastActive: s.last_active_ms,
@@ -356,6 +358,7 @@ export function buildModel(input: ShipInput): ShipModel {
       ...(s.superseded_by ? { supersededBy: s.superseded_by } : {}),
       ...(s.supersedes ? { supersedes: s.supersedes } : {}),
       ...(s.title_was?.length ? { titleWas: s.title_was } : {}),
+      ...input.boats?.get(s.session_id),
       x: 0, z: 0, heading: 0, length: len, beam: hullBeam(len),
     })
   }
@@ -553,7 +556,7 @@ export function buildModel(input: ShipInput): ShipModel {
     currents.push({ from: a, to: b, fromLight: lightById.get(r.fromNode), toLight: lightById.get(r.toNode), via: r.via })
   }
 
-  const formations = layout(vessels, byId, input.placesSeen)
+  const formations = chart(vessels, benches, input.ports ?? [])
   const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity }
   for (const v of vessels) {
     const r = v.length / 2 + 4
@@ -568,7 +571,7 @@ export function buildModel(input: ShipInput): ShipModel {
   if (!vessels.length) Object.assign(bounds, { minX: -40, maxX: 40, minZ: -30, maxZ: 30 })
 
   return {
-    vessels, lights, benches, tethers, currents, formations, bounds, byId, lightById,
+    vessels, lights, benches, tethers, currents, formations, planks: input.planks ?? [], now, bounds, byId, lightById,
     stats: {
       sessions: vessels.length,
       nodes: lights.length,
@@ -588,139 +591,6 @@ export function hash01(s: string): number {
   let h = 2166136261
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) }
   return ((h >>> 0) % 100000) / 100000
-}
-
-interface Footprint { len: number; beam: number }
-
-/** Lay out the fleet: tasks behind their parents, members of a place in ranks, places around the centre. */
-function layout(vessels: Vessel[], byId: Map<string, number>, seen?: Map<string, { x: number; z: number }>): Formation[] {
-  const children = new Map<number, number[]>()
-  for (let i = 0; i < vessels.length; i++) {
-    const p = vessels[i].parentId
-    if (!p) continue
-    const pi = byId.get(p)
-    if (pi === undefined) continue
-    const a = children.get(pi) ?? []
-    a.push(i)
-    children.set(pi, a)
-  }
-  const GAP = 3.5
-  // A vessel's footprint, with the boats that trail it (relative to its own centre: they go astern).
-  const foot = new Map<number, Footprint>()
-  const measure = (i: number, guard: number): Footprint => {
-    const v = vessels[i]
-    const own = { len: v.length, beam: v.beam + 2 * oarReach(v.beam) }
-    const kids = guard < 8 ? (children.get(i) ?? []) : []
-    if (!kids.length) { foot.set(i, own); return own }
-    const fs = kids.map((k) => measure(k, guard + 1))
-    const perRow = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(kids.length))))
-    const rows = Math.ceil(kids.length / perRow)
-    const rowLen = Math.max(...fs.map((f) => f.len)) + GAP
-    const rowBeam = Math.max(...fs.map((f) => f.beam)) + GAP * 0.6
-    const f = { len: own.len + GAP * 1.6 + rows * rowLen, beam: Math.max(own.beam, perRow * rowBeam) }
-    foot.set(i, f)
-    return f
-  }
-  const roots: number[] = []
-  for (let i = 0; i < vessels.length; i++) if (!vessels[i].parentId) roots.push(i)
-  for (const r of roots) measure(r, 0)
-
-  // Places: in order of their first vessel.
-  const places = new Map<string, number[]>()
-  for (const r of roots) {
-    const k = vessels[r].place || 'tasks'
-    const a = places.get(k) ?? []
-    a.push(r)
-    places.set(k, a)
-  }
-  const formations: Formation[] = []
-  const placed: { x: number; z: number; r: number }[] = []
-  for (const [key, members] of places) {
-    // Ranks: line abreast, staggered rank by rank, the newest ahead.
-    const fs = members.map((m) => foot.get(m)!)
-    const perRank = Math.max(1, Math.round(Math.sqrt(members.length * 1.4)))
-    const rankLen = Math.max(...fs.map((f) => f.len)) + GAP * 1.8
-    const file = Math.max(...fs.map((f) => f.beam)) + GAP * 2.2
-    const ranks = Math.ceil(members.length / perRank)
-    const slots: { x: number; z: number }[] = members.map((_, m) => {
-      const rank = Math.floor(m / perRank)
-      const inRank = Math.min(perRank, members.length - rank * perRank)
-      const f = m % perRank
-      return { x: -rank * rankLen + (ranks - 1) * rankLen * 0.5, z: (f - (inRank - 1) / 2) * file + (rank % 2 ? file * 0.25 : 0) }
-    })
-    // The vessel's own centre sits ahead of its trailing boats.
-    let radius = 0
-    members.forEach((m, j) => {
-      const fp = fs[j]
-      const v = vessels[m]
-      slots[j].x += (fp.len - v.length) / 2
-      radius = Math.max(radius, Math.hypot(Math.abs(slots[j].x) + fp.len / 2, Math.abs(slots[j].z) + fp.beam / 2))
-    })
-    radius += GAP * 1.4
-    // Place the formation: where it was last time, while that is still clear of every formation already placed;
-    // otherwise the first spiral point clear of them.
-    let fx = 0
-    let fz = 0
-    const was = seen?.get(key)
-    const clear = (cx: number, cz: number) => placed.every((p) => Math.hypot(p.x - cx, p.z - cz) > p.r + radius + GAP * 1.6)
-    if (was && clear(was.x, was.z)) { fx = was.x; fz = was.z }
-    else if (placed.length) {
-      const golden = Math.PI * (3 - Math.sqrt(5))
-      for (let k = 1; k < 4000; k++) {
-        const rr = 4 * Math.sqrt(k) * 2
-        const th = k * golden
-        const cx = Math.cos(th) * rr * 1.35
-        const cz = Math.sin(th) * rr
-        if (clear(cx, cz)) { fx = cx; fz = cz; break }
-      }
-    }
-    placed.push({ x: fx, z: fz, r: radius })
-    seen?.set(key, { x: fx, z: fz })
-    const heading = (hash01(key) - 0.5) * 0.12
-    members.forEach((m, j) => {
-      const v = vessels[m]
-      const jitter = (hash01(v.id) - 0.5) * 0.06
-      const c = Math.cos(heading)
-      const s = Math.sin(heading)
-      v.x = fx + slots[j].x * c - slots[j].z * s
-      v.z = fz + slots[j].x * s + slots[j].z * c
-      v.heading = heading + jitter
-      placeChildren(m, vessels, children, foot, GAP)
-    })
-    const first = vessels[members[0]]
-    formations.push({ key, label: labelOf(key, first), x: fx, z: fz, radius, members })
-  }
-  return formations
-}
-
-function labelOf(key: string, v: Vessel): string {
-  if (key === 'tasks') return 'Tasks'
-  return placeOf({ label: v.label, kind: v.kind }).label
-}
-
-/** A vessel's tasks, astern of it in rows, each tethered to it; theirs astern of them. */
-function placeChildren(i: number, vessels: Vessel[], children: Map<number, number[]>, foot: Map<number, Footprint>, GAP: number, guard = 0) {
-  const kids = children.get(i)
-  if (!kids?.length || guard > 8) return
-  const v = vessels[i]
-  const fs = kids.map((k) => foot.get(k)!)
-  const perRow = Math.min(4, Math.max(1, Math.ceil(Math.sqrt(kids.length))))
-  const rowLen = Math.max(...fs.map((f) => f.len)) + GAP
-  const rowBeam = Math.max(...fs.map((f) => f.beam)) + GAP * 0.6
-  const c = Math.cos(v.heading)
-  const s = Math.sin(v.heading)
-  kids.forEach((k, j) => {
-    const row = Math.floor(j / perRow)
-    const inRow = Math.min(perRow, kids.length - row * perRow)
-    const f = j % perRow
-    const kv = vessels[k]
-    const back = v.length / 2 + GAP * 1.6 + row * rowLen + kv.length / 2
-    const lat = (f - (inRow - 1) / 2) * rowBeam
-    kv.x = v.x - back * c - lat * s
-    kv.z = v.z - back * s + lat * c
-    kv.heading = v.heading + (hash01(kv.id) - 0.5) * 0.05
-    placeChildren(k, vessels, children, foot, GAP, guard + 1)
-  })
 }
 
 /** World position of a light (its vessel's transform applied to its local position). */

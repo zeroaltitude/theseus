@@ -42,3 +42,19 @@
 @keyframes sonar-grow { 0% { transform: scale(0.02); opacity: var(--sonar-peak, 0.8); } 100% { transform: scale(1); opacity: 0; } }
 html.calm .sonar-box, .calm .sonar-box { display: none; }
 @media (prefers-reduced-motion: reduce) { .sonar-box { display: none; } }
+
+/* One ship (344): a place's pennant in her card, and the phone's plain form, the chart above and its list below. */
+.ship-pennant { display: inline-block; width: 8px; height: 8px; margin-right: 6px; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.ship-list { display: none; }
+@media (max-width: 767px) {
+  .ship-root > :is(.ship-console, .ship-key-slot, .ship-depth-slot, .ship-porthole-slot, .ship-card-slot), .ship-root .ship-slide, .ship-root .ship-slide-tab, .ship-tools { display: none; }
+  .ship-root > :is(.ship-chart, .ship-labels) { bottom: auto; height: 46%; }
+  .ship-cartouche { right: 12px; }
+  .ship-statebar { top: calc(46% - 30px); }
+  .ship-list { display: block; position: absolute; inset: 46% 0 0; overflow-y: auto; padding: 8px 12px 20px; background: var(--color-deck); }
+  .ship-list section { margin-bottom: 14px; }
+  .ship-list-row { display: flex; width: 100%; min-height: 44px; align-items: center; gap: 10px; border-bottom: 1px solid var(--color-line); text-align: left; font-size: 13.5px; color: var(--color-ink); }
+  .ship-list-row b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .ship-list-row span { flex: none; font-size: 12px; }
+  .ship-root [data-drawer] { width: 100vw; }
+}

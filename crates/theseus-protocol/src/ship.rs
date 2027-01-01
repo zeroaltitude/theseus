@@ -32,6 +32,8 @@ pub struct ShipDeckResult {
     pub sessions: Vec<SessionInfo>,
     /// A helper's or a check's session, and the boat it helps.
     pub hands: BTreeMap<String, String>,
+    /// Each session at work now, and what for: `place:<place>`, or `work:<the boat's session>`.
+    pub now: BTreeMap<String, String>,
 }
 
 /// One turn, as its own row books it: a bench.
@@ -40,6 +42,8 @@ pub struct ShipDeckResult {
 pub struct DeckTurn {
     pub turn_id: String,
     pub session_id: String,
+    /// Its row in the ledger: its nodes are the ones before it.
+    pub position: u64,
     /// The place its words came from; none on a boat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

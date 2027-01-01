@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use theseus_kernel::ExecState;
 use theseus_protocol::ship::{DeckBoat, DeckTurn, ShipDeckParams, ShipDeckResult};
 use theseus_protocol::{now_unix_ms, LedgerEntry, LedgerTailParams, SessionListParams};
 
@@ -25,6 +26,7 @@ fn turn_of(r: LedgerEntry, place: Option<String>) -> Option<DeckTurn> {
     Some(DeckTurn {
         turn_id: r.turn_id?,
         session_id: r.session_id?,
+        position: r.position,
         place,
         at_ms: r.at_unix_ms,
         ms: n("elapsed_ms"),
@@ -48,8 +50,19 @@ impl Core {
             let its = rows.into_iter().filter_map(|r| turn_of(r, None));
             out.turns.extend(its);
         }
-        let aboard = out.turns.iter().map(|t| t.session_id.clone());
-        let mut ids: Vec<String> = aboard.collect();
+        for e in self.kernel.open_executions()? {
+            // What runs now says nothing of an older deck.
+            if p.at_ms.is_none() && matches!(e.state, ExecState::Running | ExecState::Queued) {
+                let (key, name) = sorter.of(&e.session_id, None);
+                if let Some(at) = key.strip_prefix("place:") {
+                    out.places.insert(at.into(), name);
+                }
+                out.now.insert(e.session_id, key);
+            }
+        }
+        let hers = out.now.iter().filter(|(_, k)| k.starts_with("place:"));
+        let mut ids: Vec<String> = hers.map(|(s, _)| s.clone()).collect();
+        ids.extend(out.turns.iter().map(|t| t.session_id.clone()));
         ids.extend(out.boats.iter().map(|b| b.session_id.clone()));
         ids.sort();
         ids.dedup();

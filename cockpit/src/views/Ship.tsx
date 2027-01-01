@@ -1,13 +1,13 @@
-// The Ship (theseus-logs; made legible, theseus-hnof): the cockpit's hero view. One agent over one graph, on screen:
-// every place a harbour, every session a ship and every task a boat in tow, every turn a bench across a ship's deck
-// (newest at the bow), every tool call an oar of its turn with its result at the blade. Every shape says what it is in
-// plain words (its nameplate, its hover card, the key, the tour); the watch answers the operator's questions; the depth
-// gauge says how deep the camera reads. Everything shown is the daemon's own data, and moves only when it happens.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { Anchor, Crosshair, ExternalLink, HelpCircle, Maximize, Search, Telescope, Volume2, VolumeX, Waves } from 'lucide-react'
+// The Ship (theseus-logs; made legible, theseus-hnof; one ship, 344): the cockpit's hero view. One agent over one graph, on
+// screen: Theseus is the ship, her benches the newest turns of every place, every tool call an oar of its turn with its
+// result at the blade. A task is a boat, a place a port, a change to himself a plank. Every shape says what it is in plain
+// words (its nameplate, its hover card, the key, the tour); the watch answers the operator's questions; the depth gauge says
+// how deep the camera reads. Everything shown is the daemon's own data, and moves only when it happens.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { Anchor, Crosshair, HelpCircle, Maximize, Search, Volume2, VolumeX, Waves } from 'lucide-react'
 import { ShipEngine, type Hit } from '@/ship/engine'
-import { LabelLayer, usdShort } from '@/ship/labels'
+import { LabelLayer } from '@/ship/labels'
 import { Minimap, type MinimapHandle } from '@/ship/Minimap'
 import { EngineTelegraph, Nixie, SeaGauge } from '@/ship/instruments'
 import { engineReading } from '@/ship/telegraph'
@@ -15,7 +15,9 @@ import { seaHeight, seaTarget, seaWord } from '@/ship/sea'
 import { useShipSound } from '@/ship/useShipSound'
 import '@/ship/ship.css'
 import { useShipLive, useShipSynthetic, type ShipData } from '@/ship/useShipData'
-import { placeOf, type ShipModel, type Vessel } from '@/ship/model'
+import type { Span } from '@/ship/benches'
+import type { ShipModel } from '@/ship/model'
+import { Crew, ShipList, ShipPanel, VesselCard } from '@/ship/ShipCards'
 import { HoverCard } from '@/ship/HoverCard'
 import { Key } from '@/ship/Key'
 import type { KeyLine } from '@/ship/keyset'
@@ -26,7 +28,7 @@ import { WatchDock } from '@/ship/WatchDock'
 import { DEPTH_KEY, parseDepth } from '@/lib/prefs'
 import { usePref } from '@/lib/usePref'
 import { Coins } from '@/ship/Coins'
-import { benchLine, cardLines, count, depthOf, stateWord, type Depth } from '@/ship/words'
+import { depthOf, type Depth } from '@/ship/words'
 import { ShipBoundary, ShipFallback } from '@/ship/NoWebGL'
 import { Watch, type WatchFocus, type WatchTarget } from '@/ship/Watch'
 import { hasWebGL, NO_WEBGL, tryBuild } from '@/ship/webgl'
@@ -37,12 +39,7 @@ import { useCalm } from '@/lib/calm'
 import { SonarRing } from '@/ship/Sonar'
 import { useConn } from '@/lib/rpc'
 import { useWorld } from '@/lib/world'
-import { ago, cn, short, stamp } from '@/lib/format'
-import { contextHref } from '@/lib/explorer'
-import { countsOf, FILTERS, filterOf, paramOf, shownIds, type Counts, type ShipFilter } from '@/lib/sessionState'
-import { drawnIds, openAddress, readLine } from '@/ship/readplan'
-import { hiddenOf, viewOf, type Hidden } from '@/ship/states'
-import { RetireButton, SessionLinks, StateBadge } from '@/components/SessionLife'
+import { cn, stamp } from '@/lib/format'
 
 // The synthetic fleet is for measuring, in dev and bench builds only (never in a production build).
 const SYNTH = (import.meta.env.DEV || import.meta.env.MODE === 'bench') && new URLSearchParams(window.location.search).has('synthetic')
@@ -63,19 +60,24 @@ export default function ShipRoute() {
 type OnFail = (reason: string) => void
 
 function ShipLive({ onFail }: { onFail: OnFail }) {
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const world = useWorld()
-  // The Ship always opens on Live (GitHub issue 37): a `?st=` the address came with is dropped at mount, and nothing
-  // is read for it. The choice is made afterwards, with the state bar, and is the address's alone, never stored.
-  const [at] = useState(() => openAddress(params))
-  const [opened, setOpened] = useState(!at.dropped)
-  useEffect(() => {
-    if (at.dropped) setParams(at.search, { replace: true })
-    setOpened(true)
-  }, [at, setParams])
-  const data = useShipLive(params.get('s') ?? undefined, world, opened ? filterOf(params.get('st')) : 'live')
-  return opened ? <ShipView data={data} onFail={onFail} /> : null
+  // The bench he goes close to is the one the address names, once the deck has told where its nodes are.
+  const [near, setNear] = useState<{ session: string; position: number }>()
+  const data = useShipLive(near, world, spanOf(params.get('st')))
+  const turn = data.deck?.turns.find((t) => t.turn_id === params.get('b'))
+  const at = turn?.position
+  useEffect(() => { setNear(turn && { session: turn.session_id, position: turn.position }) }, [at]) // eslint-disable-line react-hooks/exhaustive-deps -- a turn's position is its name
+  return <ShipView data={data} onFail={onFail} />
 }
+
+/** Which boats the chart holds: those out, and those back in the last day (the default) or the last seven. */
+const SPANS: { key: Span; word: string; title: string }[] = [
+  { key: 'out', word: 'Out now', title: 'The boats that are out: at work, or waiting' },
+  { key: 'day', word: 'And back today', title: 'And those that came back in the last 24 hours' },
+  { key: 'week', word: 'And this week', title: 'And those that came back in the last seven days' },
+]
+const spanOf = (st: string | null): Span => (st === 'out' || st === 'week' ? st : 'day')
 
 function ShipSynthetic({ onFail }: { onFail: OnFail }) {
   return <ShipView data={useShipSynthetic()} onFail={onFail} />
@@ -106,29 +108,19 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
   const [keyPinned, setKeyPinned] = useState<KeyLine | null>(null)
   const [tour, setTour] = useState(false)
   const [depth, setDepth] = useState<Depth>('fleet')
-  // The state filter (theseus-emqx): `?st=` (absent is Live). The engine draws the whole model's view, each vessel in
-  // its slot; the selected session, and one the address flies to, show whatever the filter (visitors).
-  const whole = data.model
-  const filter = filterOf(params.get('st'))
+  const model = data.model
+  const span = spanOf(params.get('st'))
   const selId = params.get('s') ?? undefined
   const fly = params.get('fly')
-  const flySession = whole && fly ? (whole.byId.has(fly) ? fly : whole.lights[whole.lightById.get(fly) ?? -1]?.sessionId) : undefined
-  const fleet = useMemo(() => (whole ? whole.vessels.map((v) => ({ session_id: v.id, kind: v.kind, state: v.life, parent_session_id: v.parentId })) : []), [whole])
-  const counts = useMemo(() => countsOf(fleet), [fleet])
-  // A ship that flares (a failure, its seconds of burst) shows whatever the filter, as the watch's plates do.
-  const flaring = useMemo(() => (whole ? whole.vessels.filter((v) => v.flareAt > 0).map((v) => v.id) : []), [whole])
-  // What is drawn is what was read: a ship of the chosen state whose nodes are not read yet waits for them (the
-  // count line says how many), and is not counted among those the filter hides.
-  const visitors = useMemo(() => [selId, flySession, ...flaring], [selId, flySession, flaring])
-  const model = useMemo(() => (whole ? viewOf(whole, data.readIds ? drawnIds(fleet, filter, visitors, data.readIds) : shownIds(fleet, filter, visitors)) : null), [whole, fleet, filter, visitors, data.readIds])
-  const hidden = useMemo(() => (whole ? hiddenOf(whole, viewOf(whole, shownIds(fleet, filter, visitors))) : undefined), [whole, fleet, filter, visitors])
-  const setFilter = (f: ShipFilter) => setParams((p) => { const v = paramOf(f); if (v) p.set('st', v); else p.delete('st'); return p }, { replace: true })
+  const setSpan = (f: Span) => setParams((p) => { if (f === 'day') p.delete('st'); else p.set('st', f); return p }, { replace: true })
   const sel = model && selId ? model.byId.get(selId) ?? -1 : -1
   const hlId = params.get('n') ?? undefined
   const benchId = params.get('b') ?? undefined
   const bench = model && sel >= 0 && benchId ? model.vessels[sel].benches.find((b) => model.benches[b].turnId === benchId) ?? -1 : -1
   const bench_ = bench >= 0 && model ? model.benches[bench] : undefined
   const inspector = !!params.get('call') || !!params.get('msg')
+  // A turn's or a call's own session, which hers is not.
+  const session = bench_?.session ?? (sel > 0 ? model?.vessels[sel].id : undefined)
   const benchMode = params.has('bench')
   const pin = Number(params.get('scale')) || undefined
   // In Live mode the sea rolls, always; `?swell=0` stills it for one page (screenshots, benches), beside `?calm=1`.
@@ -143,7 +135,7 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
     const e = made.engine
     // The title above, the watch at the right, and the instruments below cover the canvas's edges: a fit keeps the
     // fleet between them.
-    e.insets = { top: 112, right: 310, bottom: 196, left: 28 }
+    e.insets = window.innerWidth < 768 ? { top: 84, right: 0, bottom: 0, left: 0 } : { top: 140, right: 310, bottom: 176, left: window.innerWidth < 1280 ? 28 : 262 }
     labels.current = new LabelLayer(labelsRoot.current!)
     setEngine(e)
     window.__ship = { stats: e.stats, lights: 0, vessels: 0, mountedAt }
@@ -210,9 +202,9 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
     if (!engine || !m) return
     const li = t.node ? m.lightById.get(t.node) : undefined
     const vi = t.session ? m.byId.get(t.session) : li !== undefined ? m.lights[li].vessel : undefined
-    // A plate names a session the filter hides: it shows as a visitor, and the fly lands once it is drawn.
-    if (vi === undefined) { const to = t.node ?? t.session; if (to) setParams((p) => { p.set('fly', to); return p }, { replace: true }); return }
-    setParams((p) => { p.set('s', m.vessels[vi].id); if (t.node && li !== undefined) p.set('n', t.node); else p.delete('n'); p.delete('b'); return p }, { replace: true })
+    // A session the chart does not draw opens in the panel.
+    if (vi === undefined) { if (t.session) setParams((p) => { p.set('open', t.session!); return p }, { replace: true }); return }
+    setParams((p) => { p.set('s', m.vessels[vi].id); if (t.node && li !== undefined && m.benches[m.lights[li].bench]) p.set('b', m.benches[m.lights[li].bench].turnId); if (t.node && li !== undefined) p.set('n', t.node); else p.delete('n'); return p }, { replace: true })
     if (li !== undefined) engine.flyToLight(li)
     else engine.flyToVessel(vi)
   }
@@ -242,18 +234,21 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
         if (!hit) return
         if (hit.kind === 'vessel') {
           const v = m.vessels[hit.vessel]
-          setParams((p) => { p.set('s', v.id); p.delete('n'); p.delete('b'); p.delete('call'); p.delete('msg'); return p }, { replace: true })
+          setParams((p) => { for (const k of ['n', 'b', 'call', 'msg', 'plank', 'open']) p.delete(k); p.set('s', v.id); if (v.kind === 'task') p.set('open', v.id); return p }, { replace: true })
           engine.flyToVessel(hit.vessel)
         } else if (hit.kind === 'bench') {
           const b = m.benches[hit.bench]
-          setParams((p) => { p.set('s', m.vessels[b.vessel].id); p.set('b', b.turnId); p.delete('n'); p.delete('call'); p.delete('msg'); return p }, { replace: true })
+          setParams((p) => { p.set('s', m.vessels[b.vessel].id); p.set('b', b.turnId); for (const k of ['n', 'call', 'msg', 'plank', 'open']) p.delete(k); return p }, { replace: true })
           engine.flyToBench(hit.bench)
+        } else if (hit.kind === 'port' || hit.kind === 'plank') {
+          const [k, to] = hit.kind === 'port' ? ['open', m.formations[hit.port].port!.session] : ['plank', String(m.planks[hit.plank].id)]
+          setParams((p) => { for (const x of ['n', 'b', 'call', 'msg', 'plank', 'open']) p.delete(x); p.set(k, to); return p }, { replace: true })
         } else {
           const l = m.lights[hit.light]
           setParams((p) => {
             p.set('s', l.sessionId)
             p.set('n', l.id)
-            p.delete('call'); p.delete('msg')
+            p.delete('call'); p.delete('msg'); p.delete('open'); p.delete('plank')
             if (l.turnId) p.set('b', l.turnId)
             if ((l.kind === 'call' || l.kind === 'result') && (l.toolUseId || l.correlationId)) p.set('call', (l.toolUseId ?? l.correlationId)!)
             if (l.kind === 'model') p.set('msg', l.id)
@@ -299,20 +294,20 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
     })
   }, [engine, setParams])
 
-  // ?fly= (from the palette, ⌘K): a session or a node, once the graph is read (vessels grow as their nodes arrive).
+  // ?fly= (from the palette, ⌘K): a session or a node, once the deck is read. What the chart does not draw opens in the panel.
   const read = data.progress >= 1
   useEffect(() => {
     if (!fly || !engine || !model || !read) return
     const vi = model.byId.get(fly)
     const li = model.lightById.get(fly)
-    if (vi === undefined && li === undefined) return
     setParams((p) => {
       p.delete('fly')
-      if (vi !== undefined) { p.set('s', fly); p.delete('n') } else { p.set('s', model.lights[li!].sessionId); p.set('n', fly) }
+      if (vi === undefined && li === undefined) { if (fly.startsWith('ses_')) p.set('open', fly) }
+      else if (vi !== undefined) { p.set('s', model.vessels[vi].id); p.delete('n'); if (vi !== 0 || fly !== model.vessels[0].id) p.set('open', fly) } else { p.set('s', model.lights[li!].sessionId); p.set('n', fly) }
       return p
     }, { replace: true })
     if (vi !== undefined) engine.flyToVessel(vi)
-    else engine.flyToLight(li!)
+    else if (li !== undefined) engine.flyToLight(li)
   }, [fly, engine, model, read, setParams])
 
   /** Go to a depth: the fleet; the selected ship (or the biggest near the middle); its turn (the selected, the running,
@@ -361,7 +356,7 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
       if (e.key === '+' || e.key === '=') goDepth(depth === 'fleet' ? 'ship' : depth === 'ship' ? 'turn' : 'call')
       if (e.key === 'Escape' && !params.get('call') && !params.get('msg')) {
         if (keyPinned || overlay) { setKeyPinned(null); setOverlay(null); return }
-        setParams((p) => { p.delete('s'); p.delete('n'); p.delete('b'); return p }, { replace: true })
+        setParams((p) => { for (const k2 of ['s', 'n', 'b', 'open', 'plank']) p.delete(k2); return p }, { replace: true })
       }
     }
     window.addEventListener('keydown', k)
@@ -400,20 +395,20 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
 
   return (
     <div ref={setRoot} className="ship-root relative h-full w-full overflow-hidden" data-calm={calm ? '1' : ''}>
-      <div ref={host} className="absolute inset-0" />
+      <div ref={host} className="ship-chart absolute inset-0" />
       <div ref={labelsRoot} className="ship-labels pointer-events-none absolute inset-0 overflow-hidden" />
       <SonarRing />
-      {(data.progress < 1 || data.batch !== undefined) && <div className="pointer-events-none absolute inset-x-0 top-0" title="Reading the graph"><PlankStrip progress={data.progress < 1 ? data.progress : data.batch ?? 1} height={6} /></div>}
+      {data.progress < 1 && <div className="pointer-events-none absolute inset-x-0 top-0" title="Reading the deck"><PlankStrip progress={data.progress} height={6} /></div>}
 
-      <Cartouche model={model} synthetic={data.synthetic} live={status === 'open'} error={data.error} asOf={data.past?.t} hidden={hidden} filter={filter} reads={data.reads} />
-      <StateBar filter={filter} counts={counts} onPick={setFilter} reads={data.reads} />
+      <Cartouche model={model} synthetic={data.synthetic} live={status === 'open'} asOf={data.past?.t} deck={data.deck} span={span} />
+      {data.deck && <SpanBar span={span} deck={data.deck} onPick={setSpan} />}
 
-      <div data-ship-ui className="absolute right-3 top-4 flex items-center gap-1.5">
-        <BrassButton title="Fly to a session or a call (Ctrl+K)" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}>
+      <div data-ship-ui className="ship-tools absolute right-3 top-4 flex items-center gap-1.5">
+        <BrassButton title="Fly to a place, a task or a call (Ctrl+K)" onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))}>
           <Search size={13} /> Fly to <span className="kbd ml-1">⌘K</span>
         </BrassButton>
-        <BrassButton title="See the whole fleet (Home)" onClick={() => engine?.fit()}><Maximize size={13} /> Fleet</BrassButton>
-        {vessel && <BrassButton title="Back to the selected session" onClick={() => engine?.flyToVessel(sel)}><Crosshair size={13} /> Ship</BrassButton>}
+        <BrassButton title="See the whole chart (Home)" onClick={() => engine?.fit()}><Maximize size={13} /> The chart</BrassButton>
+        {vessel && <BrassButton title="Back to what is selected" onClick={() => engine?.flyToVessel(sel)}><Crosshair size={13} /> Ship</BrassButton>}
         <BrassButton className="ship-sound" on={sound.on} onClick={sound.toggle}
           title={sound.on
             ? 'Sound on: the sea, softly, rising a little with the work (silent in Calm); an oar going out splashes (on the Ship), something waiting for you rings the ship’s bell and a failure sounds a low horn, on every page. Click to turn it off (it is off again whenever the page opens).'
@@ -426,22 +421,23 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
         <BrassButton title="The tour: what each shape is, on the chart (?)" onClick={() => setTour(true)}><HelpCircle size={13} /> Tour</BrassButton>
       </div>
 
-      {vessel && model && <VesselCard ref={card} v={vessel} model={model} whole={whole ?? model} bench={bench_} now={data.past?.t} reachCap={data.reachCap} onClose={() => setParams((p) => { p.delete('s'); p.delete('n'); p.delete('b'); return p }, { replace: true })} />}
+      {vessel && model && data.deck && <VesselCard ref={card} v={vessel} model={model} deck={data.deck} today={data.today} then={data.past?.t} set={setParams} onClose={() => setParams((p) => { p.delete('s'); p.delete('n'); p.delete('b'); return p }, { replace: true })} />}
       {hover && model && !touring && <HoverCard hover={hover} model={model} />}
       <Key model={model} pinned={keyPinned?.id ?? null} onPreview={setKeyPreview} onPin={setKeyPinned} onTour={() => setTour(true)} maxHeight={keyRoom} sea={seaWord(sea)} />
 
       {/* The console: the engine (admission) and tokens a minute, the two gauges no other place shows (the owner's C3).
           The compass's live profile and the chronometer's uptime are the top bar's profile chip and UP, which read the
           time machine's moment too, marked "then". */}
-      <div data-ship-ui className="ship-console pointer-events-auto absolute bottom-3 left-1/2 flex -translate-x-1/2 items-end gap-3.5 px-5 pb-2 pt-2.5">
+      <div data-ship-ui className="ship-console pointer-events-auto absolute bottom-3 left-[46%] flex -translate-x-1/2 items-end gap-3.5 px-5 pb-2 pt-2.5">
         <EngineTelegraph reading={engineReading(h, g)} />
         <Nixie value={data.tpm} label="Tokens / min" title="Tokens a minute: input, cache, and output of every model call in the last sixty seconds (provider.call rows)." />
         <SeaGauge height={sea} word={seaWord(sea)}
           title={`The sea is the work now: ${seaWord(sea)}. A slow roll when nothing runs; the swell on the chart rises with tokens a minute (${(data.tpm ?? 0).toLocaleString('en-US')}) and the turns running (${turnsRunning}), and settles as they end. Calm mode stills it.`} />
+        <Crew h={data.past ? undefined : h} model={model} />
       </div>
 
       <WatchDock>
-        <Watch model={whole} data={data} focus={overlay} onFocus={(f) => { setKeyPinned(null); setOverlay(f) }} onFly={flyTo} />
+        <Watch model={model} data={data} focus={overlay} onFocus={(f) => { setKeyPinned(null); setOverlay(f) }} onFly={flyTo} />
       </WatchDock>
 
       {/* The porthole and the depth gauge stand left of the watch's column, in the foot's row; when the watch folds to
@@ -452,8 +448,10 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
       <Coins engine={engine} host={root} />
       {touring && engine && model && root && <Tour key={news ? 'news' : 'tour'} engine={engine} model={model} host={root} news={news} onClose={closeTour} />}
 
-      {vessel && <CallInspector sessionId={vessel.id} />}
-      {vessel && <ModelInspector sessionId={vessel.id} />}
+      {model && data.deck && <ShipList model={model} set={setParams} />}
+      {model && data.deck && !inspector && <ShipPanel params={params} set={setParams} model={model} deck={data.deck} />}
+      {session && <CallInspector sessionId={session} />}
+      {session && <ModelInspector sessionId={session} />}
     </div>
   )
 }
@@ -468,10 +466,14 @@ function BrassButton({ children, onClick, title, on, className }: { children: Re
 
 /** The Ship's title, its counts, and the time machine's moment ("as of"). What the top bar's readouts said then (the
  *  profile, the uptime, or that the daemon was down) the top bar says itself, marked "then" (theseus-hnof). */
-function Cartouche({ model, synthetic, live, error, asOf, hidden, filter, reads }: { model: ShipModel | null; synthetic: boolean; live: boolean; error?: string; asOf?: number; hidden?: Hidden; filter: ShipFilter; reads?: ShipData['reads'] }) {
-  const s = model?.stats
-  const failed = model?.vessels.filter((v) => v.rig === 'flare').length ?? 0
-  const line = reads ? readLine(filter === 'all' ? '' : (FILTERS.find((f) => f.key === filter)?.word ?? filter).toLowerCase(), reads.total, reads.rest) : null
+function Cartouche({ model, synthetic, live, asOf, deck, span }: { model: ShipModel | null; synthetic: boolean; live: boolean; asOf?: number; deck?: ShipData['deck']; span: Span }) {
+  const n = (x: number | undefined, tone = 'text-ink') => <b className={cn('num', tone)}>{x ?? '…'}</b>
+  const boats = model?.vessels.filter((v) => v.kind === 'task') ?? []
+  const waiting = model?.vessels.filter((v) => v.rig === 'lantern').length ?? 0
+  const failed = boats.filter((v) => v.rig === 'flare').length
+  // The chart draws twenty boats; the Fleet page has every one.
+  const back = deck ? { out: 0, day: deck.back_day, week: deck.back_week }[span] : 0
+  const more = back - boats.filter((v) => !v.out).length
   return (
     <div data-ship-ui className="ship-cartouche pointer-events-none absolute left-4 top-4">
       <div className="flex items-baseline gap-3">
@@ -480,99 +482,30 @@ function Cartouche({ model, synthetic, live, error, asOf, hidden, filter, reads 
         {asOf !== undefined && <span className="ship-engraved text-[11px] !text-wait">as of {stamp(asOf)}</span>}
       </div>
       <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-ink-dim">
-        <span><b className="num text-ink">{s ? s.sessions - s.tasks : '…'}</b> {s && s.sessions - s.tasks === 1 ? 'session' : 'sessions'}</span>
-        {!!s?.tasks && <span><b className="num text-ink">{s.tasks}</b> {s.tasks === 1 ? 'task' : 'tasks'}</span>}
-        <span><b className="num text-ink">{model ? model.benches.length : '…'}</b> turns</span>
-        <span className={s?.running ? 'text-live' : ''}><b className="num">{s?.running ?? 0}</b> working</span>
-        {!!s?.waiting && <span className="text-wait"><b className="num">{s.waiting}</b> waiting for you</span>}
-        {!!failed && <span className="text-fault"><b className="num">{failed}</b> failed</span>}
-        {line && <span className="text-ink-faint" title="A state at rest reads its newest twenty ships; Load all reads the rest">{line}</span>}
-        {!!hidden && hidden.sessions + hidden.tasks > 0 && (
-          <span className="text-ink-faint" title="Nothing is deleted: the filter above chooses what the Ship draws, and All shows every session">
-            <b className="num">{hidden.sessions}</b> {hidden.sessions === 1 ? 'session' : 'sessions'}{hidden.tasks ? ` and ${hidden.tasks} ${hidden.tasks === 1 ? 'task' : 'tasks'}` : ''} hidden by {FILTERS.find((f) => f.key === filter)?.word ?? filter}
-          </span>
-        )}
+        <span>{n(model?.vessels[0]?.kind === 'task' ? 0 : model?.vessels[0]?.benches.length)} turns on deck</span>
+        <span>{n(model?.formations.filter((f) => f.port).length)} places</span>
+        <span className="text-live">{n(boats.filter((v) => v.out).length, '')} boats out</span>
+        {span !== 'out' && <span>{n(back)} back{more > 0 ? <span className="text-ink-faint">, {more} of them on the Fleet page alone</span> : ''}</span>}
+        {!!waiting && <span className="text-wait">{n(waiting, '')} waiting for you</span>}
+        {!!failed && <span className="text-fault">{n(failed, '')} failed</span>}
       </div>
       {!synthetic && !live && <div className="mt-1 text-[11.5px] text-wait">the link to the daemon is down: reconnecting…</div>}
-      {error && <div className="mt-1 text-[11.5px] text-fault">{error}</div>}
     </div>
   )
 }
 
-/** The state filter: Live · Quiet · Retired · All, each with its count (conversations; a task sails with its parent).
- *  Live is the default, and the choice is the address's `st`. */
-function StateBar({ filter, counts, onPick, reads }: { filter: ShipFilter; counts: Counts; onPick: (f: ShipFilter) => void; reads?: ShipData['reads'] }) {
+/** Out now · And back today · And this week, each with how many boats that is, as the daemon counts them. */
+function SpanBar({ span, deck, onPick }: { span: Span; deck: NonNullable<ShipData['deck']>; onPick: (f: Span) => void }) {
+  const out = deck.boats.filter((b) => b.out).length
+  const counts = { out, day: out + deck.back_day, week: out + deck.back_week }
   return (
-    <div data-ship-ui className="ship-statebar pointer-events-auto absolute left-4 top-[98px] flex items-center gap-1" role="radiogroup" aria-label="Which sessions the Ship draws">
-      {FILTERS.map((f) => (
-        <button key={f.key} type="button" role="radio" aria-checked={filter === f.key} title={f.title} onClick={() => onPick(f.key)}
-          className={cn('brass-button !px-2 !py-0.5 text-[11.5px]', filter === f.key && 'brass-button-on')}>
+    <div data-ship-ui className="ship-statebar pointer-events-auto absolute left-4 top-[98px] flex items-center gap-1" role="radiogroup" aria-label="Which boats the chart holds">
+      {SPANS.map((f) => (
+        <button key={f.key} type="button" role="radio" aria-checked={span === f.key} title={f.title} onClick={() => onPick(f.key)}
+          className={cn('brass-button !px-2 !py-0.5 text-[11.5px]', span === f.key && 'brass-button-on')}>
           {f.word} <b className="num ml-1 text-ink">{counts[f.key]}</b>
         </button>
       ))}
-      {reads && reads.rest > 0 && filter !== 'live' && (
-        <button type="button" title="Read the ships of this state not yet read: the number is how many more that is (the Ship reads the newest twenty first)" onClick={reads.loadAll} className="brass-button !px-2 !py-0.5 text-[11.5px]">
-          Load all <b className="num ml-1 text-ink">({reads.rest} more)</b>
-        </button>
-      )}
     </div>
-  )
-}
-
-function VesselCard({ v, model, whole, bench, onClose, now, reachCap, ref }: { v: Vessel; model: ShipModel; whole: ShipModel; bench?: ShipModel['benches'][number]; onClose: () => void; now?: number; reachCap?: ShipData['reachCap']; ref?: React.Ref<HTMLElement> }) {
-  const lights = useMemo(() => model.lights.filter((l) => l.sessionId === v.id), [model, v.id])
-  const kinds = { user: 0, model: 0, call: 0, result: 0 } as Record<string, number>
-  for (const l of lights) kinds[l.kind]++
-  const tasks = model.vessels.filter((x) => x.parentId === v.id)
-  const parent = v.parentId ? model.vessels[model.byId.get(v.parentId) ?? -1] : undefined
-  const l1 = lights.filter((l) => l.l1 && l.kind === 'call').length
-  const ext = lights.filter((l) => l.external).length
-  const failed = v.benches.reduce((a, b) => a + model.benches[b].failed, 0)
-  const st = stateWord(v)
-  const card = cardLines(v, { user: kinds.user, model: kinds.model, call: kinds.call }, failed, ago(v.lastActive, now))
-  const tone = st.tone === 'live' ? 'text-live' : st.tone === 'wait' ? 'text-wait' : st.tone === 'fault' ? 'text-fault' : 'text-ink-dim'
-  return (
-    <aside ref={ref} data-ship-ui className="brass-card pointer-events-auto absolute left-4 top-[138px] w-[310px]">
-      <header className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="ship-engraved text-[10px]">{v.kind === 'task' ? `task ${v.taskShort ?? ''}` : `session · ${placeOf({ label: v.label, kind: v.kind }).label}`}</div>
-          <h2 className="truncate font-display text-[16px] font-semibold text-ivory" title={v.title}>{v.title}</h2>
-          <div className={cn('num text-[11.5px]', tone)}>{st.word} <span className="text-ink-faint">· {st.sea}</span></div>
-          <div className="mt-0.5"><StateBadge state={v.life} retired={v.retired} /></div>
-          {v.titleWas?.length ? <div className="truncate text-[10.5px] text-ink-faint" title={v.titleWas.join(' · ')}>was: {v.titleWas.join(' · ')}</div> : null}
-        </div>
-        <button onClick={onClose} title="Let the selection go (Esc)" className="rounded px-1 text-ink-faint hover:text-ink">×</button>
-      </header>
-      <dl className="num mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11.5px]">
-        <dt className="text-ink-faint">state</dt><dd className="truncate text-ink-dim" title={card.state}>{card.state}</dd>
-        <dt className="text-ink-faint">turns</dt><dd className="text-ink">{card.turns}</dd>
-        <dt className="text-ink-faint">calls</dt><dd className="text-ink">{card.calls}{card.failed ? <span className="text-fault">{card.failed}</span> : null}</dd>
-        <dt className="text-ink-faint">money</dt><dd className="text-ink">{usdShort(v.cost)}{v.limit ? ` of ${usdShort(v.limit)}` : ''}{v.reserved ? ` · ${usdShort(v.reserved)} held for tasks and calls` : ''}</dd>
-        {(v.profile || v.model) && <><dt className="text-ink-faint">model</dt><dd className="truncate text-ink">{v.profile ?? '—'} · {v.model ?? '—'}</dd></>}
-        {!!l1 && <><dt className="text-ink-faint">sandbox</dt><dd className="text-[#5eead4]">{count(l1, 'call')} sandboxed (L1)</dd></>}
-        {!!ext && <><dt className="text-ink-faint">web</dt><dd className="text-think">{count(ext, 'result')} with text from the web</dd></>}
-        {!!v.pendingConfirms && <><dt className="text-ink-faint">waiting</dt><dd className="text-wait">{count(v.pendingConfirms, 'approval')} for you</dd></>}
-        {parent && <><dt className="text-ink-faint">started by</dt><dd className="truncate text-ink">{parent.title}</dd></>}
-        {!!tasks.length && <><dt className="text-ink-faint">tasks</dt><dd className="text-ink">{count(tasks.length, 'task')} in tow</dd></>}
-        {reachCap && <><dt className="text-ink-faint">currents</dt><dd className="text-wait" title="node.reach is one call a node, so the currents between vessels are read for this vessel's newest nodes only">for the newest {reachCap.read} of {reachCap.total} nodes</dd></>}
-        <dt className="text-ink-faint">id</dt><dd className="text-ink-dim">{short(v.id)}</dd>
-      </dl>
-      {bench && (
-        <div className="mt-2 rounded-md border border-line px-2 py-1.5">
-          <div className="ship-engraved text-[9.5px]">turn {bench.n} of {v.benches.length}</div>
-          {bench.preview && <div className="line-clamp-2 text-[11.5px] text-ink">“{bench.preview}”</div>}
-          <div className="num text-[10.5px] text-ink-dim">{benchLine(bench, usdShort)}</div>
-        </div>
-      )}
-      <div className="mt-2"><SessionLinks by={v.supersededBy} replaces={v.supersedes} to={(id) => `/ship?s=${id}`}
-        titleOf={(id) => { const i = whole.byId.get(id); return i === undefined ? undefined : whole.vessels[i].title }} /></div>
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
-        {v.kind === 'conversation' && <RetireButton sessionId={v.id} state={v.life} retired={v.retired} disabled={now !== undefined} />}
-        <Link to={`/session/${v.id}${bench ? `?turn=${encodeURIComponent(bench.turnId)}` : ''}`} className="brass-button"><ExternalLink size={12} /> {bench ? `Turn ${bench.n} in the session` : 'Session deck'}</Link>
-        <Link to={contextHref(v.id, bench?.turnId)} className="brass-button" title="what Theseus put in front of the model: the system block, the guidance, the tools, the recall, with token counts"><Telescope size={12} /> {bench ? `Turn ${bench.n}’s context` : 'Its context'}</Link>
-        <Link to={`/ledger?q=${v.id}`} className="brass-button">Ledger rows</Link>
-      </div>
-      <p className="mt-2 text-[10.5px] leading-snug text-ink-faint">Click a bench for its turn, an oar for its call. Double-click to fly in.</p>
-    </aside>
   )
 }

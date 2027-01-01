@@ -24,8 +24,8 @@ import {
 } from './shaders'
 
 /** What is under the pointer: a vessel (a session or a task), a bench (a turn), or a light (a node: a message, a model
- *  call, a tool call, its result). */
-export type Hit = { kind: 'vessel'; vessel: number } | { kind: 'bench'; bench: number } | { kind: 'light'; light: number }
+ *  call, a tool call, its result), a port (an index into the formations), or one of her planks. */
+export type Hit = { kind: 'vessel'; vessel: number } | { kind: 'bench'; bench: number } | { kind: 'light'; light: number } | { kind: 'port'; port: number } | { kind: 'plank'; plank: number }
 
 export interface EngineHooks {
   onHover?: (hit: Hit | null, x: number, y: number) => void
@@ -76,6 +76,26 @@ function halfWidthAt(v: { length: number; beam: number }, x: number): number {
 function lightLook(l: Light) {
   if (l.kind === 'result') return l.external ? LIGHT_LOOK.external : l.failed ? LIGHT_LOOK.failed : LIGHT_LOOK.ok
   return LIGHT_LOOK[l.kind]
+}
+
+/** Her `k`th newest plank: a strip between the benches' lamps and the rail, two abreast from the bow aft. */
+function plankAt(v: { length: number; beam: number }, k: number): { x0: number; x1: number; z: (x: number, q: number) => number } {
+  const side = k % 2 ? 1 : -1
+  const w = (v.length * 0.7) / 10
+  const x0 = -v.length * 0.36 + (9 - Math.floor(k / 2)) * w + (side > 0 ? w * 0.4 : 0)
+  return { x0, x1: x0 + w * 0.9, z: (x, q) => side * halfWidthAt(v, x) * (0.68 + q * 0.22) }
+}
+
+/** The pennants' colours, by the ports' order; a place past them flies the last one. */
+const PENNANTS = ['#22d3ee', '#a78bfa', '#34d399', '#f0abfc', '#d6a548', '#60a5fa', '#fb923c', '#94a3b8'] as const
+export const pennantOf = (m: ShipModel, place: string): string => {
+  const keys = m.formations.flatMap((f) => (f.port ? [f.port.key] : [])).sort()
+  const i = keys.indexOf(place)
+  return PENNANTS[i < 0 ? PENNANTS.length - 1 : i]
+}
+const placeColour = (m: ShipModel, place: string): [number, number, number] => {
+  const n = parseInt(pennantOf(m, place).slice(1), 16)
+  return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
 }
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
@@ -891,16 +911,39 @@ export class ShipEngine {
         }
       }
     })
-    // Each formation's mooring ring, faint brass, in world coordinates.
-    for (const f of m.formations) {
-      const r = f.radius
-      const N = 96
+    // Her planks: the last one bright, near the bow; the older ones fade into the hull.
+    const her = m.vessels.findIndex((v) => v.kind !== 'task')
+    m.planks.forEach((_, k) => {
+      const p = plankAt(m.vessels[her], k)
+      const f = k === 0 ? 1.25 : Math.max(0.13, 0.92 * Math.exp(-k / 4.2))
+      for (let q = 0; q < 10; q++) seg(her, [p.x0, 0.15, p.z(p.x0, q / 9)], [p.x1, 0.15, p.z(p.x1, q / 9)], [0.96 * f, 0.72 * f, 0.28 * f, 1])
+    })
+    // Each of her benches flies the pennant of the place its words came from.
+    for (const b of m.benches) {
+      if (b.place === undefined) continue
+      const v = m.vessels[b.vessel]
+      const z = -v.beam * 0.5 - oarReach(v.beam) - 1
+      const c: [number, number, number, number] = [...placeColour(m, b.place), 1]
+      seg(b.vessel, [b.x, 0.2, z], [b.x, 0.2, z - 2], c)
+      for (let q = 0; q < 7; q++) seg(b.vessel, [b.x, 0.2, z - 2 + q * 0.07], [b.x + 0.9 * (1 - Math.abs(q - 3) / 3.4), 0.2, z - 1.79], c)
+    }
+    const circle = (x: number, z: number, r: number, c: [number, number, number, number], N = 96, gap = 6) => {
       for (let k = 0; k < N; k++) {
-        if (k % 6 === 5) continue
+        if (k % gap === gap - 1) continue
         const a0 = (k / N) * Math.PI * 2
         const a1 = ((k + 1) / N) * Math.PI * 2
-        seg(-1, [f.x + Math.cos(a0) * r, 0.02, f.z + Math.sin(a0) * r], [f.x + Math.cos(a1) * r, 0.02, f.z + Math.sin(a1) * r], [0.69 * 0.22, 0.55 * 0.22, 0.34 * 0.22, 0.9])
+        seg(-1, [x + Math.cos(a0) * r, 0.02, z + Math.sin(a0) * r], [x + Math.cos(a1) * r, 0.02, z + Math.sin(a1) * r], c)
       }
+    }
+    // The ports, lit while he talks there, each with a line to the bench his words reached; and the convoys' rings.
+    for (const f of m.formations) {
+      const r = f.radius
+      const c: [number, number, number, number] = f.port?.lit ? [0.13, 0.83, 0.93, 1] : f.port ? [0.5, 0.39, 0.22, 0.95] : [0.35, 0.28, 0.17, 0.9]
+      circle(f.x, f.z, r, c)
+      if (f.port) for (const q of [0.62, 0.2]) circle(f.x, f.z, r * q, c, 48, 97)
+      if (!f.to) continue
+      const at = (t: number): [number, number, number] => [f.x + (f.to!.x - f.x) * t, 0.03, f.z + r + (f.to!.z - f.z - r) * t]
+      for (let k = 0; k < 22; k++) if (k % 3 !== 2) seg(-1, at(k / 22), at((k + 1) / 22), [0.13, 0.83, 0.93, 0.9])
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -1016,7 +1059,7 @@ export class ShipEngine {
   setFocus(f: { vessels: string[]; lights: string[] } | null) {
     // The vessels of the lights it names stay lit too (their other lights dim).
     const m = this.model
-    const vessels = new Set(f?.vessels ?? [])
+    const vessels = new Set((f?.vessels ?? []).map((id) => m?.vessels[m.byId.get(id) ?? -1]?.id ?? id))
     if (f && m) for (const id of f.lights) { const i = m.lightById.get(id); if (i !== undefined) vessels.add(m.lights[i].sessionId) }
     this.focus = f ? { vessels, lights: new Set(f.lights) } : null
     this.u.uFocus.value = f ? 1 : 0
@@ -1137,6 +1180,8 @@ export class ShipEngine {
     }
     if (best >= 0) return { kind: 'light', light: best }
     if (!sea) return null
+    const port = m.formations.findIndex((f) => f.port && Math.hypot(sea.x - f.x, sea.z - f.z) <= f.radius * 1.15)
+    if (port >= 0) return { kind: 'port', port }
     // A bench (a turn): on the deck of a vessel drawn big, between its thwarts.
     for (const i of big) {
       const v = m.vessels[i]
@@ -1148,6 +1193,10 @@ export class ShipEngine {
       const lx = dx * c - dz * s2
       const lz = dx * s2 + dz * c
       if (Math.abs(lx) > v.length / 2 || Math.abs(lz) > halfWidthAt(v, lx) * 1.15) continue
+      if (v.kind !== 'task') {
+        const plank = m.planks.findIndex((_, k) => { const p = plankAt(v, k); return lx >= p.x0 && lx <= p.x1 && Math.abs(lz - p.z(lx, 0.5)) < halfWidthAt(v, lx) * 0.14 })
+        if (plank >= 0) return { kind: 'plank', plank }
+      }
       for (const bi of v.benches) {
         const b = m.benches[bi]
         if (Math.abs(lx - b.x) <= b.half) return { kind: 'bench', bench: bi }

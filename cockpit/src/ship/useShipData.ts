@@ -1,40 +1,37 @@
-// The Ship's data (theseus-logs): the existing protocol reads and pushes, composed. Nothing here is invented: a
-// flare is a node that arrived, a gear is a job dispatched and not settled, a stream is a model.delta.
+// The Ship's data (theseus-logs; one read for the whole chart, 344): the existing protocol reads and pushes, composed.
+// Nothing here is invented: a flare is a node that arrived, a gear is a job dispatched and not settled, a stream is a
+// model.delta.
 //
-// - The fleet: session.list, execution.list, task.list, and confirm.list, which the push keeps fresh
-//   (executions.watch, bound in rpc.ts).
-// - The benches: the turns' own rows of the last week (`benches.ts`), for the ships the page shows and no others: the
-//   newest twenty of the state chosen, the rest on "Load all" (`readplan.ts`, GitHub issue 37). The lights: node.list,
-//   for a session that works, waits for him or is selected. A session that works is watched (session.watch) while it works, and each
-//   node.written reads its nodes again.
-// - L1 and jobs: a call node's gate decision (`class: "l1"`); for a node from before, tool.job_started rows and
-//   tool.started pushes; and tool.ended and the actions in flight: action.list's newest 500, and every action not
-//   settled however old (its `unsettled` read, theseus-hnof.3), so a job that has run for hours keeps its gear. Both are
-//   read again when a push says a call started or ended, at most once a second.
-// - Reach: node.reach for the selected vessel's nodes, read only while it is selected.
+// - `ship.deck`: her benches, the boats and who helps them, with their sessions. The push reads it again. No list of every
+//   session, execution or task is read, but under the time machine, whose fold is made from them.
+// - Lights: a session that works or waits for him is watched (session.watch) and its newest nodes read, again at each
+//   node.written; and the nodes of the one bench he goes close to. Every other bench is told by its turn's row.
+// - L1 and jobs: a call node's gate decision (`class: "l1"`), tool.started and tool.ended, and the actions in flight:
+//   action.list's newest 500, and every action not settled however old (theseus-hnof.3). Both are read again when a push
+//   says a call started or ended, at most once a second.
+// - The ports: place.list. The planks: the ledger's rows of what main took and of each start (`planks.ts`).
 // - Flares: a failure's push (turn.failed, or execution.changed into failed), or its turn.failed row in the page's one
-//   copy of the ledger, for a session the Ship does not watch; once a failure, whichever comes first (`flares.ts`).
+//   copy of the ledger; once a failure, whichever comes first (`flares.ts`).
 //
 // What the pushes say lives in a small store per mounted Ship, replaced (never mutated) on each change, so a render
 // reads only state.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { createStore, useStore } from 'zustand'
+import { keepPreviousData } from '@tanstack/react-query'
 import type {
-  ActionInfo, ConfirmRequest, ExecutionInfo, ExecutionView, Health, NodeInfo, NodeReachResult, ProfileListResult,
-  SessionInfo, TaskInfo,
+  ActionInfo, ConfirmRequest, ExecutionView, Health, LedgerSpendResult, NodeInfo, PlaceListResult, SessionHistoryResult, ShipDeckResult,
 } from '@protocol'
-import { backTo, onNewRows, useKindRows, useLedgerHistory } from '@/lib/history'
+import { onNewRows, useKindRows, useLedgerHistory } from '@/lib/history'
 import { call, client, useConn, useRpc } from '@/lib/rpc'
-import type { ShipFilter } from '@/lib/sessionState'
 import type { World } from '@/lib/timemachine'
-import { benchNodes, tellPlain, TURN_ROWS } from './benches.ts'
+import { shipModel, type Span } from './benches.ts'
 import { flareOf, flaresOfRows, isStoppingFailure, newFlares } from './flares.ts'
-import { buildModel, type ReachLink, type ShipModel } from './model'
+import { buildModel, type ShipModel } from './model'
+import { PLANK_ROWS, planksOf } from './planks.ts'
 import { tpmOf } from './sea.ts'
 import { mergeActions } from './watch.ts'
 import { endsJob, jobsRunning } from './jobs.ts'
-import { createReader, NODE_CLIP, readPlan, SESSION_NODES_N, type Reader } from './readplan.ts'
 
 type D = Record<string, unknown>
 
@@ -43,7 +40,6 @@ export interface ShipData {
   /** How much of the graph is read, 0 to 1: the plank strip fills with it. */
   progress: number
   health?: Health
-  profiles?: ProfileListResult
   /** Tokens a minute, from the provider.call rows of the last minute. */
   tpm: number | null
   /** Facts that arrived live in the last minute: the plank strip's gold. */
@@ -52,39 +48,30 @@ export interface ShipData {
   error?: string
   /** The time machine's moment, when the Ship shows the past: the gauges read the fold, not health. */
   past?: World
-  /** The selected vessel's currents come from its newest `read` nodes of `total`, when it has more than that. */
-  reachCap?: { read: number; total: number }
   /** The calls: action.list's newest and every one not settled however old, or the fold's at the time machine's
    *  moment. The watch reads them. */
   actions?: ActionInfo[]
   /** The questions waiting for the operator (confirm.list), or the fold's. */
   confirms?: ConfirmRequest[]
-  /** The sessions whose nodes were read: the Ship draws these, and the visitors. Absent: all of them (synthetic). */
-  readIds?: ReadonlySet<string>
-  /** Of the chosen state's conversations, how many there are and how many wait for `loadAll`. */
-  reads?: { total: number; rest: number; loadAll: () => void }
-  /** How much of a later read (another state, "Load all") is done, 0 to 1; absent when none is under way. */
-  batch?: number
+  /** The daemon's deck: how many boats came back, and who works now. */
+  deck?: ShipDeckResult
+  /** What today cost, by the three parts and their names. */
+  today?: LedgerSpendResult
 }
 
 const NONE = new Map<string, number>()
 
-/** How often the calls are read when no push says to, and how many of a read session's newest nodes a push reads
- *  again. */
+/** How often the calls are read when no push says to, and how many of a session's newest nodes are read. */
 const ACTIONS_MS = 10_000
-const WEEK_MS = 604_800_000
 const NEW_NODES_N = 200
-
-/** The nodes of the selected vessel whose reach is read (`node.reach` is one call a node): the newest. */
-export const REACH_N = 160
+/** How much of a node's text is read: its light's hover card shows 160 characters of it. */
+const NODE_CLIP = 200
+const MINUTE = 60_000
 
 interface Live {
   nodes: Map<string, NodeInfo>
-  /** The node ids of the first read: anything not among them arrived while we watched. */
-  known: Set<string> | null
-  /** The sessions whose nodes were read (the Ship draws these), and how much of a later read is done. */
+  /** The sessions whose nodes were read. */
   read: Set<string>
-  batch?: number
   born: Map<string, number>
   l1: Set<string>
   running: Set<string>
@@ -98,22 +85,16 @@ interface Live {
   knownSessions: Set<string> | null
   bornSessions: Map<string, number>
   arrivals: number[]
-  reach: ReachLink[]
-  /** How many of the selected vessel's nodes the reach read covers, of how many it has. */
-  reachOf: { read: number; total: number } | null
-  progress: number
-  error?: string
   /** A slow clock (the gold planks of the last hour, a stream gone quiet). */
   now: number
 }
 
 const fresh = (): Live => ({
-  nodes: new Map(), known: null, read: new Set(), born: new Map(), l1: new Set(), running: new Set(), ended: new Set(), streaming: new Map(), failedAt: new Map(),
-  reports: new Map(), active: new Map(), knownSessions: null, bornSessions: new Map(), arrivals: [], reach: [], reachOf: null, progress: 0, now: Date.now(),
+  nodes: new Map(), read: new Set(), born: new Map(), l1: new Set(), running: new Set(), ended: new Set(), streaming: new Map(), failedAt: new Map(),
+  reports: new Map(), active: new Map(), knownSessions: null, bornSessions: new Map(), arrivals: [], now: Date.now(),
 })
 
-/** Merge nodes into the store; ids the first read did not have arrived live (their flare), unless `arrivals` is off:
- *  the nodes of a session read for the first time are its history, not news. */
+/** Merge nodes into the store; with `arrivals`, those it did not have arrived live (their flare). */
 function mergeNodes(s: Live, list: NodeInfo[], arrivals = true): Partial<Live> | Live {
   let nodes: Map<string, NodeInfo> | null = null
   let born: Map<string, number> | null = null
@@ -123,7 +104,7 @@ function mergeNodes(s: Live, list: NodeInfo[], arrivals = true): Partial<Live> |
     if (o && o.text === n.text && JSON.stringify(o.detail) === JSON.stringify(n.detail)) continue
     nodes ??= new Map(s.nodes)
     nodes.set(n.node_id, n)
-    if (!o && arrivals && s.known && !s.known.has(n.node_id)) {
+    if (!o && arrivals) {
       born ??= new Map(s.born)
       born.set(n.node_id, t)
     }
@@ -155,20 +136,21 @@ const withMap = <K, V>(m: Map<K, V>, k: K, v: V | undefined): Map<K, V> => {
 
 /** The live fleet, from the daemon; or, with the time machine's `world`, the fleet as it was at its moment: the
  *  sessions, executions, questions, jobs, and shields folded from the ledger, and the lights up to that moment. */
-export function useShipLive(selected: string | undefined, world: World | null, filter: ShipFilter = 'live'): ShipData {
+export function useShipLive(near: { session: string; position: number } | undefined, world: World | null, span: Span = 'day'): ShipData {
   const queries = useQueryClient()
   const open = useConn((s) => s.status === 'open')
   const [store] = useState(() => createStore<Live>(fresh))
   const st = useStore(store)
-  // Where each harbour was last placed, so it stays there as its ships grow (model.ts, `placesSeen`).
-  const [placesSeen] = useState(() => new Map<string, { x: number; z: number }>())
 
-  const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 3000)
-  const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 3000)
-  const { data: tl } = useRpc<{ tasks: TaskInfo[] }>('task.list', {}, 3000)
+  // The deck, and today's sums: at the time machine's moment, to the minute, so a drag asks a few times and no more.
+  const at = world ? Math.ceil(world.t / MINUTE) * MINUTE : undefined
+  const { data: deck } = useRpc<ShipDeckResult>('ship.deck', at ? { at_ms: at } : {}, 0, { placeholderData: keepPreviousData })
+  const midnight = new Date(world?.t ?? st.now).setHours(0, 0, 0, 0)
+  const { data: today } = useRpc<LedgerSpendResult>('ledger.spend', { by: 'part', since_ms: midnight, ...(at ? { until_ms: at } : {}), limit: 200 }, MINUTE, { placeholderData: keepPreviousData })
+  const { data: pl } = useRpc<PlaceListResult>('place.list', undefined, 0)
+  const planks = useKindRows(PLANK_ROWS, 0, 120)
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 2000)
   const { data: health } = useRpc<Health>('health', undefined, 2000)
-  const { data: profiles } = useRpc<ProfileListResult>('profile.list', undefined, 10_000)
   // The jobs in the sandbox and the model calls of the last minute: from the page's one copy of the ledger, which the
   // watch holds. The set is the same object until a job joins it, so a new row alone builds no new model.
   const rows = useLedgerHistory((s) => s.rows)
@@ -179,64 +161,28 @@ export function useShipLive(selected: string | undefined, world: World | null, f
   const { data: ul } = useRpc<{ actions: ActionInfo[] }>('action.list', { unsettled: true }, ACTIONS_MS)
   const actions = useMemo(() => mergeActions(al?.actions, ul?.actions), [al, ul])
 
-  // A session's nodes, read again shortly after it says it wrote one (debounced per session).
+  // A session's newest nodes, read again shortly after it says it wrote one (debounced per session).
   const pending = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const [readSession] = useState(() => (sid: string, delay = 120) => {
     if (pending.current.has(sid)) return
     pending.current.set(sid, setTimeout(() => {
       pending.current.delete(sid)
-      // Once read, only what is new of it: its newest nodes.
-      call<{ nodes: NodeInfo[] }>('node.list', { session_id: sid, kind: null, n: store.getState().read.has(sid) ? NEW_NODES_N : SESSION_NODES_N, clip: NODE_CLIP })
+      call<{ nodes: NodeInfo[] }>('node.list', { session_id: sid, kind: null, n: NEW_NODES_N, clip: NODE_CLIP })
         .then((r) => store.setState((s) => mergeRead(s, sid, r.nodes)))
         .catch(() => {})
     }, delay))
   })
 
-  // Every session that works or waits for you, and the selected one: those are watched, and their nodes read.
+  // Every session on the chart that works or waits for him: those are watched, and their nodes read.
   const working = useMemo(() => {
-    const ids = new Set<string>()
-    for (const s of sl?.sessions ?? []) {
-      if (s.attention?.level === 'working' || s.attention?.level === 'needs_you' || s.execution_state === 'running' || s.execution_state === 'queued') ids.add(s.session_id)
-    }
-    if (selected) ids.add(selected)
+    const ids = new Set(Object.keys(deck?.now ?? {}))
+    for (const s of deck?.sessions ?? []) if (s.attention?.level === 'working' || s.attention?.level === 'needs_you') ids.add(s.session_id)
     return [...ids].sort().join(',')
-  }, [sl, selected])
+  }, [deck])
 
-  // What is drawn (GitHub issue 37): the newest twenty of the state chosen, and the rest on "Load all". Their benches come
-  // from their turns' rows; the nodes of those at work, and of the one selected, are read, four ships at a time. Under the time machine the same plan runs over the fleet as it was then. The
-  // history of a session read for the first time is not news (no flare, no arrival).
-  const planned = world ? world.sessions : sl?.sessions
-  const [loadedAll, setLoadedAll] = useState<ReadonlySet<ShipFilter>>(() => new Set())
-  const all = loadedAll.has(filter)
-  const plan = useMemo(() => (planned ? readPlan(planned, filter, all) : null), [planned, filter, all])
-  const near = useMemo(() => new Set(working.split(',')), [working])
-  const planKey = plan ? plan.ids.filter((id) => near.has(id)).join(',') : null
-  const turns = useKindRows(TURN_ROWS, WEEK_MS + (world ? backTo(world.t) : 0), 300)
-  const reader = useRef<Reader | null>(null)
-  const freshReader = useRef(false)
-  const [epoch, setEpoch] = useState(0)
-  useEffect(() => {
-    if (!open) return
-    store.setState({ progress: 0.08 })
-    const r = createReader({
-      call: (method, params) => call<{ nodes: NodeInfo[] }>(method, params),
-      merge: (sid, nodes) => store.setState((s) => mergeRead(s, sid, nodes)),
-      progress: (f) => store.setState((s) => (s.known ? { batch: f ?? undefined } : { progress: f === null ? s.progress : 0.1 + 0.9 * f })),
-      idle: () => store.setState((s) => ({ progress: 1, batch: undefined, ...(s.known ? {} : { known: new Set(s.nodes.keys()) }) })),
-    })
-    reader.current = r
-    freshReader.current = true
-    return () => { r.stop(); reader.current = null }
-  }, [open, store, epoch])
-  // After the reader's own effect, so a reconnect's new reader is asked again for what the plan names.
-  useEffect(() => {
-    if (!open || planKey === null) return
-    const have = store.getState().read
-    const ids = planKey ? planKey.split(',') : []
-    reader.current?.enqueue(freshReader.current ? ids : ids.filter((id) => !have.has(id)))
-    freshReader.current = false
-  }, [open, planKey, store, epoch])
-  const loadAll = useMemo(() => () => setLoadedAll((a) => (a.has(filter) ? a : new Set(a).add(filter))), [filter])
+  // The bench he goes close to: the nodes before its row are its own. They are its history, and flare nothing.
+  const { data: close } = useRpc<SessionHistoryResult>('session.history', { session_id: near?.session, n: NEW_NODES_N, before: (near?.position ?? 0) + 1 }, 0, { enabled: !!near })
+  useEffect(() => { if (close) store.setState((s) => mergeNodes(s, close.nodes, false)) }, [close, store])
 
   // What the pushes say.
   const turnSession = useRef(new Map<string, string>())
@@ -312,7 +258,6 @@ export function useShipLive(selected: string | undefined, world: World | null, f
           break
         }
         case 'events.lost':
-          setEpoch((n) => n + 1)
           void queries.invalidateQueries()
           break
       }
@@ -355,47 +300,19 @@ export function useShipLive(selected: string | undefined, world: World | null, f
   // A reconnect forgets every watch: start again.
   useEffect(() => client.onOpen(() => { watched.current.clear() }), [])
 
-  // Reach: where the selected vessel's nodes went (node.reach), read while it is selected.
-  const loaded = st.known !== null
+  // A boat that is launched while we watch flares in.
   useEffect(() => {
-    store.setState({ reach: [], reachOf: null })
-    if (!selected || !open || !loaded) return
-    let gone = false
-    const all = [...store.getState().nodes.values()].filter((n) => n.session_id === selected)
-    const mine = all.slice(-REACH_N)
-    store.setState({ reachOf: { read: mine.length, total: all.length } })
-    ;(async () => {
-      const out: ReachLink[] = []
-      const queue = [...mine]
-      const worker = async () => {
-        for (let n = queue.shift(); n && !gone; n = queue.shift()) {
-          try {
-            const r = await call<NodeReachResult>('node.reach', { node_id: n.node_id, max_generations: 2 })
-            for (const d of r.descendants) {
-              if (d.session_id !== selected) out.push({ fromSession: selected, fromNode: n.node_id, toSession: d.session_id, toNode: d.node_id, via: d.via })
-            }
-          } catch { /* a node with no reach */ }
-        }
-      }
-      await Promise.all([worker(), worker(), worker()])
-      if (!gone && out.length) store.setState({ reach: out })
-    })()
-    return () => { gone = true }
-  }, [selected, open, loaded, store])
-
-  // Sessions that open while we watch flare in.
-  useEffect(() => {
-    if (!sl) return
+    if (!deck || world) return
     store.setState((s) => {
-      if (!s.knownSessions) return { knownSessions: new Set(sl.sessions.map((x) => x.session_id)) }
-      const fresh = sl.sessions.filter((x) => !s.knownSessions!.has(x.session_id))
+      const ids = deck.boats.map((b) => b.session_id)
+      if (!s.knownSessions) return { knownSessions: new Set(ids) }
+      const fresh = ids.filter((x) => !s.knownSessions!.has(x))
       if (!fresh.length) return s
-      const known = new Set(s.knownSessions)
       const born = new Map(s.bornSessions)
-      for (const x of fresh) { known.add(x.session_id); born.set(x.session_id, Date.now()) }
-      return { knownSessions: known, bornSessions: born, arrivals: [...s.arrivals, Date.now()] }
+      for (const x of fresh) born.set(x, Date.now())
+      return { knownSessions: new Set([...s.knownSessions, ...fresh]), bornSessions: born, arrivals: [...s.arrivals, Date.now()] }
     })
-  }, [sl, store])
+  }, [deck, world, store])
 
   // The slow clock: often while something streams, else twice a minute. It also lets old arrivals go.
   const streamingNow = st.streaming.size > 0
@@ -417,36 +334,24 @@ export function useShipLive(selected: string | undefined, world: World | null, f
     return m
   }, [actions])
 
-  // A ship is drawn once its turns' rows are here (or its nodes).
-  const some = turns.ready || turns.rows.length > 0
-  const readIds = useMemo(() => new Set([...(some ? plan?.ids ?? [] : []), ...st.read]), [some, plan, st.read])
-  const nodes = useMemo(() => benchNodes(readIds, turns.rows, st.nodes.values()), [readIds, turns.rows, st.nodes])
-
+  const wood = useMemo(() => planksOf(planks.rows, world?.t), [planks.rows, world?.t])
   const model = useMemo(() => {
+    if (!deck) return null
+    const mine = today?.groups.filter((g) => g.part === 'place')
+    const d = {
+      deck, said: world ? [] : pl?.places ?? [], planks: wood, read: [...st.nodes.values()], span,
+      ...(today && !today.building && mine ? { today: { turns: mine.reduce((n, g) => n + g.turns, 0), usd: mine.reduce((n, g) => n + g.usd, 0) } } : {}),
+    }
     if (world) {
       // The past: nothing flares or streams; the fold says what ran, waited, and was shielded then.
-      return tellPlain(buildModel({
-        sessions: world.sessions,
-        executions: world.executions,
-        tasks: world.tasks,
-        nodes,
-        confirms: world.confirms,
-        l1: world.l1,
-        jobsRunning: world.jobsRunning,
-        streaming: NONE,
-        failedAt: NONE,
-        reports: NONE,
-        born: NONE,
-        bornSessions: NONE,
-        reserved: world.reserved,
+      const then = new Map(world.sessions.map((s) => [s.session_id, s]))
+      return shipModel({ ...d, then: (id) => then.get(id) }, {
+        executions: world.executions, tasks: world.tasks, confirms: world.confirms, l1: world.l1, jobsRunning: world.jobsRunning,
+        streaming: NONE, failedAt: NONE, reports: NONE, born: NONE, bornSessions: NONE, reserved: world.reserved,
         cancelled: new Map(world.actions.filter((a) => a.verdict?.state === 'termination_verified').map((a) => [a.correlation_id, a.settled_at_ms ?? 0])),
-        reach: st.reach,
-        now: world.t,
-        asOf: world.t,
-        placesSeen,
-      }), turns.rows)
+        reach: [], now: world.t, asOf: world.t,
+      })
     }
-    if (!sl || !el) return null
     const l1 = new Set([...st.l1, ...boxed.split(',')])
     // Jobs running: dispatched and not settled (the action list), and those tool.started said began.
     const run = jobsRunning(st.running, st.ended, cancelled, actions ?? [])
@@ -454,35 +359,18 @@ export function useShipLive(selected: string | undefined, world: World | null, f
     for (const a of actions ?? []) {
       if (!a.settled_at_ms && a.reserved_usd > 0) reserved.set(a.execution_id, (reserved.get(a.execution_id) ?? 0) + a.reserved_usd)
     }
-    return tellPlain(buildModel({
-      sessions: sl.sessions,
-      executions: el.executions,
-      tasks: tl?.tasks ?? [],
-      nodes,
-      confirms: cl?.confirms ?? [],
-      l1,
-      jobsRunning: run,
-      streaming: st.streaming,
-      failedAt: st.failedAt,
-      reports: st.reports,
-      born: st.born,
-      bornSessions: st.bornSessions,
-      reserved,
-      cancelled,
-      reach: st.reach,
-      active: st.active,
-      now: st.now,
-      placesSeen,
-    }), turns.rows)
-  }, [world, sl, el, tl, cl, boxed, actions, cancelled, nodes, turns.rows, st.l1, st.running, st.ended, st.streaming, st.failedAt, st.reports, st.born, st.bornSessions, st.reach, st.active, st.now, placesSeen])
+    return shipModel(d, {
+      executions: [], tasks: [], confirms: cl?.confirms ?? [], l1, jobsRunning: run, streaming: st.streaming, failedAt: st.failedAt, reports: st.reports,
+      born: st.born, bornSessions: st.bornSessions, reserved, cancelled, reach: [], active: st.active, now: st.now,
+    })
+  }, [world, deck, today, pl, wood, span, cl, boxed, actions, cancelled, st.nodes, st.l1, st.running, st.ended, st.streaming, st.failedAt, st.reports, st.born, st.bornSessions, st.active, st.now])
 
   const tpm = useMemo(() => (rows.length ? tpmOf(rows, Math.max(st.now, rows[rows.length - 1].at_unix_ms)) : null), [rows, st.now])
 
   return {
-    model, progress: some ? st.progress : Math.min(st.progress, 0.5), reachCap: !world && st.reachOf && st.reachOf.total > st.reachOf.read ? st.reachOf : undefined, health, profiles, tpm: world ? world.gauges.tpm : tpm, arrivals: world ? 0 : st.arrivals.length,
-    synthetic: false, error: st.error, ...(world ? { past: world } : {}),
+    model, progress: deck ? 1 : 0.3, health, tpm: world ? world.gauges.tpm : tpm, arrivals: world ? 0 : st.arrivals.length,
+    synthetic: false, ...(world ? { past: world } : {}), deck, today,
     actions: world ? world.actions : actions, confirms: world ? world.confirms : cl?.confirms,
-    readIds, ...(plan ? { reads: { total: plan.total, rest: plan.rest, loadAll } } : {}), ...(st.batch !== undefined ? { batch: st.batch } : {}),
   }
 }
 

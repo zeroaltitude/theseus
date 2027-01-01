@@ -43,6 +43,14 @@ const DAEMON_KINDS: &[&str] = &[
     "reconcile",
 ];
 
+/// What [`Core::ledger_reads`] answers.
+pub(super) const READS: [&str; 4] = [
+    method::LEDGER_TAIL,
+    method::LEDGER_WINDOW,
+    method::LEDGER_SPEND,
+    method::SHIP_DECK,
+];
+
 impl Core {
     pub(super) fn ledger_reads(&self, name: &str, params: Value) -> Result<Value, RpcFailure> {
         match name {

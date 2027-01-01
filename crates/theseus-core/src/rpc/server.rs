@@ -439,10 +439,7 @@ impl Core {
             method::WAKE_LIST => route(or_empty(params), |p| self.wake_list(p)),
             method::WAKE_CANCEL => route(params, |p| self.wake_cancel(p, conn)),
             method::TOLD_UNDO => reply(self.rpc_told_undo(parse(params)?, conn).await?),
-            m @ (method::LEDGER_TAIL
-            | method::LEDGER_WINDOW
-            | method::LEDGER_SPEND
-            | method::SHIP_DECK) => self.ledger_reads(m, params),
+            m if super::window::READS.contains(&m) => self.ledger_reads(m, params),
             method::NARRATIVE_WATCH => reply(self.narrative_watch(parse(or_empty(params))?, conn)),
             method::NARRATIVE_UNWATCH => reply(self.narrative_unwatch(conn)),
             m @ (method::EXECUTIONS_WATCH | method::STATUS_SHORT) => {
