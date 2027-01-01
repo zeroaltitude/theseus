@@ -426,6 +426,46 @@ async fn a_guarded_change_lands_by_his_request_and_by_no_one_elses() {
     }
 }
 
+/// KEY: an install brings all of main since the program that serves. What is guarded in it and was pushed by hand, unsigned, stops it
+/// and he is told; what his request landed does not.
+#[tokio::test]
+async fn an_install_brings_no_guarded_change_that_nobody_signed_for() {
+    for by_hand in [true, false] {
+        let y = yard(|c| c.landing.install = true);
+        let serves = y.main();
+        if by_hand {
+            y.main_has(&[LIMITS]);
+            y.builds("sails", &[("sails.txt", "trimmed\n")]);
+        } else {
+            y.builds("reef", &[LIMITS, ("guard.txt", "x\n")]);
+        }
+        let l = y.lands().await.unwrap();
+        // As far as main: what serves here names no commit.
+        y.core.landing_pass().await.unwrap();
+        let all = book::read(&y.core.store).unwrap();
+        let l = all.into_iter().find(|o| o.call == l.call).unwrap();
+        let open = super::pass::unsigned(
+            &y.place,
+            "origin",
+            Some(&serves),
+            l.merge.as_deref().unwrap(),
+            std::slice::from_ref(&l),
+        );
+        let want: &[&str] = if by_hand { &[LIMITS.0] } else { &[] };
+        assert_eq!(open.unwrap(), want, "by hand: {by_hand}");
+        let before = y.told().len();
+        (y.core.landings_go_live(&[l], Some(&serves)))
+            .await
+            .unwrap();
+        let told = y.told();
+        assert_eq!(told.len(), before + 1, "{told:?}");
+        let stopped = told
+            .iter()
+            .any(|t| t.contains("that nobody signed for (scripts/long-files.txt)"));
+        assert_eq!(stopped, by_hand, "{told:?}");
+    }
+}
+
 /// His word on a guarded file is for it as the commit has it: where main moved, that is with main taken into it.
 #[tokio::test]
 async fn a_guarded_change_takes_main_in_before_it_is_judged() {
