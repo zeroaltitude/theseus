@@ -644,6 +644,17 @@ fn a_unit_with_a_jobs_group_restarts_while_a_job_lives_in_it() {
     };
     let main = || show(&unit, "MainPID").parse::<i32>().unwrap_or(0);
     let limit = Duration::from_secs(20);
+    // The group has its bound before the first answer, so before a job can start: systemd is asked only seconds later.
+    wait_for("the daemon's first answer", limit, || {
+        call(&path("sock"), "health").ok()
+    });
+    let bound = std::fs::read_to_string(unit_dir(&unit).unwrap().join("jobs/memory.max"));
+    assert!(phase().is_none(), "too late to tell");
+    assert!(
+        bound.as_ref().is_ok_and(|b| b.trim() != "max"),
+        "{bound:?}\n{}",
+        log()
+    );
     let d = wait_for("the daemon's cgroup phase", limit, &phase);
     assert_eq!(d["state"], "delegated", "{d}\n{}", log());
     let jobs = Jobs {
