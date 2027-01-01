@@ -576,10 +576,8 @@ pub(crate) fn completion_detail(
         || (tool == CREATE && !why.starts_with(FAULT));
     if refused {
         json!({"duration_ms": duration_ms, "error": why, "meta": {"refusal": true}})
-    } else if tool == CREATE {
-        json!({"duration_ms": duration_ms, "error": why, "meta": null})
     } else {
-        json!({"duration_ms": duration_ms, "meta": null})
+        json!({"duration_ms": duration_ms, "error": why, "meta": null})
     }
 }
 

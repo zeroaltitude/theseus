@@ -559,7 +559,7 @@ fn run(
     let (read, write) = std::io::pipe()?;
     let err = write.try_clone()?;
     let mut copier = crate::redact::Copier::spawn(read, out_file, args.output_max_bytes)?;
-    let mut detail = serde_json::json!({});
+    let mut detail = crate::failure::begun(&args.argv);
     if let Some(e) = &setup_error {
         detail["subreaper_error"] = serde_json::json!(e);
     }
