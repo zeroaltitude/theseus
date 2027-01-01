@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use theseus_tools::JobSpec;
 
 use super::*;
-use crate::disk::Refusal;
+use crate::disk::{Disk, Refusal};
 use crate::rsi::builder_dir;
 use crate::rsi::tree::remove_all;
 
@@ -26,7 +26,7 @@ const IDLE: Duration = Duration::from_secs(60 * 60);
 const GOING: &str = ".removing-";
 
 /// `[judge] build_root`, and the bytes its disk keeps free.
-fn kept(rt: &ToolRuntime) -> Option<(PathBuf, u64)> {
+pub(crate) fn kept(rt: &ToolRuntime) -> Option<(PathBuf, u64)> {
     let root = PathBuf::from(rt.judge.get()?.config().build_root.as_deref()?);
     let keep = rt.self_pr.core()?.cfg.self_improve.min_free_gb;
     Some((root, keep.saturating_mul(GB)))
@@ -84,11 +84,10 @@ impl Cleared {
     }
 }
 
-/// One pass, where the disk is under the line: none where it is not, or where no build root is set. It blocks for as
-/// long as the removals take.
-pub(crate) fn clear(rt: &ToolRuntime) -> Option<Cleared> {
-    let (root, keep) = kept(rt)?;
-    let free = || rt.disk.free_at(&root).ok();
+/// One pass over `root` ([`kept`]), where its disk is under the line: none where it is not. It blocks for as long as the
+/// removals take, so it holds nothing of the daemon's: no store that a shutdown waits for.
+pub(crate) fn clear(root: PathBuf, keep: u64, disk: &Disk) -> Option<Cleared> {
+    let free = || disk.free_at(&root).ok();
     let before = free().filter(|f| *f < keep)?;
     let (host, mut out) = (host(&root), Cleared::default());
     let mut folders = folders(&root, host.me)?;
@@ -139,14 +138,15 @@ fn folders(root: &Path, me: u32) -> Option<Vec<(SystemTime, PathBuf, bool)>> {
         let going = e.file_name().to_string_lossy().starts_with(GOING);
         let used = match going {
             true => SystemTime::UNIX_EPOCH,
-            false => written(&e.path(), 2).unwrap_or_else(SystemTime::now),
+            false => written(&e.path(), 3).unwrap_or_else(SystemTime::now),
         };
         out.push((used, e.path(), going));
     }
     Some(out)
 }
 
-/// The newest time something was written in `dir`'s first levels: cargo makes and removes files there as it builds.
+/// The newest time something was written in `dir`'s first levels, `<triple>/<profile>/deps` the deepest: cargo makes and
+/// removes files there as it builds.
 fn written(dir: &Path, deep: u32) -> Option<SystemTime> {
     let mut last = dir.symlink_metadata().ok()?.modified().ok()?;
     for e in std::fs::read_dir(dir).ok()?.flatten() {

@@ -32,7 +32,7 @@ mod procs;
 mod room;
 mod shape;
 
-pub(crate) use room::{clear, short, Cleared};
+pub(crate) use room::{clear, kept, short, Cleared};
 
 /// The longest one look may take: past it the folder is not recognised.
 const LOOK: Duration = Duration::from_secs(30);

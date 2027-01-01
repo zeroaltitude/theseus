@@ -52,7 +52,7 @@ A look that has not ended in 30 seconds, or in 35 where one read does not come b
   on a thread of its own), the one written in longest ago first, until twice the line is free. Each must pass the same
   look, and nothing may have been written in it for an hour, since a branch between two builds has no program running. A
   folder is renamed `.removing-<name>` first, so that a build that starts meanwhile makes a new one and a removal a stop
-  cut off is finished by the next pass. The `disk.cleared` row says what went and why the others stayed; a pass that
+  cut off is finished by the next pass that finds the disk short. The pass holds no store, so a shutdown does not wait. The `disk.cleared` row says what went and why the others stayed; a pass that
   could remove nothing is made again after ten minutes, and has no second row.
 
 ## What remains

@@ -70,12 +70,10 @@ pub async fn run(core: Arc<Core>) {
                 core.stop_jobs_below_floor().await;
                 // So does a self builder's build folder, at its own bound.
                 core.stop_jobs_over_builder_bound().await;
-                // Finished build folders go where their disk is short. A thread of its own: nothing waits for it, a
-                // shutdown neither.
-                let c = core.clone();
-                let _ = std::thread::Builder::new()
-                    .name("old-builds".into())
-                    .spawn(move || c.clear_old_builds());
+                // Finished build folders go where their disk is short. Nothing waits for it, a shutdown neither.
+                if let Some(pass) = core.clear_old_builds() {
+                    let _ = std::thread::Builder::new().name("old-builds".into()).spawn(pass);
+                }
             }
             accepted = async {
                 match &listener {

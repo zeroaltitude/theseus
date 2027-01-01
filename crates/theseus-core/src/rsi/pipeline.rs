@@ -776,14 +776,16 @@ impl Core {
             })
             .count();
         let trees = owned.len().saturating_sub(waits);
-        let (room, hold) = capacity::check(
-            &*seams.probe,
-            &theseus_store::blocking(|| capacity::places(place)),
-            building,
-            trees,
-            cfg.pipeline_builds,
-            cfg.min_free_gb,
-        );
+        let (room, hold) = theseus_store::blocking(|| {
+            capacity::check(
+                &*seams.probe,
+                &capacity::places(place),
+                building,
+                trees,
+                cfg.pipeline_builds,
+                cfg.min_free_gb,
+            )
+        });
         // A pause holds every new build, whatever room there is (`super::pause`).
         if let Some(p) = self.self_paused() {
             return (room, Some(("paused".into(), p.words())));

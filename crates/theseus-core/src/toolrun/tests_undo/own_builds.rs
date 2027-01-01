@@ -132,6 +132,22 @@ fn short_of_room(m: &Machine, names: &[(&str, u64)]) -> Rig {
     r
 }
 
+/// One pass, as the heartbeat's thread makes it.
+fn pass(r: &Rig) -> Option<crate::toolrun::own_builds::Cleared> {
+    r.core.clear_old_builds()?()
+}
+
+/// A pass holds no core, so a shutdown does not wait for the removals (the review's first finding).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pass_under_way_keeps_no_core() {
+    let m = Machine::new();
+    let r = short_of_room(&m, &[("heron", 50)]);
+    let held = Arc::strong_count(&r.core);
+    let waiting = r.core.clear_old_builds().unwrap();
+    assert_eq!(Arc::strong_count(&r.core), held);
+    assert_eq!(waiting().unwrap().gone.len(), 1);
+}
+
 /// KEY: under the line the folder used longest ago goes first, and it stops at twice the line. One a program works in
 /// stays, and so does one written in within the hour.
 #[tokio::test(flavor = "multi_thread")]
@@ -146,7 +162,7 @@ async fn a_short_disk_loses_its_oldest_finished_build_folders() {
         ("crane", 30),
     ];
     let r = short_of_room(&m, &ages);
-    let c = r.core.clear_old_builds().unwrap();
+    let c = pass(&r).unwrap();
     let gone: Vec<_> = c.gone.iter().map(|(n, _, h)| (n.as_str(), *h)).collect();
     assert_eq!(gone, [("egret", 40), ("crane", 30)]);
     assert!(
@@ -162,7 +178,7 @@ async fn a_short_disk_loses_its_oldest_finished_build_folders() {
         (&json!(10.0), &json!(80.0))
     );
     assert_eq!(rows[0]["removed"][0]["folder"], "egret");
-    assert_eq!(r.core.clear_old_builds(), None, "room again");
+    assert_eq!(pass(&r), None, "room again");
 }
 
 /// What is not cargo's or was just used stays, the reason is written once, and the next look waits; a removal that was
@@ -173,19 +189,20 @@ async fn a_pass_that_can_remove_nothing_says_so_once() {
     let r = short_of_room(&m, &[("heron", 0), ("egret", 9)]);
     std::fs::write(m.root.join("egret/notes.txt"), "mine").unwrap();
     age(&m.root.join("egret"), 9);
-    let c = r.core.clear_old_builds().unwrap();
+    let c = pass(&r).unwrap();
     assert!(
         c.gone.is_empty() && c.stayed[0].contains("notes.txt"),
         "{c:?}"
     );
     assert!(m.heron().exists() && m.root.join("egret/notes.txt").exists());
-    assert_eq!(r.core.clear_old_builds(), None, "not again at once");
+    assert_eq!(pass(&r), None, "not again at once");
     assert_eq!(r.rows("disk.cleared").len(), 1);
 
     let m = Machine::new();
     std::fs::create_dir_all(m.root.join(".removing-tern/debug")).unwrap();
     let r = short_of_room(&m, &[("heron", 0)]);
-    let c = crate::toolrun::own_builds::clear(&r.core.tools).unwrap();
+    let (root, keep) = crate::toolrun::own_builds::kept(&r.core.tools).unwrap();
+    let c = crate::toolrun::own_builds::clear(root, keep, &r.core.tools.disk).unwrap();
     assert_eq!(c.gone.len(), 1, "{c:?}");
     assert!(!m.root.join(".removing-tern").exists() && m.heron().exists());
 }
@@ -197,7 +214,7 @@ async fn without_a_build_root_nothing_goes() {
     let (r, _) = drive("operator", "proc_run", |_| rm(&m), nothing);
     let free = FixedSpace::new(1024, 100_000);
     r.core.tools.disk.set_probe(free);
-    assert_eq!(r.core.clear_old_builds(), None);
+    assert_eq!(pass(&r), None);
     let said = |r: &Rig| {
         let place = crate::places::PlaceClass::Private.into();
         r.core.runner.session_block(None, place)
