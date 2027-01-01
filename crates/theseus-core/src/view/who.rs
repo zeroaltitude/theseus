@@ -42,6 +42,17 @@ pub fn text(w: &Who<'_>) -> String {
     }
 }
 
+/// For a session the looks' wall always refuses (`wall::never`): the last line, which sends the model to two
+/// of them, says instead not to call them.
+pub fn say_refused(block: &mut String) {
+    block.truncate(block.rfind('\n').map_or(block.len(), |at| at + 1));
+    block.push_str(REFUSED);
+}
+
+const REFUSED: &str =
+    "- a background session: config_show, look_theseus, look_vault, look_work, proc_list and \
+    host_info always refuse it, whatever else points to them, so do not call them";
+
 /// Its size by today's estimate.
 pub fn size(w: &Who<'_>) -> u64 {
     tokens(&text(w))

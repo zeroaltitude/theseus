@@ -272,6 +272,8 @@ impl ResumeOutcome {
 }
 
 pub struct ToolRuntime {
+    /// The sessions the looks' wall refuses whatever they call (`wall::never`), as their last turn found them.
+    pub(crate) background: std::sync::Mutex<std::collections::HashSet<String>>,
     /// The catalog each place is offered, kept (`catalogs`).
     pub catalogs: catalogs::Catalogs,
     pub registry: Registry,
@@ -589,6 +591,7 @@ impl ToolRuntime {
         let tmp = std::env::temp_dir();
         Self {
             catalogs: Default::default(),
+            background: Default::default(),
             chat_acts: Default::default(),
             registry: Registry::new(),
             // No tools to call; were one to appear, it would wait.
@@ -2151,6 +2154,7 @@ pub fn build_runtime(
     let config_change = crate::config_change::Where::new(cfg.config_file.clone(), state.clone());
     Ok(ToolRuntime {
         catalogs: catalogs::Catalogs::with(&cfg.tools),
+        background: Default::default(),
         registry,
         policy: ToolPolicy {
             roots: roots.clone(),

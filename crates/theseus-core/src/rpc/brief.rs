@@ -36,11 +36,10 @@ pub(super) fn large_fields_out(data: &mut Value) {
     }
 }
 
-/// `s` cut at `n` characters.
+/// `s` cut at `n` characters, and never inside a known value, which no mask would find then.
 pub(super) fn clip(s: &mut String, n: usize) {
-    if let Some((at, _)) = s.char_indices().nth(n) {
-        s.truncate(at);
-    }
+    let at = crate::scrub::safe::head(s, n).0.len();
+    s.truncate(at);
 }
 
 /// Every string in `v` cut at `n` characters.

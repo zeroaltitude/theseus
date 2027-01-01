@@ -453,6 +453,12 @@ impl Rig {
         all.iter().map(|r| r.messages.clone()).collect()
     }
 
+    /// The same requests whole, as text: the tools offered and the system part with the messages.
+    pub(super) fn whole_requests(&self) -> Vec<String> {
+        let all = self.model.requests.lock().unwrap();
+        all.iter().map(|r| format!("{r:?}")).collect()
+    }
+
     /// The requests a model with no tool offered was asked.
     pub(super) fn asked_plain(&self) -> Vec<ProviderRequest> {
         self.model.asked.lock().unwrap().clone()

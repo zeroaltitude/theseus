@@ -51,6 +51,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use theseus_core::places::{BoundPlace, PlaceClass};
+use theseus_core::task_graph;
 use theseus_protocol::work::card::{Started, StartedBy};
 use theseus_protocol::work::{WorkState, WorkView};
 use theseus_protocol::{PlaceCeiling, SessionRef, TurnSubmitParams, TurnSubmitResult};
@@ -689,7 +690,11 @@ impl Shared {
         self.say_beside(home.as_deref().unwrap_or(&p.target), line, of);
         // The pointer went to the task home: that it started is told from the DM, where it was asked for
         // (theseus-h68q6); what Theseus found himself nobody asked for there.
-        let own = |s: &Started| s.by == StartedBy::Theseus && !s.others;
+        let own = |s: &Started| {
+            let of = v.session_id.as_deref().map(task_graph::of_session);
+            let record = of.and_then(|id| task_graph::get(&self.core.store, &id).ok()?);
+            s.by == StartedBy::Theseus && !s.others && record.is_some_and(|t| t.parent.is_none())
+        };
         if home.is_some() && !v.started.as_ref().is_some_and(own) {
             let title = clip(&v.title);
             let started = format!(

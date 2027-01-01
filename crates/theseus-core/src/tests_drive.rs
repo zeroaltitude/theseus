@@ -471,6 +471,44 @@ async fn what_it_waited_for_makes_it_ready() {
     until(&r, "the horn", || task(&r, &horn).state == TaskState::Done).await;
 }
 
+/// KEY (the owner, 2027-01-01: "all we need here is working"): while Theseus does a task of his, that is work, once, wherever it is
+/// counted; and when it has ended the task tells of it, and not its run too.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_run_of_his_task_is_work_until_it_ends() {
+    use theseus_protocol::stage::Pill;
+    use theseus_protocol::work::shelf::Shelf;
+    let r = carrying(true, json!({}), says("done"));
+    let id = written(&r, "Moor").await.id;
+    r.core.push.ensure(&r.core).await.unwrap();
+    *r.model.hold.lock().unwrap() = Some("Carry this task".into());
+    his(&r, json!({"do": "start", "ids": [id]})).await;
+    let list = || {
+        let p = theseus_protocol::TaskListParams {
+            needs: true,
+            ..Default::default()
+        };
+        r.core.task_list(p).unwrap()
+    };
+    let begun = || list().at_work.iter().any(|w| w.pill == Pill::Working);
+    until(&r, "its run has begun", begun).await;
+    let working = || r.core.push.status_short().working;
+    until(&r, "`theseus status` counts it", || working() == 1).await;
+    let l = list();
+    let run = &l.tasks[0];
+    let at_work: Vec<_> = l.at_work.iter().map(|w| (&w.id, w.pill)).collect();
+    assert_eq!(at_work, [(&run.task_id, Pill::Working)], "one entry");
+    assert_eq!(run.shelf, Some(Shelf::InFlight));
+    assert_eq!(l.stages[&id].run.as_ref(), Some(&run.task_id));
+    let said = r.core.work_now().await;
+    assert!(said.starts_with("**Running: 1 task**"), "{said}");
+    r.model.gate.add_permits(100);
+    until(&r, "the end", || task(&r, &id).state == TaskState::Done).await;
+    until(&r, "its run is over", || working() == 0).await;
+    let l = list();
+    let listed = (l.shelves[&id], l.tasks[0].shelf);
+    assert_eq!(listed, (Shelf::Done, Some(Shelf::Agents)));
+}
+
 /// He alone pauses; what its run comes to meanwhile is worked in when he resumes it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_paused_task_stands_until_he_resumes_it() {
