@@ -16,7 +16,7 @@ use theseus_core::provider::{
 use theseus_sim::fake_discord::{FakeDiscord, FakeThread, Guild, Msg, DEFAULT_GUILD};
 
 use crate::runtime::threads::{task_name, Mark};
-use crate::tests_gateway::{Rig, ANA, ANA_DM, BEN, CY, LAB};
+use crate::tests_gateway::{Rig, ANA, ANA_DM, BEN, CY, GATE_ALIVE, LAB};
 
 pub(crate) const ASK: &str = "START: run this as a background task, please";
 pub(crate) const QUOTE: &str = "run this as a background task, please";
@@ -184,14 +184,17 @@ pub(crate) async fn replied(r: &Rig, place: u64, reply: &str) {
 }
 
 /// The loop a gated task runs: it writes its pid to `gate.pid`, then waits
-/// until the test lets it go (the file `go`), or its directory is gone (the
-/// rig was dropped), or `secs` have passed (a test killed outright leaves its
-/// directory behind), so a gated job never outlives its test (theseus-ynfq9).
+/// until the test lets it go (the file `go`), or its rig is dropped (which
+/// removes `GATE_ALIVE`, made here), or `secs` have passed (a test killed
+/// outright drops nothing), so a gated job never outlives its test
+/// (theseus-ynfq9). It does not wait for the directory to go: that removal is
+/// best-effort, and fails in silence while the core still writes there.
 /// The cap counts the loop's own 0.05 s sleeps, so it is never short.
-fn gate_script(dir: &Path, secs: u32) -> String {
+pub(crate) fn gate_script(dir: &Path, secs: u32) -> String {
+    std::fs::create_dir_all(dir.join(GATE_ALIVE)).unwrap();
     let d = dir.display();
     format!(
-        "echo $$ > {d}/gate.pid; n=0; while [ ! -f {d}/go ] && [ -d {d} ] && [ $n -lt {} ]; \
+        "echo $$ > {d}/gate.pid; n=0; while [ ! -f {d}/go ] && [ -d {d}/{GATE_ALIVE} ] && [ $n -lt {} ]; \
          do sleep 0.05; n=$((n+1)); done",
         secs * 20
     )
