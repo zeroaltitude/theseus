@@ -1,12 +1,16 @@
 // The fleet's list and tree (343), on the made-up fleet of the stand-in.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { BACK_FIRST, counted, decksOf, headWords, openedOf, STANDS, treeOf, type Sort } from '../src/lib/fleet.ts'
+import { BACK_FIRST, counted, decksOf, headWords, openedOf, STANDS, treeOf, withWaits, type Sort } from '../src/lib/fleet.ts'
+import { waitingIds } from '../src/ops/waits.ts'
+import { needsOf } from './stand-in/answers.ts'
 import { fleetOf } from './stand-in/fleet.ts'
 import { made, oneOfEach } from './stand-in/data.ts'
 
 const now = Date.now()
-const fleet = (older = false) => fleetOf(made(now, oneOfEach), now, { older })
+const world = made(now, oneOfEach)
+const needs = needsOf(world)
+const fleet = (older = false) => { const l = fleetOf(world, now, { older }); return { ...l, rows: withWaits(l.rows, waitingIds(needs, []), needs) } }
 const sort: Sort = { k: 'at_ms', desc: true }
 const plain = { show: null, q: '', sort }
 
@@ -21,6 +25,22 @@ test('the decks stand in their order, what asks him first, and a long deck says 
   assert.equal(decks[2].usd, rows.filter((r) => r.deck === 'back').reduce((a, r) => a + r.usd, 0))
   assert.deepEqual(decksOf(rows, { ...plain, sort: { k: 'usd', desc: false } })[3].rows.map((r) => r.name)[0], '#workshop')
   assert.deepEqual(counted(rows, 261), { out: 4, asks: 1, back: 14, port: 5, older: 261 })
+})
+
+test('what waits for him is the one list: where it was asked, each once, a failure never, and not without the list', () => {
+  const plain = { part: 'work' as const, deck: 'out' as const, state: 'waiting' as const, name: 'Writer ⧉ A chart', line: 'asked in DM @ana', turns: 1, tools: 0, tokens_in: 0, cached: 0, tokens_out: 0, usd: 0, at_ms: 1 }
+  const rows = [
+    { ...plain, key: 'work:ses_a', open: 'ses_a', hands: [{ session: 'ses_b', under: 'ses_a', name: 'a', check: false, state: 'working' as const, turns: 1, tools: 0, usd: 0 }] },
+    { ...plain, key: 'work:ses_c', open: 'ses_c' },
+    { ...plain, key: 'place:x', part: 'place', deck: 'port' as const, line: '2 talks', open: 'ses_d', asks: ['act_1', 'act_2', 'act_over'] },
+  ]
+  const why = { what: 'May it run?', why: '', suggest: '' }
+  const list = { act_1: why, act_2: why, exe_b: why, tsk_c: { ...why, failed: true }, tsk_plan: why }
+  const shown = withWaits(rows, waitingIds(list, []), list)
+  assert.deepEqual(shown.map((r) => [r.state, r.waits, r.line]), [['asks', 1, 'May it run? · asked in DM @ana'], ['waiting', 0, 'asked in DM @ana'], ['asks', 2, 'May it run?']])
+  assert.equal(shown[0].name, 'Writer · A chart')
+  assert.equal(counted(shown, 0).asks, 3)
+  assert.ok(withWaits(rows, [], undefined).every((r) => r.state === 'waiting'))
 })
 
 test('a chip shows its own, whole; a search reads the older ones too', () => {

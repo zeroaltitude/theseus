@@ -6,40 +6,22 @@ use std::collections::HashMap;
 
 use theseus_kernel::{left_usd, micros_to_usd, ExecState, Execution};
 use theseus_protocol::work::card::StartedBy;
-use theseus_protocol::{
-    fleet::*, now_unix_ms, LedgerSpendParams, Level, SessionListParams, SpendGroup,
-};
+use theseus_protocol::{fleet::*, now_unix_ms, LedgerSpendParams, SpendGroup};
 
+use super::boats::{ended, Boat};
 use super::server::RpcFailure;
 use super::spend::micros;
 use super::Core;
-use crate::part::Sorter;
+use crate::part::{bound_name, Sorter};
 use crate::session::SessionRecord;
 
-/// How long a boat that is back stands on the page before it is an older one.
-const BACK_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+/// How many days a boat that is back stands on the page before it is an older one.
+const BACK_DAYS: u64 = 7;
 
 /// `2 helpers`, `1 check`, or nothing for none.
 fn count(n: usize, one: &str) -> Option<String> {
     let s = if n == 1 { "" } else { "s" };
     (n > 0).then(|| format!("{n} {one}{s}"))
-}
-
-/// `in DM @ada`, `at the terminal`: a place, as a sentence says it.
-fn whereabouts(key: &str, name: &str) -> String {
-    match key {
-        "place:cli" => "at the terminal".into(),
-        "place:web" => "on the web".into(),
-        "place:mcp" => "with another program".into(),
-        _ => format!("in {name}"),
-    }
-}
-
-/// Who a boat is, before its sums: its own execution and its hands'.
-#[derive(Default)]
-struct Boat {
-    own: Option<Execution>,
-    hands: Vec<Execution>,
 }
 
 impl Core {
@@ -67,7 +49,18 @@ impl Core {
             out.parts.remove("upkeep");
         }
 
-        let mut boats = self.launched(&mut sorter, &mut groups, p.at_ms)?;
+        let mut boats: HashMap<String, Boat> = HashMap::new();
+        for b in self.boats_at(&mut sorter, p.at_ms)? {
+            let key = format!("work:{}", b.session);
+            // A boat with no turn yet has no sum yet, and is out all the same.
+            groups.entry(key.clone()).or_insert_with(|| SpendGroup {
+                part: Some("work".into()),
+                key: key.clone(),
+                label: b.name.clone(),
+                ..Default::default()
+            });
+            boats.insert(key, b);
+        }
         let mut ship = SpendGroup::default();
         for (key, g) in groups {
             if key.starts_with("place:") {
@@ -88,7 +81,7 @@ impl Core {
                 )),
                 ("work", _) => {
                     let boat = boats.remove(&key).unwrap_or_default();
-                    let r = self.boat(&mut sorter, &g, boat, &p)?;
+                    let r = self.boat(&g, boat, &p)?;
                     out.older += u64::from(r.deck == FleetDeck::Older);
                     if r.deck != FleetDeck::Older || p.older {
                         out.rows.push(r);
@@ -98,6 +91,9 @@ impl Core {
                 _ => {}
             }
         }
+        if p.at_ms.is_none() {
+            self.questions(&mut sorter, &mut out.rows)?;
+        }
         let ship = self.ship(ship, &out.rows)?;
         out.rows.extend(ship);
         out.rows
@@ -105,34 +101,23 @@ impl Core {
         Ok(out)
     }
 
-    /// Every task's execution under the name it counts for, and that name in `groups`: a boat with no turn yet has no sum
-    /// yet, and is out all the same.
-    fn launched(
-        &self,
-        sorter: &mut Sorter<'_>,
-        groups: &mut HashMap<String, SpendGroup>,
-        at_ms: Option<u64>,
-    ) -> anyhow::Result<HashMap<String, Boat>> {
-        let mut boats: HashMap<String, Boat> = HashMap::new();
-        for e in self.kernel.tasks(None)? {
-            if at_ms.is_some_and(|at| e.created_at_ms > at) {
+    /// Puts each open question on the row of the place or the task it was asked in, as its turn is. A port with one opens where
+    /// it was asked.
+    fn questions(&self, sorter: &mut Sorter<'_>, rows: &mut [FleetRow]) -> anyhow::Result<()> {
+        for a in self.kernel.pending_confirms()? {
+            let turn = self
+                .record(Some(&a.session_id))?
+                .and_then(|r| r.last_turn_id);
+            let (key, _) = sorter.of(&a.session_id, turn.as_deref());
+            let Some(r) = rows.iter_mut().find(|r| r.key == key) else {
                 continue;
+            };
+            if r.deck == FleetDeck::Port && r.asks.is_empty() {
+                r.open = Some(a.session_id);
             }
-            let (key, label) = sorter.of(&e.session_id, None);
-            groups.entry(key.clone()).or_insert_with(|| SpendGroup {
-                part: Some("work".into()),
-                key: key.clone(),
-                label,
-                ..Default::default()
-            });
-            let own = key.strip_prefix("work:") == Some(&e.session_id);
-            let boat = boats.entry(key).or_default();
-            match own {
-                true => boat.own = Some(e),
-                false => boat.hands.push(e),
-            }
+            r.asks.push(a.correlation_id);
         }
-        Ok(boats)
+        Ok(())
     }
 
     /// Theseus himself, who is where he was spoken with last; none before the first word.
@@ -145,7 +130,7 @@ impl Core {
         let word = if talks { "talking" } else { "last" };
         let info = self.record(at.open.as_deref())?.map(|r| r.info());
         let on = info.and_then(|i| i.profile.or(i.model));
-        let mut said = vec![format!("{word} {}", whereabouts(&at.key, &at.name))];
+        let mut said = vec![format!("{word} in {}", at.name.replacen("The ", "the ", 1))];
         said.extend(on);
         sum.label = "Theseus".into();
         (sum.key, sum.open) = ("ship".into(), at.open.clone());
@@ -179,9 +164,8 @@ impl Core {
 
     fn boat(
         &self,
-        sorter: &mut Sorter<'_>,
         g: &SpendGroup,
-        boat: Boat,
+        mut boat: Boat,
         p: &FleetListParams,
     ) -> Result<FleetRow, RpcFailure> {
         let its = g.key.strip_prefix("work:").unwrap_or_default();
@@ -191,51 +175,34 @@ impl Core {
             own => own,
         };
         let routine = crate::routine::spec_of(&self.store, its).is_some();
-        let goes = |e: &Execution| !ended(e, p.at_ms);
-        // A routine waits for its next time between its runs: it is out while one of them is.
-        let out = match routine {
-            true => boat.hands.iter().any(goes),
-            false => own.as_ref().is_some_and(goes),
-        };
         let state = match (&own, routine) {
             (Some(e), false) => stands(e, p.at_ms),
-            (_, true) if out => FleetState::Working,
+            (_, true) if boat.out => FleetState::Working,
             _ => FleetState::Quiet,
         };
-        let at = g.last_ms.or(own.as_ref().map(|e| e.updated_at_ms));
+        // A routine that has launched nothing has its turns alone to be dated by.
+        if boat.at_ms == 0 {
+            boat.at_ms = g.last_ms.unwrap_or(0);
+        }
         let now = p.at_ms.unwrap_or_else(now_unix_ms);
-        let deck = match out {
+        let deck = match boat.out {
             true => FleetDeck::Out,
-            false if at.unwrap_or(0).saturating_add(BACK_MS) >= now => FleetDeck::Back,
+            false if boat.back(now, BACK_DAYS) => FleetDeck::Back,
             false => FleetDeck::Older,
         };
+        let last = g.last_ms.filter(|_| boat.out);
         let mut r = row(g, deck, state, String::new());
-        (r.open, r.at_ms) = (Some(its.to_string()), at.unwrap_or(0));
+        (r.open, r.at_ms) = (Some(its.to_string()), last.unwrap_or(boat.at_ms));
         if deck == FleetDeck::Older && !p.older {
             return Ok(r);
         }
         let mut said: Vec<String> = self.project_over(its)?.into_iter().collect();
         if let Some(e) = &own {
-            said.extend(self.asked_for(sorter, e, routine));
+            said.extend(self.asked_for(e, routine));
             if deck == FleetDeck::Out && p.at_ms.is_none() {
                 self.budget(&mut r, e);
-                // What a helper of its asks, it asks.
-                let live = boat.hands.iter().filter(|h| goes(h));
-                let all = std::iter::once(e).chain(live);
-                let ids = Some(all.map(|e| e.session_id.clone()).collect());
-                let asked = self.session_list_of(SessionListParams {
-                    ids,
-                    ..Default::default()
-                })?;
-                let needs = (asked.sessions.into_iter())
-                    .filter_map(|s| s.attention)
-                    .find(|a| a.level == Level::NeedsYou);
-                if let Some(a) = needs {
-                    r.state = FleetState::Asks;
-                    said.push(a.label);
-                }
             }
-            if r.state == FleetState::Failed {
+            if matches!(r.state, FleetState::Failed | FleetState::SentBack) {
                 said.extend(e.ended_reason.clone());
             }
         }
@@ -269,34 +236,16 @@ impl Core {
         r.limit_usd = r.left_usd.map(|_| micros_to_usd(e.budget.limit_micros));
     }
 
-    /// The project the run's record hangs under, by its parents alone.
-    fn project_over(&self, session: &str) -> anyhow::Result<Option<String>> {
-        let mut id = Some(crate::task_graph::of_session(session));
-        for _ in 0..32 {
-            let Some(at) = id else { break };
-            let Some(t) = crate::task_graph::get(&self.store, &at)? else {
-                break;
-            };
-            if crate::project::is_project(&t) {
-                return Ok(Some(t.title));
-            }
-            id = t.parent;
-        }
-        Ok(None)
-    }
-
-    /// `asked in DM @ada`, or who started it where that was in no place.
-    fn asked_for(&self, sorter: &mut Sorter<'_>, e: &Execution, routine: bool) -> Option<String> {
+    /// `asked in DM @ada`, or who started it; nothing where the place is bound no more or was never written down.
+    fn asked_for(&self, e: &Execution, routine: bool) -> Option<String> {
         if routine {
             return Some("a routine".into());
         }
         let started = crate::started::of(self, e)?;
         if started.by == StartedBy::Conversation {
             let up = self.kernel.execution(e.parent.as_deref()?).ok()??;
-            let (key, name) = sorter.of(&up.session_id, None);
-            if key.starts_with("place:") && key != "place:before" {
-                return Some(format!("asked {}", whereabouts(&key, &name)));
-            }
+            let place = self.runner.target_of(&up.session_id)?;
+            return Some(format!("asked in {}", bound_name(self, &place)?));
         }
         Some(started.words())
     }
@@ -328,6 +277,7 @@ fn row(g: &SpendGroup, deck: FleetDeck, state: FleetState, line: String) -> Flee
         left_usd: None,
         at_ms: g.last_ms.unwrap_or(0),
         hands: Vec::new(),
+        asks: Vec::new(),
     }
 }
 
@@ -340,14 +290,15 @@ fn join(ship: &mut SpendGroup, port: &SpendGroup) {
     ship.flows.extend(port.flows.iter().cloned());
 }
 
-/// Whether it had ended `at` then, or has by now.
-fn ended(e: &Execution, at: Option<u64>) -> bool {
-    e.state.is_terminal() && at.is_none_or(|at| e.updated_at_ms <= at)
-}
-
 fn stands(e: &Execution, at: Option<u64>) -> FleetState {
     match e.state {
-        ExecState::Complete if ended(e, at) => FleetState::Reported,
+        // A review that did not pass did its work, and the work is not done.
+        ExecState::Complete if ended(e, at) => {
+            match theseus_protocol::sent_back(e.ended_reason.as_deref()) {
+                true => FleetState::SentBack,
+                false => FleetState::Reported,
+            }
+        }
         ExecState::Cancelled if ended(e, at) => FleetState::Stopped,
         _ if ended(e, at) => FleetState::Failed,
         _ if at.is_some() => FleetState::Out,

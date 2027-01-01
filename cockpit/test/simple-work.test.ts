@@ -563,3 +563,31 @@ test('a run that has not begun reads Not started: one that waits for a place, an
   const b = bookOf({ ...m, tasks: m.tasks.map((t) => ({ ...at(t, t.task_id), ...(t.task_id === 'ses_dated' ? { starts_at_ms: NOW + DAY } : {}) })), views: m.views.map((v) => at(v, v.session_id)), working: [{ id: 'ses_place', session: 'ses_place', pill: 'not_started' }], now: NOW })
   assert.deepEqual(['ses_place', 'ses_line', 'ses_dated'].map((id) => b.byId.get(id)?.pill), ['not_started', 'not_started', 'waits_for'])
 })
+
+test('a task of his and the run at it are one line on Work and on Ops: the run while it works, the task where it is held', () => {
+  for (const shelf of ['in_flight', 'scheduled', 'paused'] as const) {
+    const w = new World(NOW)
+    const moor = w.record('moor', 'Moor the ferry', { owner: 'theseus', state: shelf === 'paused' ? 'suspended' : 'in_progress' })
+    w.task('run', 'Moor the ferry', { state: shelf === 'scheduled' ? 'waiting' : 'running', cost: 0, ago: MIN, record: { parent: moor } })
+    const m = w.done()
+    const on = <T extends object>(x: T): T => ({ ...x, shelf })
+    const tasks = m.tasks.map(on)
+    const views = m.views.map(on)
+    const stage = { in_flight: ['in_progress', 'working'], scheduled: ['scheduled', 'waits_for'], paused: ['paused', 'paused'] } as const
+    const stages = { [moor]: { stage: stage[shelf][0], pill: stage[shelf][1], line: '', offers: [], run: 'ses_run' } }
+    const set = workSetOf({ ...m, tasks, views, shelves: { [moor]: shelf }, confirms: [], sessions: [], history: [], now: NOW })
+    const ops = [...set.flight, ...set.scheduled, ...set.paused].map((r) => r.record?.session ?? r.sessionId ?? r.recordId)
+    assert.equal(ops.length, 1, `Ops, ${shelf}: ${ops}`)
+    if (shelf !== 'in_flight') continue
+    const b = bookOf({ ...m, tasks, views, shelves: { [moor]: shelf }, stages, working: [{ id: 'ses_run', session: 'ses_run', pill: 'coding' }], now: NOW })
+    assert.deepEqual(workingOf(b).map((e) => [e.id, e.pill]), [['ses_run', 'coding']])
+  }
+  // A look into it is a run under it too, and the task stays where it is planned.
+  const w = new World(NOW)
+  const moor = w.record('moor', 'Moor the ferry', {})
+  w.task('look', 'Look into it', { state: 'running', cost: 0, ago: MIN, record: { parent: moor } })
+  const m = w.done()
+  const on = <T extends object>(x: T): T => ({ ...x, shelf: 'in_flight' })
+  const set = workSetOf({ ...m, tasks: m.tasks.map(on), views: m.views.map(on), shelves: { [moor]: 'open' }, confirms: [], sessions: [], history: [], now: NOW })
+  assert.deepEqual([set.flight.map((r) => r.sessionId), set.next.map((r) => r.recordId)], [['ses_look'], [moor]])
+})

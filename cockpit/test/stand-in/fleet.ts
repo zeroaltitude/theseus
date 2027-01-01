@@ -5,7 +5,7 @@ import type { Made } from './data.ts'
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 const ROWS: readonly [FleetDeck, string, FleetState, string, string, turns: number, usd: number, ago: number, left?: number][] = [
   ['ship', 'ship', 'talking', 'Theseus', 'talking in DM @ana · deep', 3942, 260.18, 12 * MIN],
-  ['out', 'ses_paper', 'asks', 'Choose the paper for salt air', 'A tide table anyone can read · asked in DM @ana · matt or gloss?', 4, 2.79, 41 * MIN, 22.21],
+  ['out', 'ses_paper', 'waiting', 'Choose the paper for salt air', 'A tide table anyone can read · asked in DM @ana', 4, 2.79, 41 * MIN, 22.21],
   ['out', 'ses_typeface', 'working', 'Set the figures so they read from two metres', 'A tide table anyone can read · asked in DM @ana', 4, 7.56, 2 * MIN, 17.44],
   ['out', 'ses_loads', 'working', 'Add up what each circuit carries', 'The lamp room, rewired · asked in DM @ana', 4, 4.68, MIN, 20.32],
   ['out', 'ses_buoysrun', 'waiting', 'Look into who may service the outer buoys', 'started by Theseus', 4, 7.56, 9 * MIN, 17.44],
@@ -29,8 +29,10 @@ export function fleetOf(w: Made, now: number, p: { older?: boolean; at_ms?: numb
   const rows = [...ROWS, ...more('back', 9, 30 * HOUR), ...(p.older ? more('older', 40, 8 * DAY) : [])].map(([deck, key, state, name, line, turns, usd, ago, left]): FleetRow => ({
     key: deck === 'ship' ? key : deck === 'port' ? `place:${key}` : `work:${key}`, part: deck === 'ship' || deck === 'port' ? 'place' : 'work', deck, state, name, line,
     open: deck === 'before' ? undefined : key.startsWith('ses_') ? key : talk, turns, tools: turns * 3, tokens_in: turns * 443_000, cached: turns * (deck === 'before' ? 314_000 : deck === 'port' ? 398_000 : 381_000), tokens_out: turns * 1900, usd,
+    // The questions that are open are asked in his DM.
+    ...(key === 'discord:dm:1' && w.confirms?.length && { asks: w.confirms.map((c) => c.correlation_id) }),
     ...(left !== undefined && { limit_usd: 25, left_usd: left }), at_ms: now - ago,
-    ...(key === 'ses_arch01' && { hands: [['ses_writ02', 'the writer', false, 5.31], ['ses_revi02', 'the reviewer', true, 5.13]].map(([session, name, check, usd]) => ({ session, under: key, name, check, state: 'reported', turns: 4, tools: 12, usd }) as NonNullable<FleetRow['hands']>[number]) }),
+    ...(key === 'ses_arch01' && { hands: [['ses_writ02', 'the writer', false, 5.31], ['ses_revi02', 'the reviewer', true, 5.13]].map(([session, name, check, usd]) => ({ session, under: key, name, check, state: check ? 'sent_back' : 'reported', turns: 4, tools: 12, usd }) as NonNullable<FleetRow['hands']>[number]) }),
   }))
   return { rows: rows.filter((r) => r.at_ms <= at), older: 261, parts: { place: 260.18, work: 1205.14, upkeep: 31.7 }, building: false }
 }

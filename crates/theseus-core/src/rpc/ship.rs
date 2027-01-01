@@ -187,17 +187,16 @@ impl Core {
         let rank = |b: &Boat| (b.out, b.out && asks.contains(&b.session), b.at_ms);
         all.sort_by(|a, b| (rank(b), &a.session).cmp(&(rank(a), &b.session)));
         all.truncate(BOATS);
-        let drawn = all.into_iter().map(|b| {
+        for b in all {
             let why = b.own.as_ref().and_then(|e| e.ended_reason.as_deref());
-            DeckBoat {
+            out.boats.push(DeckBoat {
+                project: self.project_over(&b.session)?,
                 sent_back: !b.out && sent_back(why),
                 session_id: b.session,
                 out: b.out,
                 at_ms: b.at_ms,
-                project: b.project,
-            }
-        });
-        out.boats = drawn.collect();
+            });
+        }
         Ok(())
     }
 }

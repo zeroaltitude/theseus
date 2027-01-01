@@ -6,7 +6,7 @@ import { Telescope } from 'lucide-react'
 import type { Health, LedgerSpendResult, SessionHistoryResult, ShipDeckResult } from '@protocol'
 import { Drawer } from '@/components/CallInspector'
 import { Transcript } from '@/components/Transcript'
-import { JoinPane } from '@/ops/JoinPane'
+import { HeldTalk } from '@/ops/HeldTalk'
 import { ago, cn, clock, short, stamp } from '@/lib/format'
 import { contextHref } from '@/lib/explorer'
 import { useRpc } from '@/lib/rpc'
@@ -137,7 +137,7 @@ export function ShipPanel({ params, set, model, deck, h }: { params: URLSearchPa
         {plank.review && <Row name="review" tone="text-ink-dim">{plank.review}</Row>}
         {!plank.session && <Row tone="text-ink-faint">The ledger names no work of his for it.</Row>}
       </dl>
-      {plank.session && <div className="ship-talk"><JoinPane key={plank.session} sessionId={plank.session} session={deck.sessions.find((s) => s.session_id === plank.session)} /></div>}
+      {plank.session && <div className="ship-talk"><HeldTalk key={plank.session} sid={plank.session} /></div>}
     </Drawer>
   )
   if (turn) return <TurnPanel turn={turn} h={h} head={head(turn.place === undefined ? 'a turn' : `a turn in ${deck.places[turn.place] ?? turn.place}`, when(turn.at_ms - turn.ms))} onClose={close} />
@@ -146,7 +146,7 @@ export function ShipPanel({ params, set, model, deck, h }: { params: URLSearchPa
   const name = model.formations.find((f) => f.port?.session === talk)?.label ?? model.names?.get(talk) ?? v?.title ?? short(talk)
   return (
     <Drawer onClose={close} head={head(v?.kind === 'task' ? 'task' : 'place', name)}>
-      <div className="ship-talk"><JoinPane key={talk} sessionId={talk} session={deck.sessions.find((s) => s.session_id === talk)} /></div>
+      <div className="ship-talk"><HeldTalk key={talk} sid={talk} /></div>
     </Drawer>
   )
 }
