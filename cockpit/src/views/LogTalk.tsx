@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ChevronRight, Link2, MessagesSquare, Search } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { LogTurn, NodeInfo, SessionHistoryResult } from '@protocol'
+import type { Health, LogTurn, NodeInfo, SessionHistoryResult } from '@protocol'
 import { Transcript, type LiveTurn } from '@/components/Transcript'
 import { cn } from '@/lib/format'
 import { many, type Talk } from '@/lib/log'
@@ -14,6 +14,7 @@ import { hm } from '@/ops/calendar'
 import { liveOf } from '@/ops/live'
 import { useWatchedSession } from '@/ops/watch'
 
+type TranscriptProps = Parameters<typeof Transcript>[0]
 const PAGE = 200
 type D = { tool?: string; tool_use_id?: string; late?: boolean; input?: unknown; plan?: { summary?: string } } | null
 const of = (n: NodeInfo) => n.detail as D
@@ -29,7 +30,7 @@ function why(mine: readonly NodeInfo[], nodes: readonly NodeInfo[]): string {
   return `: ${what} came back${late.length > 1 ? `, and ${late.length - 1} more` : ''}`
 }
 
-function TurnOf({ t, nodes, known, talk, data, live }: { t: LogTurn; nodes: readonly NodeInfo[]; /** the row above it says these words already */ known?: string; talk: Talk; data: SessionHistoryResult; live?: LiveTurn | null }) {
+function TurnOf({ t, nodes, known, talk, data, tightened, live }: { t: LogTurn; nodes: readonly NodeInfo[]; /** the row above it says these words already */ known?: string; talk: Talk; data: SessionHistoryResult; tightened: TranscriptProps['tightened']; live?: LiveTurn | null }) {
   const [all, showAll] = useState(false)
   const mine = nodes.filter((n) => n.turn_id === t.turn.turn_id)
   const calls = mine.filter((n) => n.kind === 'tool_call')
@@ -39,7 +40,7 @@ function TurnOf({ t, nodes, known, talk, data, live }: { t: LogTurn; nodes: read
   return (
     <>
       {t.on && <div className="lg-step"><span>{hm(t.turn.at_ms - t.turn.ms)}</span> he went on{why(mine, nodes)}</div>}
-      {(shown.length > 0 || live) && <Transcript nodes={shown} turns={NO_ROWS} live={live} deck={talk.session} planning={data.planning} cites={data.cites} partial bare />}
+      {(shown.length > 0 || live) && <Transcript nodes={shown} turns={NO_ROWS} live={live} deck={talk.session} planning={data.planning} cites={data.cites} tightened={tightened} partial bare />}
       {calls.length > 0 && (
         <button type="button" className="lg-did" aria-expanded={all} onClick={() => showAll(!all)}>
           <ChevronRight size={12} className={cn(all && 'rotate-90')} /> {many(calls.length, 'call')}: {kinds.slice(0, 2).join(', ')}{kinds.length > 2 && `, and ${many(kinds.length - 2, 'more kind')}`}
@@ -65,12 +66,14 @@ export function LogTalk({ talk }: { talk: Talk }) {
   useEffect(() => {
     if (talk.runs && news?.method === 'node.written' && news.params.session_id === talk.session) void qc.invalidateQueries({ queryKey: ['session.history'] })
   }, [news, talk.runs, talk.session, qc])
+  const { data: health } = useRpc<Health>('health', undefined, 5000)
+  const tightened = useMemo(() => new Map((health?.tightenings ?? []).map((x) => [x.tool, x])), [health])
   const nodes = data?.nodes ?? []
   return (
     <div className="lg-body">
       {error && <p className="lg-note text-fault">It could not be read: {String((error as { message?: string }).message ?? error)}</p>}
       {!data ? !error && <p className="lg-note">Reading…</p>
-        : talk.turns.map((t) => <TurnOf key={t.turn.turn_id} t={t} nodes={nodes} known={t === first ? talk.said : undefined} talk={talk} data={data} live={t.runs ? live : null} />)}
+        : talk.turns.map((t) => <TurnOf key={t.turn.turn_id} t={t} nodes={nodes} known={t === first ? talk.said : undefined} talk={talk} data={data} tightened={tightened} live={t.runs ? live : null} />)}
       {data?.next && <button type="button" className="lg-did text-live" onClick={() => more(n + PAGE)}>This talk is longer: read on</button>}
       <div className="lg-doors">
         <Link to={`/session/${talk.session}/turn/${first.turn.turn_id}`}><Search size={13} /> Inspect</Link>

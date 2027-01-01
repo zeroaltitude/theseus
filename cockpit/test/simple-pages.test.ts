@@ -774,7 +774,7 @@ test('a column that filled the page and then left it gives the page back', { ski
 test('on a phone every section says its name, and an address that names nothing to open still shows the search', { skip }, async () => {
   await b.size(390, 844)
   await b.go(url('/memories?open=cat_t1'), '[data-col]')
-  assert.deepEqual(await b.eval<string[]>('[...document.querySelectorAll(".sf-nav a")].map((a) => a.getAttribute("aria-label").split(",")[0])'), ['Ops', 'Work', 'Telemetry', 'Configuration', 'Memories', 'Benchmarks'])
+  assert.deepEqual(await b.eval<string[]>('[...document.querySelectorAll(".sf-nav a")].map((a) => a.getAttribute("aria-label").split(",")[0])'), ['Ops', 'Log', 'Work', 'Telemetry', 'Configuration', 'Memories', 'Benchmarks'])
   assert.ok(await b.eval<number>('document.querySelector("[data-col=find] input").getBoundingClientRect().height') > 10)
 })
 

@@ -34,7 +34,7 @@ export const TABS: Record<string, string> = Object.fromEntries([
 ])
 
 /** What must be drawn before a page's picture is taken: its own columns, or else the page. */
-export const readyOf = (id: string): string => (id.endsWith('-place') ? '[data-testid="filing"]' : id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id.startsWith('ops') ? '.simple-row, [data-turn]' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
+export const readyOf = (id: string): string => (id === 'log' ? '.lg-row' : id.endsWith('-place') ? '[data-testid="filing"]' : id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id.startsWith('ops') ? '.simple-row, [data-turn]' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
 
 /** What must be in sight on a page, whatever its size, for a person to use it (on a phone, at the step its address opens). */
 export function sightOf(id: string, arr: Arrangement): string[] {

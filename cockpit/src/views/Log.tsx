@@ -46,7 +46,7 @@ const TalkRow = memo(function TalkRow({ t, rails, colour, open, press }: { t: Ta
     <button type="button" id={open ? 'log-open' : undefined} data-at={t.at} className="lg-row" aria-expanded={open} data-quiet={(t.key === 'place:cli' || t.key === 'place:mcp') && t.who !== 'You' || undefined} onClick={() => press(open ? null : t)}>
       {!open && <Gutter rails={rails} colour={colour} />}
       <span className="lg-at">{hm(t.at)}</span>
-      <span className="lg-place" style={{ color: `color-mix(in srgb, ${colour} 62%, var(--color-ink))` }}>{t.name}</span>
+      <span className="lg-place" style={{ color: `color-mix(in srgb, ${colour} 48%, var(--color-ink))` }}>{t.name}</span>
       <span className="lg-words">
         <span className="lg-said">{t.woke ? <b className="lg-self">{t.woke}</b> : <b>{t.who ?? 'Someone'}</b>} {t.said}</span>
         {!open && <span className="lg-ans" data-tone={t.runs ? 'live' : t.failed && !t.answer ? 'fault' : undefined}><b>Theseus</b> {answerOf(t)}</span>}
