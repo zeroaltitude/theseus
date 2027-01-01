@@ -17,6 +17,24 @@ is asked of him there. A *builder* writes code, a *reviewer* reads it, a *finish
 *The workstation* is the machine Theseus serves from. *The worker machine* is the ARM build box beside it. *The
 self loop* is Theseus building its own `self/*` branches (see [Self-improvement](development.md#self-improvement)).
 
+## One way of working, small and often
+
+The owner's two rules of 2026-12-31. Where a page says otherwise, these hold and that page is mended.
+
+- **One way of working for all work.** Who thought of a piece of work, he or Theseus, changes nothing about how it is built, tested,
+  reviewed, paused, paid for, shown or landed. Self-improvement finds work and files an ordinary task, and ends there. One thing
+  differs, at the start: what he did not ask for needs his yes, and from then on it is his request like any other. (The separate
+  road of Theseus's own changes, which [development.md](development.md#self-improvement) describes, stands until it is taken out.)
+- **Care follows the work, not where it came from.** Small and easy to take back: its tests, and it lands. Large, risky, or about
+  money, data, permissions or privacy: one independent review, and one look at the mends ([§6](#6-review-and-done-judged-by-impact)).
+  Whoever does the work judges that, and says in one line what it chose and why.
+- **Small and often.** One piece of work, one branch, landed by itself as soon as it is right. Nothing waits for a bundle, a
+  neighbour or a free landing.
+- **Nothing finished lies about.** A branch that is right is landed in the same turn. One that is not landed a day later is named in
+  the status, with its reason.
+- **Nothing lives on one machine alone.** An unfinished branch has a copy off the machine it is built on, in a private place. The
+  public repository gets what is landed.
+
 ## Contents
 
 1. [GitHub issues are the sole record](#1-github-issues-are-the-sole-record)
@@ -254,7 +272,7 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   is held before that press. The press counts only with a fresh code from his authenticator app (build 307). A session cannot make
   one: the daemon sets the variable only on the gate it runs on the
   merge it is about to push ([design/self-one-press.md](design/self-one-press.md)).
-- **What the owner asked Theseus for is acknowledged by his request** (build 325): `self.land` carries it to the running program with no
+- **What the owner asked Theseus for is acknowledged by his request** (build 325): `work.land` carries it to the running program with no
   card ([design/handed-in.md](design/handed-in.md)), and its note names the guarded files afterwards. This holds for the work of
   Theseus's own conversations and tasks alone.
 - **A builder's branch may take that road too** (build 307). Its builder hands it in (`theseus self hand-in`,
@@ -277,7 +295,8 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 ## 8. Land trains, builds and installs
 
 The three stages (the owner, 2026-12-30). A Rust build and the whole suite are the slow part, so each runs once for
-many changes, and code that did not change is not tested again for each one.
+many changes, and code that did not change is not tested again for each one. They make building and testing cheap. They are no
+reason to hold what is finished: a branch that is right goes alone, and Theseus lands his own with `work.land`, at once.
 
 - **Stage 1, code.** Start as many changes at once as there are, each in its own lane (§3), without long builds or
   tests (§5 has what a lane does run). A builder commits signed, reports the branch and commit and what it did not

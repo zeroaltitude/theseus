@@ -1,14 +1,15 @@
-# A builder's branch, handed in (build 307)
+# How finished work lands: `work.land`, and a branch handed in (builds 307 and 325)
 
 Theseus is built by his own loop and by agents beside it, on the owner's machine. A change of the loop's own comes to the
 owner as one card. A builder's branch that touched guarded code needed his signature at his computer, and somebody to
 merge it. Now its builder hands it in, and the owner has the same one card: his press with a code from his authenticator
 app stands for his signature, wherever he is. The signature still works, and a few files take nothing else.
 
-## What the owner asked Theseus for (build 325)
+## Work of Theseus's own conversations and tasks (build 325)
 
-His request is the authority for the work it leads to, in his conversation, in a task, and in a task's task. So that work lands with
-no card and no code: `self.land { title, dir }` (`rsi/join/handed/asked.rs`), called by the turn that did it, takes the commit
+The owner's request is the authority for the work it leads to, in his conversation, in a task, and in a task's task. It makes no
+difference who thought of it: what he did not ask for needs his yes before it is begun, and is his request from then on. Each piece
+lands by itself as soon as it is right, with no card and no code: `work.land { title, dir }` (`rsi/join/handed/asked.rs`), called by the turn that did it, takes the commit
 checked out in `dir` by the same readings as a hand-in and carries it to the running program: main merged, the whole suite once on
 the merge, the push, the install, its health check, and back by itself when it is not healthy.
 
@@ -18,7 +19,8 @@ the merge, the push, the install, its health check, and back by itself when it i
   the old program serves. What stops it (a conflict, a red gate) goes to the task that called, which mends it.
 - **Main moved**: it is merged and tested again by itself, also where both changed one guarded file or test, as long as the two fit.
   The same holds for a branch that was handed in; where a press named the commit before, a new card asks about this one.
-- **The loop's mode, halt, budget and reviews do not hold it up.** It has a pass of its own.
+- **Nothing of the self loop holds it up:** not its mode, halt, budget or reviews.
+- **It can be called off** up to the push: by its wake, or by cancelling the task.
 - **Still asked or refused**: what would make something private public (the same check as for a hand-in), and the files below that
   only his signature passes.
 
