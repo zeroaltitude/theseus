@@ -69,6 +69,10 @@ pub struct DeckTurn {
 pub struct DeckBoat {
     pub session_id: String,
     pub out: bool,
+    /// It was a review that did not pass: it is back, and the work is not done.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub sent_back: bool,
     /// When it came back, or last changed.
     pub at_ms: u64,
     /// The project it sails for: its convoy.

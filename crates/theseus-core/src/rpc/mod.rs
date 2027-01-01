@@ -14,6 +14,7 @@ pub(crate) mod answer;
 mod ask_again;
 mod aws;
 mod bindings;
+mod boats;
 mod books;
 mod brief;
 mod budgets;

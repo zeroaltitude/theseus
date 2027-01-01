@@ -18,6 +18,7 @@ test('a vessel says its state in plain words, with the sea word beside it', () =
   assert.equal(stateWord(v({ rig: 'flare', state: 'budget_exhausted' })).word, 'over its budget')
   assert.equal(stateWord(v({ rig: 'flare', state: 'failed' })).tone, 'fault')
   assert.equal(stateWord(v({ kind: 'task', state: 'complete' })).word, 'back alongside')
+  assert.deepEqual(stateWord(v({ kind: 'task', state: 'complete', sentBack: true })), { word: 'sent back', tone: 'wait', sea: 'there is more to mend' })
   assert.equal(stateWord(v({})).word, 'at rest')
   assert.equal(vesselNoun(v({ kind: 'task' })), 'task')
   assert.equal(vesselNoun(v({})), 'the ship')

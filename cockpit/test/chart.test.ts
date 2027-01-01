@@ -31,7 +31,14 @@ const start = (at: number, commit: string) => row(at, 'server.started', { build:
 
 test('a landing is a plank once a start runs it, and a build that no landing explains says no more than it knows', () => {
   const rows = [start(1, 'a'), row(2, 'self.joined', { why: 'The tide page', merge: 'b', review: 'read' }, 'ses_1'), start(3, 'a'), start(4, 'b'), start(5, 'c'), row(6, 'self.joined', { why: 'Not live yet' })]
-  assert.deepEqual(planksOf(rows).map((p) => [p.at, p.title, p.session]), [[5000, 'A new build of him', undefined], [4000, 'The tide page', 'ses_1']])
-  assert.equal(planksOf(rows, 4500).length, 1, 'at a moment before')
-  assert.equal(planksOf([start(1, 'a')]).length, 0, 'the first start known is no change')
+  const drawn = (at?: number) => planksOf(rows, 0, at).drawn
+  assert.deepEqual(drawn().map((p) => [p.at, p.title, p.session]), [[5000, 'A new build of him', undefined], [4000, 'The tide page', 'ses_1']])
+  assert.equal(drawn(4500).length, 1, 'at a moment before')
+  assert.equal(planksOf([start(1, 'a')], 0).drawn.length, 0, 'the first start known is no change')
+})
+
+test('the hull holds twenty planks, and her card counts every one of the week', () => {
+  const landings = Array.from({ length: 30 }, (_, i) => [row(10 + 2 * i, 'self.joined', { why: `Change ${i}` }), start(11 + 2 * i, `c${i}`)]).flat()
+  const { drawn, fresh } = planksOf([start(1, 'a'), ...landings], 20_000)
+  assert.deepEqual([drawn.length, drawn[0].title, fresh], [20, 'Change 29', 25], 'five came before the week')
 })

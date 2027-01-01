@@ -8,26 +8,20 @@ use theseus_kernel::{left_usd, micros_to_usd, ExecState, Execution};
 use theseus_protocol::work::card::StartedBy;
 use theseus_protocol::{fleet::*, now_unix_ms, LedgerSpendParams, SpendGroup};
 
+use super::boats::Boat;
 use super::server::RpcFailure;
 use super::spend::micros;
 use super::Core;
 use crate::part::{bound_name, Sorter};
 use crate::session::SessionRecord;
 
-/// How long a boat that is back stands on the page before it is an older one.
-const BACK_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+/// How many days a boat that is back stands on the page before it is an older one.
+const BACK_DAYS: u64 = 7;
 
 /// `2 helpers`, `1 check`, or nothing for none.
 fn count(n: usize, one: &str) -> Option<String> {
     let s = if n == 1 { "" } else { "s" };
     (n > 0).then(|| format!("{n} {one}{s}"))
-}
-
-/// Who a boat is, before its sums: its own execution and its hands'.
-#[derive(Default)]
-struct Boat {
-    own: Option<Execution>,
-    hands: Vec<Execution>,
 }
 
 impl Core {
@@ -55,7 +49,18 @@ impl Core {
             out.parts.remove("upkeep");
         }
 
-        let mut boats = self.launched(&mut sorter, &mut groups, p.at_ms)?;
+        let mut boats: HashMap<String, Boat> = HashMap::new();
+        for b in self.boats_at(&mut sorter, p.at_ms)? {
+            let key = format!("work:{}", b.session);
+            // A boat with no turn yet has no sum yet, and is out all the same.
+            groups.entry(key.clone()).or_insert_with(|| SpendGroup {
+                part: Some("work".into()),
+                key: key.clone(),
+                label: b.name.clone(),
+                ..Default::default()
+            });
+            boats.insert(key, b);
+        }
         let mut ship = SpendGroup::default();
         for (key, g) in groups {
             if key.starts_with("place:") {
@@ -115,36 +120,6 @@ impl Core {
         Ok(())
     }
 
-    /// Every task's execution under the name it counts for, and that name in `groups`: a boat with no turn yet has no sum
-    /// yet, and is out all the same.
-    fn launched(
-        &self,
-        sorter: &mut Sorter<'_>,
-        groups: &mut HashMap<String, SpendGroup>,
-        at_ms: Option<u64>,
-    ) -> anyhow::Result<HashMap<String, Boat>> {
-        let mut boats: HashMap<String, Boat> = HashMap::new();
-        for e in self.kernel.tasks(None)? {
-            if at_ms.is_some_and(|at| e.created_at_ms > at) {
-                continue;
-            }
-            let (key, label) = sorter.of(&e.session_id, None);
-            groups.entry(key.clone()).or_insert_with(|| SpendGroup {
-                part: Some("work".into()),
-                key: key.clone(),
-                label,
-                ..Default::default()
-            });
-            let own = key.strip_prefix("work:") == Some(&e.session_id);
-            let boat = boats.entry(key).or_default();
-            match own {
-                true => boat.own = Some(e),
-                false => boat.hands.push(e),
-            }
-        }
-        Ok(boats)
-    }
-
     /// Theseus himself, who is where he was spoken with last; none before the first word.
     fn ship(&self, mut sum: SpendGroup, rows: &[FleetRow]) -> Result<Option<FleetRow>, RpcFailure> {
         let ports = rows.iter().filter(|r| r.deck == FleetDeck::Port);
@@ -190,36 +165,34 @@ impl Core {
     fn boat(
         &self,
         g: &SpendGroup,
-        boat: Boat,
+        mut boat: Boat,
         p: &FleetListParams,
     ) -> Result<FleetRow, RpcFailure> {
         let its = g.key.strip_prefix("work:").unwrap_or_default();
-        let own = match boat.own {
+        let own = match boat.own.take() {
             // A routine's own conversation is no task.
             None => self.run_of(Some(its))?,
             own => own,
         };
         let routine = crate::routine::spec_of(&self.store, its).is_some();
-        let goes = |e: &Execution| !ended(e, p.at_ms);
-        // A routine waits for its next time between its runs: it is out while one of them is.
-        let out = match routine {
-            true => boat.hands.iter().any(goes),
-            false => own.as_ref().is_some_and(goes),
-        };
         let state = match (&own, routine) {
-            (Some(e), false) => stands(e, p.at_ms),
-            (_, true) if out => FleetState::Working,
+            (Some(e), false) => self.stands(e, p.at_ms),
+            (_, true) if boat.out => FleetState::Working,
             _ => FleetState::Quiet,
         };
-        let at = g.last_ms.or(own.as_ref().map(|e| e.updated_at_ms));
+        // A routine that has launched nothing has its turns alone to be dated by.
+        if boat.at_ms == 0 {
+            boat.at_ms = g.last_ms.unwrap_or(0);
+        }
         let now = p.at_ms.unwrap_or_else(now_unix_ms);
-        let deck = match out {
+        let deck = match boat.out {
             true => FleetDeck::Out,
-            false if at.unwrap_or(0).saturating_add(BACK_MS) >= now => FleetDeck::Back,
+            false if boat.back(now, BACK_DAYS) => FleetDeck::Back,
             false => FleetDeck::Older,
         };
+        let last = g.last_ms.filter(|_| boat.out);
         let mut r = row(g, deck, state, String::new());
-        (r.open, r.at_ms) = (Some(its.to_string()), at.unwrap_or(0));
+        (r.open, r.at_ms) = (Some(its.to_string()), last.unwrap_or(boat.at_ms));
         if deck == FleetDeck::Older && !p.older {
             return Ok(r);
         }
@@ -244,7 +217,7 @@ impl Core {
                 under: up.map_or(its.into(), |u| u.session_id),
                 name: (rec.title.or(rec.label)).unwrap_or_else(|| crate::task::short(&h.id)),
                 check: rec.task.is_some_and(|t| t.check.is_some()),
-                state: stands(h, p.at_ms),
+                state: self.stands(h, p.at_ms),
                 turns: rec.turns,
                 tools: rec.tool_calls,
                 usd: micros(rec.cost_usd),
@@ -275,6 +248,24 @@ impl Core {
             return Some(format!("asked in {}", bound_name(self, &place)?));
         }
         Some(started.words())
+    }
+
+    fn stands(&self, e: &Execution, at: Option<u64>) -> FleetState {
+        let over = self.ended(e, at);
+        match e.state {
+            // A review that did not pass did its work, and the work is not done.
+            ExecState::Complete if over => {
+                match theseus_protocol::sent_back(e.ended_reason.as_deref()) {
+                    true => FleetState::SentBack,
+                    false => FleetState::Reported,
+                }
+            }
+            ExecState::Cancelled if over => FleetState::Stopped,
+            _ if over => FleetState::Failed,
+            _ if at.is_some() => FleetState::Out,
+            ExecState::Running => FleetState::Working,
+            _ => FleetState::Waiting,
+        }
     }
 }
 
@@ -315,26 +306,4 @@ fn join(ship: &mut SpendGroup, port: &SpendGroup) {
     ship.tools = Some(ship.tools.unwrap_or(0) + port.tools.unwrap_or(0));
     ship.last_ms = ship.last_ms.max(port.last_ms);
     ship.flows.extend(port.flows.iter().cloned());
-}
-
-/// Whether it had ended `at` then, or has by now.
-fn ended(e: &Execution, at: Option<u64>) -> bool {
-    e.state.is_terminal() && at.is_none_or(|at| e.updated_at_ms <= at)
-}
-
-fn stands(e: &Execution, at: Option<u64>) -> FleetState {
-    match e.state {
-        // A review that did not pass did its work, and the work is not done.
-        ExecState::Complete if ended(e, at) => {
-            match theseus_protocol::sent_back(e.ended_reason.as_deref()) {
-                true => FleetState::SentBack,
-                false => FleetState::Reported,
-            }
-        }
-        ExecState::Cancelled if ended(e, at) => FleetState::Stopped,
-        _ if ended(e, at) => FleetState::Failed,
-        _ if at.is_some() => FleetState::Out,
-        ExecState::Running => FleetState::Working,
-        _ => FleetState::Waiting,
-    }
 }

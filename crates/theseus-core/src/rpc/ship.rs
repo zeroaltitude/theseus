@@ -1,14 +1,17 @@
 //! `ship.deck` (344): the benches, the boats and their people for the Ship. Who belongs where is `part.rs`'s rule. It reads
 //! the newest booked turns back from the ledger's end, and the tasks by their index: never the whole ledger.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::Value;
 use theseus_kernel::ExecState;
 use theseus_protocol::ship::{DeckBoat, DeckTurn, ShipDeckParams, ShipDeckResult};
-use theseus_protocol::{error_code, now_unix_ms, LedgerEntry, LedgerTailParams, SessionListParams};
+use theseus_protocol::{
+    error_code, now_unix_ms, sent_back, LedgerEntry, LedgerTailParams, SessionListParams,
+};
 
+use super::boats::Boat;
 use super::server::{parse, reply, Conn, RpcFailure};
 use super::Core;
 use crate::part::{Belongs, Sorter};
@@ -22,7 +25,6 @@ const BOOKED: [&str; 2] = ["turn.ended", "turn.failed"];
 /// The turns read back at a time, and how many times: a stretch of work longer than this hides her older turns.
 const PAGE: usize = 300;
 const PAGES: usize = 20;
-const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
 fn turn_of(r: LedgerEntry, place: Option<String>) -> Option<DeckTurn> {
     let d = r.data;
@@ -63,7 +65,7 @@ impl Core {
         let mut sorter = Sorter::new(self);
         let mut out = ShipDeckResult::default();
         self.benches(&mut sorter, now, &mut out)?;
-        self.boats(&mut sorter, now, &mut out)?;
+        self.boats(&mut sorter, p.at_ms, &mut out)?;
         for b in &out.boats {
             let (rows, _) =
                 self.newest_rows(&BOOKED, Some(&b.session_id), None, BOAT_BENCHES, now)?;
@@ -162,78 +164,39 @@ impl Core {
         Ok(())
     }
 
-    /// The tasks that nobody's task holds, and a routine while a run of it goes; what helps one of them is its hand.
+    /// The boats out and back, as Fleet has them, and who helps whom.
     fn boats(
         &self,
         sorter: &mut Sorter<'_>,
-        now: u64,
+        at: Option<u64>,
         out: &mut ShipDeckResult,
     ) -> Result<(), RpcFailure> {
-        let mut own = HashMap::new();
-        let mut hands: BTreeMap<String, DeckBoat> = BTreeMap::new();
-        for e in self.kernel.tasks(None)? {
-            let goes = !e.state.is_terminal() || e.updated_at_ms > now;
-            let (key, _) = sorter.of(&e.session_id, None);
-            let Some(top) = key
-                .strip_prefix("work:ses_")
-                .filter(|_| e.created_at_ms <= now)
-            else {
-                continue;
-            };
-            let boat = DeckBoat {
-                session_id: format!("ses_{top}"),
-                out: goes,
-                at_ms: if goes {
-                    now.min(e.updated_at_ms)
-                } else {
-                    e.updated_at_ms
-                },
-                project: None,
-            };
-            if boat.session_id == e.session_id {
-                own.insert(e.session_id, boat);
-                continue;
-            }
-            out.hands.insert(e.session_id, boat.session_id.clone());
-            let of = hands.entry(boat.session_id.clone()).or_insert(boat.clone());
-            (of.out, of.at_ms) = (of.out || goes, of.at_ms.max(boat.at_ms));
+        let now = at.unwrap_or_else(now_unix_ms);
+        let mut all = self.boats_at(sorter, at)?;
+        for b in &all {
+            let hands = b.hands.iter().map(|e| e.session_id.clone());
+            out.hands.extend(hands.map(|s| (s, b.session.clone())));
         }
-        // A routine has no task of its own: its runs say whether it is out.
-        for (id, boat) in hands {
-            own.entry(id).or_insert(boat);
-        }
-        let back = |b: &DeckBoat, days: u64| !b.out && b.at_ms + days * DAY_MS >= now;
-        let mut all: Vec<DeckBoat> = own.into_values().collect();
-        all.retain(|b| b.out || back(b, 7));
+        out.out = all.iter().filter(|b| b.out).count() as u32;
+        out.back_day = all.iter().filter(|b| b.back(now, 1)).count() as u32;
+        out.back_week = all.iter().filter(|b| b.back(now, 7)).count() as u32;
+        all.retain(|b| b.out || b.back(now, 7));
         // Where more are out than the chart holds, those that ask him come first.
         let asks = self.sessions_that_need_him()?;
         let asks: HashSet<String> = asks.into_iter().map(|s| s.session_id).collect();
-        let rank = |b: &DeckBoat| (b.out, b.out && asks.contains(&b.session_id), b.at_ms);
-        all.sort_by(|a, b| (rank(b), &a.session_id).cmp(&(rank(a), &b.session_id)));
-        out.out = all.iter().filter(|b| b.out).count() as u32;
-        out.back_day = all.iter().filter(|b| back(b, 1)).count() as u32;
-        out.back_week = all.iter().filter(|b| back(b, 7)).count() as u32;
+        let rank = |b: &Boat| (b.out, b.out && asks.contains(&b.session), b.at_ms);
+        all.sort_by(|a, b| (rank(b), &a.session).cmp(&(rank(a), &b.session)));
         all.truncate(BOATS);
-        for b in &mut all {
-            b.project = self.project_over(&b.session_id)?;
+        for b in all {
+            let why = b.own.as_ref().and_then(|e| e.ended_reason.as_deref());
+            out.boats.push(DeckBoat {
+                project: self.project_over(&b.session)?,
+                sent_back: !b.out && sent_back(why),
+                session_id: b.session,
+                out: b.out,
+                at_ms: b.at_ms,
+            });
         }
-        out.boats = all;
         Ok(())
-    }
-
-    /// The project the work's record hangs under, read by its parents alone.
-    pub(super) fn project_over(&self, session: &str) -> anyhow::Result<Option<String>> {
-        let mut id = Some(crate::task_graph::of_session(session));
-        for _ in 0..32 {
-            let Some(at) = id else { break };
-            let Some(t) = crate::task_graph::get(&self.store, &at)? else {
-                break;
-            };
-            if crate::project::is_project(&t) {
-                return Ok(Some(t.title));
-            }
-            id = t.parent;
-        }
-        Ok(None)
     }
 }

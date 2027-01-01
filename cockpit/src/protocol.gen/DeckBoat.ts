@@ -2,6 +2,10 @@
 
 export type DeckBoat = { session_id: string, out: boolean, 
 /**
+ * It was a review that did not pass: it is back, and the work is not done.
+ */
+sent_back?: boolean, 
+/**
  * When it came back, or last changed.
  */
 at_ms: number, 

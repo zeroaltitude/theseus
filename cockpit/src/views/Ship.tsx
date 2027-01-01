@@ -206,7 +206,7 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
     const li = t.node ? m.lightById.get(t.node) : undefined
     const vi = t.session ? m.byId.get(t.session) : li !== undefined ? m.lights[li].vessel : undefined
     // A session the chart does not draw opens in the panel.
-    if (vi === undefined) { if (t.session) setParams((p) => { p.set('open', t.session!); return p }, { replace: true }); return }
+    if (vi === undefined) { if (t.session) setParams((p) => { for (const k of ['b', 'plank']) p.delete(k); p.set('open', t.session!); return p }, { replace: true }); return }
     setParams((p) => { p.set('s', m.vessels[vi].id); if (t.node && li !== undefined && m.benches[m.lights[li].bench]) p.set('b', m.benches[m.lights[li].bench].turnId); if (t.node && li !== undefined) p.set('n', t.node); else p.delete('n'); return p }, { replace: true })
     if (li !== undefined) engine.flyToLight(li)
     else engine.flyToVessel(vi)
@@ -424,7 +424,7 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
         <BrassButton title="The tour: what each shape is, on the chart (?)" onClick={() => setTour(true)}><HelpCircle size={13} /> Tour</BrassButton>
       </div>
 
-      {vessel && model && data.deck && <VesselCard ref={card} v={vessel} model={model} deck={data.deck} today={data.today} then={data.past?.t} set={setParams} onClose={() => setParams((p) => { p.delete('s'); p.delete('n'); p.delete('b'); return p }, { replace: true })} />}
+      {vessel && model && data.deck && <VesselCard ref={card} v={vessel} model={model} deck={data.deck} today={data.today} fresh={data.freshPlanks} then={data.past?.t} set={setParams} onClose={() => setParams((p) => { p.delete('s'); p.delete('n'); p.delete('b'); return p }, { replace: true })} />}
       {hover && model && !touring && <HoverCard hover={hover} model={model} />}
       <Key model={model} pinned={keyPinned?.id ?? null} onPreview={setKeyPreview} onPin={setKeyPinned} onTour={() => setTour(true)} maxHeight={keyRoom} sea={seaWord(sea)} />
 

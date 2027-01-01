@@ -135,7 +135,7 @@ export function shipModel(d: Deck, input: Omit<ShipInput, 'sessions' | 'nodes' |
   if (running) active.set(THESEUS, running)
   const m = buildModel({
     ...input, active, sessions, nodes: benchNodes(deck, d.read), ports: portsOf(d, input.now), planks: d.planks,
-    boats: new Map(boats.map((b) => [b.session_id, { out: b.out, ...(b.project ? { project: b.project } : {}) }])),
+    boats: new Map(boats.map((b) => [b.session_id, { out: b.out, project: b.project, sentBack: b.sent_back }])),
   })
   tell(m, deck, new Map([...d.read].map((n) => [n.turn_id, n.session_id])))
   // What runs in a place runs aboard her, and a helper where it helps.

@@ -22,7 +22,7 @@ import { keepPreviousData } from '@tanstack/react-query'
 import type {
   ActionInfo, ConfirmRequest, ExecutionView, Health, LedgerSpendResult, NodeInfo, PlaceListResult, SessionHistoryResult, ShipDeckResult,
 } from '@protocol'
-import { onNewRows, useKindRows, useLedgerHistory } from '@/lib/history'
+import { backTo, DAY_MS, onNewRows, useKindRows, useLedgerHistory } from '@/lib/history'
 import { call, client, useConn, useRpc } from '@/lib/rpc'
 import type { World } from '@/lib/timemachine'
 import { shipModel, type Span } from './benches.ts'
@@ -55,6 +55,8 @@ export interface ShipData {
   confirms?: ConfirmRequest[]
   /** The daemon's deck: how many boats came back, and who works now. */
   deck?: ShipDeckResult
+  /** How many planks came in the seven days before the moment; absent until they are read. */
+  freshPlanks?: number
   /** What today cost, by the three parts and their names. */
   today?: LedgerSpendResult
 }
@@ -148,7 +150,8 @@ export function useShipLive(near: { session: string; position: number } | undefi
   const midnight = new Date(world?.t ?? st.now).setHours(0, 0, 0, 0)
   const { data: today } = useRpc<LedgerSpendResult>('ledger.spend', { by: 'part', since_ms: midnight, ...(at ? { until_ms: at } : {}), limit: 200 }, MINUTE, { placeholderData: keepPreviousData })
   const { data: pl } = useRpc<PlaceListResult>('place.list', undefined, 0)
-  const planks = useKindRows(PLANK_ROWS, 0, 120)
+  // A week of them before the moment, and a day more, for the start that the first of them followed.
+  const planks = useKindRows(PLANK_ROWS, 8 * DAY_MS + (world ? backTo(world.t) : 0), 120)
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 2000)
   const { data: health } = useRpc<Health>('health', undefined, 2000)
   // The jobs in the sandbox and the model calls of the last minute: from the page's one copy of the ledger, which the
@@ -335,12 +338,12 @@ export function useShipLive(near: { session: string; position: number } | undefi
     return m
   }, [actions])
 
-  const wood = useMemo(() => planksOf(planks.rows, world?.t), [planks.rows, world?.t])
+  const wood = useMemo(() => planksOf(planks.rows, (world?.t ?? st.now) - 7 * DAY_MS, world?.t), [planks.rows, world?.t, st.now])
   const model = useMemo(() => {
     if (!deck) return null
     const mine = today?.groups.filter((g) => g.part === 'place')
     const d = {
-      deck, said: world ? [] : pl?.places ?? [], planks: wood, read: [...st.nodes.values()], span,
+      deck, said: world ? [] : pl?.places ?? [], planks: wood.drawn, read: [...st.nodes.values()], span,
       ...(today && !today.building && mine ? { today: { turns: mine.reduce((n, g) => n + g.turns, 0), usd: mine.reduce((n, g) => n + g.usd, 0) } } : {}),
     }
     if (world) {
@@ -370,7 +373,7 @@ export function useShipLive(near: { session: string; position: number } | undefi
 
   return {
     model, progress: deck ? 1 : 0.3, health, tpm: world ? world.gauges.tpm : tpm, arrivals: world ? 0 : st.arrivals.length,
-    synthetic: false, ...(world ? { past: world } : {}), deck, today,
+    synthetic: false, ...(world ? { past: world } : {}), deck, today, ...(planks.ready ? { freshPlanks: wood.fresh } : {}),
     actions: world ? world.actions : actions, confirms: world ? world.confirms : cl?.confirms,
   }
 }

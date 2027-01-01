@@ -3,6 +3,7 @@
 
 use theseus_kernel::{ExecState, Execution, Proposal, RetryClass};
 use theseus_protocol::fleet::*;
+use theseus_protocol::ship::ShipDeckParams;
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::work::card::{Started, StartedBy};
 use theseus_protocol::{LedgerSpendParams, SessionKind};
@@ -218,4 +219,79 @@ fn a_boat_comes_back_grows_old_and_was_out_before() {
     };
     let l = fleet(&r, then);
     assert!(l.rows.iter().all(|r| r.usd == 0.0), "{l:#?}");
+}
+
+/// A boat and its way back are decided once (`boats.rs`): by the end of its run, and not by the last word said in it.
+#[test]
+fn fleet_and_the_ship_say_the_same_of_a_task_that_waited_ten_days_and_was_cancelled_today() {
+    let mut r = Rig::new();
+    let now = r.now;
+    let talk = r.open(SessionKind::Conversation, "operator", "talk", None);
+    let open = |name: &str| r.open(SessionKind::Task, "operator", name, Some(&talk));
+    let (waited, over) = (open("Waited"), open("Over"));
+    // Its last turn was ten days ago; the other ended then, and a word was said in it today.
+    r.now = now - 10 * 24 * 3_600_000;
+    r.turn(&waited, "discord:dm:7", None, 1.0);
+    r.now = now;
+    r.turn(&over, "discord:dm:7", None, 1.0);
+    end(&r, &waited, ExecState::Cancelled, 0);
+    end(&r, &over, ExecState::Complete, 10);
+
+    let deck = r.core.ship_deck(&Default::default()).unwrap();
+    let boats: Vec<_> = (deck.boats.iter())
+        .map(|b| (b.session_id.as_str(), b.out, b.at_ms))
+        .collect();
+    assert_eq!(boats, [(waited.session_id.as_str(), false, now)]);
+    assert_eq!((deck.out, deck.back_day, deck.back_week), (0, 1, 1));
+    let l = fleet(&r, FleetListParams::default());
+    let row = of(&l, "Waited");
+    let said = (row.deck, row.state, row.at_ms);
+    assert_eq!(said, (FleetDeck::Back, FleetState::Stopped, now));
+    assert_eq!(l.older, 1, "what ended ten days ago is an older one");
+}
+
+/// To dismiss an old failure is no way back, and it was not out all the time until then.
+#[test]
+fn a_failure_of_twenty_days_ago_that_he_dismisses_now_stays_as_old_as_it_is_on_both_pages() {
+    let r = Rig::new();
+    let then = r.now - 20 * 24 * 3_600_000;
+    let talk = r.open(SessionKind::Conversation, "operator", "talk", None);
+    let lost = r.open(SessionKind::Task, "operator", "Lost", Some(&talk));
+    let run = Execution {
+        created_at_ms: then - 1000,
+        ..lost.clone()
+    };
+    end(&r, &run, ExecState::Failed, 20);
+    let mut rec: SessionRecord = (r.core.store.get_session(&lost.session_id))
+        .unwrap()
+        .unwrap();
+    rec.last_active_ms = then;
+    r.core.store.put_session(&lost.session_id, &rec).unwrap();
+    assert!(r.core.kernel.dismiss_execution(&lost.id).unwrap().written);
+    let told = r.core.kernel.execution(&lost.id).unwrap().unwrap();
+    assert!(
+        told.updated_at_ms >= r.now,
+        "the dismissal is written on the run"
+    );
+
+    for at_ms in [None, Some(then + 10 * 24 * 3_600_000)] {
+        let d = r.core.ship_deck(&ShipDeckParams { at_ms }).unwrap();
+        assert_eq!((d.out, d.back_day, d.back_week), (0, 0, 0), "{at_ms:?}");
+        let all = FleetListParams { at_ms, older: true };
+        let l = fleet(&r, all);
+        let row = of(&l, "Lost");
+        let said = (row.deck, row.state, row.at_ms);
+        assert_eq!(
+            said,
+            (FleetDeck::Older, FleetState::Failed, then),
+            "{at_ms:?}"
+        );
+    }
+    let soon = Some(then + 24 * 3_600_000);
+    let d = r.core.ship_deck(&ShipDeckParams { at_ms: soon }).unwrap();
+    assert_eq!(
+        (d.out, d.back_day),
+        (0, 1),
+        "the day after, it had just come back"
+    );
 }
