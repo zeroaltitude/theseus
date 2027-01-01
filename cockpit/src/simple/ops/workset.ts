@@ -143,13 +143,16 @@ function drawerOf(d: Shelf, of: { rows: OpsRow[]; talks: SessionInfo[]; groups: 
   return { rows, sessions: of.talks, groups: of.groups, n: rows.length + of.talks.length + of.groups.length, working: d === 'agents' ? working : 0 }
 }
 
-/** What the page draws, top to bottom: what waits for him always, then what is shown now, or the drawers that are open. */
-export function orderOf(w: Omit<WorkSet, 'order'>, open: readonly Shelf[]): string[] {
+/** What the page draws, top to bottom: what waits for him and the places always, then what is shown now, or the drawers that
+ *  are open. Where the places have a column of their own (`apart`), it comes after the lists. */
+export function orderOf(w: Omit<WorkSet, 'order'>, open: readonly Shelf[], apart = false): string[] {
   const needs = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...rolesOf(w.needsGroups).map((r) => r.id)]
+  const places = w.places.map((p) => p.session)
+  // A place at work stands in a list too: the keys meet it once.
+  const whole = (lists: string[]) => [...new Set(apart ? [...needs, ...lists, ...places] : [...needs, ...places, ...lists])]
   const ids = (rs: readonly OpsRow[]) => rs.map((r) => r.id)
-  if (open.length) return [...needs, ...open.flatMap((d) => { const x = w.drawers[d]; if (!x) return []; const first = <T>(of: readonly T[], is: (t: T) => boolean) => [of.filter(is), of.filter((t) => !is(t))]; const [ng, og] = first(x.groups, w.unseen.hasGroup); const [nr, or] = first(x.rows, w.unseen.has); return [...ids(rolesOf(ng)), ...ids(nr), ...ids(rolesOf(og)), ...ids(or), ...x.sessions.map((s) => s.session_id)] })]
-  // A place at work stands in a list above too: the keys meet it once.
-  return [...new Set([...needs, ...ids([...rolesOf(w.liveGroups), ...walked(families([...w.flight, ...w.loose], w.rows)), ...w.next, ...w.scheduled, ...rolesOf(w.pausedGroups), ...w.paused]), ...w.places.map((p) => p.session)])]
+  if (open.length) return whole(open.flatMap((d) => { const x = w.drawers[d]; if (!x) return []; const first = <T>(of: readonly T[], is: (t: T) => boolean) => [of.filter(is), of.filter((t) => !is(t))]; const [ng, og] = first(x.groups, w.unseen.hasGroup); const [nr, or] = first(x.rows, w.unseen.has); return [...ids(rolesOf(ng)), ...ids(nr), ...ids(rolesOf(og)), ...ids(or), ...x.sessions.map((s) => s.session_id)] }))
+  return whole(ids([...rolesOf(w.liveGroups), ...walked(families([...w.flight, ...w.loose], w.rows)), ...w.next, ...w.scheduled, ...rolesOf(w.pausedGroups), ...w.paused]))
 }
 
 /** What an address's `sel` names: a queue item, else a row of the work set, else a conversation. */

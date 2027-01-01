@@ -7,6 +7,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, ArrowRight, Brain, ChevronDown, ChevronRight, ClipboardCopy, Layers, Wrench } from 'lucide-react'
 import type { ContextExplainResult, InspectCall, InspectLoop, TurnInspectResult } from '@protocol'
+import { usePlaces } from '@/ops/usePlaces'
 import { useRpc } from '@/lib/rpc'
 import { cn, ms, short, stamp, tokens, us, usd } from '@/lib/format'
 import { blockWords, breakpointParts, cacheShare, callTiming, layout, loopDiff, rowsOfCall, signed, where, type Bar } from '@/lib/inspect'
@@ -86,10 +87,11 @@ function Header({ r }: { r: TurnInspectResult }) {
   const route = r.route as Record<string, unknown> | null
   const copy = () => { void navigator.clipboard?.writeText(JSON.stringify(r, null, 2)) }
   const share = cacheShare(u)
+  const place = usePlaces().data?.places.find((p) => p.session === r.session_id)?.name
   return (
     <Panel help={false} bodyClassName="flex flex-col gap-2 p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to={`/session/${r.session_id}?turn=${r.turn_id}`} className="text-[12px] text-ink-faint hover:text-ink">← session {short(r.session_id)}</Link>
+        <Link to={`/session/${r.session_id}?turn=${r.turn_id}`} className="text-[12px] text-ink-faint hover:text-ink">← {place ?? 'all that was said there'}</Link>
         <span className="panel-title">turn {short(r.turn_id)}</span>
         {statePill(r.outcome)}
         {r.stop_reason && <span className="num text-[11px] text-ink-faint">{r.stop_reason}</span>}

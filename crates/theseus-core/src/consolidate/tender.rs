@@ -134,5 +134,6 @@ mod tests {
         assert!(c.store.last_position() > from);
         let at = c.store.get_meta::<Value>(LAST_RUN).unwrap().unwrap()["at_unix_ms"].as_u64();
         assert_eq!(at, Some(1_700_000_000_000));
+        assert_eq!(c.memory_health().sorted_ms, at, "health says when");
     }
 }

@@ -175,6 +175,8 @@ function SessionDeck({ id }: { id: string }) {
   const tabs = taskView ? panelTabs(board.views, taskView) : []
   const task = s ? taskContext(s, taskView) : null
   const { data: parentHist } = useRpc<SessionHistory>('session.history', { session_id: task?.parent ?? '', n: 1 }, 30_000, { enabled: !!task })
+  // Where it was asked for, by the place's name; else what the work it came from is called.
+  const askedIn = usePlaceName(parentHist?.session)
   const exec = el?.executions.find((e) => e.execution_id === s?.execution_id) ?? el?.executions.find((e) => e.session_id === id)
 
   // The columns (GitHub issue 158): what is around it, the conversation, how it ran, and on a wide screen what it holds
@@ -186,19 +188,19 @@ function SessionDeck({ id }: { id: string }) {
   const two = arr === 'extra' || (arr === 'wide' && !around)
   const [tab1, tab2] = tabsOf(deckParams.get('tab'), deckParams.get('tab2'))
 
-  if (!s || !hist || !nodes) return <Panel help={false} title="session" bodyClassName="h-64"><Empty>{isLoading ? 'reading the session…' : `no session ${short(id)}`}</Empty></Panel>
+  if (!s || !hist || !nodes) return <Panel help={false} title="Its page" bodyClassName="h-64"><Empty>{isLoading ? 'Reading…' : `Nothing is kept under ${short(id)}`}</Empty></Panel>
 
   const inspected = { turns, traces, comps: comps?.compilations ?? [], rows, calls, session: s, nodes, whole: own.whole, past: asOf !== null }
   return (
     <div data-step={step} className="flex h-full min-h-0 flex-col gap-[var(--gap)]">
-      {task && <TaskHeader s={s} task={task} view={taskView} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
+      {task && <TaskHeader s={s} task={task} view={taskView} askedIn={askedIn} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
       <Header s={s} exec={exec} kind={s.kind === 'task' ? near?.kind ?? 'run' : 'conversation'} onBack={() => nav('/fleet')} />
-      {asOf !== null && <div className="num px-1 text-[11.5px] text-wait">as of {clock(asOf)}: the transcript and the rows beside it stop here; the header and the composer are the session now</div>}
+      {asOf !== null && <div className="num px-1 text-[11.5px] text-wait">as of {clock(asOf)}: the transcript and the rows beside it stop here; the header and the box are as of now</div>}
       <div role="tablist" aria-label="What to show of it" className={cn('sf-steps', around && 'has-side')}>
-        {([['talk', 'Talk'], ...(around ? [['side', around.panel ? 'Panel' : 'Runs']] : []), ['about', 'Facts']] as Array<[Step, string]>).map(([k, w]) => <button key={k} type="button" role="tab" aria-selected={step === k || (k === 'about' && step === 'talk' && arr === 'compact')} data-step={k} className="simple-tab" onClick={() => setStep(k)}>{w}</button>)}
+        {([['talk', 'Talk'], ...(around ? [['side', around.panel ? 'Panel' : 'Tasks']] : []), ['about', 'Facts']] as Array<[Step, string]>).map(([k, w]) => <button key={k} type="button" role="tab" aria-selected={step === k || (k === 'about' && step === 'talk' && arr === 'compact')} data-step={k} className="simple-tab" onClick={() => setStep(k)}>{w}</button>)}
       </div>
       <Columns page="session" level={around || step !== 'side' ? step : 'talk'} className={around ? 'has-side' : undefined}>
-        {around && <Col id="side" name="What is around it" grip={arr === 'wide' || arr === 'extra'}><SessionSide id={id} around={around} /></Col>}
+        {around && <Col id="side" name="What is around it" grip={arr === 'wide' || arr === 'extra'}><SessionSide id={id} around={around} talk={s.kind === 'conversation'} /></Col>}
         <Col id="talk" name="The conversation" grip={arr === 'wide' || arr === 'extra' || arr === 'compact'}>
           <Panel help="deck.transcript" title={<>transcript · {partial && asOf === null ? 'the newest ' : ''}{nodes.length}{asOf !== null && nodes.length !== hist.nodes.length ? ` of ${hist.nodes.length}` : ''} nodes</>} icon={<ScrollText size={13} />} className="sf-fill sf-talk"
             bodyClassName="min-h-0"
@@ -208,7 +210,7 @@ function SessionDeck({ id }: { id: string }) {
                 <Follow deps={[nodes.length, live?.text, drafts.length]}>
                   {more && <div className="pb-2 text-center"><button type="button" className="text-[11.5px] text-live hover:underline" onClick={() => setDeckParams((q) => { q.set('n', String(more)); return q }, { replace: true })}>Show earlier messages</button></div>}
                   <Transcript partial={partial} nodes={nodes} cites={hist.cites} planning={planningNow(hist.planning, asOf)} turns={turnMap} live={live} asking={asking} tightened={tightened} scores={scores} noticed={noticed} drafts={asOf === null ? drafts : undefined} />
-                  {!nodes.length && !live && !drafts.length && <Empty>{s.turns > 0 ? `This session's ${s.turns} turn${s.turns === 1 ? '' : 's'} ran before Theseus kept what was said (conversation content is stored from M3 on). Only their numbers survive: timings, tokens, and any error are in its ledger rows.` : 'This session has no messages yet.'}</Empty>}
+                  {!nodes.length && !live && !drafts.length && <Empty>{s.turns > 0 ? `Its ${s.turns} turn${s.turns === 1 ? '' : 's'} ran before Theseus kept what was said (conversation content is stored from M3 on). Only their numbers survive: timings, tokens, and any error are in its ledger rows.` : 'Nothing was said here yet.'}</Empty>}
                 </Follow>
               </div>
               {asOf === null && asks.length > 0 && (
@@ -273,20 +275,21 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
   const b = exec?.budget
   const u = s.usage
   const place = usePlaceName(s)
-  const name = named({ title: place || s.title || s.label || 'untitled session' })
+  const name = named({ title: place || s.title || s.label || 'untitled' })
   return (
     <div className="panel sf-shead relative z-20 flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
       <button onClick={onBack} className="rounded-md p-1 text-ink-faint hover:bg-white/5 hover:text-ink"><ArrowLeft size={16} /></button>
       <div className="min-w-0">
         <div className="flex items-center gap-2">
+          <KindWord kind={kind} word={place ? PLACE : kind === 'conversation' ? 'Talk' : kind === 'run' ? 'Task' : undefined} />
           <h1 className="truncate text-[17px] font-semibold text-ink">{name.lead}</h1>
+          {name.panel && <span className="kind-word">in the panel {name.panel}</span>}
           <AttentionPill a={s.attention} state={s.execution_state} />
-          <KindWord kind={kind} word={place && PLACE}>{name.panel && `, in the panel ${name.panel}`}</KindWord>
           <StateBadge state={s.state} retired={s.retired} />
         </div>
         {!place && s.title_was?.length ? <div className="truncate text-[11px] text-ink-faint" title={s.title_was.join(' · ')}>was: {s.title_was.join(' · ')}</div> : null}
         <SessionLinks by={s.superseded_by} replaces={s.supersedes} />
-        {s.kind === 'conversation' && <FilingOf sessionId={s.session_id} className="mt-1.5" />}
+        {s.kind === 'conversation' && <FilingOf sessionId={s.session_id} className="mt-1.5" label="New work from here goes to" />}
         <LabelledItems session={s.session_id} />
         <div className="num mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-ink-faint">
           <button onClick={() => navigator.clipboard?.writeText(s.session_id)} className="inline-flex items-center gap-1 hover:text-ink"><Copy size={10} />{s.session_id}</button>
@@ -294,7 +297,7 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
           <span>{s.profile ?? 'default'} · {s.model ?? '—'}</span>
           <span>opened {stamp(s.created_at_unix_ms)}</span>
           <span>active {ago(s.last_active_ms, now)}</span>
-          {s.parent_session_id && <span>task of {short(s.parent_session_id)}</span>}
+          {s.kind !== 'task' && s.parent_session_id && <span>from {short(s.parent_session_id)}</span>}
         </div>
       </div>
       <div className="flex gap-6">
@@ -322,10 +325,11 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
         </div>
       )}
       <div className="ml-auto flex items-center gap-2">
-        {s.kind === 'conversation' && <RetireButton sessionId={s.session_id} state={s.state} retired={s.retired} />}
+        {/* A place only gets quiet; one put away before can still be brought back. */}
+        {s.kind === 'conversation' && (!place || s.state === 'retired') && <RetireButton sessionId={s.session_id} state={s.state} retired={s.retired} />}
         <PendingNote sessionId={s.session_id} />
         {exec && ['running', 'queued'].includes(exec.state) &&
-          <Btn tone="wait" title="Halt the running turn; the session stays" onClick={() => act('Stop', 'execution.stop', { execution_id: exec.execution_id })} busy={busy === 'Stop'}><Pause size={13} /> Stop</Btn>}
+          <Btn tone="wait" title="Halt the running turn; nothing else ends" onClick={() => act('Stop', 'execution.stop', { execution_id: exec.execution_id })} busy={busy === 'Stop'}><Pause size={13} /> Stop</Btn>}
         {exec && ['running', 'queued', 'waiting'].includes(exec.state) &&
           <Btn tone="fault" title="End this execution" onClick={() => act('Cancel', 'execution.cancel', { execution_id: exec.execution_id })} busy={busy === 'Cancel'}><OctagonX size={13} /> Cancel</Btn>}
       </div>
@@ -469,7 +473,7 @@ function TimelineTab({ turns, traces, rows }: { turns: TurnRow[]; traces: Map<st
   // calls count, not it), as the Observatory's trace summary said.
   const byKind = useMemo(() => timeByKind(flat), [flat])
   const [tableOn] = useTableView('flame')
-  if (!withTrace.length) return <Empty>no turn traces in this session’s rows</Empty>
+  if (!withTrace.length) return <Empty>no turn traces in its rows</Empty>
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div data-slides="" className="flex gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
@@ -599,7 +603,7 @@ function ContextTab({ comps, rows, session }: { comps: CompilationInfo[]; rows: 
   return (
     <div className="flex flex-col gap-3 p-3">
       <div className="-mb-2 flex items-center"><div className="panel-title">prompt size at each compile</div><span className="ml-auto"><TableToggle id="deckcontext" /></span></div>
-      <div className="h-48">{contextTableOn ? <div className="h-full overflow-auto"><ChartTable {...contextTable(rows, () => 'this session')} /></div> : <ContextGrowth rows={rows} sessions={[session]} />}</div>
+      <div className="h-48">{contextTableOn ? <div className="h-full overflow-auto"><ChartTable {...contextTable(rows, () => 'this one')} /></div> : <ContextGrowth rows={rows} sessions={[session]} />}</div>
       <Link to={contextHref(session.session_id)} className="brass-button self-start" title="the context explorer: the request's parts with token counts, and why each note was recalled">what its turns see, part by part</Link>
       <MembershipsPanel sessionId={session.session_id} />
       <CompileLog rows={rows} />
@@ -696,7 +700,7 @@ function SpendTab({ turns, calls, spent, whole }: { turns: TurnRow[]; calls: Pro
   const [mixTable] = useTableView('deckmix')
   return (
     <div className="flex flex-col gap-3 p-3">
-      {!whole && <div className="text-[11.5px] text-ink-faint">of the newest {calls.length} model calls and {turns.length} turns{spent === undefined ? '' : '; the spend is the whole session’s'}</div>}
+      {!whole && <div className="text-[11.5px] text-ink-faint">of the newest {calls.length} model calls and {turns.length} turns{spent === undefined ? '' : '; the spend is all of it'}</div>}
       <div className="grid grid-cols-3 gap-4">
         <Field label={whole ? 'model calls' : 'newest model calls'} mono>{calls.length}</Field>
         <Field label={spent === undefined ? 'spend in rows' : 'spend'} mono>{usd(spent ?? total)}</Field>
@@ -720,7 +724,7 @@ function SpendTab({ turns, calls, spent, whole }: { turns: TurnRow[]; calls: Pro
         <span className="ml-auto"><TableToggle id="deckmix" /></span>
       </div>
       {!mixTable && <Legend items={TOKEN_LEGEND} />}
-      <div className="h-56">{mixTable ? <div className="h-full overflow-auto"><ChartTable {...tokenMixTable(calls, () => 'this session')} /></div> : <TokenMix calls={calls} />}</div>
+      <div className="h-56">{mixTable ? <div className="h-full overflow-auto"><ChartTable {...tokenMixTable(calls, () => 'this one')} /></div> : <TokenMix calls={calls} />}</div>
     </div>
   )
 }
@@ -765,7 +769,7 @@ function TurnCost({ turns }: { turns: TurnRow[] }) {
 function turnCostTable(turns: TurnRow[]) {
   type R = TurnRow
   return {
-    caption: 'each turn of the session, its cost', rows: turns, rowKey: (r: R) => r.turn_id,
+    caption: 'each turn and its cost', rows: turns, rowKey: (r: R) => r.turn_id,
     columns: [
       { key: 'turn', label: 'turn', num: true, cell: (r: R) => r.n },
       { key: 'at', label: 'started', cell: (r: R) => stamp(r.start) },
