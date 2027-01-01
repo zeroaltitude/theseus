@@ -102,7 +102,6 @@ async fn restarted() -> Rig {
     core.runner
         .run(theseus_core::turn::TurnRequest {
             prompt: None,
-            surface: None,
             session,
             input: Some("Chart the reef.".into()),
             target,
