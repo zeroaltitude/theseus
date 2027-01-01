@@ -108,7 +108,7 @@ async fn a_place_whose_ceiling_has_no_task_refuses_the_hand_over() {
 async fn the_handed_task_is_equal_to_a_task_create_from_the_same_conversation() {
     let families = ["task", "profile", "fs", "proc", "text", "tools"];
     let made = |hand: bool| async move {
-        let r = rig_with(|cfg, _| cfg.kernel.spend_limit_usd = 8.0);
+        let r = rig_with(|cfg, _| cfg.kernel.session_limit_usd = Some(8.0));
         r.agents_report(REPORT, None);
         ceilinged(&r, &families, Some("notify"));
         r.says(OWNER_SAYS);

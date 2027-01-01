@@ -463,18 +463,14 @@ fn split(core: &Core, tc: &TurnCtx<'_>, a: &Args) -> Result<f64, String> {
         .map_err(|e| format!("{e:#}"))?
         .ok_or("this session has no execution")?;
     crate::task_lineage::check_depth(tc.kernel, &parent.id)?;
-    let left = tc.kernel.room(&parent);
-    // Under a limit that notifies, half of the limit, even once the session has
+    // Under a limit that notifies, a half of the limit, even once the session has
     // passed it, as a task's quarter is (theseus-usei).
-    let share_of = match tc.kernel.overdraws(&parent) {
-        true => left.max(parent.budget.limit_micros),
-        false => left,
-    };
+    let pool = tc.kernel.carve_pool(&parent);
     // What the model asks for is bounded by what the session can carve, or the
     // floor would bound the fan-out against a figure the session does not have.
     let total = match a.budget_usd {
-        Some(b) => usd_to_micros(b).min(share_of),
-        None => share_of / 2,
+        Some(b) => usd_to_micros(b).min(pool.max(tc.kernel.room(&parent))),
+        None => pool / 2,
     };
     let n = a.helpers.len() as u64;
     let floor = usd_to_micros(core.cfg.tools.helper_floor_usd)

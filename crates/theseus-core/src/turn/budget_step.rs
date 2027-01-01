@@ -373,7 +373,7 @@ pub(crate) fn spend_notice(who: &str, r: Crossing, session_id: &str) -> String {
         &said,
         &[
             &format!("`theseus stop {session_id}`"),
-            "`[kernel] spend_limit_usd`, `spend_limit_mode`, `spend_limit_hard_multiple`, `spend_window_hours`",
+            "`[kernel] session_limit_usd`, `spend_limit_mode`, `spend_limit_hard_multiple`, `spend_window_hours`",
         ],
     )
 }

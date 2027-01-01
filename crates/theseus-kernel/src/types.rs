@@ -50,6 +50,11 @@ pub fn micros_to_usd(m: Micros) -> f64 {
     m as f64 / MICROS_PER_USD as f64
 }
 
+/// What is left of a limit, as a row keeps it: null where there is none.
+pub fn left_usd(m: Micros) -> Option<f64> {
+    (m != Micros::MAX).then(|| micros_to_usd(m))
+}
+
 /// A dollar amount as a sentence says it: `$100`, `$0.45`, `$12.30`,
 /// `$0.002`, `$0.004521`. Exact to the micro-dollar, with no trailing zeros
 /// past the cents.
@@ -273,13 +278,23 @@ impl Budget {
             ..Default::default()
         }
     }
+    /// Whether there is no limit at all: the config names none for a
+    /// conversation (`KernelConfig::spend_limit_micros` 0), and nobody pinned
+    /// one. A task's, a routine's, a place's and a client's are pinned.
+    pub fn unlimited(&self) -> bool {
+        self.limit_micros == 0 && !self.pinned
+    }
     /// What may still be reserved.
     pub fn available(&self) -> Micros {
         self.available_with(self.spent_micros)
     }
     /// What may still be reserved when the limit is judged on `spent`: a
     /// conversation's spend in its window (issue 75, `Kernel::room`).
+    /// `Micros::MAX` with no limit.
     pub fn available_with(&self, spent: Micros) -> Micros {
+        if self.unlimited() {
+            return Micros::MAX;
+        }
         self.limit_micros
             .saturating_sub(spent)
             .saturating_sub(self.reserved_micros)
@@ -291,9 +306,7 @@ impl Budget {
     /// needs more than this cannot fit after any reset; theseus-kks's call
     /// over the whole limit is the case where nothing is held.
     pub fn available_after_reset(&self) -> Micros {
-        self.limit_micros
-            .saturating_sub(self.reserved_micros)
-            .saturating_sub(self.held_unknown_micros)
+        self.available_with(0)
     }
     /// A unit budget read in dollars: the given limit, nothing spent,
     /// reserved, or held (a unit has no price), and the unit figures kept.

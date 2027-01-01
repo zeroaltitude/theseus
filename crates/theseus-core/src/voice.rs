@@ -444,7 +444,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut cfg = Config::example();
         cfg.server.state_dir = d.path().to_string_lossy().into_owned();
-        cfg.kernel.spend_limit_usd = 0.001;
+        cfg.kernel.session_limit_usd = Some(0.001);
         cfg.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
         let store = crate::store::Store::open(&d.path().join("store")).unwrap();
         let model = std::sync::Arc::new(crate::provider::FakeProvider::scripted(vec![]));

@@ -46,7 +46,10 @@ fn counting_asking() -> Rig {
             }
             Scripted::text("ok")
         },
-        |c| c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask,
+        |c| {
+            c.kernel.session_limit_usd = Some(100.0);
+            c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
+        },
     )
 }
 
@@ -515,8 +518,7 @@ async fn the_board_reports_to_nobody_and_home_to_the_parents_place() {
 async fn under_a_limit_that_notifies_a_budget_over_what_the_parent_has_left_is_what_he_asked() {
     let r = counting();
     let home = r.core.home().unwrap();
-    let parent = exec(&r.core, &home.execution_id);
-    let over = theseus_kernel::micros_to_usd(parent.budget.limit_micros) * 3.0;
+    let over = 300.0;
     let done = r
         .core
         .task_start(

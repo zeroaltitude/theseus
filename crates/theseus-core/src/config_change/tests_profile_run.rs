@@ -112,11 +112,12 @@ async fn work_handed_to_a_profile_is_done_by_a_task_that_has_tools() {
         .execution(ts[0].parent.as_ref().unwrap())
         .unwrap()
         .unwrap();
+    let pool = r.core.kernel.carve_pool(&parent);
     assert!(
-        ts[0].budget.limit_micros <= parent.budget.limit_micros / 4,
+        ts[0].budget.limit_micros <= pool / 4,
         "a quarter at most: {} of {}",
         ts[0].budget.limit_micros,
-        parent.budget.limit_micros
+        pool
     );
     // Its report was read in the asking turn, once: the parent has none left to read.
     assert!(parent.reports.is_empty(), "{:?}", parent.reports);

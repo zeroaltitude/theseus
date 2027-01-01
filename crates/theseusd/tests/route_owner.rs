@@ -40,7 +40,7 @@ fn trial(model: &FakeModel, jev: &FakeJev) -> tempfile::TempDir {
     let mut t: toml::Table = std::fs::read_to_string(profile).unwrap().parse().unwrap();
     set(&mut t, &["model", "api_base"], model.base.clone().into());
     set(&mut t, &["judge", "api_base"], jev.base().into());
-    set(&mut t, &["kernel", "spend_limit_usd"], 10.0.into());
+    set(&mut t, &["kernel", "session_limit_usd"], 10.0.into());
     set(&mut t, &["kernel", "daily_spend_ceiling_usd"], 20.0.into());
     // Every message is its own daemon's first: a cache hold above the cold
     // line would wait for a second agreeing turn, so keep the line high.

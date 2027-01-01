@@ -103,7 +103,7 @@ pub fn progress_rest(v: &WorkView, now_ms: u64) -> Option<String> {
 
 /// `$0.40 of $2`.
 pub fn cost_words(c: &Cost) -> String {
-    format!("{} of {}", usd(c.spent_usd), usd(c.limit_usd))
+    crate::spent_of(c.spent_usd, c.limit_usd)
 }
 
 /// `$0.40 of ~$0.60`: the spend against the median of the tasks like it

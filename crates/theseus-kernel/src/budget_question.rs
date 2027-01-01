@@ -113,10 +113,10 @@ impl Kernel {
             "spent_usd": micros_to_usd(spent),
             "limit_usd": micros_to_usd(b.limit_micros),
             "needed_usd": micros_to_usd(needed_micros),
-            "available_usd": micros_to_usd(b.available_with(spent)),
+            "available_usd": left_usd(b.available_with(spent)),
             "window_hours": window_hours,
             "resets": b.resets,
-            "exceeds_limit": needed_micros > b.limit_micros,
+            "exceeds_limit": !b.unlimited() && needed_micros > b.limit_micros,
             // What a reset leaves held (theseus-6g6): when the call cannot
             // fit once the spend is $0, the question says so, and no reset
             // answers it.

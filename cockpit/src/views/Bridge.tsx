@@ -115,7 +115,7 @@ export function Bridge() {
           hint={`${k?.actions_by_state?.succeeded ?? 0} succeeded · ${k?.actions_by_state?.failed ?? 0} failed`} spark={flightHist} onClick={() => nav('/actions')}
           title="tool calls planned and not yet settled; a click opens the actions" />
         <StatTile label="Spent" icon={<Coins size={12} />} value={h?.cost_usd_total ?? 0} format={(n) => usd(n)} tone="money"
-          hint={`limit per session ${usd(k?.spend_limit_usd)}`} spark={spendHist} onClick={() => nav('/economics')}
+          hint={k?.spend_limit_usd ? `limit per session ${usd(k.spend_limit_usd)}` : undefined} spark={spendHist} onClick={() => nav('/economics')}
           title="every session's spend, and its running total over the record; a click opens Economics" />
         <StatTile label="Tokens · last hour" icon={<Bot size={12} />} value={tokHour} format={tokens} tone="model"
           hint={`${lastHour.length} model calls`} spark={tokSpark} onClick={() => nav('/economics')}

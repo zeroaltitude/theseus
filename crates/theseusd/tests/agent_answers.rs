@@ -67,7 +67,7 @@ impl Rig {
                 policy.insert("enforcement".into(), "notify".into());
                 table(policy, "tools").insert("fs.write".into(), "approve".into());
                 let kernel = table(t, "kernel");
-                kernel.insert("spend_limit_usd".into(), limit_usd.into());
+                kernel.insert("session_limit_usd".into(), limit_usd.into());
                 kernel.insert("spend_limit_mode".into(), "ask".into());
             },
         );

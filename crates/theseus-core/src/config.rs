@@ -990,10 +990,14 @@ pub struct KernelSection {
     /// that is a config value and not a revert.
     #[serde(default = "default_reconsider_every_secs")]
     pub reconsider_every_secs: u64,
-    /// Each session's spend limit in US dollars (theseus-0sg). What reaching
-    /// it does is `spend_limit_mode`: a notice, or the question (theseus-usei).
+    /// What a job's default budget is a quarter of, in US dollars. The name is
+    /// from when it was each conversation's limit too (theseus-0sg).
     #[serde(default = "limits::default_spend_limit_usd")]
     pub spend_limit_usd: f64,
+    /// A limit for each conversation, which does as `spend_limit_mode` says.
+    /// Unset, and a conversation has none; a benchmark names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_limit_usd: Option<f64>,
     #[serde(default)]
     pub spend_limit_mode: SpendLimitMode,
     /// Under notify, the multiple of the limit at which calls stop anyway
@@ -1097,6 +1101,7 @@ impl Default for KernelSection {
             admission_stuck_secs: default_admission_stuck_secs(),
             reconsider_every_secs: default_reconsider_every_secs(),
             spend_limit_usd: limits::default_spend_limit_usd(),
+            session_limit_usd: None,
             spend_limit_mode: SpendLimitMode::default(),
             spend_limit_hard_multiple: limits::default_hard_multiple(),
             spend_window_hours: limits::default_spend_window_hours(),
@@ -1142,7 +1147,10 @@ impl KernelSection {
         theseus_kernel::KernelConfig {
             admission_ceiling: self.admission_ceiling.max(1),
             default_deadline_ms: self.default_deadline_secs * 1000,
-            spend_limit_micros: theseus_kernel::usd_to_micros(self.spend_limit_usd),
+            spend_limit_micros: self
+                .session_limit_usd
+                .map_or(0, theseus_kernel::usd_to_micros),
+            job_pool_micros: theseus_kernel::usd_to_micros(self.spend_limit_usd),
             spend_limit_notify: self.spend_limit_mode == SpendLimitMode::Notify,
             confirm_ttl_ms: self.confirm_ttl_secs * 1000,
             heartbeat_ms: self.heartbeat_secs.max(1) * 1000,

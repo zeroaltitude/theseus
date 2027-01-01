@@ -13,7 +13,7 @@ import { ConfirmCard } from '@/components/ConfirmCard'
 import { FilingOf } from '@/components/Filing'
 import { fileCall, projectWords } from '@/lib/filed'
 import { Pill, StatePill } from '@/components/ui'
-import { cn, usd } from '@/lib/format'
+import { cn, spentOf, usd } from '@/lib/format'
 import { rowGroups, type OpsRow } from './board'
 import { reviewOf } from './review'
 import { Told } from './TaskGroup'
@@ -207,7 +207,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         {!f.told && f.startedBy && <><dt className="text-ink-faint">who</dt><dd className="text-ink-dim">{f.startedBy}</dd></>}
         {!f.told && f.outcome && <><dt className="text-ink-faint">outcome</dt><dd className="text-fault">{f.outcome}</dd></>}
         {!f.told && <ReportField r={r} f={f} />}
-        {info && money && <><dt className="text-ink-faint">spend</dt><dd className="num text-money">{usd(money.spent_usd)} of {usd(money.limit_usd)}</dd></>}
+        {info && money && <><dt className="text-ink-faint">spend</dt><dd className="num text-money">{spentOf(money.spent_usd, money.limit_usd)}</dd></>}
         <dt className="text-ink-faint">changed</dt><dd className="num text-ink-dim">{f.activity}</dd>
         <dt className="text-ink-faint">id</dt><dd className="num text-ink-faint" title={r.id}>{f.short}</dd>
       </dl>

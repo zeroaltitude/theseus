@@ -1,6 +1,11 @@
 // The pure half of the formatting: figures and times as words, with no import at all, so `node --test` runs it (and
 // the modules built on it, like summary.ts) as it is. format.ts re-exports all of it.
 
+/** A spend against its limit, `$3.00 of $10.00`; the spend alone where there is no limit (0). */
+export function spentOf(spent: number, limit: number | null | undefined, sep = ' of ', f: (n: number) => string = usd): string {
+  return limit ? `${f(spent)}${sep}${f(limit)}` : f(spent)
+}
+
 export function usd(n: number | null | undefined, digits?: number): string {
   if (n === null || n === undefined || Number.isNaN(n)) return '—'
   const a = Math.abs(n)

@@ -2075,7 +2075,7 @@ mod tests {
     ) -> (Arc<Core>, Place, String) {
         let core = core_with(dir, SecretBoard::empty(), |c| {
             c.voice.enabled = true;
-            c.kernel.spend_limit_usd = limit_usd;
+            c.kernel.session_limit_usd = Some(limit_usd);
             // The question's path: past a limit that asks, no call is made.
             c.kernel.spend_limit_mode = theseus_core::config::SpendLimitMode::Ask;
         });
@@ -2184,7 +2184,7 @@ mod tests {
     #[tokio::test]
     async fn a_call_past_the_sessions_limit_is_not_made() {
         let d = tempfile::tempdir().unwrap();
-        let (core, p, _sid) = spending(d.path(), 0.0).await;
+        let (core, p, _sid) = spending(d.path(), 0.000_001).await;
         let settings = DeepgramSettings {
             api_base: "http://127.0.0.1:9".into(),
             connect_timeout: Duration::from_millis(500),

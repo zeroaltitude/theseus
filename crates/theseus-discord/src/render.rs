@@ -1033,9 +1033,12 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
                 dollars(b.lifetime_usd)
             ),
             line: format!(
-                "{task}spend reset ({} of the {} limit)",
+                "{task}spend reset ({}{})",
                 dollars(b.spent_usd),
-                dollars(b.limit_usd)
+                match b.limit_usd > 0.0 {
+                    true => format!(" of the {} limit", dollars(b.limit_usd)),
+                    false => String::new(),
+                }
             ),
             budget: true,
             more: Vec::new(),

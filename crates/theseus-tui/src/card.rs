@@ -76,9 +76,8 @@ pub fn lines(
             out.push((
                 Tag::Ask,
                 format!(
-                    "$ budget: spent {} of {} · needs {} · lifetime {}",
-                    usd(b.spent_usd),
-                    usd(b.limit_usd),
+                    "$ budget: spent {} · needs {} · lifetime {}",
+                    theseus_protocol::spent_of(b.spent_usd, b.limit_usd),
                     usd(b.needed_usd),
                     usd(b.lifetime_usd)
                 ),
@@ -233,9 +232,8 @@ pub fn failure_lines(
     out.push((
         Tag::Dim,
         format!(
-            "  spent {} of {} · turn {}",
-            usd(v.spent_usd),
-            usd(v.limit_usd),
+            "  spent {} · turn {}",
+            theseus_protocol::spent_of(v.spent_usd, v.limit_usd),
             v.turns
         ),
     ));

@@ -68,7 +68,7 @@ impl Core {
         Ok(BudgetListResult {
             executions,
             totals,
-            config_limit_usd: self.cfg.kernel.spend_limit_usd,
+            config_limit_usd: self.cfg.kernel.session_limit_usd.unwrap_or(0.0),
             judge: Some(JudgeDayBudget {
                 enabled: j.enabled,
                 day: j.day,
@@ -130,7 +130,7 @@ impl Core {
             spent_usd: usd(b.spent_micros),
             reserved_usd: usd(b.reserved_micros),
             held_unknown_usd: usd(b.held_unknown_micros),
-            available_usd: usd(self.kernel.room(e)),
+            available_usd: theseus_kernel::left_usd(self.kernel.room(e)).unwrap_or(0.0),
             recent: self.kernel.recent_spend(e).map(|r| r.usd()),
             lifetime_usd: session.as_ref().map_or(0.0, |s| s.cost_usd),
             resets: b.resets,
@@ -165,6 +165,9 @@ impl Core {
                 .flatten()
                 .map_or_else(|| p.clone(), |x| x.session_id);
             return ("carve", Some(parent));
+        }
+        if e.budget.unlimited() {
+            return ("none", None);
         }
         if !e.budget.pinned {
             return ("config", None);
@@ -251,7 +254,10 @@ fn totals(kernel: &theseus_kernel::Kernel, open: &[Execution], top: &[BudgetRow]
             spent += b.spent_micros;
             reserved += b.reserved_micros;
             held += b.held_unknown_micros;
-            available += kernel.room(e);
+            // What has no limit has nothing left of one.
+            available += Some(kernel.room(e))
+                .filter(|m| *m != Micros::MAX)
+                .unwrap_or(0);
         }
         let mut pending = vec![row];
         while let Some(r) = pending.pop() {

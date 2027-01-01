@@ -113,7 +113,7 @@ impl Kernel {
             }
             return Ok(LimitChanged {
                 spent: task.budget.spent_micros,
-                past_parent: to > parent.budget.limit_micros,
+                past_parent: !parent.budget.unlimited() && to > parent.budget.limit_micros,
                 task,
                 from,
                 to,
@@ -161,7 +161,7 @@ impl Kernel {
             }
         }
         parent.updated_at_ms = now;
-        let past_parent = to > parent.budget.limit_micros;
+        let past_parent = !parent.budget.unlimited() && to > parent.budget.limit_micros;
         let extra = json!({
             "by": by,
             "parent": parent.id,

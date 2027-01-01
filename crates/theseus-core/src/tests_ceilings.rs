@@ -244,13 +244,16 @@ async fn the_spend_limit_is_the_lower_of_the_two_and_follows_changes() {
     assert_eq!(changed[0]["why"], "place");
     assert_eq!(changed[0]["to_usd"], 1.0);
 
-    // A ceiling above the config's: the config's is the lower.
+    // A conversation has no limit of the config's: a place's own holds, however high.
     r.core.place_spend(&pier, "#pier", Some(1_000_000.0));
-    assert_eq!((exec().limit_micros, exec().pinned), (config, true));
-    // No ceiling: the config's, followed as any session's is.
+    assert_eq!(
+        (exec().limit_micros, exec().pinned),
+        (1_000_000_000_000, true)
+    );
+    // No ceiling: none again.
     r.core.place_spend(&pier, "#pier", None);
     assert_eq!((exec().limit_micros, exec().pinned), (config, false));
-    assert_eq!(rows(&r.core, "budget.limit_changed").len(), 2);
+    assert_eq!(rows(&r.core, "budget.limit_changed").len(), 3);
 }
 
 /// A place's profile is a turn's when the turn names none.

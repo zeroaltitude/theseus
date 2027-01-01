@@ -286,7 +286,7 @@ fn label_of(w: &WorkView, f: &Facts, now_ms: u64) -> String {
     if let Some(q) = open {
         if q.kind == QuestionKind::Budget {
             let (spent, limit) = w.cost.map_or((0.0, 0.0), |c| (c.spent_usd, c.limit_usd));
-            return format!("budget · {} of {}", usd(spent), usd(limit));
+            return format!("budget · {}", theseus_protocol::spent_of(spent, limit));
         }
         let words = match q.tool.as_deref() {
             Some(t) if !t.is_empty() && !q.prompt.starts_with(t) => format!("{t} {}", q.prompt),

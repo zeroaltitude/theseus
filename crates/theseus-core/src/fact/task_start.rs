@@ -34,7 +34,7 @@ impl Fact for TaskStartedByOwner<'_> {
         json!({"task": self.session_id, "short": self.short, "title": self.title,
                "home": self.home_session,
                "limit_usd": theseus_kernel::micros_to_usd(self.limit),
-               "available_before_usd": theseus_kernel::micros_to_usd(self.available_before),
+               "available_before_usd": theseus_kernel::left_usd(self.available_before),
                "quotes": self.quotes, "report_to": if self.board { "board" } else { "home" },
                "starts_at_ms": self.starts_at_ms, "by": self.by, "via": self.via})
     }
@@ -48,16 +48,14 @@ impl Fact for TaskStartedByOwner<'_> {
             NarrativePart::Session,
             format!(
                 "The owner started task {} (\"{}\") {when}, with no model turn, from {} through \
-                 {}: its session {} carves {} from the {} that {} had left, and its report goes \
-                 {}{}.",
+                 {}: its session {} carves {} from {}, and its report goes {}{}.",
                 self.short,
                 self.title,
                 self.by,
                 self.via,
                 narrative::short(self.session_id),
                 narrative::dollars(self.limit),
-                narrative::dollars(self.available_before),
-                narrative::short(self.home_session),
+                carved_from(self.available_before, &narrative::short(self.home_session)),
                 if self.board {
                     "to the board"
                 } else {
@@ -72,5 +70,13 @@ impl Fact for TaskStartedByOwner<'_> {
                 }
             ),
         );
+    }
+}
+
+/// Whose money a carve is: what `who` had left of its limit, or `who` alone where it has none.
+pub(crate) fn carved_from(left: theseus_kernel::Micros, who: &str) -> String {
+    match left {
+        theseus_kernel::Micros::MAX => who.to_string(),
+        left => format!("the {} {who} had left", narrative::dollars(left)),
     }
 }

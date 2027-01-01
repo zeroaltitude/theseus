@@ -730,14 +730,12 @@ fn carve(tc: &TurnCtx<'_>, roles: &[Role], rounds: u32, asked: Option<f64>) -> R
         .execution(tc.execution_id)
         .map_err(|e| format!("{e:#}"))?
         .ok_or("this session has no execution")?;
-    let left = tc.kernel.room(&parent);
-    let share_of = match tc.kernel.overdraws(&parent) {
-        true => left.max(parent.budget.limit_micros),
-        false => left,
-    };
+    // Under a limit that notifies, a half of the limit, even once the session has
+    // passed it, as a task's quarter is (theseus-usei).
+    let pool = tc.kernel.carve_pool(&parent);
     let total = match asked {
-        Some(b) => usd_to_micros(b).min(share_of),
-        None => share_of / 2,
+        Some(b) => usd_to_micros(b).min(pool.max(tc.kernel.room(&parent))),
+        None => pool / 2,
     };
     let checks = roles.iter().filter(|r| r.check_of.is_some()).count() as u64;
     let most = roles.len() as u64 + u64::from(rounds - 1) * checks * 2;

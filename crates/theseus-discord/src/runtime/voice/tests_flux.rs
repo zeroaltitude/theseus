@@ -140,7 +140,7 @@ fn a_built_listener_is_flux_and_a_configured_nova_3_is_not_a_fallback() {
 #[tokio::test]
 async fn a_session_past_its_limit_opens_no_flux_socket() {
     let d = tempfile::tempdir().unwrap();
-    let (core, p, _sid) = spending(d.path(), 0.0).await;
+    let (core, p, _sid) = spending(d.path(), 0.000_001).await;
     let cfg = flux_cfg("");
     let mut listen =
         flux_listen("dg-test-key", &cfg, Arc::downgrade(&core), p.key.clone()).unwrap();

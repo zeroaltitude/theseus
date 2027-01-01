@@ -170,7 +170,7 @@ export default function Fleet() {
                       <td className="num px-2 py-1.5 text-right text-ink-dim">{tokens(s.usage.output_tokens)}</td>
                       <td className="num px-2 py-1.5 text-right text-think">{tokIn(s) ? pct(s.usage.cache_read_input_tokens / tokIn(s)) : '—'}</td>
                       <td className="num px-2 py-1.5 text-right text-money">{usd(s.cost_usd)}</td>
-                      <td className="px-2 py-1.5">{b ? <><Meter value={b.spent_usd + b.reserved_usd} max={b.limit_usd} tone={b.available_usd > b.limit_usd * 0.2 ? 'ok' : b.available_usd > 0 ? 'wait' : 'fault'} /><div className="num mt-0.5 text-[10px] text-ink-faint">{usd(b.available_usd)} left</div></> : <span className="text-ink-faint">—</span>}</td>
+                      <td className="px-2 py-1.5">{b && b.limit_usd > 0 ? <><Meter value={b.spent_usd + b.reserved_usd} max={b.limit_usd} tone={b.available_usd > b.limit_usd * 0.2 ? 'ok' : b.available_usd > 0 ? 'wait' : 'fault'} /><div className="num mt-0.5 text-[10px] text-ink-faint">{usd(b.available_usd)} left</div></> : <span className="text-ink-faint">—</span>}</td>
                       <td className="num px-2 py-1.5 text-right text-ink-faint">{ago(s.last_active_ms, now)}{s.pending_confirms ? <span className="ml-1 text-wait">· {s.pending_confirms} waiting</span> : null}</td>
                     </tr>
                   )
@@ -211,7 +211,7 @@ function SessionNode({ data }: NodeProps<Node<SessionNodeData>>) {
         <span className="min-w-0 truncate" style={{ color: toneHex[tone] }} title={s.attention?.label}>{s.attention?.label ?? s.execution_state ?? 'idle'}</span>
         <span className="ml-auto inline-flex items-center gap-1">{s.turns}t · {s.tool_calls ?? 0}<Wrench size={9} /></span><span className="text-money">{usd(s.cost_usd)}</span>
       </div>
-      {e?.budget && <Meter className="mt-1.5" value={e.budget.spent_usd + e.budget.reserved_usd} max={e.budget.limit_usd} tone={tone === 'fault' ? 'fault' : 'ok'} />}
+      {e?.budget && e.budget.limit_usd > 0 && <Meter className="mt-1.5" value={e.budget.spent_usd + e.budget.reserved_usd} max={e.budget.limit_usd} tone={tone === 'fault' ? 'fault' : 'ok'} />}
       <Handle type="source" position={Position.Right} className="!h-2 !w-2 !border-0 !bg-line-strong" />
     </div>
   )

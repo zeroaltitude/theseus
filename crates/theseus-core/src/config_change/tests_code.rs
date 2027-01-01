@@ -122,7 +122,7 @@ async fn a_dollar_limit_that_converts_to_zero_micro_dollars_needs_the_code() {
         file_with(&r, &format!("[kernel]\n{key} = 50.0\n"));
         let path = format!("kernel.{key}");
         let field = |k: theseus_kernel::KernelConfig| match key {
-            "spend_limit_usd" => k.spend_limit_micros,
+            "spend_limit_usd" => k.job_pool_micros,
             "daily_spend_ceiling_usd" => k.daily_ceiling_micros,
             "daily_runaway_usd" => k.daily_runaway_micros,
             _ => k.burn_line_micros,

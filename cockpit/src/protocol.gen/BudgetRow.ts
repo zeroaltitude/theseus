@@ -14,9 +14,13 @@ kind: string, state: string,
 /**
  * The session's title or label, when it has one.
  */
-title?: string, limit_usd: number, 
+title?: string, 
 /**
- * Where the limit comes from: `config` (`[kernel] spend_limit_usd`,
+ * 0: it has none (`limit_from` is `none`), and nothing is left of one.
+ */
+limit_usd: number, 
+/**
+ * Where the limit comes from: `none`, `config` (`[kernel] session_limit_usd`,
  * followed when it changes), `place` (a place's ceiling, the lower of
  * its own and the config's), `carve` (a task's, carved from its
  * parent), or `pinned` (its own, named when it opened).

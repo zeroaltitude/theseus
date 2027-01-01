@@ -80,7 +80,7 @@ fn rig(driven: bool, tweak: impl FnOnce(&mut crate::Config)) -> Rig {
 }
 
 fn limit_10(c: &mut crate::Config) {
-    c.kernel.spend_limit_usd = 10.0;
+    c.kernel.session_limit_usd = Some(10.0);
 }
 
 /// The task the parent opened: its record, and its execution.

@@ -42,15 +42,15 @@ pub fn table(r: &BudgetListResult) -> String {
     }
     let t = &r.totals;
     out.push_str(&format!(
-        "total: {} execution{} and {} task{} · spent ${:.4} of ${:.2} · reserved ${:.4} · held ${:.4} · available ${:.4} · lifetime ${:.4}{}\n",
+        "total: {} execution{} and {} task{} · spent ${:.4} · reserved ${:.4} · held ${:.4} · limits ${:.2}, ${:.4} available · lifetime ${:.4}{}\n",
         t.executions,
         plural(t.executions),
         t.tasks,
         plural(t.tasks),
         t.spent_usd,
-        t.limit_usd,
         t.reserved_usd,
         t.held_unknown_usd,
+        t.limit_usd,
         t.available_usd,
         t.lifetime_usd,
         match t.questions {
@@ -59,8 +59,11 @@ pub fn table(r: &BudgetListResult) -> String {
         }
     ));
     out.push_str(&format!(
-        "a task's spend is its parent's too, and its carve a reservation of its parent's: the totals add the top rows · the config's limit is ${:.2}\n",
-        r.config_limit_usd
+        "a task's spend is its parent's too, and its carve a reservation of its parent's: the totals add the top rows · {}\n",
+        match r.config_limit_usd > 0.0 {
+            true => format!("the config's limit is ${:.2}", r.config_limit_usd),
+            false => "a conversation has no limit".to_string(),
+        }
     ));
     if let Some(j) = &r.judge {
         out.push_str(&match j.enabled {
@@ -132,7 +135,11 @@ fn row(out: &mut String, after: &mut Vec<String>, e: &BudgetRow, lead: &str) {
         ("place", Some(p)) => p.clone(),
         (from, _) => from.to_string(),
     };
-    let limit = format!("${:.2} {from}", e.limit_usd);
+    let none = e.limit_from == "none";
+    let limit = match none {
+        true => from,
+        false => format!("${:.2} {from}", e.limit_usd),
+    };
     let resets = match (&e.last_reset, &e.last_reset_unread) {
         (_, _) if e.resets == 0 => "0".to_string(),
         (Some(r), _) => format!(
@@ -152,7 +159,10 @@ fn row(out: &mut String, after: &mut Vec<String>, e: &BudgetRow, lead: &str) {
         format!("${:.4}", e.spent_usd),
         format!("${:.4}", e.reserved_usd),
         format!("${:.4}", e.held_unknown_usd),
-        format!("${:.4}", e.available_usd),
+        match none {
+            true => "-".to_string(),
+            false => format!("${:.4}", e.available_usd),
+        },
         format!("${:.4}", e.lifetime_usd),
     ));
     if let Some(c) = e.carve_held_usd {
@@ -163,7 +173,7 @@ fn row(out: &mut String, after: &mut Vec<String>, e: &BudgetRow, lead: &str) {
             e.limit_usd
         ));
     }
-    if e.mode.as_deref() == Some("notify") && e.spent_usd >= e.limit_usd {
+    if !none && e.mode.as_deref() == Some("notify") && e.spent_usd >= e.limit_usd {
         after.push(format!(
             "{} is past its limit and goes on: the limit notifies · theseus stop {} ends the work",
             render::short_id(&e.session_id),

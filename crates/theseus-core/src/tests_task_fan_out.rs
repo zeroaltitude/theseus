@@ -191,7 +191,7 @@ async fn the_budget_splits_equally_and_the_floor_refuses_a_carve_that_cannot_aff
         call,
         |_| Scripted::text("ok"),
         |c| {
-            c.kernel.spend_limit_usd = 8.0;
+            c.kernel.session_limit_usd = Some(8.0);
             c.tools.helper_max_output_tokens = 6_000;
         },
     );
@@ -207,7 +207,7 @@ async fn the_budget_splits_equally_and_the_floor_refuses_a_carve_that_cannot_aff
         call2,
         |_| Scripted::text("ok"),
         |c| {
-            c.kernel.spend_limit_usd = 8.0;
+            c.kernel.session_limit_usd = Some(8.0);
             c.tools.helper_max_output_tokens = 6_000;
         },
     );
@@ -276,7 +276,7 @@ async fn an_asked_budget_over_the_session_carves_no_more_than_the_session_has() 
     let r = fan_rig(
         call,
         |_| Scripted::text("ok"),
-        |c| c.kernel.spend_limit_usd = 8.0,
+        |c| c.kernel.session_limit_usd = Some(8.0),
     );
     let parent = parent_session(&r.core);
     turn(&r.core, &parent, ASK).await;
@@ -766,7 +766,7 @@ async fn under_a_notify_limit_the_half_is_of_the_greater_of_the_rest_and_the_lim
                 )),
             }
         },
-        |c| c.kernel.spend_limit_usd = 12.0,
+        |c| c.kernel.session_limit_usd = Some(12.0),
     );
     *spent.lock().unwrap() = tokens_for(&r.core, 13.0);
     let parent = parent_session(&r.core);

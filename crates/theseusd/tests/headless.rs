@@ -182,7 +182,7 @@ fn a_failed_turn_exits_1() {
 fn a_turn_at_the_spend_limit_exits_5() {
     let model = FakeModel::start(reads_notes);
     let dir = rig(&model, |t| {
-        set(t, &["kernel", "spend_limit_usd"], 0.002.into());
+        set(t, &["kernel", "session_limit_usd"], 0.002.into());
         set(t, &["kernel", "spend_limit_mode"], "ask".into());
     });
     let run = ask(dir.path(), "say hello");
@@ -274,7 +274,7 @@ fn a_turn_cut_by_the_loop_cap_exits_8() {
 fn a_turn_past_a_limit_and_a_cap_that_notify_goes_on_and_exits_0() {
     let model = FakeModel::start(reads_notes);
     let dir = rig(&model, |t| {
-        set(t, &["kernel", "spend_limit_usd"], 0.002.into());
+        set(t, &["kernel", "session_limit_usd"], 0.002.into());
         // A call reserves past ten times this limit: the hard stop is off, so
         // what is shown is the limit's notice alone (theseus-jse4).
         set(t, &["kernel", "spend_limit_hard_multiple"], 0.into());

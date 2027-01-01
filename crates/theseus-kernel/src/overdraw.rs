@@ -23,12 +23,32 @@
 //! never passes it. The core ends the turn and says why. A conversation's
 //! spend is its spend in the limit's window (issue 75, `spend_window.rs`), so
 //! its calls go on once enough of it leaves the window.
+//!
+//! **A conversation has no limit by default** (`Budget::unlimited`): nothing
+//! is told, asked or stopped for one, and it bounds no task under it.
 
 use crate::kernel::{Kernel, KernelError};
 use crate::types::*;
 use theseus_store::kinds;
 
+/// `[kernel] spend_limit_usd`'s default: a job that names no budget gets a
+/// quarter of it.
+pub(crate) fn default_job_pool() -> Micros {
+    100 * MICROS_PER_USD
+}
+
 impl Kernel {
+    /// What a default budget under `parent` is a share of: its limit, or what
+    /// is left of one that asks; with no limit, `job_pool_micros`.
+    pub fn carve_pool(&self, parent: &Execution) -> Micros {
+        let left = self.room(parent);
+        match self.overdraws(parent) {
+            _ if parent.budget.unlimited() => self.config().job_pool_micros,
+            true => left.max(parent.budget.limit_micros),
+            false => left,
+        }
+    }
+
     /// Whether `e`'s spend limit notifies instead of asking: the config says
     /// so, and its limit is the config's, or it is a task and what it hangs
     /// from at the top has such a limit or is a routine (theseus-pvm5c): a run
@@ -290,7 +310,7 @@ impl std::fmt::Display for HardStop {
             w => write!(
                 f,
                 ". It goes on once enough of that spend is more than {} old, or, from the daemon's next start, with a higher \
-                 `[kernel] spend_limit_usd` or `spend_limit_hard_multiple`",
+                 `[kernel] session_limit_usd` or `spend_limit_hard_multiple`",
                 crate::spend_window::window_words(w)
             ),
         }

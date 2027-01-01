@@ -59,7 +59,7 @@ const usd = (n: number) => `$${n.toLocaleString('en-US', { maximumFractionDigits
 
 export const FIXED: FixedSetting[] = [
   { id: 'limits', name: 'Limits on work and spend', words: 'How many turns run at once, what one conversation may spend before it stops or asks, the day’s spend ceiling, and how long a call waits for your answer.', tables: ['kernel'],
-    now: (h) => `${h.kernel.admission_ceiling} turns at once · ${usd(h.kernel.spend_limit_usd)} a conversation${h.kernel.spend_limit_mode ? `, then ${h.kernel.spend_limit_mode}` : ''}` },
+    now: (h) => `${h.kernel.admission_ceiling} turns at once${h.kernel.spend_limit_usd ? ` · ${usd(h.kernel.spend_limit_usd)} a conversation${h.kernel.spend_limit_mode ? `, then ${h.kernel.spend_limit_mode}` : ''}` : ''}` },
   { id: 'models', name: 'Models and providers', words: 'The model profiles and which one is live at start, the providers and their timeouts and retries, the prompt cache, and the catalog of models and their prices.', tables: ['model', 'profiles', 'providers', 'cache', 'catalog'],
     now: (h) => `${h.model} on ${h.provider}, profile ${h.profile}` },
   { id: 'context', name: 'What every turn starts from', words: 'The context files, how large a prompt may grow, the personas’ files, and importing a persona from elsewhere.', tables: ['context', 'personas', 'persona_import'] },

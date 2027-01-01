@@ -571,7 +571,7 @@ fn hunt(root: &Path) -> Vec<Scripted> {
 }
 
 fn limit(c: &mut Config, mode: crate::config::SpendLimitMode) {
-    c.kernel.spend_limit_usd = 6.0;
+    c.kernel.session_limit_usd = Some(6.0);
     c.kernel.spend_limit_mode = mode;
 }
 
@@ -1018,7 +1018,7 @@ async fn a_doubt_does_not_send_a_turn_back_past_the_share_or_without_work() {
             ]
         },
         |c| {
-            c.kernel.spend_limit_usd = 1.0;
+            c.kernel.session_limit_usd = Some(1.0);
             c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Notify;
         },
     );

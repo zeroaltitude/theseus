@@ -14,8 +14,8 @@ export type BudgetListResult = {
  */
 executions: Array<BudgetRow>, totals: BudgetTotals, 
 /**
- * `[kernel] spend_limit_usd`: an execution whose limit is `config`'s
- * follows it.
+ * `[kernel] session_limit_usd`: an execution whose limit is `config`'s
+ * follows it. 0: none is set, and a conversation has no limit.
  */
 config_limit_usd: number, 
 /**

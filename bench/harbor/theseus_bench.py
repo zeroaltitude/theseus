@@ -262,6 +262,8 @@ def settings(
         ("model", "max_loops"): max_loops,
         ("profiles.bench", "max_loops"): max_loops,
         ("kernel", "spend_limit_usd"): float(spend_limit_usd),
+        # A conversation has no limit unless one is set (329).
+        ("kernel", "session_limit_usd"): float(spend_limit_usd),
         ("kernel", "daily_spend_ceiling_usd"): float(
             day_ceiling(spend_limit_usd) if day_ceiling_usd is None else day_ceiling_usd
         ),

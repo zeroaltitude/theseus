@@ -33,7 +33,11 @@ impl Kernel {
             .execution(execution_id)?
             .ok_or_else(|| KernelError::UnknownExecution(execution_id.into()))?;
         let config = self.config().spend_limit_micros;
-        let to = cap.map_or(config, |c| c.min(config));
+        // The config's 0 is no limit, so it lowers no cap.
+        let to = cap.map_or(config, |c| match config {
+            0 => c,
+            config => c.min(config),
+        });
         let pinned = cap.is_some();
         if e.state.is_terminal() || (e.budget.limit_micros == to && e.budget.pinned == pinned) {
             return Ok(None);

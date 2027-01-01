@@ -717,8 +717,8 @@ impl Kernel {
             Some(&parent.session_id),
             json!({"execution_id": parent.id, "task": task.id, "carved_usd": micros_to_usd(limit),
                    "asked_usd": micros_to_usd(want_micros),
-                   "available_before_usd": micros_to_usd(available_before),
-                   "available_after_usd": micros_to_usd(self.room(parent))}),
+                   "available_before_usd": left_usd(available_before),
+                   "available_after_usd": left_usd(self.room(parent))}),
         )?);
         frame.push(self.start_row(&task, start_at_ms)?);
         Ok((task, frame))

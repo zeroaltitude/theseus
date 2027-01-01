@@ -12,7 +12,7 @@ import { useTick } from '@/lib/hooks'
 import { useWorld } from '@/lib/world'
 import { verdictWords } from '@/lib/verdict'
 import { checkLine } from '@/lib/check'
-import { ago, cn, ms, short, stamp, until, usd, clock } from '@/lib/format'
+import { ago, cn, ms, short, spentOf, stamp, until, usd, clock } from '@/lib/format'
 import { stateTone, toneHex } from '@/lib/taxonomy'
 import { Btn, Empty, Panel, Pill, StatePill } from '@/components/ui'
 import { ConfirmCard, useAct } from '@/components/ConfirmCard'
@@ -113,7 +113,7 @@ function Tasks({ past }: { past?: { t: number; tasks: TaskInfo[] } }) {
           <div className="num mt-1 flex flex-wrap gap-x-3 text-[10.5px] text-ink-faint">
             <span>{t.short}</span>
             <button onClick={() => nav(`/session/${t.parent_session_id}`)} className="hover:text-live">from {short(t.parent_session_id)}</button>
-            <span className="text-money">{usd(t.spent_usd)} / {usd(t.limit_usd)}</span>
+            <span className="text-money">{spentOf(t.spent_usd, t.limit_usd, ' / ')}</span>
             <span>{t.turns} turns</span>
             {t.target && <span title={t.target}>reports to {placeName(t.target)}{t.wake_parent ? ' · wakes its parent' : ''}</span>}
             <span>{ago(t.updated_at_ms, now)}</span>

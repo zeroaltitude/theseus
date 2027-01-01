@@ -132,6 +132,7 @@ export function recentResets(rows: readonly LedgerEntry[], n = 8, asOf: number |
 /** Where a limit comes from, in words. */
 export function limitWords(r: Pick<BudgetRow, 'limit_from' | 'limit_by'>): string {
   switch (r.limit_from) {
+    case 'none': return 'none'
     case 'config': return 'the config’s limit'
     case 'place': return `the place’s ceiling${r.limit_by ? ` (${r.limit_by})` : ''}`
     case 'carve': return `carved from its parent${r.limit_by ? ` (${r.limit_by.slice(0, 12)})` : ''}`

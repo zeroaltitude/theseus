@@ -125,6 +125,7 @@ fn money(core: &Core, execution: &str, spent: f64, limit: f64) -> String {
         .and_then(|e| core.kernel.recent_spend(&e))
         .map(|r| r.usd());
     match recent {
+        _ if limit <= 0.0 => format!("${spent:.2} spent since it began"),
         Some(r) => {
             let window = theseus_protocol::window_words(r.window_hours);
             format!(

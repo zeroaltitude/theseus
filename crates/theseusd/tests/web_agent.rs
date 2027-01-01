@@ -216,7 +216,7 @@ impl Rig {
                 w.insert("bind".into(), "127.0.0.1".into());
                 w.insert("port".into(), i64::from(port).into());
                 let kernel = table(t, "kernel");
-                kernel.insert("spend_limit_usd".into(), limit_usd.into());
+                kernel.insert("session_limit_usd".into(), limit_usd.into());
                 kernel.insert("spend_limit_mode".into(), "ask".into());
             },
         );

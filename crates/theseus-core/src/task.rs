@@ -99,12 +99,7 @@ pub const OPEN_RETIRED: &str = "Not started: open tasks are retired. A task runs
 /// limit that notifies, of the parent's limit, even once the parent has passed it (theseus-usei). A
 /// conversation's left is what its limit leaves in its window (issue 75, `Kernel::room`).
 pub(crate) fn default_carve(kernel: &theseus_kernel::Kernel, parent: &Execution) -> Micros {
-    let left = kernel.room(parent);
-    let share_of = match kernel.overdraws(parent) {
-        true => left.max(parent.budget.limit_micros),
-        false => left,
-    };
-    share_of / DEFAULT_SHARE.1 * DEFAULT_SHARE.0
+    kernel.carve_pool(parent) / DEFAULT_SHARE.1 * DEFAULT_SHARE.0
 }
 
 /// How people name a task: the last six characters of its id.
@@ -973,7 +968,9 @@ pub fn create<'a>(
     // Under a limit that asks, a budget past what the session has left is capped at it. Under one that
     // notifies it is what was asked, even past the session's limit (issue 90), and the words say so.
     let capped = (i.budget_usd.is_some() || named.is_some()) && want > limit;
-    let past = limit > parent.budget.limit_micros && tc.kernel.overdraws(&parent);
+    let past = !parent.budget.unlimited()
+        && limit > parent.budget.limit_micros
+        && tc.kernel.overdraws(&parent);
     let budget = if capped {
         format!(
             "{} (you asked for {}, and this session had {} left)",
@@ -1051,7 +1048,7 @@ pub fn create<'a>(
         "execution_id": task.id,
         "limit_usd": micros_to_usd(limit),
         "asked_usd": micros_to_usd(want),
-        "left_usd": micros_to_usd(opened.available_before),
+        "left_usd": theseus_kernel::left_usd(opened.available_before),
         "capped": capped,
         "past_parent_limit": past,
         "opened": opened.opened,

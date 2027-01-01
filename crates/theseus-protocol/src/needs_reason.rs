@@ -372,6 +372,13 @@ fn of_budget(b: &crate::BudgetAsk, stops: bool) -> NeedsReason {
             format!("Let it go on only if the work is worth up to ${to:.2} in all. {no}"),
             None,
         ),
+        // What has no limit asks only at the burn-rate pause.
+        None if limit <= 0.0 => NeedsReason::new(
+            "Pause: it spent fast, and asks to go on",
+            format!("It has spent ${spent:.2}."),
+            format!("Let it go on if the work is meant to cost this much. {no}"),
+            None,
+        ),
         None => NeedsReason::new(
             "Budget: it reached its limit, and asks to start the count again",
             format!("It has spent ${spent:.2} of its ${limit:.2} limit. Its next step sets aside ${:.2}.", b.needed_usd),

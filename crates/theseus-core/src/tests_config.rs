@@ -453,7 +453,7 @@ async fn a_restarted_daemon_that_finds_the_note_changed_again_keeps_serving() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let text = note(&root, &root, |_| {});
-    let again = note(&root, &root, |c| c.kernel.spend_limit_usd = 7.5);
+    let again = note(&root, &root, |c| c.kernel.session_limit_usd = Some(7.5));
     let copy = config_copy::path(Some(&root));
     let store = Store::open(&root.join("store")).unwrap();
     config_copy::keep(&store, &copy, REF, &text).unwrap();
@@ -892,7 +892,7 @@ async fn a_limit_raised_in_the_vault_lets_a_session_waiting_at_its_old_limit_con
             &[("t1", "text_diff", json!({"a": "x\n", "b": "y\n"}))],
         )],
         |c| {
-            c.kernel.spend_limit_usd = 1.40;
+            c.kernel.session_limit_usd = Some(1.40);
             c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
         },
     );
@@ -917,7 +917,7 @@ async fn a_limit_raised_in_the_vault_lets_a_session_waiting_at_its_old_limit_con
     };
     let before = lifetime(&r.core);
     let dir = r._dir.path().to_path_buf();
-    let raised = note(&r.root, &dir, |c| c.kernel.spend_limit_usd = 3.0);
+    let raised = note(&r.root, &dir, |c| c.kernel.session_limit_usd = Some(3.0));
 
     // The start after the edit serves from the old copy; the vault's note
     // differs, so it restarts onto it.

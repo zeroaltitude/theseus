@@ -103,7 +103,9 @@ fn brief_of(core: &crate::Core, task_session: &str) -> String {
 async fn ten_levels_of_tasks_open_and_the_eleventh_is_refused_naming_the_depth() {
     // A quarter of what is left, ten times over, needs a limit this large for
     // the tenth task to afford one call: the carve shrinks by four at every level.
-    let r = rig(climbing, |c| c.kernel.spend_limit_usd = 100_000_000.0);
+    let r = rig(climbing, |c| {
+        c.kernel.session_limit_usd = Some(100_000_000.0)
+    });
     let parent = parent_session(&r.core);
     turn(&r.core, &parent, ASK).await;
     until("ten levels exist", || chain(&r.core, &parent).len() == 10).await;

@@ -55,7 +55,7 @@ fn trial(model: &FakeModel, jev: &FakeJev, spend_limit_usd: f64) -> tempfile::Te
     set(&mut t, &["judge", "api_base"], jev.base().into());
     set(
         &mut t,
-        &["kernel", "spend_limit_usd"],
+        &["kernel", "session_limit_usd"],
         spend_limit_usd.into(),
     );
     set(

@@ -517,7 +517,7 @@ async fn budget(out: &mut String) {
     };
     let mut w = world(vec![first, Scripted::text("The diff is one line.")], |c| {
         c.cap_profile_output("sonnet", 110_000);
-        c.kernel.spend_limit_usd = 1.40;
+        c.kernel.session_limit_usd = Some(1.40);
         c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     });
     let core = w.core.clone();
@@ -552,7 +552,7 @@ async fn budget_notify(out: &mut String) {
         )),
     };
     let mut w = world(vec![first, Scripted::text("The diff is one line.")], |c| {
-        c.kernel.spend_limit_usd = 0.20;
+        c.kernel.session_limit_usd = Some(0.20);
     });
     let core = w.core.clone();
     let s = w.session(Some("dm:45"));

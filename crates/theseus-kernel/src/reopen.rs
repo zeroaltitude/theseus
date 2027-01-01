@@ -16,7 +16,7 @@ use crate::types::*;
 pub(crate) fn reopens(e: &Execution) -> bool {
     e.state == ExecState::BudgetExhausted
         && e.budget.units_before.is_some()
-        && e.budget.spent_micros < e.budget.limit_micros
+        && (e.budget.unlimited() || e.budget.spent_micros < e.budget.limit_micros)
 }
 
 impl Kernel {
