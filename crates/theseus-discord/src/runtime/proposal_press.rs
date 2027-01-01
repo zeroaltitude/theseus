@@ -10,9 +10,12 @@
 //! (a proposal added, or answered, since) answers nothing and says so. A
 //! person whose first name is ambiguous carries **Reject** alone: it is never
 //! accepted in bulk.
+//! A card about several people (`theseus_core::proposal_cards`) is answered person by person in the same way, for
+//! those whose proposals still are what it showed; **One by one** and **Ten more** only post cards.
 //! A child of `runtime`, apart from it for the shape budget's file ceiling.
 
 use serde_json::{json, Value};
+use theseus_core::proposal_cards as cards;
 use theseus_protocol::{
     method, DiscordOrigin, LedgerKind, OntologyPersonProposals, OntologyProposalAcceptAllParams,
     OntologyProposalAcceptAllResult, OntologyProposalRejectAllParams,
@@ -74,13 +77,14 @@ pub(crate) fn snapshot_of(judgments: &[String]) -> String {
 }
 
 fn button(answer: Answer, key: &str, snap: &str, words: &str, style: ButtonStyle) -> Component {
+    let id = format!("{PREFIX}:{}:{}:{snap}", answer.letter(), hash_of(key));
+    button_of(id, words, style)
+}
+
+fn button_of(id: String, words: &str, style: ButtonStyle) -> Component {
     Component::Button(Button {
         id: None,
-        custom_id: Some(format!(
-            "{PREFIX}:{}:{}:{snap}",
-            answer.letter(),
-            hash_of(key)
-        )),
+        custom_id: Some(id),
         disabled: false,
         emoji: None,
         label: Some(words.to_string()),
@@ -117,6 +121,29 @@ pub(crate) fn buttons((key, ambiguous, snap): &(String, bool, String)) -> Vec<Co
     })]
 }
 
+/// The buttons of a card about several people, or of "Ten more".
+pub(crate) fn people_buttons(row: &[(String, &'static str)]) -> Vec<Component> {
+    let style = |words: &str| match words {
+        "Accept all" => ButtonStyle::Success,
+        "Reject all" => ButtonStyle::Danger,
+        _ => ButtonStyle::Secondary,
+    };
+    vec![Component::ActionRow(ActionRow {
+        id: None,
+        components: (row.iter())
+            .map(|(id, words)| button_of(id.clone(), words, style(words)))
+            .collect(),
+    })]
+}
+
+/// A press on one of those: `prop:<A|R|O>:<the card>`, or `prop:M:<what the next ten are read with>`.
+pub(crate) fn parse_people(custom_id: &str) -> Option<(char, String)> {
+    let rest = custom_id.strip_prefix(PREFIX)?.strip_prefix(':')?;
+    let (letter, what) = rest.split_once(':')?;
+    let letter = (letter.chars().next()).filter(|c| letter.len() == 1 && "AROM".contains(*c))?;
+    Some((letter, what.to_string()))
+}
+
 /// A press: its answer, the hash of the person's key, and the hash of the card's snapshot.
 pub(crate) fn parse(custom_id: &str) -> Option<(Answer, String, String)> {
     let rest = custom_id.strip_prefix(PREFIX)?.strip_prefix(':')?;
@@ -135,6 +162,23 @@ pub(crate) fn parse(custom_id: &str) -> Option<(Answer, String, String)> {
 /// person's key, whether they are ambiguous, and the snapshot of the proposals the post named
 /// (a post that names none has the empty snapshot, which no live group matches).
 pub(crate) fn card(body: &Value, correlation_id: &str) -> (String, String, crate::render::Buttons) {
+    let (text, stem) = (
+        body["text"].as_str().unwrap_or("").to_string(),
+        format!("{PREFIX}:{correlation_id}"),
+    );
+    let id = |letter: &str, what: &str| format!("{PREFIX}:{letter}:{what}");
+    if let Some(was) = body["more"].as_str() {
+        let row = vec![(id("M", was), "Ten more")];
+        return (text, stem, crate::render::Buttons::People(row));
+    }
+    if let Some(group) = body["group"].as_str() {
+        let answer = match body["accept"] == true {
+            true => (id("A", group), "Accept all"),
+            false => (id("R", group), "Reject all"),
+        };
+        let row = vec![answer, (id("O", group), "One by one")];
+        return (text, stem, crate::render::Buttons::People(row));
+    }
     let key = body["key"].as_str().unwrap_or("").to_string();
     let shown: Vec<String> = body["judgments"]
         .as_array()
@@ -145,8 +189,8 @@ pub(crate) fn card(body: &Value, correlation_id: &str) -> (String, String, crate
         })
         .unwrap_or_default();
     (
-        body["text"].as_str().unwrap_or("").to_string(),
-        format!("prop:{correlation_id}"),
+        text,
+        stem,
         crate::render::Buttons::Proposal((key, body["ambiguous"] == true, snapshot_of(&shown))),
     )
 }
@@ -215,6 +259,29 @@ impl Shared {
                 group.ambiguous.join(" or ")
             );
         }
+        let n = group.judgments.len();
+        match self.answer_person(answer, group, discord).await {
+            Ok(0) => format!(
+                "{}: none of their proposals was taken: another answer got there first, or they \
+                 are no longer waiting. Nothing changed.",
+                group.name
+            ),
+            Ok(took) => format!(
+                "✅ {}: {took} of {n} proposals {}.",
+                group.name,
+                answer.word()
+            ),
+            Err(e) => failed_words(&e),
+        }
+    }
+
+    /// One person's proposals answered as the presser's act: how many were taken.
+    async fn answer_person(
+        &self,
+        answer: Answer,
+        group: &OntologyPersonProposals,
+        discord: Option<DiscordOrigin>,
+    ) -> Result<usize, crate::rpc_client::CallError> {
         let judgments = group.judgments.clone();
         let done = match answer {
             Answer::Accept => self
@@ -251,31 +318,82 @@ impl Shared {
                    "taken": done.as_ref().ok(),
                    "error": done.as_ref().err().map(|e| e.code)}),
         );
-        match done {
-            Ok(0) => format!(
-                "{}: none of their proposals was taken: another answer got there first, or they \
-                 are no longer waiting. Nothing changed.",
-                group.name
-            ),
-            Ok(n) => format!(
-                "✅ {}: {n} of {} proposals {}.",
-                group.name,
-                judgments.len(),
-                answer.word()
-            ),
-            Err(e) => failed_words(&e),
+        done
+    }
+
+    /// A press on a card about several people, or on "Ten more".
+    pub(super) async fn people_press(
+        &self,
+        i: &Interaction,
+        (letter, what): (char, String),
+        discord: Option<DiscordOrigin>,
+    ) {
+        let kind = InteractionResponseType::DeferredUpdateMessage;
+        self.respond(i, kind, None, false).await;
+        let his = i.author_id().is_some_and(|u| self.is_owner(u.get()));
+        let said = match (his, letter) {
+            (false, _) => Ok(NOT_HIS.to_string()),
+            (_, 'M') => cards::more(&self.core, &what).map(|p| match (p.cards, p.left) {
+                (0, _) => "📇 Nobody else waits.".into(),
+                (_, 0) => "📇 Those were the last.".into(),
+                _ => String::new(),
+            }),
+            (_, 'O') => cards::each(&self.core, &what).map(|n| match n {
+                0 => "Nobody on this card waits any more as it showed them.".into(),
+                _ => format!("📇 {}, a card each.", cards::people_words(n)),
+            }),
+            (_, 'A') => self.answer_people(Answer::Accept, &what, discord).await,
+            _ => self.answer_people(Answer::Reject, &what, discord).await,
+        };
+        let said = said.unwrap_or_else(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "a press on a card about several people failed");
+            "⚠️ The people who wait could not be read just now. Press again in a moment.".into()
+        });
+        if !said.is_empty() {
+            self.followup(i, &said).await;
         }
     }
+
+    /// Everyone on the card `id` who still waits as it showed them, answered one after the other.
+    async fn answer_people(
+        &self,
+        answer: Answer,
+        id: &str,
+        discord: Option<DiscordOrigin>,
+    ) -> anyhow::Result<String> {
+        let (people, listed) = cards::members(&self.core, id)?;
+        let mut took = 0;
+        for g in &people {
+            match self.answer_person(answer, g, discord.clone()).await {
+                Ok(n) => took += usize::from(n > 0),
+                Err(e) => {
+                    return Ok(format!(
+                        "{took} of {listed} {}. {}",
+                        answer.word(),
+                        failed_words(&e)
+                    ))
+                }
+            }
+        }
+        let mut said = format!("✅ {took} of {listed} {}.", answer.word());
+        if took < listed {
+            said.push_str(" The others were answered already, or changed since this card: ask for fresh cards.");
+        }
+        Ok(said)
+    }
 }
+
+/// What a press that is not the owner's is told.
+const NOT_HIS: &str =
+    "🔐 Your answer did not count: only the owner can answer these cards, from a private place. \
+                       Nothing was changed.";
 
 /// What a press whose answer was refused or failed is told, in fixed words. The core's own text is
 /// for its ledger: a refusal there names the presser by surface and id (`discord:<id> is not an
 /// owner`), and this card shows no one an id or a username.
 fn failed_words(e: &crate::rpc_client::CallError) -> String {
     match e.code == theseus_protocol::error_code::REFUSED {
-        true => "🔐 Your answer did not count: only the owner can answer these cards, from a \
-                 private place. Nothing was changed."
-            .into(),
+        true => NOT_HIS.into(),
         false => "⚠️ The answer was not written. Ask for the proposals again to see where they \
                   stand."
             .into(),
@@ -373,6 +491,38 @@ mod tests {
             snap,
             snapshot_of(&["jdg_2".to_string(), "jdg_1".to_string()])
         );
+    }
+
+    #[test]
+    fn a_card_of_several_people_and_ten_more_have_their_buttons_and_parse_back() {
+        let of = |body: Value| {
+            let (_, _, crate::render::Buttons::People(row)) = card(&body, "c1") else {
+                panic!("a card about several people")
+            };
+            assert!(row.iter().all(|(id, _)| id.len() <= 100), "Discord's limit");
+            assert_eq!(ids(&people_buttons(&row)).len(), row.len());
+            let words: Vec<&str> = row.iter().map(|(_, w)| *w).collect();
+            let press: Vec<_> = row.iter().filter_map(|(id, _)| parse_people(id)).collect();
+            (words, press)
+        };
+        let (words, press) = of(json!({"group": "ab12", "accept": false, "text": "t"}));
+        assert_eq!(words, ["Reject all", "One by one"]);
+        assert_eq!(
+            press,
+            [('R', "ab12".to_string()), ('O', "ab12".to_string())]
+        );
+        let (words, _) = of(json!({"group": "ab12", "accept": true, "text": "t"}));
+        assert_eq!(words, ["Accept all", "One by one"]);
+        let (words, press) = of(json!({"more": "1700000000000:0", "text": "t"}));
+        assert_eq!(words, ["Ten more"]);
+        assert_eq!(press, [('M', "1700000000000:0".to_string())]);
+        let h = "0123456789abcdef";
+        assert_eq!(
+            parse_people(&format!("prop:a:{h}:{h}")),
+            None,
+            "one person's"
+        );
+        assert_eq!(parse("prop:A:ab12"), None);
     }
 
     #[test]

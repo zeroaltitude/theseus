@@ -64,6 +64,8 @@ pub mod sync;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
+mod tests_cards;
+#[cfg(test)]
 mod tests_cut;
 #[cfg(test)]
 mod tests_excl;

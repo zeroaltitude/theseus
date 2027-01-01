@@ -101,6 +101,7 @@ fn proposal(gate: bool, evidence: &[&str]) -> PersonProposal {
         at_ms: 1_700_000_000_000,
         role_line: None,
         evidence: evidence.iter().map(|s| s.to_string()).collect(),
+        nodes: Vec::new(),
         gate,
     }
 }

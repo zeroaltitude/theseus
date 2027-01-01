@@ -9,6 +9,8 @@
 //! caller quotes them as text from outside and marks its result so. A `people_seen.v1` proposal (the people gate's)
 //! keeps none, and says so.
 
+use std::collections::HashMap;
+
 use anyhow::Result;
 use theseus_ontology::CategoryId;
 
@@ -30,6 +32,8 @@ pub(crate) struct PersonProposal {
     pub role_line: Option<String>,
     /// The lines of the session that name them, as `author: text`, oldest first.
     pub evidence: Vec<String>,
+    /// The message each of those lines is, by id.
+    pub nodes: Vec<String>,
     /// The people gate's (`people_seen.v1`), which keeps no evidence.
     pub gate: bool,
 }
@@ -42,7 +46,33 @@ pub(crate) struct PersonProposals {
     pub excluded: bool,
 }
 
+/// What [`Core::people_waiting`] found.
+pub(crate) struct Waiting {
+    pub people: Vec<theseus_protocol::OntologyPersonProposals>,
+    pub kept: HashMap<String, PersonProposal>,
+    pub hidden: u32,
+}
+
 impl Core {
+    /// Every person who waits, as `ontology.proposals` groups them, with what Jev kept of each of their proposals
+    /// (by judgment), and how many proposals the exclusions hide: the owner's cards (`proposal_cards`).
+    pub(crate) fn people_waiting(&self, min: f64) -> Result<Waiting> {
+        let o = self.runner.ontology.snapshot(&self.store)?;
+        let not = self.not_people(&[], &o);
+        let (listed, hidden) = self.proposals_listed(&o, &not, None)?;
+        let mut kept = HashMap::new();
+        let mut rows = Vec::new();
+        for (l, pr) in listed {
+            kept.insert(l.judgment.clone(), of(&pr, l.session_title.clone()));
+            rows.push(l);
+        }
+        Ok(Waiting {
+            people: crate::rpc::proposal_groups::group(&o, &not, rows, min),
+            kept,
+            hidden,
+        })
+    }
+
     /// The open proposals that name the held person `id`, newest first.
     pub(crate) fn person_proposals(&self, id: &CategoryId) -> Result<PersonProposals> {
         let o = self.runner.ontology.snapshot(&self.store)?;
@@ -99,6 +129,8 @@ fn of(pr: &Proposed, title: Option<String>) -> PersonProposal {
         at_ms: pr.at_ms,
         role_line: (d.role_line.clone()).filter(|r| !r.trim().is_empty()),
         evidence: d.candidate.evidence.clone(),
+        nodes: serde_json::from_value(pr.judgment.context["evidence_nodes"].clone())
+            .unwrap_or_default(),
         gate: pr.asked.is_some(),
     }
 }

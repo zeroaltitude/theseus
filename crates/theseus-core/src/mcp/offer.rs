@@ -39,11 +39,16 @@ fn unix_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
+/// When the last card for `target` was staged.
+pub fn card_at(store: &crate::store::Store, target: &str) -> Option<u64> {
+    store.get_meta::<u64>(&card_key(target)).ok().flatten()
+}
+
 /// Whether a card for `target` may be staged now: `Err` with the minutes since the last one, when
 /// it is still within `ONE_CARD_PER`.
 pub fn card_due(store: &crate::store::Store, target: &str) -> Result<(), u64> {
     let window = u64::try_from(ONE_CARD_PER.as_millis()).unwrap_or(u64::MAX);
-    match store.get_meta::<u64>(&card_key(target)).ok().flatten() {
+    match card_at(store, target) {
         Some(at) if unix_ms().saturating_sub(at) < window => {
             Err(unix_ms().saturating_sub(at) / 60_000)
         }
