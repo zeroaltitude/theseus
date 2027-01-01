@@ -159,6 +159,28 @@ async fn since_cuts_by_the_time_a_task_ended() {
     assert!(after(theseus_protocol::now_unix_ms() + 60_000).is_empty());
 }
 
+/// `open` beside `since_ms` keeps a task that has not ended, whatever its age: what is open now or ended lately.
+#[tokio::test]
+async fn since_with_open_keeps_an_old_task_that_still_runs() {
+    let (r, [_, late]) = three().await;
+    let all = list(&r, TaskListParams::default());
+    let mut tasks = all.tasks.clone();
+    tasks[2].state = "running".into();
+    let read = |open| {
+        let p = TaskListParams {
+            since_ms: Some(late),
+            open,
+            ..Default::default()
+        };
+        let found = r
+            .core
+            .task_history(&p, tasks.clone(), all.records.clone(), &str::to_string);
+        titles(&found.unwrap())
+    };
+    assert_eq!(read(true), ["Paint the quay", "Chart the buoys"]);
+    assert_eq!(read(false), ["Paint the quay"]);
+}
+
 #[tokio::test]
 async fn query_finds_a_word_of_the_title_the_brief_or_the_report() {
     let (r, _) = three().await;
