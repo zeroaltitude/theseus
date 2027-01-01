@@ -31,7 +31,7 @@ impl ToolRuntime {
             let t0 = Instant::now();
             let interrupted = tokio::select! {
                 () = tokio::time::sleep(Duration::from_secs(secs)) => false,
-                () = steer.raised() => true,
+                () = steer.ends() => true,
             };
             let waited = t0.elapsed();
             let mut meta = json!({"waited_ms": u64::try_from(waited.as_millis()).unwrap_or(u64::MAX), "asked": asked, "secs": secs});

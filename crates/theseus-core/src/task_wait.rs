@@ -458,7 +458,7 @@ pub(crate) async fn wait_on_tasks(
         if open == 0 {
             break;
         }
-        if steer.pending() {
+        if steer.over() {
             interrupted = true;
             break;
         }
@@ -482,7 +482,7 @@ pub(crate) async fn wait_on_tasks(
         };
         tokio::select! {
             () = &mut settled => {}
-            () = steer.raised() => {}
+            () = steer.ends() => {}
             () = tokio::time::sleep(nap) => {}
         }
     }

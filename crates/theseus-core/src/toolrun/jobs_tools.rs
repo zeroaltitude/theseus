@@ -536,7 +536,7 @@ async fn wait(core: Arc<Core>, f: Found, secs: u64, asked: u64) -> AsyncMediaRes
         if ended(&a) {
             return theseus_store::blocking(|| delivered(&core, &f, &a, ""));
         }
-        if steer.pending() {
+        if steer.over() {
             let text = format!(
                 "Job {} is still running. A message arrived, so this wait returned early; its \
                  result also arrives by itself when it ends.",
@@ -584,7 +584,7 @@ async fn wait(core: Arc<Core>, f: Found, secs: u64, asked: u64) -> AsyncMediaRes
         };
         tokio::select! {
             () = &mut settled => {}
-            () = steer.raised() => {}
+            () = steer.ends() => {}
             () = tokio::time::sleep(left.min(look)) => {}
         }
     }
