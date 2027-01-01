@@ -5,6 +5,7 @@ use theseus_kernel::ExecState;
 use theseus_protocol::fleet::FleetNowParams;
 use theseus_protocol::ship::ShipDeckParams;
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
+use theseus_protocol::work::card::{Started, StartedBy};
 use theseus_protocol::SessionKind::{Conversation, Task};
 use theseus_protocol::SENT_BACK;
 use theseus_store::kinds;
@@ -168,8 +169,11 @@ async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
     // The gulls were counted, and it said so; the check has begun and is at it.
     r.turn(&back, "local", None, 0.1);
     let (told, own) = (format!("trn_{}", r.n), Some(back.session_id.as_str()));
-    let words = "\nForty-one gulls on the quay.\nTwo more at sea.";
-    let node = crate::node::Node::user(&back.session_id, Some(&told), "theseus", words);
+    let value = "lantern-oil-under-the-third-step";
+    let held = crate::secrets::Secret::new(value.into());
+    r.core.secrets.hold("lamp", held);
+    let words = format!("\nForty-one gulls, {value}.\nTwo more at sea.");
+    let node = crate::node::Node::user(&back.session_id, Some(&told), "theseus", &words);
     r.core.store.append(&[node.record().unwrap()]).unwrap();
     let mut x = crate::exchange::exchange(&r.core.store, &told)
         .unwrap()
@@ -178,13 +182,10 @@ async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
     let x = crate::exchange::exchange_record(&x).unwrap();
     r.core.store.append(&[x]).unwrap();
     let check_id = Some(check.session_id.as_str());
-    r.row(
-        r.now,
-        "turn.started",
-        check_id,
-        Some("trn_check"),
-        json!({}),
-    );
+    // A restart cut its first turn off: it has a start and no end.
+    for turn in ["trn_lost", "trn_check"] {
+        r.row(r.now, "turn.started", check_id, Some(turn), json!({}));
+    }
     r.row(r.now, "turn.started", own, Some("trn_cut"), json!({}));
     r.core.push.ensure(&r.core).await.unwrap();
     let of = vec![
@@ -227,7 +228,7 @@ async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
             )
         })
         .collect();
-    let gulls = Some("Forty-one gulls on the quay.");
+    let gulls = Some("Forty-one gulls, [redacted:lamp].");
     assert_eq!(
         turns,
         [
@@ -235,6 +236,28 @@ async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
             (&told, "Count the gulls", "task", gulls, false),
             (&turn, "DM @ada", "place", None, true),
         ],
-        "each turn once, with what came of it; not the one a stop cut off"
+        "each turn once, with what came of it, masked; not one that a stop cut off"
     );
+}
+
+/// Theseus opens the run of a planned task, and a look into it, in his own name: only what hangs under no task is his own work.
+#[test]
+fn a_run_of_his_task_is_no_work_that_theseus_gave_himself() {
+    let r = Rig::new();
+    for (parent, want) in [(Some("tsk_his"), "task"), (None, "own")] {
+        let e = r.open(Task, "operator", "Chart the harbour", None);
+        let by = Started::new(StartedBy::Theseus, None);
+        let record = TaskRecord {
+            id: crate::task_graph::of_session(&e.session_id),
+            parent: parent.map(str::to_string),
+            ..Default::default()
+        };
+        let frame = [
+            crate::started::record(&e.session_id, &by).unwrap(),
+            crate::task_graph::record(&record).unwrap(),
+        ];
+        r.core.store.append(&frame).unwrap();
+        let key = format!("work:{}", e.session_id);
+        assert_eq!(r.core.what_is(&key).unwrap(), want);
+    }
 }
