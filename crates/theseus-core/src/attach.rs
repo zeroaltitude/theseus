@@ -94,9 +94,10 @@ pub fn cut_to(s: &str, max: usize) -> (&str, bool) {
     crate::scrub::safe::head_bytes(s, max)
 }
 
+/// A connection's label (`sock#14`) names nobody, and the message that an attachment is part of says where it is from.
 fn from_words(author: Option<&str>) -> String {
     author
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && !crate::started::is_connection(s))
         .map(|s| format!(" from {}", clean(s)))
         .unwrap_or_default()
 }
@@ -1416,6 +1417,7 @@ pub(crate) mod tests {
             display_text("see attached", &got, Some("discord:zeroaltitude")),
             "see attached\n[Attachment dump.zip from discord:zeroaltitude, application/zip, 20.0 MB: not read: over the limit for text (262,144 bytes)]"
         );
+        assert!(header(&got[0], Some("sock#14")).starts_with("[Attachment dump.zip, application"));
         // A name cannot break the header's line.
         let odd = from_wire(vec![wire("a\nb].txt", Some("t"), None)], caps(10), &blobs).0;
         assert_eq!(header(&odd[0], None), "[Attachment a b].txt, 1 byte]");

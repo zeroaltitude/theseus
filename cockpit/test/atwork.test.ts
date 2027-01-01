@@ -2,6 +2,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
+import type { FleetTurn, NodeInfo } from '../src/protocol.gen/index.ts'
 import { answered, asked, partWords } from '../src/lib/atwork.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
@@ -26,9 +27,23 @@ const DIST = new URL('../../crates/theseusd/cockpit/dist', import.meta.url).path
 const skip = !existsSync(DIST) ? 'the cockpit is not built' : !chromeAt() ? 'no Chrome here' : false
 let b: Browser
 let s: StandIn
+let busy = false
+let newer = 0
 before(async () => {
   if (skip) return
-  s = await standIn(DIST, answersOf(made(Date.now(), oneOfEach)))
+  const world = answersOf(made(Date.now(), oneOfEach))
+  s = await standIn(DIST, (method, p) => {
+    const r = world(method, p) as { nodes: NodeInfo[]; turns?: FleetTurn[] }
+    if (!busy || (p?.session_id ?? 'ses_talk1') !== 'ses_talk1') return r
+    // A talk whose newest turn has eighty nodes, and `newer` turns elsewhere since.
+    if (method === 'session.history') {
+      const nodes = Array.from({ length: 82 }, (_, i): NodeInfo => ({ ...r.nodes[0], node_id: `nod_b${i}`, position: i + 1, kind: 'assistant_message', turn_id: i < 2 ? 'trn_old' : 'trn_new', text: i < 2 ? `Older words ${i}` : `Newer words ${i}` }))
+      return { ...r, nodes: nodes.filter((n) => n.position < Number(p.before ?? 99)).slice(-Number(p.n ?? 99)) }
+    }
+    if (method !== 'fleet.now' || !p?.turns) return r
+    const turn = (id: string, session_id: string, position: number): FleetTurn => ({ ...r.turns![1], runs: undefined, key: `place:${session_id}`, name: 'DM @ana', what: 'place', said: `Came of ${id}`, turn: { ...r.turns![1].turn, turn_id: id, session_id, position } })
+    return { ...r, turns: [...Array.from({ length: newer }, (_, i) => turn(`trn_x${i}`, 'ses_talk2', 200 + i)), turn('trn_new', 'ses_talk1', 82), turn('trn_old', 'ses_talk1', 2)].slice(0, Number(p.turns)) }
+  })
   b = await Browser.open()
   await b.calm()
 })
@@ -76,4 +91,23 @@ test('a press on one of the newest turns opens that very turn at the right, and 
   assert.equal(shown, id)
   await b.eval(`document.querySelector('.sf-turnside-x').click()`)
   await b.until(`!document.querySelector('.sf-turnside') && !location.search.includes('turn=')`)
+})
+
+test('an older turn of a busy talk shows its own words, and the panel stays when forty newer ones have come', { skip }, async () => {
+  busy = true
+  await b.go(`http://127.0.0.1:${s.port}/telemetry`, '.sf-turn')
+  const press = (id: string) => b.eval(`[...document.querySelectorAll('.sf-turn')].find((x) => x.textContent.includes('Came of ${id}')).click()`)
+  const aside = () => b.eval<string>(`document.querySelector('.sf-turnside')?.textContent ?? ''`)
+  const box = () => b.eval<boolean>(`!!document.querySelector('.sf-turnside textarea')`)
+  await press('trn_old')
+  await b.until(`document.querySelector('.sf-turnside')?.textContent.includes('Older words 1')`)
+  assert.doesNotMatch(await aside(), /Newer words/)
+  assert.equal(await box(), false, 'an older turn is read, not gone on from')
+  await press('trn_new')
+  await b.until(`document.querySelector('.sf-turnside textarea') && document.querySelector('.sf-turnside').textContent.includes('Newer words 81')`)
+  newer = 41
+  s.push('execution.changed', {})
+  await b.until(`document.querySelector('.sf-turn').textContent.includes('Came of trn_x0')`)
+  assert.equal(await box(), true, 'it stays, with the box he writes in')
+  assert.equal(await b.eval(`[...document.querySelectorAll('.sf-turn')].some((x) => x.textContent.includes('Came of trn_new'))`), false, 'though it is off the list')
 })

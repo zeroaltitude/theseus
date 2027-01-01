@@ -21,7 +21,8 @@ fn a_line_cut_then_scrubbed_carries_no_piece_of_a_value() {
     let before = "x".repeat(LINE_CHARS - 10);
     let said = format!("{before}{V} and after");
     let nodes = vec![(1, Node::user("ses_a", None, "owner", &said))];
-    let lines = lines(&nodes);
+    let dir = tempfile::tempdir().unwrap();
+    let lines = lines(&crate::store::Store::open(dir.path()).unwrap(), &nodes);
     assert_eq!(lines.len(), 1);
     let how = Forcing {
         thinking: None,

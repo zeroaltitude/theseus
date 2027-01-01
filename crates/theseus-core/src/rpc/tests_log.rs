@@ -302,7 +302,7 @@ fn a_day_has_every_turn_once_with_who_spoke_and_what_he_answered() {
     let first = r
         .core
         .session_history(theseus_protocol::SessionHistoryParams {
-            session_id: dm.session_id.clone(),
+            session_id: dm.session_id,
             n: Some(1),
             after: Some(t.from.unwrap() - 1),
             before: Some(t.turn.position),

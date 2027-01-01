@@ -96,6 +96,19 @@ pub fn all_below(pid: u32, cgroup: Option<&Path>) -> Result<(), String> {
     Err(why)
 }
 
+/// Whether each of `left`, whose wrapper is gone, runs with a runtime directory a mask made ([`all_below`]'s rule,
+/// this process's own view in the wrapper's place). One that has ended meanwhile does not count.
+pub fn apart(left: &BTreeSet<tree::Proc>) -> bool {
+    let dir = runtime_dir();
+    let dir = dir.to_str().unwrap_or_default();
+    let ours = seen_by(std::process::id(), dir);
+    let own = |p: &tree::Proc| match (seen_by(p.pid, dir), &ours) {
+        (Ok(own), Ok(ours)) => !own.is_subset(ours),
+        _ => false,
+    };
+    left.iter().all(|p| own(p) || !tree::alive(*p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

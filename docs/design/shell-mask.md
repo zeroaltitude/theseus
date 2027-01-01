@@ -120,7 +120,11 @@ rule the daemon asks, once, before it presets (`signing/before.rs`: a report in 
 shows, in its own mounts, a runtime directory the mask made; never killed). Without that evidence it is left alone, and the
 owner is told why. The mask a job was asked for is not evidence: a directory not there at its start was passed over.
 The rule itself has no exception: while any wrapper of before is there, nothing is preset. One found stays found until its
-exit is seen, and a process that cannot be told from one refuses the preset. The owner is told what holds the key the first
+exit is seen, and a process that cannot be told from one refuses the preset. A wrapper leaves by itself only once nothing
+of its job is left, so one killed from outside (`kill -9`, the memory running out) is no end of its job: what lives in the
+job's cgroup, or in the session its wrapper led, holds the key within the job's limit and is ended at it, when all of it
+shows a runtime directory of its own. Where there is no cgroup nothing says that all of it is gone: the key waits 15
+minutes. A wrapper killed before the daemon's start is not seen. The owner is told what holds the key the first
 time a signature fails for it, and once more if it comes to need him (`signing/held.rs`).
 
 A job's report is what its writer said: nothing authenticates it, and running as the daemon's user is not the reason it is

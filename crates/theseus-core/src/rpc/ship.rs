@@ -178,14 +178,16 @@ impl Core {
     ) -> Result<Vec<FleetTurn>, RpcFailure> {
         let kinds = [BOOKED[0], BOOKED[1], "turn.started"];
         let (rows, _) = self.newest_rows(&kinds, None, None, 3 * n, now_unix_ms())?;
-        let (mut seen, mut out) = (HashSet::new(), Vec::new());
+        let (mut seen, mut talks, mut out) = (HashSet::new(), HashSet::new(), Vec::new());
         for r in rows.into_iter().rev() {
             let goes_on = r.kind == "turn.started";
             let Some(turn) = turn_of(r, None) else {
                 continue;
             };
-            // The start of a turn whose end was read, or of one that a stop of the daemon cut off.
-            if !seen.insert(turn.turn_id.clone()) || goes_on && !runs.contains(&turn.session_id) {
+            // The start of a turn whose end was read, or of one that a stop of the daemon cut off: only the newest of a
+            // session that runs goes on.
+            let newest = talks.insert(turn.session_id.clone()) && runs.contains(&turn.session_id);
+            if !seen.insert(turn.turn_id.clone()) || goes_on && !newest {
                 continue;
             }
             let (key, name) = sorter.of(&turn.session_id, Some(&turn.turn_id));
@@ -220,15 +222,18 @@ impl Core {
     }
 
     /// The small word for what `key` names.
-    fn what_is(&self, key: &str) -> Result<&'static str, RpcFailure> {
+    pub(super) fn what_is(&self, key: &str) -> Result<&'static str, RpcFailure> {
         let Some(its) = key.strip_prefix("work:") else {
             return Ok("place");
         };
         if crate::routine::spec_of(&self.store, its).is_some() {
             return Ok("routine");
         }
+        // A run of his task, or a look into it, is opened in Theseus's name too, and hangs under that task.
         let by = (self.run_of(Some(its))?).and_then(|e| crate::started::of(self, &e));
-        let own = its == "self-before" || by.is_some_and(|s| s.by == StartedBy::Theseus);
+        let record = crate::task_graph::get(&self.store, &crate::task_graph::of_session(its))?;
+        let given = record.is_some_and(|t| t.parent.is_some());
+        let own = by.is_some_and(|s| s.by == StartedBy::Theseus) && !given || its == "self-before";
         Ok(if own { "own" } else { "task" })
     }
 

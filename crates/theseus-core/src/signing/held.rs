@@ -53,6 +53,9 @@ impl Why {
                 let how = match b.stage {
                     Stage::Runs => "there, with no report that its command ended",
                     Stage::Left => "something of it runs within the limit",
+                    Stage::Lost => {
+                        "its wrapper was killed, and nothing can say whether something of it runs: waited for"
+                    }
                     Stage::Over => "ended, a program it left is still to be stopped",
                     Stage::Stays(Alone::Unproven) => {
                         "past its limit, left alone: no record says how its command ended"
@@ -122,7 +125,7 @@ impl Why {
                 let rank = match b.stage {
                     Stage::Stays(_) | Stage::Over => 2,
                     Stage::Runs => 1,
-                    Stage::Left => 0,
+                    Stage::Left | Stage::Lost => 0,
                 };
                 (rank, b.limit_ms)
             })
@@ -142,6 +145,14 @@ impl Why {
                 format!(
                     "Nothing to do yet: its time is up at {}, and the first commit after that tries the key again. {AGAIN}",
                     first.limit_ms.map_or("the job's limit".into(), at)
+                ),
+            ),
+            Stage::Lost => (
+                Kind::Fyi,
+                format!("{safe}, and it can't tell whether something of a job of {since} still runs: what watched over that job was killed."),
+                format!(
+                    "Nothing to do: the first commit after {} tries the key again.",
+                    first.limit_ms.map_or("a while".into(), at)
                 ),
             ),
             Stage::Over | Stage::Stays(_) => (
@@ -326,6 +337,11 @@ mod tests {
                 Why::Jobs(vec![job(Stage::Left, 0)]),
                 Kind::Fyi,
                 "its time is up at",
+            ),
+            (
+                Why::Jobs(vec![job(Stage::Lost, 0)]),
+                Kind::Fyi,
+                "can't tell whether something of a job",
             ),
             // One that needs somebody decides, whatever else holds it.
             (

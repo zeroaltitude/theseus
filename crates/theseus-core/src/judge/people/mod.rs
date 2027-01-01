@@ -115,14 +115,15 @@ pub struct Line {
 }
 
 /// The human-facing lines of `nodes`, oldest first, the newest [`LINES`].
-pub fn lines(nodes: &[(u64, Node)]) -> Vec<Line> {
+pub fn lines(store: &crate::store::Store, nodes: &[(u64, Node)]) -> Vec<Line> {
     let cuts = Cuts::live();
     let mut out: Vec<Line> = nodes
         .iter()
         .filter_map(|(_, n)| {
             let (author, text) = match &n.body {
                 Body::UserMessage { text, .. } if n.origin == Origin::Operator => (
-                    n.author.clone().unwrap_or_else(|| "owner".into()),
+                    (crate::exchange::as_read(store, n).author.clone())
+                        .unwrap_or_else(|| "owner".into()),
                     text.clone(),
                 ),
                 Body::AssistantMessage { blocks, .. } => {
