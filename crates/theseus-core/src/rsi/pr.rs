@@ -442,7 +442,7 @@ impl Tool for ProposeChange {
          gate's verdict is the result, never this call's words. What the change touches is \
          named on the owner's one card at the join, never held here. Nothing here merges. The \
          kill switch stops it between phases. It is the self loop's alone: what the owner asked for \
-         is built in a worktree of your own and landed with self.land."
+         is built in a worktree of your own and landed with work.land."
     }
 
     fn input_schema(&self) -> Value {
@@ -620,11 +620,6 @@ impl Attempt<'_> {
 
 /// Where the change is worked on after an attempt that did not end green.
 const STAYS_OPEN: &str = "The tree stays open for another attempt.";
-/// What a session that is not the loop's reads.
-const NOT_THE_LOOPS: &str =
-    "Not run: self.propose_change is the self loop's road. What the owner asked for is built in a \
-                             worktree of your own, committed there, and landed with self.land.";
-
 /// Run `self.propose_change` for the call of `tc`. An error is the result
 /// the model reads.
 pub async fn propose(
@@ -643,7 +638,7 @@ pub async fn propose(
         .ok_or("the core is not attached")?;
     let principal = crate::task_graph::principal_of(tc.kernel, tc.execution_id);
     if principal != PRINCIPAL {
-        return Err(NOT_THE_LOOPS.into());
+        return Err("Not run: this is for the self loop's own sessions. Build in a worktree of your own, commit, land it with work.land".into());
     }
     // An item whose tries ran out builds no more until the owner's retry (issue 6).
     if let Ok(Some(t)) = crate::task_graph::get(&core.store, &i.item) {

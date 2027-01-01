@@ -1,9 +1,10 @@
-//! What he asked for, landed (build 325): `self.land`. His request is the authority for the work it leads to, so nothing here asks
+//! What he asked for, landed (build 325): `work.land`. His request is the authority for the work it leads to, so nothing here asks
 //! him anything: the turn that calls it is shown to be that work's (`wall::his`), and the commit goes from there to the running
 //! program. It takes the join's own steps ([`super::land`]): main merged, the whole suite once on the merge, the privacy check,
 //! the door, the push, the install with its health check.
 //!
-//! - It is no work of the self loop's. A pass of its own carries it ([`Core::land_pass`]), which no review of the loop's holds up,
+//! - Who thought of the work makes no difference: what he did not ask for needs his yes before it is begun, and is his request from
+//!   then on. A pass of its own carries it ([`Core::land_pass`]), which no review of the loop's holds up,
 //!   and neither the loop's mode, its halt nor its budget stops it.
 //! - It is over when the new program serves, and he is told then, in one line. What stops it goes to the task that called
 //!   it, as a wake: set with the call, so that the task is still there when the word comes.
@@ -31,7 +32,7 @@ use crate::rsi::pipeline::installing::InstallState;
 use crate::rsi::tree::Place;
 use crate::toolrun::TurnCtx;
 
-pub const LAND: &str = "self.land";
+pub const LAND: &str = "work.land";
 /// Who hands it in, in the book.
 const HIS: &str = "the owner's request";
 
@@ -67,12 +68,11 @@ impl Tool for Land {
     }
 
     fn description(&self) -> &str {
-        "Land finished work on Theseus himself that the owner asked for: the commit checked out in `dir` is merged with main, the \
-         whole suite runs once on the merge, main is pushed, the new build is installed and its health checked, and it goes back by \
-         itself when it is not healthy. His request covers all of it: nobody is asked, and he is told in one line once the new \
-         program serves. Commit first; run only the tests of what you changed. Where main moved it is merged and tested again by \
-         itself. What stops it comes back to you to mend; wake_cancel on its wake calls it off until main is pushed. Not \
-         while he said to wait with it, and never push main, install or restart by hand."
+        "Land finished work on Theseus himself: the commit checked out in `dir` is merged with main, the whole suite runs once, main is \
+         pushed, the new build is installed, its health is checked, and it goes back by itself when it is not healthy. The owner's \
+         request covers all of it: nobody is asked, and he is told in one line once it serves. Land each piece as soon as it is \
+         right, never kept for others, but not while he said to wait. Commit first; test only what you changed. What stops it comes \
+         back to you to mend; wake_cancel on its wake calls it off until the push. Never push main, install or restart by hand."
     }
 
     fn input_schema(&self) -> Value {
@@ -243,9 +243,9 @@ impl Core {
     ) -> Result<usize> {
         let his = |h: &Handed| h.offered.by_his_request.is_some() && h.under_way();
         let open = |c: &Self| -> Result<Vec<Handed>> {
-            Ok((Book::read(&c.store)?.handed.into_iter())
-                .filter(his)
-                .collect())
+            let mut all = Book::read(&c.store)?.handed;
+            all.retain(his);
+            Ok(all)
         };
         if open(self)?.is_empty() {
             return Ok(0);

@@ -767,6 +767,7 @@ pub(crate) fn every_tool() -> Vec<String> {
         .chain(crate::google::mail::NAMES)
         .chain(crate::tool_allow::RUNTIME.iter().copied())
         .chain([crate::google::offer::OFFER, crate::aws::offer::OFFER])
+        .chain([crate::rsi::join::handed::asked::LAND])
         .map(String::from)
         .collect()
 }

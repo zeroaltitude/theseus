@@ -1284,7 +1284,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `.drift`: old rows still read and nothing shows them) went with them; `[self.sealed]`'s keys and `[self] sealed_dir`
   load as retired. The self-exams keep their keyed split, and the half meant for the sets is dropped unreviewed, as
   before. Main's keel guard still holds the old paths (`rsi/join/keel.rs`'s `SEALED_PATHS`).
-- **What the owner asked for, landed** (`rsi/join/handed/asked.rs`, `docs/design/handed-in.md`): `self.land`, called by a turn that
+- **What the owner asked for, landed** (`rsi/join/handed/asked.rs`, `docs/design/handed-in.md`): `work.land`, called by a turn that
   `config_change::wall::his` shows to be his request's work, in his conversation or a task below it. It takes the commit in by
   the hand-in's own readings, asks no card, and has a pass of its own, which the loop's mode, halt and reviews do not hold up. It
   is over when the program that serves holds the merge; what stops it comes to the caller as the wake its call set. An item with

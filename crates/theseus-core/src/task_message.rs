@@ -424,7 +424,7 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, ToolFailu
 /// What says that a message can be undone: code, not a pack.
 const JUDGMENT: &str = "code:task-message";
 
-/// The undo pack's verdict for `tool` when it is `task.message` or `self.land` (which goes back by itself, and by `self revert`),
+/// The undo pack's verdict for `tool` when it is `task.message` or `work.land` (which goes back by itself, and by `self revert`),
 /// decided by code (build 306), and none for any other. A message
 /// goes to a task among those of the same conversation, whoever sends it: it stays in the house, changes nothing but what that
 /// task reads next, and a second one corrects the first. So it is never held, and he is told of it as of any call.

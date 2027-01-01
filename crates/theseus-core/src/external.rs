@@ -99,6 +99,7 @@ pub const PLACED: &[(&str, Source)] = &[
     ("project.*", S::Theseus),
     ("routine.*", S::Theseus),
     ("self.*", S::Theseus),
+    ("work.land", S::Theseus),
     ("spend.*", S::Theseus),
     // Another run's own account of its work: always marked.
     ("task.ask", S::People),

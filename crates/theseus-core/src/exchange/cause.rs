@@ -40,7 +40,7 @@ pub enum Cause {
     /// The turn the harness set it in, or one that gave it another time.
     Turn(String),
     /// A turn of another session: who sent a task a message.
-    Sent { session: String, turn: String },
+    Sent(String, String),
     /// His own hand.
     His,
     /// Someone not shown to be the owner had a hand in it.
@@ -74,10 +74,7 @@ pub fn of_message(
         (GIVEN | GIVEN_NEW | GIVEN_BACK, _) => Cause::His,
         ("unread", _) => Cause::Turn(turn.into()),
         (_, Some((_, n))) => match n.turn_id {
-            Some(turn) => Cause::Sent {
-                session: n.session_id,
-                turn,
-            },
+            Some(turn) => Cause::Sent(n.session_id, turn),
             None => Cause::Unshown,
         },
         _ => Cause::Unshown,
@@ -288,7 +285,7 @@ fn from(store: &Store, nodes: &Transcript, at: usize, n: &Stub) -> Vec<From> {
             let from = |c| match c {
                 Cause::Turn(t) => From::Turn(t),
                 Cause::Call(c) => made_in(nodes, &c),
-                Cause::Sent { session, turn } => From::Sent(session, turn),
+                Cause::Sent(session, turn) => From::Sent(session, turn),
                 Cause::His => From::Owner,
                 Cause::Unshown => From::Unshown,
             };

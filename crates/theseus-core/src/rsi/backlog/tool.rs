@@ -102,7 +102,7 @@ impl Tool for SelfFile {
          filed it, and it is never confused with one Theseus mined from its own record. The owner \
          is told of each filing, with how to drop it, and with self-improvement off the item sits \
          and nothing runs. Use it when a person names a defect in Theseus itself for the \
-         loop to mend in its own time; what he asks you to change is done here and landed with self.land."
+         loop to mend in its own time; what he asks you to change is done here and landed with work.land."
     }
 
     fn input_schema(&self) -> Value {

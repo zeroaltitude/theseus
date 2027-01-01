@@ -66,8 +66,8 @@ impl Core {
             return Err(Refusal {
                 who: who.who(),
                 via: who.via(),
-                why: "a branch is handed in by whoever built it, from a terminal of theirs; work that the owner asked Theseus for \
-                      goes by self.land, and a change of the self loop's by self.propose_change"
+                why: "a branch is handed in by whoever built it, from a terminal of theirs; Theseus's own sessions land \
+                      their work with work.land"
                     .into(),
             }
             .into());
