@@ -32,7 +32,9 @@
 //!   since `outbox.target` gives a task its parent's place (`task.rs`).
 //! - A guild place the binding has not named (it has not started yet, or
 //!   Discord is off) is shared until it does. The class is fixed for a turn,
-//!   as its request's spec is.
+//!   as its request's spec is, so while a starting binding has places to name
+//!   the driver begins no continuation in one it has not named
+//!   (`Core::place_awaited`).
 //! - **Approvals follow it** (theseus-zmgb): an answer to a waiting call, the
 //!   undo of a tightening, a trust, and a publish count only from a private
 //!   place, by the owner (`owner_in_private`). A shared place's cards go to
@@ -170,6 +172,9 @@ pub struct PlaceRule {
     voice_bound: std::sync::atomic::AtomicBool,
     /// What the binding's start found wrong with its places (theseus-ext.11).
     warnings: RwLock<Vec<theseus_protocol::PlaceWarning>>,
+    /// While a starting binding has places to name: the executions held for
+    /// one so far. None once it has named them, and where no binding starts.
+    awaited: std::sync::Mutex<Option<BTreeSet<String>>>,
 }
 
 impl PlaceRule {
@@ -232,6 +237,40 @@ impl PlaceRule {
     pub fn bind_voice(&self, bound: bool) {
         self.voice_bound
             .store(bound, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// A binding is starting: a place it has not named may be one it will.
+    pub(crate) fn await_names(&self) {
+        *self.awaited.lock().unwrap() = Some(BTreeSet::new());
+    }
+
+    /// The binding has named every place it has, or will name none: how many
+    /// executions were held for it.
+    pub(crate) fn named(&self) -> usize {
+        self.awaited.lock().unwrap().take().map_or(0, |h| h.len())
+    }
+
+    /// Whether a starting binding may still name `target`. The CLI, the web
+    /// UI and a thread's virtual place are no binding's.
+    pub(crate) fn may_be_named(&self, target: Option<&str>) -> bool {
+        let Some(t) = target.filter(|t| t.starts_with("discord:")) else {
+            return false;
+        };
+        self.awaited.lock().unwrap().is_some()
+            && !self
+                .bound
+                .read()
+                .unwrap()
+                .iter()
+                .any(|b| b.place.target == t)
+    }
+
+    /// Note that `execution` is held for its place's name: true the first time.
+    pub(crate) fn held_for_name(&self, execution: &str) -> bool {
+        let mut awaited = self.awaited.lock().unwrap();
+        awaited
+            .as_mut()
+            .is_some_and(|held| held.insert(execution.to_string()))
     }
 
     /// The binding's places, from its bindings file: they replace any told
