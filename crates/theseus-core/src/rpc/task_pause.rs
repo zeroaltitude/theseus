@@ -55,7 +55,8 @@ impl TurnRunner {
         };
         let above = || crate::named_sum::chain(&self.kernel, &e);
         e.kind == SessionKind::Task
-            && (self.kernel.holds(&e) || above().iter().any(|x| pauses.is(&x.session_id)))
+            && (self.kernel.held_since().is_some()
+                || above().iter().any(|x| pauses.is(&x.session_id)))
     }
 
     /// Whether the task session `session` is held by itself. One atomic load while no
@@ -107,12 +108,7 @@ impl Core {
     }
 
     fn pause_all(&self, on: bool, who: &Answerer) -> anyhow::Result<TaskPauseResult> {
-        let (method, what) = (method::TASK_PAUSE, "Pausing or resuming everything");
-        self.judge_act(who, Act::Session { method, what })?;
-        let said = match on {
-            true => Some(self.hold_everything(&who.label, None)?),
-            false => self.let_go(who)?,
-        };
+        let said = self.steer_all(on, who, None)?;
         Ok(TaskPauseResult {
             task_id: super::hold::ALL.into(),
             paused: on,
@@ -163,10 +159,8 @@ impl Core {
         // end (`end_and_wake`), which reads the hold in the same lock.
         // A pursuit's record is written under its task's lock, before the execution's, as a cancel's is.
         let _lock = self.pursuit_lock(&id)?;
-        let freed = !on && self.runner.task_paused(&session_id);
         if !on {
             self.pursuit_raised(&session_id, found, by);
-            self.free_of_all(&id)?;
         }
         let changed = self
             .kernel
@@ -190,7 +184,7 @@ impl Core {
         Ok(TaskPauseResult {
             task_id: session_id,
             paused: on,
-            changed: changed || freed,
+            changed,
             said: None,
         })
     }

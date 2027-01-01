@@ -20,7 +20,6 @@ mod failure;
 pub mod gate;
 pub mod gone;
 mod held;
-mod hold_all;
 pub mod job;
 pub mod job_egress;
 mod job_l1;
@@ -138,7 +137,6 @@ pub use day_ceiling::{
 pub use earlier::EARLIER_PROCESS;
 pub use failure::TREE_GONE;
 pub use gate::{digest_json, digest_proposal, Proposal};
-pub use hold_all::HoldAll;
 pub use kernel::{
     Accepted, Cancel, Committed, Ending, Evidence, Kernel, KernelConfig, KernelError, KernelStats,
     LimitFollowed, NoEvidence, Observer, Probe, ReconcileReport, StartupReport, TurnEnd, TurnGuard,

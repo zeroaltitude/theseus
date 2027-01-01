@@ -160,6 +160,16 @@ impl FiredWake {
 }
 
 impl Kernel {
+    /// The owner holds everything since `at_ms`, or no more: while he does, no wake is queued or taken.
+    pub fn hold_all(&self, at_ms: Option<u64>) {
+        self.all.store(at_ms.unwrap_or(0), Ordering::SeqCst);
+    }
+
+    /// Since when he holds everything, if he does.
+    pub fn held_since(&self) -> Option<u64> {
+        Some(self.all.load(Ordering::SeqCst)).filter(|at| *at > 0)
+    }
+
     /// Set a wake for the tool call `correlation_id` of the turn `guard`
     /// holds, in one frame with the row `wake.set`. The execution must hold
     /// its turn. `TooManyWakes` when it holds `MAX_PENDING` already, and
@@ -371,7 +381,7 @@ impl Kernel {
             .ok_or_else(|| KernelError::UnknownExecution(guard.execution_id.clone()))?;
         let now = self.now_ms();
         // While he holds everything, a due wake waits for his word.
-        if !wake_due(&e, now) || self.holds(&e) {
+        if !wake_due(&e, now) || self.held_since().is_some() {
             return Ok((vec![], e.wakes));
         }
         let started = self.started_at_ms.load(Ordering::Relaxed);
@@ -539,7 +549,7 @@ impl Kernel {
             return Ok(None);
         };
         let now = self.now_ms();
-        if !due_now(&e, now) || self.holds(&e) {
+        if !due_now(&e, now) || self.held_since().is_some() {
             return Ok(None);
         }
         let wakes: Vec<&str> = e
@@ -603,7 +613,7 @@ impl Kernel {
                 return Ok(Some("answered"));
             }
         }
-        if !free(e) || self.holds(e) {
+        if !free(e) || self.held_since().is_some() {
             return Ok(None);
         }
         Ok(if wake_due(e, now) {

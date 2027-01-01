@@ -17,18 +17,6 @@ use twilight_util::builder::command::{BooleanBuilder, CommandBuilder, StringBuil
 
 use super::{Control, Place};
 
-impl Control {
-    /// The control typed words are, as their author's, whose ids only the message has.
-    pub(super) fn by(self, origin: DiscordOrigin) -> Self {
-        match self {
-            Self::Trust(None) => Self::Trust(Some(origin)),
-            Self::HaltSelf(why, None) => Self::HaltSelf(why, Some(origin)),
-            Self::ResumeSelf(None) => Self::ResumeSelf(Some(origin)),
-            cmd => cmd,
-        }
-    }
-}
-
 /// `/pause` and `/resume`: everything, or the task their option names.
 pub(super) fn steer_commands() -> [Command; 2] {
     let one = |name: &str, what: &str| {

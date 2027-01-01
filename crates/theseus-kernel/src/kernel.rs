@@ -551,8 +551,8 @@ pub struct Kernel {
     /// The conversations' spend over the limit's window (issue 75). Shared
     /// with every view.
     pub(crate) window: Arc<crate::spend_window::SpendWindow>,
-    /// The owner's hold of everything (`hold_all.rs`). Shared with every view.
-    pub(crate) all: Arc<std::sync::RwLock<Option<crate::hold_all::HoldAll>>>,
+    /// Since when the owner holds everything (0: he does not). Shared with every view.
+    pub(crate) all: Arc<AtomicU64>,
 }
 
 /// A turn's own results (theseus-l6y): what a turn's view settles for the

@@ -1896,16 +1896,20 @@ impl Place {
                 self.came_in(&m, None);
                 // A bot's words run no control (issue 76): they are a turn's.
                 let by = format!("discord:{}", m.author);
-                let steered = match m.bot {
-                    true => None,
-                    false => self.steer_work(&m.text, Some(m.origin()), &by).await,
-                };
-                let cmd = parse_control(&m.text).filter(|_| !m.bot && steered.is_none());
-                if steered.is_some() || cmd.is_some() {
-                    let reply = match cmd {
-                        None => steered.unwrap_or_default(),
-                        Some(cmd) => self.control(cmd.by(m.origin()), &by).await,
+                let mut reply = None;
+                if !m.bot {
+                    reply = self.steer_work(&m.text, Some(m.origin()), &by).await;
+                }
+                if let Some(cmd) = parse_control(&m.text).filter(|_| !m.bot && reply.is_none()) {
+                    let cmd = match cmd {
+                        Control::Trust(None) => Control::Trust(Some(m.origin())),
+                        Control::HaltSelf(why, None) => Control::HaltSelf(why, Some(m.origin())),
+                        Control::ResumeSelf(None) => Control::ResumeSelf(Some(m.origin())),
+                        cmd => cmd,
                     };
+                    reply = Some(self.control(cmd, &by).await);
+                }
+                if let Some(reply) = reply {
                     self.say(&reply, Some(m.message));
                     // Written down before the place hears another word: no
                     // restart does it again over what came after it.

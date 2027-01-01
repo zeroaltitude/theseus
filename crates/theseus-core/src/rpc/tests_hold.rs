@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use theseus_kernel::{ExecState, Execution};
 
-use super::{words, Ask, ALL};
+use super::{words, Act, ALL};
 use crate::approval::{Answerer, Surface};
 use crate::provider::{FakeProvider, Scripted};
 use crate::rpc::Parts;
@@ -94,30 +94,29 @@ async fn a_while() {
 
 #[test]
 fn the_commands_are_exact_words() {
-    let all = || ALL.to_string();
+    let is = |t: &str| words(t).map(|a| (a.act, a.what));
     for t in [
         "pause everything",
         "Pause everything.",
         "/pause",
         "pause all running tasks",
     ] {
-        assert_eq!(words(t), Some(Ask::Pause(all())), "{t}");
+        assert_eq!(is(t), Some((Act::Pause, ALL.into())), "{t}");
     }
-    assert_eq!(words("resume"), Some(Ask::Resume(all())));
-    assert_eq!(words("pause 1a2b3c"), Some(Ask::Pause("1a2b3c".into())));
+    assert_eq!(is("resume"), Some((Act::Resume, ALL.into())));
+    assert_eq!(is("pause 1a2b3c"), Some((Act::Pause, "1a2b3c".into())));
     assert_eq!(
-        words("stop Tide count"),
-        Some(Ask::Stop("Tide count".into()))
+        is("stop Tide count"),
+        Some((Act::Stop, "Tide count".into()))
     );
     for t in [
         "stop",
         "stop everything",
-        "please pause",
         "I want to pause",
-        "pause\nthe rest",
+        "pause the\nrest",
         "",
     ] {
-        assert_eq!(words(t), None, "{t}");
+        assert_eq!(is(t), None, "{t}");
     }
 }
 
@@ -280,17 +279,8 @@ async fn one_task_is_paused_let_go_and_stopped_by_its_title() {
         "{said}"
     );
     assert!(r.core.runner.task_paused(&task.session_id));
-    // One let go by itself while everything is held.
-    r.core
-        .steer_words("pause everything", &him())
-        .await
-        .unwrap();
-    let said = r
-        .core
-        .steer_words("resume tide count", &him())
-        .await
-        .unwrap();
-    assert!(said.starts_with("▶️ Going on"), "{said}");
+    let said = r.core.steer_words("resume", &him()).await.unwrap();
+    assert!(said.starts_with("▶️ Going on: \"Tide count\""), "{said}");
     assert!(!r.core.runner.task_paused(&task.session_id));
     let said = r.core.steer_words("stop tide count", &him()).await.unwrap();
     assert!(said.starts_with("⏹️ Stopped"), "{said}");

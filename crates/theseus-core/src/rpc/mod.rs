@@ -1149,7 +1149,8 @@ impl Core {
         core.tools.profile.attach(&core);
         core.tools.card_observed.attach(&core);
         core.tools.self_file.attach(&core);
-        core.held_at_start();
+        let held = core.work_held();
+        core.kernel.hold_all(held.on.then_some(held.at_ms));
         core.tools.config_change.attach(&core);
         core.tools.policy.prompt.attach(&core);
         core.tools.root_install.attach(&core);
