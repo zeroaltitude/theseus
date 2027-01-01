@@ -39,7 +39,7 @@ function Gutter({ rails, colour }: { rails: readonly Rail[]; colour?: string }) 
   )
 }
 
-const answerOf = (t: Talk) => t.answer ?? (t.runs ? 'He is at it.' : t.failed ? 'It failed before he answered.' : 'He said nothing to it.')
+const answerOf = (t: Talk) => t.answer ?? (t.runs ? 'He is at it.' : t.failed ? 'It failed before he answered.' : !t.said && t.turns[0].from === undefined ? 'Its words are not on record.' : 'He said nothing to it.')
 
 const TalkRow = memo(function TalkRow({ t, rails, colour, open, press }: { t: Talk; rails: readonly Rail[]; colour: string; open: boolean; press: (t: Talk | null) => void }) {
   const row = (
