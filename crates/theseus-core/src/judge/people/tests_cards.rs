@@ -233,6 +233,8 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
         "Kes Holm slept.",
         true,
     );
+    two("Tern Mallow", "Tern Mallow ate.", "No.", true);
+    two("Tern", "Tern ran.", "Tern sat.", true);
     let (gone, _) = two("Una Skerry", "Una Skerry sang.", "No.", true);
     let never = said_of(&r, &t, "Odo Finch", "Odo Finch left.", true);
     let odo = (r.core.people_waiting(0.0).unwrap().0.into_iter())
@@ -251,7 +253,9 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
     post(&r.core, theseus_protocol::now_unix_ms(), 10, 0.0).unwrap();
     let all = cards(&r, 0);
     let of = |name: &str| {
-        let c = all.iter().find(|c| text(c).contains(name));
+        let c = all
+            .iter()
+            .find(|c| text(c).contains(&format!("**{name}**")));
         text(c.unwrap_or_else(|| panic!("no card of {name}"))).to_string()
     };
     let pell = of("Pell Garrow");
@@ -279,6 +283,12 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
         tern.contains("“Tern Ashby has the key") && !tern.contains("0123456789"),
         "{tern}"
     );
+    // A bare first name that two people hold is never accepted in bulk: its card has Reject alone.
+    let bare = all.iter().find(|c| text(c).contains("**Tern**")).unwrap();
+    let words: Vec<&Value> = (bare["row"].as_array().unwrap().iter())
+        .map(|b| &b[1])
+        .collect();
+    assert_eq!(words, ["Reject"], "{bare}");
     let kes = of("Kes Holm");
     assert!(kes.contains("“Kes Holm slept.”"), "{kes}");
     assert!(
