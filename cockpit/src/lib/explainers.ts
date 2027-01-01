@@ -258,7 +258,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'It is the quickest way to see that something needs you. A waiting approval, a slow job or a spend beyond the day’s usual is a reason to click through to that session before it costs more.'),
   'ship.depth': e(
     'Say how close the camera is to the work, and move between the four depths.',
-    'Fleet is every place and session; Ship is one session with its turns and tool calls; Turn is one turn’s model calls; Call is one call’s data. The lit dot is where you are. Scrolling the chart moves it too.',
+    'Fleet is the ship, every boat and every port; Ship is one of them with its turns and tool calls; Turn is one turn’s model calls; Call is one call’s data. The lit dot is where you are. Scrolling the chart moves it too.',
     'When a ship looks wrong at fleet depth, go down a depth at a time to find the turn and the call that caused it, instead of searching the ledger.'),
 
   // ---- the Agenda (theseus-p17fd)

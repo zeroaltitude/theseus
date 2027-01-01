@@ -3,4 +3,32 @@ import type { DeckBoat } from "./DeckBoat";
 import type { DeckTurn } from "./DeckTurn";
 import type { SessionInfo } from "./SessionInfo";
 
-export type ShipDeckResult = { turns: Array<DeckTurn>, places: { [key in string]: string }, boats: Array<DeckBoat>, back_day: number, back_week: number, sessions: Array<SessionInfo>, hands: { [key in string]: string }, now: { [key in string]: string }, };
+export type ShipDeckResult = { 
+/**
+ * Her newest turns, then each boat's, the oldest first.
+ */
+turns: Array<DeckTurn>, 
+/**
+ * The name of each place a turn of hers names.
+ */
+places: { [key in string]: string }, 
+/**
+ * Every boat that is out, then those back in the last seven days, the newest first.
+ */
+boats: Array<DeckBoat>, 
+/**
+ * How many boats came back in the last day, and in the last seven, drawn or not.
+ */
+back_day: number, back_week: number, 
+/**
+ * The boats' sessions, and the sessions whose turns are on her deck.
+ */
+sessions: Array<SessionInfo>, 
+/**
+ * A helper's or a check's session, and the boat it helps.
+ */
+hands: { [key in string]: string }, 
+/**
+ * Each session at work now, and what for: `place:<place>`, or `work:<the boat's session>`.
+ */
+now: { [key in string]: string }, };
