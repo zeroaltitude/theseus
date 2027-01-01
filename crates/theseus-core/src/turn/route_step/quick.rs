@@ -332,7 +332,7 @@ impl TurnRunner {
             "provider": from.provider,
             "model": from.model,
         }));
-        *spec = self.spec_for(t, session, from);
+        *spec = self.spec_for(t, from);
         *routed_to = None;
         t.route.quick = None;
         // The next compile assembles the view afresh for the session's model, at its whole room.

@@ -789,7 +789,7 @@ impl JudgeService {
             .position(|n| n.id == msg.node_id)
             .map_or(&nodes[..], |i| &nodes[..i]);
         // What the prefix is (the previous turn's own compile) and whether it is
-        // still warm (`JudgeService::warm_ttl`), and the models the acting route
+        // still warm (`JudgeService::cache_ttl_for`), and the models the acting route
         // pack offers, which alone the switch's price weighs (route.v13).
         let last_model = before.iter().rev().find_map(|n| match &n.body {
             Body::AssistantMessage { model, .. } => Some(model.as_str()),
@@ -802,7 +802,7 @@ impl JudgeService {
         });
         let prefix = super::route_facts::Prefix {
             previous_compile: begun.flatten(),
-            ttl_ms: Some(self.warm_ttl(last_model, msg.task)),
+            ttl_ms: Some(self.cache_ttl_for(last_model)),
         };
         let candidates = self.route_pack().map_or_else(
             || crate::routing::model::OPTIONS.to_vec(),

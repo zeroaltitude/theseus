@@ -193,8 +193,9 @@ Each traces to the Part III item that taught it.
 - **The main tree and the lanes.** The main working tree stays on `main` and nobody develops in it. A change is
   written in a lane:
   - a worktree outside the main tree, on `fix/`, `feat/` or `docs/<slug>`, from a fresh `origin/main`;
-  - with its own build directory, never the main tree's `target/` (a shared one poisons both): its own `target/`, or
-    its own `CARGO_TARGET_DIR` with a `target` symlink, since the gate runs `target/debug/theseus-sim`;
+  - with one build directory for the branch, never the main tree's `target/` (one shared by two worktrees poisons both):
+    its own `target/`, or a `CARGO_TARGET_DIR` named for the branch with a `target` symlink (the gate runs
+    `target/debug/theseus-sim`). Each try, fix and review of the branch uses that one;
   - inside its own crate or directory. Shared files change only at a land: `scripts/gate.sh`, `deny.toml`,
     the cockpit's routes (`cockpit/src/main.tsx`) and `cockpit/src/protocol.ts`, the CLI's `main.rs`, and any
     dispatch `match` (except the line adding a lane's crate to the workspace's `members`).

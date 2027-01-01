@@ -350,8 +350,7 @@ fn the_facts_read_each_models_own_cache_lifetime() {
 }
 
 /// The daemon sets the facts' table from its own config: the template's Haiku
-/// says 1h, and Sonnet takes `[cache]`'s 5m default; a task's session reads at
-/// most 5m.
+/// says 1h, and Sonnet takes `[cache]`'s 5m default. A task's session reads the same.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_daemon_sets_the_facts_lifetimes_from_its_config() {
     let r = rig(None, 0, |_| {});
@@ -363,15 +362,5 @@ async fn the_daemon_sets_the_facts_lifetimes_from_its_config() {
     assert_eq!(
         judge.cache_ttl_for(Some(SONNET)),
         CacheTtl::FiveMinutes.ms()
-    );
-    // A task's conversation is cached for five minutes whatever its profile
-    // says, so its warmth lasts no longer (the second review's B3).
-    assert_eq!(
-        judge.warm_ttl(Some("claude-haiku-5-5"), true),
-        CacheTtl::FiveMinutes.ms()
-    );
-    assert_eq!(
-        judge.warm_ttl(Some("claude-haiku-5-5"), false),
-        CacheTtl::OneHour.ms()
     );
 }

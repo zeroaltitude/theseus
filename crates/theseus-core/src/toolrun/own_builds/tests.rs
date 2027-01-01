@@ -5,9 +5,6 @@ use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 
 use super::*;
 
-/// A user that is not the one the tests run as, nor root.
-const ANOTHER: u32 = 54_321;
-
 pub(crate) struct Machine {
     _dir: tempfile::TempDir,
     pub base: PathBuf,
@@ -44,9 +41,6 @@ pub(crate) fn build(dir: &Path) {
 struct P {
     pid: u32,
     comm: &'static str,
-    uid: u32,
-    gid: u32,
-    caps: &'static str,
     cgroup: &'static str,
     cmdline: String,
     environ: String,
@@ -55,7 +49,6 @@ struct P {
     maps: String,
     /// Whether the daemon may look into it.
     open: bool,
-    uid_map: &'static str,
 }
 
 impl Machine {
@@ -67,14 +60,9 @@ impl Machine {
         build(&root.join("heron"));
         let host = Host {
             proc: base.join("proc"),
-            passwd: base.join("passwd"),
             // SAFETY: geteuid has no preconditions and cannot fail.
             me: unsafe { libc::geteuid() },
         };
-        write(
-            host.passwd.clone(),
-            "root:x:0:0::/root:/bin/sh\n_chrony:x:110:110::/:/bin/false\n",
-        );
         let m = Self {
             _dir: dir,
             base,
@@ -84,13 +72,11 @@ impl Machine {
         write(m.host.proc.join("self/mountinfo"), &m.mounts());
         m.runs(P {
             comm: "systemd",
-            uid: 0,
             cgroup: "/init.scope",
-            caps: "000001ffffffffff",
             open: false,
-            ..m.p(1)
+            ..Machine::p(1)
         });
-        m.runs(m.p(2));
+        m.runs(Machine::p(2));
         m
     }
 
@@ -107,13 +93,10 @@ impl Machine {
         format!("1 0 {a}:{b} / / rw - ext4 /dev/root rw\n")
     }
 
-    fn p(&self, pid: u32) -> P {
+    fn p(pid: u32) -> P {
         P {
             pid,
             comm: "kestrel",
-            uid: self.host.me,
-            gid: self.host.me,
-            caps: "0000000000000000",
             cgroup: "/user.slice/user-1.slice/session-1.scope",
             cmdline: "kestrel\0--watch\0".into(),
             environ: "HOME=/\0".into(),
@@ -121,20 +104,14 @@ impl Machine {
             fds: vec!["/dev/null".into()],
             maps: "00400000-00500000 r-xp 00000000 00:01 7 /bin/kestrel\n".into(),
             open: true,
-            uid_map: "0 0 4294967295\n",
         }
     }
 
     fn runs(&self, p: P) {
         let d = self.host.proc.join(p.pid.to_string());
-        let (u, g, c) = (p.uid, p.gid, p.caps);
-        write(d.join("status"), &format!(
-            "Name:\t{}\nState:\tS (sleeping)\nUid:\t{u}\t{u}\t{u}\t{u}\nGid:\t{g}\t{g}\t{g}\t{g}\nGroups:\t{g} \nThreads:\t1\n\
-             Kthread:\t0\nCapInh:\t0000000000000000\nCapPrm:\t{c}\nCapEff:\t{c}\nCapAmb:\t0000000000000000\n", p.comm));
         write(d.join("comm"), &format!("{}\n", p.comm));
         write(d.join("cgroup"), &format!("0::{}\n", p.cgroup));
         write(d.join("cmdline"), &p.cmdline);
-        write(d.join("uid_map"), p.uid_map);
         write(d.join("mountinfo"), &self.mounts());
         if !p.open {
             return;
@@ -152,6 +129,14 @@ impl Machine {
 
     pub fn heron(&self) -> PathBuf {
         self.root.join("heron")
+    }
+
+    /// A program whose working directory is `dir`.
+    pub fn works_in(&self, dir: PathBuf) {
+        self.runs(P {
+            cwd: dir,
+            ..Self::p(77)
+        });
     }
 
     fn look(&self, paths: &[PathBuf]) -> Look {
@@ -186,7 +171,7 @@ fn has(why: &str, what: &str) {
 #[test]
 fn an_unused_build_folder_is_recognised() {
     let m = Machine::new();
-    has(&m.unused(), "1 listed programs");
+    has(&m.unused(), "1 it cannot look into were passed over");
     build(&m.root.join("egret"));
     let two = m.look(&[m.heron(), m.root.join("egret")]);
     assert!(matches!(two, Look::Unused(_)), "{two:?}");
@@ -353,7 +338,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "works in",
             P {
                 cwd: h.join("debug"),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "it works in it",
         ),
@@ -361,7 +346,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "a file open",
             P {
                 fds: vec!["/dev/null".into(), inside.clone()],
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "a file of it open",
         ),
@@ -369,7 +354,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "the file by another path",
             P {
                 fds: vec![m.base.join("elsewhere")],
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "a file of it open",
         ),
@@ -377,7 +362,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "mapped",
             P {
                 maps: format!("0-1 r-xp 0 00:01 7 {}\n", inside.display()),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "mapped",
         ),
@@ -385,7 +370,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "mapped by another path",
             P {
                 maps: by_inode,
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "mapped",
         ),
@@ -393,7 +378,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "its variable",
             P {
                 environ: format!("A=b\0CARGO_TARGET_DIR={}\0", h.display()),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "environment names it",
         ),
@@ -401,7 +386,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "its variable, through a link",
             P {
                 environ: format!("CARGO_TARGET_DIR={}\0", m.base.join("target").display()),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "as its build folder",
         ),
@@ -410,7 +395,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             P {
                 environ: "CARGO_TARGET_DIR=targets/heron\0".into(),
                 cwd: m.base.clone(),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "as its build folder",
         ),
@@ -418,7 +403,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "its arguments",
             P {
                 cmdline: format!("cargo\0--target-dir={}\0", h.display()),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "command line names it",
         ),
@@ -438,7 +423,7 @@ fn a_program_that_uses_the_folder_holds_it() {
 #[test]
 fn a_program_run_from_the_folder_holds_it_and_one_of_a_like_name_does_not() {
     let m = Machine::new();
-    m.runs(m.p(9));
+    m.runs(Machine::p(9));
     let exe = m.host.proc.join("9/exe");
     std::fs::remove_file(&exe).unwrap();
     symlink(m.heron().join("debug/heron"), &exe).unwrap();
@@ -446,7 +431,7 @@ fn a_program_run_from_the_folder_holds_it_and_one_of_a_like_name_does_not() {
     std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
     m.runs(P {
         environ: format!("CARGO_TARGET_DIR={}-two\0", m.heron().display()),
-        ..m.p(9)
+        ..Machine::p(9)
     });
     m.unused();
 }
@@ -455,7 +440,7 @@ fn a_program_run_from_the_folder_holds_it_and_one_of_a_like_name_does_not() {
 #[test]
 fn a_mount_of_the_folder_holds_it() {
     let m = Machine::new();
-    m.runs(m.p(9));
+    m.runs(Machine::p(9));
     let whole = m.mounts();
     let bound = whole.replace(" / / rw", &format!(" {} /view rw", m.heron().display()));
     write(m.host.proc.join("9/mountinfo"), &format!("{whole}{bound}"));
@@ -469,331 +454,28 @@ fn a_mount_of_the_folder_holds_it() {
     has(&m.kept(), "something is mounted in");
 }
 
-/// KEY: what cannot be looked into holds the folder and is named, unless it is listed: by name, user and unit.
+/// KEY: a program that cannot be looked into (a root shell, another user's) is passed over and counted, unless its
+/// command line names the folder.
 #[test]
-fn a_program_that_cannot_be_looked_into_holds_it_unless_listed() {
-    let cron = "/system.slice/cron.service";
+fn a_program_that_cannot_be_looked_into_holds_it_only_by_its_command_line() {
     let m = Machine::new();
-    let hidden = |p: P| P { open: false, ..p };
-    for (what, p) in [
-        (
-            "not listed",
-            P {
-                comm: "osprey",
-                uid: 0,
-                cgroup: cron,
-                ..m.p(9)
-            },
-        ),
-        (
-            "a listed name, another user",
-            P {
-                comm: "cron",
-                cgroup: cron,
-                ..m.p(9)
-            },
-        ),
-        (
-            "a listed name, in a container",
-            P {
-                comm: "cron",
-                uid: 0,
-                cgroup: "/system.slice/docker-1.scope",
-                ..m.p(9)
-            },
-        ),
-        (
-            "a listed name, its own users",
-            P {
-                comm: "cron",
-                uid: 0,
-                cgroup: cron,
-                uid_map: "0 1000 1\n",
-                ..m.p(9)
-            },
-        ),
-        (
-            "a job of cron's",
-            P {
-                comm: "cargo",
-                uid: 0,
-                cgroup: cron,
-                ..m.p(9)
-            },
-        ),
-        (
-            "the user's own, not listed",
-            P {
-                comm: "osprey",
-                ..m.p(9)
-            },
-        ),
-        (
-            "with sudo",
-            P {
-                comm: "osprey",
-                uid: 0,
-                ..m.p(9)
-            },
-        ),
-    ] {
-        let comm = p.comm;
-        m.runs(hidden(p));
-        let said = m.kept();
-        assert!(
-            said.contains(&format!("`{comm}` (process 9) cannot be looked into")),
-            "{what}: {said}"
-        );
-        std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
-    }
-    m.runs(hidden(P {
-        comm: "cron",
-        uid: 0,
-        cgroup: cron,
-        ..m.p(9)
-    }));
-    m.runs(hidden(P {
-        comm: "op",
-        ..m.p(10)
-    }));
-    m.runs(hidden(P {
-        comm: "chronyd",
-        uid: 110,
-        cgroup: "/system.slice/chrony.service",
-        ..m.p(11)
-    }));
-    has(&m.unused(), "4 listed programs");
-}
-
-/// The daemon user's units: its manager's, and one of a job of Theseus's own.
-fn my_units(m: &Machine) -> (&'static str, &'static str) {
-    let home = format!("/user.slice/user-{0}.slice/user@{0}.service", m.host.me);
-    (
-        format!("{home}/init.scope").leak(),
-        format!("{home}/app.slice/theseusd.service/jobs/act_1").leak(),
-    )
-}
-
-/// The daemon user's own `systemd --user`, which holds a capability the daemon has not.
-fn manager(m: &Machine) -> P {
-    P {
+    let hidden = |cmdline: String| P {
+        comm: "bash",
         open: false,
-        comm: "systemd",
-        caps: "0000000800000000",
-        cgroup: my_units(m).0,
-        ..m.p(9)
-    }
-}
-
-/// A key agent inside a job of Theseus's own, whose user namespace maps its one user to itself.
-fn agent(m: &Machine) -> P {
-    P {
-        open: false,
-        comm: "gpg-agent",
-        cgroup: my_units(m).1,
-        uid_map: format!("{0} {0} 1\n", m.host.me).leak(),
-        ..m.p(9)
-    }
-}
-
-/// The daemon user's own programs that cannot be read: its service manager, and a listed name inside a job.
-#[test]
-fn the_daemon_users_own_manager_and_its_jobs_agents_are_passed_over() {
-    let m = Machine::new();
-    for p in [manager(&m), agent(&m)] {
-        m.runs(p);
-        has(&m.unused(), "2 listed programs");
-        std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
-    }
-}
-
-/// Only those two shapes pass: each other unit, capability, namespace, name and command line holds.
-#[test]
-fn what_only_looks_like_the_daemon_users_own_program_holds() {
-    let m = Machine::new();
-    let me = m.host.me;
-    let (_, job) = my_units(&m);
-    let own = agent(&m).uid_map;
-    for (what, p) in [
-        (
-            "a manager's name in a job",
-            P {
-                cgroup: job,
-                ..manager(&m)
-            },
-        ),
-        (
-            "a manager's name in a session's scope",
-            P {
-                cgroup: format!("/user.slice/user-{me}.slice/session-4.scope").leak(),
-                ..manager(&m)
-            },
-        ),
-        (
-            "the login helper's name in a job",
-            P {
-                comm: "(sd-pam)",
-                ..agent(&m)
-            },
-        ),
-        (
-            "a manager with another capability",
-            P {
-                caps: "0000000800000002",
-                ..manager(&m)
-            },
-        ),
-        (
-            "a manager in a namespace",
-            P {
-                uid_map: own,
-                ..manager(&m)
-            },
-        ),
-        (
-            "a manager whose command line names the root",
-            P {
-                cmdline: format!("systemd\0{}\0", m.root.display()),
-                ..manager(&m)
-            },
-        ),
-        (
-            "an agent that is root in its namespace",
-            P {
-                uid_map: format!("0 {me} 1\n").leak(),
-                ..agent(&m)
-            },
-        ),
-        (
-            "a system service's name in a job",
-            P {
-                comm: "cron",
-                uid: 0,
-                cgroup: "/system.slice/cron.service",
-                ..agent(&m)
-            },
-        ),
-        (
-            "a name not listed in a job",
-            P {
-                comm: "osprey",
-                ..agent(&m)
-            },
-        ),
-    ] {
-        m.runs(p);
-        let said = m.kept();
-        assert!(
-            said.contains("(process 9) cannot be looked into"),
-            "{what}: {said}"
-        );
-        std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
-    }
-}
-
-/// A listed program whose command line names the folder, something in it, or a directory it is in.
-#[test]
-fn a_listed_program_whose_command_line_names_it_holds_it() {
-    let m = Machine::new();
-    for path in [
-        m.heron(),
-        m.heron().join("debug"),
-        m.root.clone(),
-        m.base.clone(),
-    ] {
-        let cmdline = format!("op\0run\0--dir={}\0", path.display());
-        m.runs(P {
-            comm: "op",
-            cmdline,
-            open: false,
-            ..m.p(9)
-        });
-        has(&m.kept(), "its command line names it");
-        std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
-    }
-    let beside = format!("op\0{}\0/\0", m.root.join("egret").display());
-    m.runs(P {
-        comm: "op",
-        cmdline: beside,
-        open: false,
-        ..m.p(9)
-    });
-    m.unused();
-}
-
-/// KEY: a login that cannot open the folder is passed over; with a privilege, in a container, or once the
-/// permissions let it in, it holds the folder.
-#[test]
-fn a_program_whose_user_cannot_open_the_folder_is_passed_over() {
-    let unit = "/user.slice/user-54321.slice/session-3.scope";
-    let m = Machine::new();
-    let theirs = |m: &Machine| P {
-        comm: "osprey",
-        uid: ANOTHER,
-        gid: ANOTHER,
-        cgroup: unit,
-        open: false,
-        ..m.p(9)
+        cmdline,
+        ..Machine::p(9)
     };
-    let mode = |n: u32| std::fs::set_permissions(&m.root, PermissionsExt::from_mode(n)).unwrap();
-    // The test's own directory is closed to others, so it is opened first.
-    std::fs::set_permissions(&m.base, PermissionsExt::from_mode(0o755)).unwrap();
-    m.runs(theirs(&m));
-    if m.base
-        .ancestors()
-        .all(|d| d.metadata().unwrap().mode() & 0o001 != 0)
-    {
-        mode(0o755);
-        has(&m.kept(), "`osprey` (process 9) cannot be looked into");
-    }
-    mode(0o750);
-    has(&m.unused(), "and 1 whose user cannot open the folder");
-    // In the folder's group, the group's bit counts.
-    let gid = m.root.metadata().unwrap().gid();
-    for p in [
-        P { gid, ..theirs(&m) },
-        P {
-            caps: "0000000000000002",
-            ..theirs(&m)
-        },
-        P {
-            cgroup: "/system.slice/docker-1.scope",
-            ..theirs(&m)
-        },
-        P {
-            uid_map: "0 1000 65536\n",
-            ..theirs(&m)
-        },
-        P {
-            cmdline: format!("ls\0{}\0", m.root.display()),
-            ..theirs(&m)
-        },
-    ] {
-        std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
-        let open_to_group = p.gid == gid
-            && m.base
-                .ancestors()
-                .any(|d| d.metadata().unwrap().mode() & 0o011 == 0);
-        m.runs(p);
-        if !open_to_group {
-            has(&m.kept(), "`osprey` (process 9) cannot be looked into");
-        }
-    }
-    // The capability a login's manager has opens nothing.
+    m.runs(hidden("-bash\0".into()));
+    has(&m.unused(), "2 it cannot look into were passed over");
     std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
-    m.runs(P {
-        caps: "0000000800000000",
-        ..theirs(&m)
-    });
-    m.unused();
-    // Another view of the disk may reach it another way.
-    let more = format!(
-        "{}{}",
-        m.mounts(),
-        m.mounts().replace(" / / rw", " /srv /view rw")
+    m.runs(hidden(format!(
+        "ls\0{}\0",
+        m.heron().join("debug").display()
+    )));
+    has(
+        &m.kept(),
+        "`bash` (process 9) is using it (its command line names it)",
     );
-    write(m.host.proc.join("9/mountinfo"), &more);
-    has(&m.kept(), "cannot be looked into");
 }
 
 /// A `/proc` that is not the machine's, and one that cannot be read.
@@ -807,9 +489,6 @@ fn a_machine_whose_programs_cannot_be_listed_recognises_nothing() {
     has(&m.kept(), "cannot be listed from here");
     std::fs::remove_dir_all(m.host.proc.join("1")).unwrap();
     has(&m.kept(), "could not be read");
-    let m = Machine::new();
-    write(m.host.proc.join("9/status"), "nothing known\n");
-    has(&m.kept(), "cannot be looked into");
 }
 
 /// The count is in the decision and its notice where the call runs, and not in the words of one that asks.
@@ -823,18 +502,4 @@ fn the_decision_and_its_notice_say_what_was_passed_over() {
     assert!(d.notify.unwrap().rule.ends_with("; 3 passed over"));
     let asks = open.at_least(Posture::Approve, "asks", "s", "proc.run", "rm");
     assert_eq!(told(asks.clone(), &look).reason, asks.reason);
-}
-
-/// What ended has nothing open, and the kernel's own threads are no programs.
-#[test]
-fn an_ended_program_and_a_kernel_thread_are_no_programs() {
-    let m = Machine::new();
-    let status = |state: &str, kernel: u8, threads: u8| {
-        format!("State:\t{state}\nUid:\t0\t0\t0\t0\nThreads:\t{threads}\nKthread:\t{kernel}\n")
-    };
-    write(m.host.proc.join("9/status"), &status("Z (zombie)", 0, 1));
-    write(m.host.proc.join("10/status"), &status("I (idle)", 1, 1));
-    m.unused();
-    write(m.host.proc.join("9/status"), &status("Z (zombie)", 0, 4));
-    has(&m.kept(), "(process 9) cannot be looked into");
 }

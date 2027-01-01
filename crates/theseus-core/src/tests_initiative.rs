@@ -347,7 +347,6 @@ async fn a_tasks_request_carries_its_parents_persona() {
     assert_eq!(target.persona.as_deref(), Some("ondine"));
     let (spec, _) = r.core.runner.request_spec(
         &target,
-        SessionKind::Task,
         crate::ceiling::PlaceView {
             class: crate::places::PlaceClass::Private,
             ceiling: None,

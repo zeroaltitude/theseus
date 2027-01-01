@@ -1,6 +1,7 @@
 //! Free space under the state dir crossed a line, or came back
 //! (theseus-f337): `disk.low`, `disk.below_floor`, `disk.ok`, one row each
-//! time `Disk::crossing` says it did (`rpc/disk_watch.rs`).
+//! time `Disk::crossing` says it did (`rpc/disk_watch.rs`). And the build
+//! folders' disk was short, and finished folders went: `disk.cleared`.
 
 use serde_json::{json, Value};
 use theseus_protocol::LedgerKind;
@@ -46,5 +47,16 @@ impl Fact for DiskOk<'_> {
 
     fn row(&self) -> Value {
         row(self.0)
+    }
+}
+
+/// The build folders' disk was under `[self] min_free_gb`: which folders went, and why others stayed: `disk.cleared`.
+pub struct DiskCleared<'a>(pub &'a crate::toolrun::own_builds::Cleared);
+
+impl Fact for DiskCleared<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::DiskCleared);
+
+    fn row(&self) -> Value {
+        self.0.row()
     }
 }

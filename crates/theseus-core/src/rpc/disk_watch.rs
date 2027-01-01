@@ -4,11 +4,21 @@
 //! the operator's lane. The heartbeat's timer calls it, a minute apart, and
 //! not a wrapper's notice, which comes in bursts; the check is one `statvfs`.
 
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
 use serde_json::{json, Value};
 
 use super::Core;
 use crate::disk::{Crossing, Level};
 use crate::fact;
+use crate::toolrun::own_builds::{self, Cleared};
+
+/// How long after a pass that could remove nothing the next one comes: each reads every folder and every program.
+const AGAIN: Duration = Duration::from_secs(600);
+
+/// When the next pass may come, after one that removed nothing; locked while a pass is under way.
+static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// The operator's notice for a crossing: kind `disk`, which theseus-discord's
 /// courier words.
@@ -40,5 +50,33 @@ impl Core {
             "free space under the state dir crossed a line"
         );
         Some(c)
+    }
+
+    /// Remove finished build folders while the disk they are on is short (`own_builds::room`), one pass at a time. The
+    /// pass is given back to run on a thread of its own, since a large folder takes a while, and it reaches the core
+    /// only to write its row: a shutdown waits for the store, and so for whoever holds the core. A pass that removed
+    /// something has its `disk.cleared` row, and so has the first of those that could not. No notice: where it does
+    /// not help, the start that waits says so.
+    pub(crate) fn clear_old_builds(self: &Arc<Self>) -> Option<impl FnOnce() -> Option<Cleared>> {
+        let (root, keep) = own_builds::kept(&self.tools)?;
+        let (disk, core) = (self.tools.disk.clone(), Arc::downgrade(self));
+        Some(move || {
+            let mut next = NEXT.try_lock().ok()?;
+            if next.is_some_and(|at| Instant::now() < at) {
+                return None;
+            }
+            let Some(c) = own_builds::clear(root, keep, &disk) else {
+                *next = None;
+                return None;
+            };
+            if !c.gone.is_empty() || next.is_none() {
+                core.upgrade()?
+                    .rec(None)
+                    .record(&fact::disk::DiskCleared(&c));
+                tracing::info!(root = %c.root.display(), removed = c.gone.len(), stayed = c.stayed.len(), "the build folders' disk is short");
+            }
+            *next = c.gone.is_empty().then(|| Instant::now() + AGAIN);
+            Some(c)
+        })
     }
 }

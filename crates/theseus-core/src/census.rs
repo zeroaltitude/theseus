@@ -142,9 +142,9 @@ impl TurnRunner {
     /// stubs are cached), so nothing a turn observes changes. The view reads the spec's system parts and
     /// its model alone.
     pub(crate) fn preview_spec(&self, rec: &SessionRecord, live: &str) -> Result<RequestSpec> {
-        let (kind, view, _, _) = self.census_place(Some(rec), "cli");
+        let (_, view, _, _) = self.census_place(Some(rec), "cli");
         let target = self.census_target(Some(rec), "cli", live)?;
-        let mut spec = self.spec_of(&target, kind, view, self.peek_files(&target));
+        let mut spec = self.spec_of(&target, view, self.peek_files(&target));
         spec.session_text = self.session_block(rec.dir.as_deref(), view);
         Ok(spec)
     }
@@ -170,7 +170,7 @@ impl TurnRunner {
     ) -> Result<NextRequest> {
         let (kind, view, sid, mut notes) = self.census_place(rec, place_kind);
         let target = self.census_target(rec, place_kind, live)?;
-        let mut spec = self.spec_of(&target, kind, view, self.peek_files(&target));
+        let mut spec = self.spec_of(&target, view, self.peek_files(&target));
         spec.session_text = self.session_block(rec.and_then(|r| r.dir.as_deref()), view);
         // A helper's reader set, as a turn takes it.
         self.helper_spec(&mut spec, &sid);

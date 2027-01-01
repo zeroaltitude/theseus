@@ -632,6 +632,19 @@ impl ToolRuntime {
                 .settle_job_failure(tc, correlation_id, tool.name(), call, &r.to_string())
                 .map(Err);
         }
+        // Nor a build where the build folders' disk is short (`own_builds::room`).
+        let short = theseus_store::blocking(|| super::own_builds::short(self, tc.session_id, spec));
+        if let Some((r, why)) = short {
+            tc.record(&fact::tool::JobRefused {
+                correlation_id,
+                tool: tool.name(),
+                free_mb: r.free_mb,
+                floor_mb: r.floor_mb,
+            });
+            return self
+                .settle_job_failure(tc, correlation_id, tool.name(), call, &why)
+                .map(Err);
+        }
         // The job cap (theseus-v6bd; `jobcap`): a call that would pass
         // `[tools] max_jobs` is refused with a named reason, never queued
         // (the owner, 2026-11-12). Counted from the spool's pid files, one

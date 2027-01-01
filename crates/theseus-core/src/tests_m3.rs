@@ -3893,12 +3893,11 @@ async fn a_header_under_the_models_cache_minimum_gets_no_breakpoint() {
     assert!(layout.blocks[0].marked, "{layout:?}");
 }
 
-/// A task's own conversation is cached for 5 minutes on a 1-hour profile,
-/// while its header keeps the hour its parent's requests write; a
-/// conversation's every breakpoint is an hour long (theseus-ev1).
+/// On a 1-hour profile every breakpoint is an hour long, and the row says so (theseus-ev1). A task's is the same
+/// (`tests_tasks::a_tasks_conversation_is_cached_as_long_as_its_profile_says`).
 #[tokio::test]
-async fn a_task_caches_its_own_conversation_for_five_minutes() {
-    let r = rig(vec![Scripted::text("one"), Scripted::text("two")]);
+async fn a_one_hour_profile_caches_every_breakpoint_for_an_hour() {
+    let r = rig(vec![Scripted::text("one")]);
     let (live, _) = r.core.live_profile();
     let mut target = r
         .core
@@ -3913,25 +3912,6 @@ async fn a_task_caches_its_own_conversation_for_five_minutes() {
     // As a profile with `cache_ttl = "1h"` resolves (config's tests parse one).
     target.cache_ttl = crate::config::CacheTtl::OneHour;
     let hour = json!({"type": "ephemeral", "ttl": "1h"});
-    let (spec, _) = r.core.runner.request_spec(
-        &target,
-        SessionKind::Conversation,
-        crate::places::PlaceClass::Private.into(),
-    );
-    assert_eq!(
-        (spec.cache_ttl, spec.conversation_ttl),
-        (
-            crate::config::CacheTtl::OneHour,
-            crate::config::CacheTtl::OneHour
-        )
-    );
-    let (task, _) = r.core.runner.request_spec(
-        &target,
-        SessionKind::Task,
-        crate::places::PlaceClass::Private.into(),
-    );
-    assert_eq!(task.conversation_ttl, crate::config::CacheTtl::FiveMinutes);
-    assert_eq!(task.cache_ttl, crate::config::CacheTtl::OneHour);
     let res = turn_on(&r.core, target, "for an hour").await;
     let sent = r.fake.requests().pop().unwrap();
     assert_eq!(sent.system[0]["cache_control"], hour);

@@ -28,9 +28,11 @@ use super::ProfileConfig;
 /// A prompt cache entry's lifetime (theseus-ev1). Each read restarts it.
 /// `1h` writes cost 2 × input against 1.25 × for `5m`, and pay when the
 /// prefix is read again after a pause of 5 to 60 minutes. It applies to
-/// every breakpoint of a conversation's requests, the automatic one
-/// included; a task's own conversation keeps `5m` (its loops run seconds
-/// apart), after the header's `1h` entries, as the order rule asks.
+/// every breakpoint of a session's requests, the automatic one included, a
+/// task's as well: it waits for builds, tests and children. (Until 2026-12-31
+/// a task's conversation kept `5m` whatever its profile said. On that day's
+/// calls the writes after a wait cost $251 and the hour's dearer ones would
+/// have cost $70.)
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum CacheTtl {
     #[default]

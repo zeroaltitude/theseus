@@ -144,7 +144,6 @@ impl TurnRunner {
     pub fn spec_of(
         &self,
         target: &Target,
-        kind: SessionKind,
         place: crate::ceiling::PlaceView,
         files: Vec<ContextFile>,
     ) -> RequestSpec {
@@ -171,10 +170,6 @@ impl TurnRunner {
             fallback: None,
             first_party: self.first_party(&target.provider),
             cache_ttl: target.cache_ttl,
-            conversation_ttl: match kind {
-                SessionKind::Task => CacheTtl::FiveMinutes,
-                SessionKind::Conversation => target.cache_ttl,
-            },
             walk: None,
             memberships: vec![],
             guidance: vec![],

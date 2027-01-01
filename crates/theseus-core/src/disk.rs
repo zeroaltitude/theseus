@@ -100,6 +100,12 @@ impl Disk {
         *self.probe.write().unwrap() = probe;
     }
 
+    /// The free bytes on the filesystem that holds `path`, read as the state dir's are.
+    pub fn free_at(&self, path: &Path) -> std::io::Result<u64> {
+        let probe = self.probe.read().unwrap().clone();
+        probe.space(path).map(|s| s.free)
+    }
+
     /// Where the space stands now, for health.
     pub fn status(&self) -> DiskStatus {
         let probe = self.probe.read().unwrap().clone();

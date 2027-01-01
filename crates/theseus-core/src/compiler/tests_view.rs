@@ -34,7 +34,6 @@ fn spec() -> RequestSpec {
         fallback: None,
         first_party: true,
         cache_ttl: CacheTtl::FiveMinutes,
-        conversation_ttl: CacheTtl::FiveMinutes,
         walk: None,
         defer: None,
         memberships: vec![],

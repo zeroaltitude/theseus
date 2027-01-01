@@ -12,6 +12,8 @@
 //! folder must be cargo's output by what is in it (`shape`), and no running program may be using it (`procs`). What
 //! cannot be read is a no. A call of the self loop is not read here: its places are `rsi::own_removals`'s.
 //!
+//! The same look lets the daemon remove finished folders by itself where their disk is short (`room`).
+//!
 //! The look is made after the judge's answer, so as near the removal as the gate can be. What remains between the
 //! two, and the rest of the design, is in `docs/design/undo-own-builds.md`.
 
@@ -27,7 +29,10 @@ use crate::policy::{Decision, Posture};
 use crate::rsi::{own_removals, own_tree};
 
 mod procs;
+mod room;
 mod shape;
+
+pub(crate) use room::{clear, kept, short, Cleared};
 
 /// The longest one look may take: past it the folder is not recognised.
 const LOOK: Duration = Duration::from_secs(30);
@@ -49,7 +54,6 @@ pub(crate) enum Look {
 #[derive(Debug, Clone)]
 struct Host {
     proc: PathBuf,
-    passwd: PathBuf,
     /// The user the daemon runs as.
     me: u32,
 }
@@ -58,7 +62,6 @@ impl Host {
     fn here() -> Self {
         Self {
             proc: "/proc".into(),
-            passwd: "/etc/passwd".into(),
             // SAFETY: geteuid has no preconditions and cannot fail.
             me: unsafe { libc::geteuid() },
         }

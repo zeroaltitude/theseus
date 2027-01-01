@@ -469,7 +469,7 @@ fn mark_front(rendered: &mut Rendered, first_tail: Option<&str>, spec: &RequestS
     let Some(at) = rendered.tail_from.checked_sub(1) else {
         return;
     };
-    let marker = spec.conversation_ttl.min(spec.cache_ttl).marker();
+    let marker = spec.cache_ttl.marker();
     let Some(blocks) = req.messages[at]["content"].as_array_mut() else {
         return;
     };

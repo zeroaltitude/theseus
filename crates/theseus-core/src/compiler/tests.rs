@@ -26,7 +26,6 @@ fn spec(model: &str, system: &str) -> RequestSpec {
         fallback: None,
         first_party: true,
         cache_ttl: CacheTtl::FiveMinutes,
-        conversation_ttl: CacheTtl::FiveMinutes,
         walk: None,
         defer: None,
         memberships: vec![],
@@ -451,13 +450,10 @@ fn a_prefix_under_the_models_minimum_gets_no_breakpoint() {
 
 /// The TTL on the wire (theseus-ev1). `5m` is the API's default, so its
 /// markers name none: the bytes of every request before 13c. `1h` is on
-/// every breakpoint, the top-level automatic one included. A task keeps
-/// its own conversation at 5 minutes after the header's 1-hour entries,
-/// the order the provider allows, and no spec puts a longer-lived entry
-/// after a shorter one. A TTL is in no digest, so changing it does not
-/// recompile.
+/// every breakpoint, the top-level automatic one included. A TTL is in no
+/// digest, so changing it does not recompile.
 #[test]
-fn the_ttl_goes_on_every_breakpoint_longest_first() {
+fn the_ttl_goes_on_every_breakpoint() {
     let five = json!({"type": "ephemeral"});
     let hour = json!({"type": "ephemeral", "ttl": "1h"});
     let mut sp = two_blocks("claude-opus-5", 4_000, 2_000);
@@ -466,29 +462,14 @@ fn the_ttl_goes_on_every_breakpoint_longest_first() {
     assert_eq!(c.request.body()["cache_control"], five);
 
     sp.cache_ttl = CacheTtl::OneHour;
-    sp.conversation_ttl = CacheTtl::OneHour;
     let c = run(&hi(), None, &sp, 1);
     assert_eq!(marks(&c), [hour.clone(), hour.clone(), hour.clone()]);
     assert_eq!(c.request.body()["cache_control"], hour);
     assert_eq!(c.request.body()["system"][0]["cache_control"]["ttl"], "1h");
 
-    // A task on a 1-hour profile: the header's entries for an hour, its
-    // own conversation's for 5 minutes.
-    sp.conversation_ttl = CacheTtl::FiveMinutes;
-    let c = run(&hi(), None, &sp, 1);
-    assert_eq!(marks(&c), [hour.clone(), hour, five.clone()]);
-
-    // Never a 1-hour entry after a 5-minute one.
-    sp.cache_ttl = CacheTtl::FiveMinutes;
-    sp.conversation_ttl = CacheTtl::OneHour;
-    let c = run(&hi(), None, &sp, 1);
-    assert_eq!(marks(&c), [five.clone(), five.clone(), five]);
-
     // A TTL change keeps the compilation, and so the prefix's thinking.
-    let mut longer = sp;
-    longer.cache_ttl = CacheTtl::OneHour;
-    longer.conversation_ttl = CacheTtl::OneHour;
-    let again = run(&hi(), Some(&c.compilation), &longer, 1);
+    sp.cache_ttl = CacheTtl::FiveMinutes;
+    let again = run(&hi(), Some(&c.compilation), &sp, 1);
     assert!(!again.new_compilation);
 }
 
