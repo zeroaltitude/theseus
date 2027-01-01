@@ -238,6 +238,16 @@ mod tests {
     }
 
     #[test]
+    fn a_sum_said_with_a_yes_counts_or_is_refused() {
+        assert_eq!(said(None, D).unwrap(), None);
+        assert_eq!(said(Some("go ahead"), D).unwrap(), None);
+        assert_eq!(said(Some(" $20 "), 9 * D).unwrap(), Some(20 * D));
+        for no in ["9", "20 dollars", "€20", "0"] {
+            assert!(said(Some(no), 9 * D).is_err(), "{no}");
+        }
+    }
+
+    #[test]
     fn a_named_sum_is_read_back_and_a_pursuits_is_its_budget() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("store")).unwrap();

@@ -1210,11 +1210,8 @@ impl Core {
         via: &str,
     ) -> Result<theseus_protocol::ActionConfirmResult> {
         let correlation_id = q.correlation_id.as_str();
-        let said = match r.twice {
-            true => crate::named_sum::said(note, r.spent_micros)?,
-            false => None,
-        };
-        let to = said.unwrap_or(r.to_micros);
+        // The sum he said with his yes is the one he gives; the suggested one is for a yes with none.
+        let to = crate::named_sum::said(note, r.spent_micros)?.unwrap_or(r.to_micros);
         let fact = fact::answer::BudgetAnswered {
             question: q,
             approve: true,

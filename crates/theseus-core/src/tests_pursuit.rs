@@ -1152,12 +1152,13 @@ async fn a_sum_he_named_holds_the_tasks_below_it_and_his_yes_raises_it() {
         "nothing that cannot help"
     );
     assert_eq!(q.budget.as_ref().unwrap().go_on_usd, Some(14.0));
+    // The sum he says with his yes, not the one the card suggests.
     r.core
-        .confirm_action(&q.correlation_id, true, None, "discord:owner")
+        .confirm_action(&q.correlation_id, true, Some("$12"), "discord:owner")
         .unwrap();
     until_or_dump(&r, &p, "its end", || now().state == ExecState::Complete).await;
     let on = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
-    assert_eq!((on.budget_micros, on.is_his()), (14_000_000, true));
+    assert_eq!((on.budget_micros, on.is_his()), (12_000_000, true));
     // The pursuit waited for the same money: that yes is its Go on too.
     until_or_dump(&r, &p, "the pursuit goes on", || {
         let p = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
