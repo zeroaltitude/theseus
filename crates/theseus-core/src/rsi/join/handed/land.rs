@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{Book, Handed, Offered, Step, NAMED};
 use crate::owner_note::Kind as Note;
@@ -55,7 +55,7 @@ impl Landing {
         let agreed = Book::read(&core.store)?
             .of(self.offered.id)
             .is_some_and(|h| h.step == Step::Agreed);
-        Ok(match agreed {
+        Ok(match agreed && !core.land_called_off(&self.offered)? {
             true => Still::Open,
             false => Still::Ended,
         })
@@ -162,12 +162,15 @@ impl Core {
     }
 
     /// `h` is not merged, `why`: written and told in one frame. The builder reads it in `self handed`.
-    fn handed_refused(&self, h: &Handed, why: &str) -> Result<()> {
+    pub(super) fn handed_refused(&self, h: &Handed, why: &str) -> Result<()> {
         let o = &h.offered;
         if o.by_his_request.is_some() {
             self.handed_kept(o, vec![], |h| h.step = Step::Refused(why.to_string()))?;
-            let words = format!("\"{}\" is not landed, and main is as it was: {why}. Mend it, commit, and land it again.", o.title);
-            self.land_heard(o, &words);
+            let words = format!("\"{}\" is not landed, and main is as it was: {why}. Land it again once that is mended.", o.title);
+            if !self.land_heard(o, &words) {
+                let told = json!({"kind": "self_join", "text": words});
+                self.outbox.to_operator(None, told)?;
+            }
             return Ok(());
         }
         let note = crate::owner_note::note(

@@ -609,6 +609,8 @@ struct Run<'a> {
     put: Option<contribute::ours::Put>,
     /// A builder's finished branch, which is merged here in place of a change of the loop's (`handed`).
     handed: Option<handed::Landing>,
+    /// It is work he asked for, which neither the loop's mode nor its halt stops.
+    his: bool,
     /// Why this run was held, once it was.
     held: Option<String>,
     pass: &'a mut Pass,
@@ -645,6 +647,7 @@ impl<'a> Run<'a> {
             unread: false,
             put: None,
             handed: None,
+            his: false,
             held: None,
             pass,
         }
@@ -654,18 +657,13 @@ impl<'a> Run<'a> {
 impl Run<'_> {
     /// Before a phase: the test's hook, then the gate. A refusal writes the
     /// stop's row and says so.
-    /// It is work he asked for, which neither the loop's mode nor its halt stops.
-    fn his(&self) -> bool {
-        (self.handed.as_ref()).is_some_and(|l| l.offered.by_his_request.is_some())
-    }
-
     fn phase(&mut self, name: &str) -> bool {
         // The phase before this one closed what it opened (`guard`).
         guard::assert_closed(&self.place, &format!("before the {name} phase"), false);
         if let Some(f) = &self.seams.on_phase {
             f(name);
         }
-        match refused(self.core).filter(|_| !self.his()) {
+        match refused(self.core).filter(|_| !self.his) {
             None => true,
             Some(why) => {
                 self.stop(name, &why, Value::Null);

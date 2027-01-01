@@ -15,7 +15,7 @@ use std::time::Duration;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use theseus_kernel::{wake_id, NewWake};
+use theseus_kernel::{wake_id, ExecState, NewWake};
 use theseus_protocol::handed::SelfHandInParams;
 use theseus_tools::{
     AsyncMediaRun, Backend, Plan, Retry, Tool, ToolClass, ToolCtx, ToolFailure, ToolOutput,
@@ -71,7 +71,8 @@ impl Tool for Land {
          whole suite runs once on the merge, main is pushed, the new build is installed and its health checked, and it goes back by \
          itself when it is not healthy. His request covers all of it: nobody is asked, and he is told in one line once the new \
          program serves. Commit first; run only the tests of what you changed. Where main moved it is merged and tested again by \
-         itself. What stops it comes back to you to mend. Never push main, install or restart by hand."
+         itself. What stops it comes back to you to mend; wake_cancel on its wake calls it off until main is pushed. Not \
+         while he said to wait with it, and never push main, install or restart by hand."
     }
 
     fn input_schema(&self) -> Value {
@@ -220,12 +221,12 @@ impl Core {
             let _one = ONE.lock().await;
             let mut quiet = 0;
             while let Some(c) = core.upgrade() {
-                match c.land_pass(&seams, &mut quiet).await {
-                    Ok(0) => return,
-                    Ok(_) => {}
-                    Err(e) => {
-                        tracing::warn!(error = %format!("{e:#}"), "what he asked for did not go on landing; tried again");
-                    }
+                let left = c.land_pass(&seams, &mut quiet).await;
+                if let Err(e) = &left {
+                    tracing::warn!(error = %format!("{e:#}"), "what he asked for did not go on landing; tried again");
+                }
+                if left.is_ok_and(|n| n == 0) {
+                    return;
                 }
                 drop(c);
                 tokio::time::sleep(EVERY).await;
@@ -255,19 +256,21 @@ impl Core {
         };
         let place = self.land_place();
         let mut pass = Pass::default();
-        *quiet = match self.self_install_state() {
-            InstallState::Quiet => *quiet + 1,
-            _ => 0,
-        };
+        let idle = self.self_install_state() == InstallState::Quiet;
+        *quiet = u32::from(idle) * (*quiet + 1);
         for h in open(self)? {
             let b = super::land::built(&h);
             let mut run = Run::of(self, seams, &place, &b, &seen, &mut pass);
+            run.his = true;
             match &h.step {
+                Step::Agreed if self.land_called_off(&h.offered)? => {
+                    self.handed_refused(&h, "it was called off")?;
+                }
                 Step::Merged(m) if h.installs => run.handed_installs(&h, m).await?,
                 Step::Merged(m) => self.land_ends(&h, m, *quiet)?,
                 _ => {
-                    let on = |m: &Joined| h.merge.as_ref().is_some_and(|t| t.commit == m.merge);
-                    let told = seen.merges.iter().any(on);
+                    let on = h.merge.as_ref().map(|t| t.commit.as_str());
+                    let told = seen.merges.iter().any(|m| on == Some(&m.merge));
                     run.handed(&h, told).await?;
                 }
             }
@@ -285,10 +288,10 @@ impl Core {
         let (mark, then) = match (serves, o.installs) {
             (Contained::Yes(_), _) => ("✅ Live", ""),
             (_, Installs::No) => ("On main, not live", " Installing is off in the settings."),
-            (_, _) if quiet < NONE_COMES => return Ok(()),
+            (_, _) if quiet < NONE_COMES || self.helper_asks(merge)? => return Ok(()),
             _ => (
                 "⚠️ On main, not live",
-                " The new build did not come up; the old one serves.",
+                " It is not in the program that serves, which is the old one.",
             ),
         };
         let guarded = match h.protected.trim() {
@@ -304,15 +307,27 @@ impl Core {
         Ok(())
     }
 
-    /// Bring `words` to whoever called for `o`.
-    pub(super) fn land_heard(&self, o: &Offered, words: &str) {
+    /// Whether the landing of `o` was called off: whoever called for it was cancelled or stopped, or goes on without the wake that
+    /// the call set. Asked before each try, and right before the push.
+    pub(super) fn land_called_off(&self, o: &Offered) -> Result<bool> {
         let Some(by) = &o.by_his_request else {
-            return;
+            return Ok(false);
         };
-        let wake = wake_id(&by.call);
-        if let Err(e) = (self.kernel).word_wake(&by.execution, &wake, words, LAND) {
-            tracing::warn!(error = %format!("{e:#}"), session = %by.session, "who had it landed did not hear how it went");
-        }
+        let e = self.kernel.execution(&by.execution)?;
+        Ok(e.is_none_or(|e| {
+            let waits = e.wakes.iter().any(|w| w.id == wake_id(&by.call));
+            e.state == ExecState::Cancelled
+                || !e.state.is_terminal() && (!waits || e.stopped.is_some())
+        }))
+    }
+
+    /// Bring `words` to whoever called for `o`. False when nobody is there to hear them any more.
+    pub(super) fn land_heard(&self, o: &Offered, words: &str) -> bool {
+        o.by_his_request.as_ref().is_some_and(|by| {
+            let wake = wake_id(&by.call);
+            let heard = (self.kernel).word_wake(&by.execution, &wake, words, LAND);
+            heard.unwrap_or(false)
+        })
     }
 }
 
@@ -333,26 +348,14 @@ pub(super) fn with_main(p: &Place, main: &str, o: &Offered) -> Result<Option<Str
         return Ok(None);
     }
     let both = ["merge-tree", "--write-tree", &o.commit, main];
-    let Ok(tree) = p.git_ok(&p.repo, &both) else {
+    let (Ok(tree), Some(key)) = (p.git_ok(&p.repo, &both), git::signing_key(p)) else {
         return Ok(None);
     };
-    let Some(key) = git::signing_key(p) else {
-        return Ok(None);
-    };
-    let ident = p.ident_args();
-    let (sign, message) = (format!("-S{key}"), format!("Merge main into {}", o.name));
-    let mut args: Vec<&str> = ident.iter().map(String::as_str).collect();
-    args.extend([
-        "commit-tree",
-        tree.trim(),
-        "-p",
-        &o.commit,
-        "-p",
-        main,
-        &sign,
-        "-m",
-        &message,
-    ]);
+    let (ident, c) = (p.ident_args(), &o.commit);
+    let line = format!("commit-tree {} -p {c} -p {main} -S{key} -m", tree.trim());
+    let message = format!("Merge main into {}", o.name);
+    let words = line.split(' ').chain([message.as_str()]);
+    let args: Vec<&str> = ident.iter().map(String::as_str).chain(words).collect();
     let made = p.git_ok(&p.repo, &args)?;
     let kept = super::intake::kept_ref(&made);
     p.git_ok(&p.repo, &["update-ref", &kept, &made])?;

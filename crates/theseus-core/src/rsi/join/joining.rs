@@ -67,7 +67,7 @@ impl Run<'_> {
         if !self.phase("lock") {
             return Ok(None);
         }
-        let (core, his) = (self.core.clone(), self.his());
+        let (core, his) = (self.core.clone(), self.his);
         let holder = format!(
             "theseusd self-join {} (pid {})",
             self.b.branch,
@@ -178,7 +178,7 @@ impl Run<'_> {
     /// The place an install builds in: it ends in a restart, and its build may wait long for its turn to compile, so his
     /// halt reaches it there.
     pub(super) fn place_to_install(&self) -> tree::Place {
-        let (core, his) = (self.core.clone(), self.his());
+        let (core, his) = (self.core.clone(), self.his);
         let mut p = self.place.clone();
         p.stop = Some(tree::Stop::new(move || {
             super::refused(&core).filter(|_| !his)

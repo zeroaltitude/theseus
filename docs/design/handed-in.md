@@ -79,8 +79,8 @@ own changes that name something protected ([self-one-press.md](self-one-press.md
 
 The join's own steps run, with this very commit as the second parent of the merge: the lock, a fetch, main's gate on the merge,
 Theseus's signature, the door (below), the push of main under a lease, the install as `[self] install` says. When main moves
-meanwhile, the merge is made again on main of then, up to three times in one pass, and in the next pass again. When main has changed one of the same guarded files or tests,
-on a conflict, and on a red gate, nothing is merged; he is told why, and the builder reads it in `self handed`. A merge can be taken
+meanwhile, the merge is made again on main of then, up to three times in one pass, and in the next pass again. When main has changed one of the same guarded files or tests
+and the two fit, main is merged into the commit first, and where his press named the commit before, a new card asks. On a conflict, and on a red gate, nothing is merged; he is told why, and the builder reads it in `self handed`. A merge can be taken
 back by `theseus self revert`.
 
 ## The door to main

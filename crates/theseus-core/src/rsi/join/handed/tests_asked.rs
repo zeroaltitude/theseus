@@ -6,8 +6,11 @@ use super::asked::Asker;
 use super::tests::{desk, desk_of, Desk};
 use super::{Book, Step};
 use crate::config::self_improve::SelfInstall;
+use crate::rsi::join::install::{Installer, Started};
 use crate::rsi::join::tests::git;
 use crate::rsi::join::tests_publish::cards;
+use crate::rsi::join::Seams;
+use crate::rsi::tree::Place;
 
 const CALL: &str = "act_landing";
 
@@ -97,7 +100,7 @@ async fn it_is_finished_when_the_new_program_serves() {
     assert!(!d.r.posts().iter().any(|p| p.contains("Trim the sails")));
     assert_eq!(d.goes_on(30).await, 0);
     let said = d.r.posts().join("\n");
-    assert!(said.contains("not live: Trim the sails") && said.contains("the old one serves"));
+    assert!(said.contains("not live: Trim the sails") && said.contains("which is the old one"));
 }
 
 /// A red gate and a conflict are the builder's to mend: it hears why, he does not, and main is as it was.
@@ -110,7 +113,7 @@ async fn what_stops_it_goes_to_the_task_that_called() {
     assert_eq!(d.goes_on(0).await, 0);
     let heard = d.heard(&by);
     assert!(
-        heard.contains("is not landed") && heard.contains("Mend it"),
+        heard.contains("is not landed") && heard.contains("once that is mended"),
         "{heard}"
     );
     assert!(d.r.posts().is_empty(), "{:?}", d.r.posts());
@@ -173,4 +176,81 @@ async fn a_guarded_change_says_what_it_waits_for() {
     );
     assert!(cards(&d.r.core).is_empty() && d.r.posts().is_empty());
     assert_eq!(d.main(), main);
+}
+
+/// How often an install was begun.
+#[derive(Default)]
+struct Begun(std::sync::atomic::AtomicU32);
+
+impl Installer for Begun {
+    fn start(&self, _: &Place, _: &str) -> anyhow::Result<Started> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(Started::Unit("install".into()))
+    }
+}
+
+/// The install that could not begin right after the push begins at a later pass, also while the loop is halted.
+#[tokio::test]
+async fn an_install_left_over_begins_later_whatever_the_loops_halt_says() {
+    let d = desk_of(|c| c.self_improve.install = SelfInstall::Auto, true);
+    d.builds("sails", &[("sails.txt", "trimmed\n")]);
+    d.lands().await.unwrap();
+    d.goes_on(0).await;
+    let halt = theseus_protocol::rsi::SelfHaltParams::default();
+    let him = crate::test_support::owner_cli();
+    d.r.core.self_halt(&halt, &him).unwrap();
+    Book::update(&d.r.core.store, vec![], |b| b.handed[0].installs = true).unwrap();
+    let begun = std::sync::Arc::new(Begun::default());
+    let seams = Seams {
+        installer: begun.clone(),
+        ..d.r.seams()
+    };
+    d.r.core.land_pass(&seams, &mut 0).await.unwrap();
+    assert_eq!(begun.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(!Book::read(&d.r.core.store).unwrap().handed[0].installs);
+}
+
+/// Who called is gone: what stopped the landing is told to him, and is not lost.
+#[tokio::test]
+async fn what_stops_it_is_told_to_him_when_the_task_has_ended() {
+    let d = desk();
+    d.builds("red", &[("broken.txt", "x\n")]);
+    let by = d.lands().await.unwrap();
+    let k = &d.r.core.kernel;
+    k.cancel_wake(&by.execution, &wake_id(CALL), "test")
+        .unwrap();
+    assert_eq!(d.goes_on(0).await, 0);
+    let posts = d.r.posts();
+    assert!(
+        posts.len() == 1 && posts[0].contains("is not landed"),
+        "{posts:?}"
+    );
+}
+
+/// Called off while the suite runs, by its wake or by a cancel of the task: main is not pushed, and it is said.
+#[tokio::test]
+async fn what_is_called_off_while_the_suite_runs_is_not_pushed() {
+    for cancels in [true, false] {
+        let d = desk();
+        let main = d.main();
+        d.builds("sails", &[("sails.txt", "trimmed\n")]);
+        let by = d.lands().await.unwrap();
+        let (k, exec) = (d.r.core.kernel.clone(), by.execution.clone());
+        let seams = Seams {
+            before_push: Some(std::sync::Arc::new(move |_| match cancels {
+                true => drop(k.cancel_execution(&exec, "the owner").unwrap()),
+                false => drop(k.cancel_wake(&exec, &wake_id(CALL), "the owner").unwrap()),
+            })),
+            ..d.r.seams()
+        };
+        for _ in 0..2 {
+            d.r.core.land_pass(&seams, &mut 0).await.unwrap();
+        }
+        assert_eq!(d.main(), main);
+        let posts = d.r.posts();
+        assert!(
+            posts.len() == 1 && posts[0].contains("called off"),
+            "{posts:?}"
+        );
+    }
 }

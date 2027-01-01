@@ -115,15 +115,17 @@ impl Core {
                     .map(drop)
             })
             .await?;
-            if asker.is_none() {
-                self.contribute_tell(
-                    crate::owner_note::Kind::Fyi,
-                    "A builder's branch was not taken in",
-                    kept.why(),
-                    "Nothing was sent. Whoever handed it in was told the same.",
-                );
+            let why = format!("the project is public, and {}", kept.why());
+            if asker.is_some() {
+                return no(why);
             }
-            return no(format!("the project is public, and {}", kept.why()));
+            self.contribute_tell(
+                crate::owner_note::Kind::Fyi,
+                "A builder's branch was not taken in",
+                kept.why(),
+                "Nothing was sent. Whoever handed it in was told the same.",
+            );
+            return no(why);
         }
         let installs = Installs::of(
             self.cfg.self_improve.install,
@@ -817,7 +819,7 @@ pub(super) fn card(h: &Handed, goes_in: &str) -> Card {
          the builder's words:\n{}\n\n{touches}{words}\n\nTests, as the builder says:\n{}\n\nReview, as the builder \
          says:\n{}\n\n{tests}\n\nAfter your yes Theseus merges exactly this commit with main, runs the project's whole gate on \
          the merge, and moves main only if that is green. {then} If main has changed one of the same guarded files or tests by \
-         then, nothing is merged and the builder brings it anew.\nThe builder's whole report is kept: ask Theseus for \
+         then, he merges main into it where the two fit, and a new card asks you again if it is guarded.\nThe builder's whole report is kept: ask Theseus for \
          `{}`.\n\nYes: this. No: nothing is merged.",
         o.title,
         o.by,

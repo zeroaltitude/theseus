@@ -616,13 +616,10 @@ impl Attempt<'_> {
             _ => "A second model reads it first. ",
         }
     }
-
-    /// Where the change is worked on after an attempt that did not end green.
-    fn next(&self) -> &'static str {
-        "The tree stays open for another attempt."
-    }
 }
 
+/// Where the change is worked on after an attempt that did not end green.
+const STAYS_OPEN: &str = "The tree stays open for another attempt.";
 /// What a session that is not the loop's reads.
 const NOT_THE_LOOPS: &str =
     "Not run: self.propose_change is the self loop's road. What the owner asked for is built in a \
@@ -862,13 +859,13 @@ async fn attempt(
                 &format!(
                     "The check kept aborting, so this attempt is red and uses one try. Something \
                      wrote in your tree while its check ran: the tail names what moved. {}",
-                    a.next()
+                    STAYS_OPEN
                 ),
             ))
         }
         // A branch's gate judges no keel range (`tree::KeelRange::Empty`, issue 111): a stop there is its
         // door's (main's gate failed on a tree that changes `gate.sh`), red like any other.
-        Verdict::Keel | Verdict::Red => return Ok(said(a, a.next())),
+        Verdict::Keel | Verdict::Red => return Ok(said(a, STAYS_OPEN)),
         Verdict::Green => {}
     }
     if let Some(why) = stopped(core) {
@@ -929,7 +926,7 @@ async fn chosen(
     let taken = blocking(move || Ok(review_choice::take(&c, &p, &given, of))).await?;
     a.choice = Some(taken.map_err(|why| {
         a.verdict = "undecided";
-        format!("Not run: {why}\n{}", a.next())
+        format!("Not run: {why}\n{}", STAYS_OPEN)
     })?);
     Ok(())
 }
@@ -1139,7 +1136,7 @@ fn told(core: &Core, tc: &TurnCtx<'_>, a: &Attempt<'_>, run: &GateRun) {
         .is_some_and(crate::rsi::backlog::attempts::red_tonight);
     let fixed = a.fix.as_ref().map(|f| f.words.as_str());
     let capped = told_on_task(core, task, &e, run, fixed, tc.session_id);
-    told_where_it_reports(core, tc, &e, run, (quiet, a.next(), a.lines.as_ref()));
+    told_where_it_reports(core, tc, &e, run, (quiet, STAYS_OPEN, a.lines.as_ref()));
     if let Some(text) = capped {
         core.stage_self_digest(&text);
     }

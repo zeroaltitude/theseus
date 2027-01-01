@@ -424,11 +424,13 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, ToolFailu
 /// What says that a message can be undone: code, not a pack.
 const JUDGMENT: &str = "code:task-message";
 
-/// The undo pack's verdict for `tool` when it is `task.message`, decided by code (build 306), and none for any other. A message
+/// The undo pack's verdict for `tool` when it is `task.message` or `self.land` (which goes back by itself, and by `self revert`),
+/// decided by code (build 306), and none for any other. A message
 /// goes to a task among those of the same conversation, whoever sends it: it stays in the house, changes nothing but what that
 /// task reads next, and a second one corrects the first. So it is never held, and he is told of it as of any call.
 pub(crate) fn undo_verdict(tool: &str) -> Option<crate::judge::undo::UndoVerdict> {
-    (tool == crate::task::MESSAGE).then(|| crate::judge::undo::UndoVerdict {
+    let land = crate::rsi::join::handed::asked::LAND;
+    (tool == crate::task::MESSAGE || tool == land).then(|| crate::judge::undo::UndoVerdict {
         judgment: JUDGMENT.into(),
         says: crate::judge::undo::Says::Reversible,
         shape: None,

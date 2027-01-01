@@ -2,7 +2,8 @@
 
 On 2026-12-05 the owner amended build 230: "removals of any pattern matching for commands to see security". The gate
 stopped reading command lines that day (the program floor, the shell reader, issue 72's lookup exemption, the argv
-prefix lists, the sealed sets' scan of a call's text). What keeps a command from Theseus's own state since is not a
+prefix lists, the sealed sets' scan of a call's text). (Since build 325 a `proc.run` command of work the owner asked for has no
+mask, but in a turn that has read outside text: [sudo.md](sudo.md). What follows is everybody else's.) What keeps a command from Theseus's own state since is not a
 reading of what it says but what its process can see: every shell child at L0, a `proc.run` job's command and a
 terminal's program, is born under the light mask. The owner approved the design at 09:53 the same morning ("I like the
 implementation you suggest -- we do have to have a way to sudo, but we should bring that back independently of shell
