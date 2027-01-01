@@ -73,6 +73,8 @@ mod tests_content;
 #[cfg(test)]
 mod tests_heard;
 #[cfg(test)]
+mod tests_pack_lines;
+#[cfg(test)]
 mod tests_quotes;
 #[cfg(test)]
 mod tests_reserve;
@@ -1082,20 +1084,24 @@ impl JudgeService {
     /// Health's line per wired pack (26a): its mode, share and why
     /// (`route.v1: live (owner: decision of 2026-10-04)`), or that the
     /// config has it off. Before the ladder's first read every pack is off
-    /// (theseus-289c). Health never reads the ladder itself.
+    /// (theseus-289c). Health never reads the ladder itself. The lines are
+    /// all of one moment (`Ladder::standings`).
     pub fn pack_lines(&self) -> Vec<String> {
-        let loaded = self.cfg.enabled && self.ladder.is_loaded();
-        self.ladder
-            .wired_packs()
+        let packs = self.ladder.wired_packs();
+        if !(self.cfg.enabled && self.ladder.is_loaded()) {
+            return packs
+                .iter()
+                .map(|(p, wired)| match self.cfg.mode_of(p, *wired) {
+                    PackMode::Off => format!("{p}: off"),
+                    PackMode::Live => format!("{p}: off (until the ladder is read; then live)"),
+                })
+                .collect();
+        }
+        let standings = self.ladder.standings(packs.iter().map(|(p, _)| p.as_str()));
+        packs
             .iter()
-            .map(|(p, wired)| {
-                if !loaded {
-                    return match self.cfg.mode_of(p, *wired) {
-                        PackMode::Off => format!("{p}: off"),
-                        PackMode::Live => format!("{p}: off (until the ladder is read; then live)"),
-                    };
-                }
-                let s = self.ladder.standing(p);
+            .zip(standings)
+            .map(|((p, _), s)| {
                 let acts = self.cfg.mode_of(p, s.rung.acts_as());
                 if s.why == ladder::WIRED_WHY {
                     // No row: the wired line under the config, as before 26a.

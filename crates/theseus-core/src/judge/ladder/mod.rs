@@ -575,8 +575,25 @@ impl Ladder {
         self.with(|l, me| me.standing_in(l, pack))
     }
 
+    /// The standings of `packs`, in their order and all of one moment: one
+    /// hold of the lock and one reading of the clock. Asked one by one, a write
+    /// of several rows (the adoptions') may land between two of them, and the
+    /// answer is one the ladder never stood at.
+    pub fn standings<'a>(&self, packs: impl IntoIterator<Item = &'a str>) -> Vec<Standing> {
+        self.with(|l, me| {
+            let now = me.now();
+            packs
+                .into_iter()
+                .map(|p| me.standing_at(l, p, now))
+                .collect()
+        })
+    }
+
     pub(crate) fn standing_in(&self, l: &Loaded, pack: &str) -> Standing {
-        let now = self.now();
+        self.standing_at(l, pack, self.now())
+    }
+
+    fn standing_at(&self, l: &Loaded, pack: &str, now: u64) -> Standing {
         let rows = l.rows.get(pack).map_or(&[][..], Vec::as_slice);
         let mut s = fold(self.wired(pack), rows, now);
         // A brake the notices' own step recorded today reads as a rollback
