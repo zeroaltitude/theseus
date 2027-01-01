@@ -20,7 +20,7 @@ import { agentsWorking, byDay, datesOf, dayWords, isOver, isReviewed, lastWeek, 
 import type { Panel as PanelOf } from './outline'
 import { VIEWS } from './Rail'
 import { WaitLine } from './Waits'
-import type { Wait } from '@/ops/waits'
+import { owedOf, type Wait } from '@/ops/waits'
 import { Answers, At, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
 
 interface Common { book: Book; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }
@@ -144,7 +144,7 @@ export function Working({ list, book, projects, now, sel, onPick, onBack }: Comm
 export function Waiting({ list, book, now, sel, onPick, onBack }: { list: readonly Wait[]; book: Book; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }) {
   const { label, Icon } = VIEWS.waiting
   return (
-    <Shell onBack={onBack} icon={<Icon size={14} />} title={label} n={list.length}>
+    <Shell onBack={onBack} icon={<Icon size={14} />} title={label} n={owedOf(list)}>
       {!list.length && <Empty icon={Icon}>Nothing waits for you.</Empty>}
       <Said except={[sel]} className="wk-said" />
       <div className="wk-lines">{list.map((w) => {

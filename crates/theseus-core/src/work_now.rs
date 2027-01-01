@@ -80,7 +80,12 @@ impl Core {
                 held_ms: core.kernel.held_since(),
                 day_ms: ceiling.day_of(now_ms).1,
                 views,
-                needs: needs.map(|n| n.into_values().map(|r| r.what).collect()),
+                needs: needs.map(|n| {
+                    n.into_values()
+                        .filter(|r| !r.failed)
+                        .map(|r| r.what)
+                        .collect()
+                }),
                 changes,
                 spent_usd: theseus_kernel::micros_to_usd(ceiling.today(now_ms).spent),
             })

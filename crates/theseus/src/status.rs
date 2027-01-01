@@ -151,6 +151,7 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
     // the unkept promises of the digest since the store's look, whose summary is the last line (issue 73);
     // `--short` and `--json` ask nothing more.
     let mut digest = None;
+    count_needs(&mut conn, a.short, &mut sum).await;
     if !a.short && !json {
         sum.system = system_words(&mut conn).await;
         digest = crate::digest::read_since_look(&mut conn).await;
@@ -209,6 +210,28 @@ fn mark_shown(board: &Board) {
     if theseus_client::client::job_session().is_none() {
         theseus_client::shown::record(&displayed_views(board));
     }
+}
+
+/// What needs him is the daemon's one list, as the bot's status line and his pages count it. The board's own count of runs
+/// stands where the daemon does not answer in time, and for `--short`, which is drawn at every prompt.
+async fn count_needs(conn: &mut Conn, short: bool, sum: &mut Summary) {
+    if !short {
+        sum.needs_you = needs_counted(conn).await.unwrap_or(sum.needs_you);
+    }
+}
+
+/// How many rows of the daemon's "Needs you" list need him (a failure is listed and not counted).
+async fn needs_counted(conn: &mut Conn) -> Option<u32> {
+    let p = theseus_protocol::TaskListParams {
+        needs: true,
+        bare: true,
+        ..Default::default()
+    };
+    let ask = conn.request(method::TASK_LIST, serde_json::to_value(p).ok()?);
+    let v = tokio::time::timeout(ANSWER_WITHIN, ask).await.ok()?.ok()?;
+    serde_json::from_value::<theseus_protocol::TaskListResult>(v)
+        .ok()?
+        .needs_count()
 }
 
 /// The daemon's own jobs running (`⚙ importing 41/120`), from the work board,

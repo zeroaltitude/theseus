@@ -764,21 +764,26 @@ impl Shared {
         });
     }
 
-    /// The task ended: its report is said in the channel, and the channel
-    /// moves to the done category, closed to the owner's words.
+    /// The task ended: the channel moves to the done category, closed to the
+    /// owner's words, and its report is said in it.
     pub(super) async fn finish_task_channel(self: &Arc<Self>, m: Made, mark: Mark, v: WorkView) {
         let target = format!("discord:channel:{}", m.thread);
         let title = self.core.exits.text(&v.title).0;
         let name = channel_name(mark, &m.task, &title);
         let guild = m.guild.unwrap_or_default();
-        if self.task_threads.chan.close_first(&m.task) {
-            self.say_to(
-                &target,
-                format!("🏁 {}", report_line(&self.core.exits, &v)),
-                &m.session,
-            );
-        }
+        let first = self.task_threads.chan.close_first(&m.task);
+        // A guest (`/task share:`) reads the channel until the close replaces its overwrites: the report is said after
+        // that, and where the close failed it goes to the owner's DM and not there.
+        let guests = !self.guests_of(&m.task).is_empty();
         let closed = self.task_channel_close(&m, guild, &name).await;
+        let to = match &closed {
+            Err(_) if guests => self.own_dm_place(),
+            _ => Some(target.clone()),
+        };
+        if let Some(to) = to.filter(|_| first) {
+            let report = format!("🏁 {}", report_line(&self.core.exits, &v));
+            self.say_to(&to, report, &m.session);
+        }
         match closed {
             Ok(()) => self.end_guests(&m).await,
             Err(Refused::Forbidden) => {
@@ -1023,8 +1028,8 @@ mod tests {
         let messages = posted();
         assert_eq!(
             messages.iter().filter(|s| s.starts_with("🏁")).count(),
-            1,
-            "{messages:?}"
+            0,
+            "a guest can still read the channel: {messages:?}"
         );
         assert_eq!(
             messages
@@ -1050,6 +1055,73 @@ mod tests {
             .is_empty());
         assert!(shared.task_threads.all()[0].ended_ms.is_some());
         assert!(!fake.overwrites_of(channel).iter().any(|o| o.id == 77));
+    }
+
+    /// Whether a report is posted, or waits to be, for `target`.
+    fn report_for(core: &theseus_core::Core, target: &str) -> bool {
+        let open = core.outbox.open_for(target);
+        open.iter().any(|a| {
+            let text = theseus_core::outbox::body_of(a)["text"].clone();
+            text.as_str().is_some_and(|s| s.starts_with("🏁"))
+        })
+    }
+
+    /// A guest reads the channel until the close takes their overwrite: the report is said after that.
+    #[tokio::test]
+    async fn a_guests_access_ends_before_the_report_is_said() {
+        let CloseRig {
+            _dir,
+            fake,
+            core,
+            shared,
+            m,
+        } = close_rig().await;
+        core.store
+            .put_meta("discord.task_guests.exe_reef", &vec![77_u64])
+            .unwrap();
+        let (target, channel) = (format!("discord:channel:{}", m.thread), m.thread);
+        let guest = || fake.overwrites_of(channel).iter().any(|o| o.id == 77);
+        fake.set_delay_ms(300);
+        let (s, v) = (shared.clone(), work_view(&m.task, "done"));
+        let end = tokio::spawn(async move { s.finish_task_channel(m, Mark::Done, v).await });
+        while !end.is_finished() {
+            assert!(!(report_for(&core, &target) && guest()));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        end.await.unwrap();
+        assert!(report_for(&core, &target) && !guest());
+    }
+
+    #[tokio::test]
+    async fn where_a_guest_cannot_be_put_out_the_report_goes_to_the_owners_dm() {
+        let CloseRig {
+            _dir,
+            fake,
+            core,
+            shared,
+            m,
+        } = close_rig().await;
+        core.runner
+            .place_rule
+            .bind_more(theseus_core::places::BoundPlace {
+                target: "discord:dm:11".into(),
+                name: "DM".into(),
+                private: true,
+                guild: None,
+                ceiling: None,
+                persona: None,
+            });
+        core.store
+            .put_meta("discord.task_guests.exe_reef", &vec![77_u64])
+            .unwrap();
+        fake.refuse_channels(true);
+        let (target, v) = (
+            format!("discord:channel:{}", m.thread),
+            work_view(&m.task, "done"),
+        );
+        shared.finish_task_channel(m, Mark::Done, v).await;
+        assert!(!report_for(&core, &target));
+        assert!(report_for(&core, "discord:dm:11"));
     }
 
     #[tokio::test]

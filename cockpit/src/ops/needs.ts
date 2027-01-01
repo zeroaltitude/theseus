@@ -14,6 +14,9 @@ const first = (needs: Needs, ids: ReadonlyArray<string | null | undefined>): Nee
 
 /** An item's: by its question, its proposal's card or its failed run. Never by its session, which may have another. */
 export const needOfItem = (needs: Needs, i: QueueItem): NeedsReason | undefined => first(needs, idsOfItem(i))
+/** Listed as a failure: shown under Needs you with its answers, and in no count of it. */
+export const failedItem = (needs: Needs, i: QueueItem): boolean => !!needOfItem(needs, i)?.failed
+export const failedRow = (needs: Needs, r: OpsRow): boolean => !!needOfRow(needs, r)?.failed
 const known = (ids: ReadonlyArray<string | null | undefined>): string[] => ids.filter((x): x is string => !!x)
 /** The ids an item is told by. */
 export const idsOfItem = (i: QueueItem): string[] => known([i.confirm?.correlation_id, i.proposal?.record.proposal?.card, i.view?.question?.id, i.view?.id, i.execution?.execution_id, i.task?.execution_id])

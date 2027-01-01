@@ -87,6 +87,10 @@ pub struct NeedsReason {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub press: Option<NeedsPress>,
+    /// A run or a task that failed: listed, with its answers, and in no count of what needs him (`theseus status` says it
+    /// as failed, beside that count).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
 }
 
 impl NeedsPress {
@@ -111,12 +115,16 @@ impl NeedsReason {
             why: why.into(),
             suggest: suggest.into(),
             press: act.map(NeedsPress::of),
+            failed: false,
         }
     }
 
     /// The same with another suggestion.
     pub fn suggesting(self, suggest: &str, act: Option<NeedsAct>) -> Self {
-        Self::new(self.what, self.why, suggest, act)
+        NeedsReason {
+            failed: self.failed,
+            ..Self::new(self.what, self.why, suggest, act)
+        }
     }
 
     /// The same with other words for why.
@@ -244,7 +252,10 @@ pub fn of_failure(
             Some(Dismiss),
         ),
     };
-    NeedsReason::new(what, said.unwrap_or_else(|| NO_REASON.into()), suggest, act)
+    NeedsReason {
+        failed: how == Fell::Failed,
+        ..NeedsReason::new(what, said.unwrap_or_else(|| NO_REASON.into()), suggest, act)
+    }
 }
 
 /// What a title is about, where the title itself is no plain words.
@@ -543,12 +554,15 @@ impl Why {
                     false => "Read why it failed. Try again only with what it lacked: the sheet has room for a word of yours. Otherwise choose Won't do.",
                 };
                 let said = said_by("The record of its last try says", why);
-                NeedsReason::new(
-                    with_about("Failed task", title),
-                    said.unwrap_or_else(|| NO_REASON.into()),
-                    suggest,
-                    Some(NeedsAct::Start),
-                )
+                NeedsReason {
+                    failed: true,
+                    ..NeedsReason::new(
+                        with_about("Failed task", title),
+                        said.unwrap_or_else(|| NO_REASON.into()),
+                        suggest,
+                        Some(NeedsAct::Start),
+                    )
+                }
             }
             _ => return None,
         })

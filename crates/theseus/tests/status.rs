@@ -416,6 +416,29 @@ fn the_cross_clears_once_the_long_form_has_shown_the_failure() {
     daemon.join().unwrap();
 }
 
+/// The long form's count of what needs him is the daemon's one list, as the bot's status line reads it: a failure there is
+/// not counted, and what has no run on the board is.
+#[test]
+fn the_long_form_counts_what_needs_him_by_the_daemons_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("sock");
+    let row = |failed: bool| json!({"what": "Chart the reef", "why": "", "suggest": "", "failed": failed});
+    let needs = json!({"tasks": [], "needs": {"tsk_a": row(false), "exe_b": row(true)}});
+    let answers = vec![("executions.watch", snapshot(&[])), ("task.list", needs)];
+    let listener = UnixListener::bind(&sock).unwrap();
+    let daemon = std::thread::spawn(move || {
+        let (s, _) = listener.accept().unwrap();
+        serve(s, &answers, &[], Duration::ZERO);
+    });
+    let out = theseus(&sock, &["status"]).output().unwrap();
+    daemon.join().unwrap();
+    let long = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        long.lines().next().unwrap().contains("● 1 needs you"),
+        "{long}"
+    );
+}
+
 #[test]
 fn a_daemon_that_is_down_prints_nothing_and_exits_3_at_once() {
     let dir = tempfile::tempdir().unwrap();
