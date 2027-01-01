@@ -54,6 +54,11 @@ pub fn refusal_since(tc: &TurnCtx<'_>, since: Option<&str>) -> Option<&'static s
     })
 }
 
+/// Whether this is a task's session his request did not lead to: the wall refuses it whatever it looks at.
+pub(crate) fn never(tc: &TurnCtx<'_>) -> bool {
+    refusal_with(tc, || false) == Some(NOT_A_TASK)
+}
+
 /// [`refusal_since`] for the approved call `since` where it starts (issue 93): another participant's
 /// input that has reached the daemon and is not in the record yet (`waiting`, from
 /// `toolrun::waits::inbound`: in its lane, an untaken steer, or waiting for its admission) makes the
