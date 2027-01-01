@@ -473,6 +473,14 @@ pub struct TaskListResult {
     pub needs: Option<std::collections::BTreeMap<String, crate::needs_reason::NeedsReason>>,
 }
 
+impl TaskListResult {
+    /// How many of `needs` need him, the one number of the bot's status line and `theseus status`: a failure is listed
+    /// and not counted. None where no list was sent.
+    pub fn needs_count(&self) -> Option<u32> {
+        Some(self.needs.as_ref()?.values().filter(|r| !r.failed).count() as u32)
+    }
+}
+
 /// A task's report and hold, beside its `TaskInfo` (`task.list` with a filter).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]

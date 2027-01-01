@@ -40,3 +40,13 @@ fn the_answer_counts_the_cards_and_lists_what_has_none() {
         "{said}"
     );
 }
+
+#[test]
+fn a_failure_is_listed_apart_and_not_counted() {
+    let mut failed = waits("The tide table failed");
+    failed.failed = true;
+    assert_eq!(
+        answer(0, &[failed]),
+        "Nothing waits for you.\nFailed, and not counted: 1\n- The tide table failed: Try it again."
+    );
+}

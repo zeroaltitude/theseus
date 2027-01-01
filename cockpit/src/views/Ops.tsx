@@ -26,7 +26,7 @@ import { cn, stamp } from '@/lib/format'
 import { fullKey, parseFull, writeFull } from '@/lib/fullgraph'
 import { parseAddress, writeAddress, type Address, type Bucket, type FilterKey, type Lens } from '@/ops/address'
 import { alive, allCounters, boardRows, chipChoices, columnsOf, contextOf, DONE_PAGE, laneRows, shown, spendToday, unaskedCards, type OpsRow, othersRow, rowGroups, toReview } from '@/ops/board'
-import { waitingOf } from '@/ops/needs'
+import { failedItem, failedRow, waitingOf } from '@/ops/needs'
 import { answerOf, asksWord, comingUp, grantKey, itemFor, keepCursor, queueOf, step, arrived, type Answer, type QueueItem } from '@/ops/queue'
 import { G_MS, keyName, pressTwice, resolve, SEQUENCES, typingIn, type Ctx, type Verb } from '@/ops/keys'
 import { stepNode, viewsOf, type Graph } from '@/ops/graph'
@@ -135,7 +135,9 @@ export default function Ops() {
   const contextIds = useMemo(() => (shownIds ? contextOf(rows, shownIds) : null), [rows, shownIds])
   // Every counter reads the rows alone: needs you is the cards that wait on the owner (Q1 A), where the Needs-you list's
   // header counts its asks.
-  const counts = useMemo(() => allCounters(rows, now, spend.usd), [rows, now, spend.usd])
+  // A failure is listed and not counted, on the counter and on the list's header.
+  const counts = useMemo(() => allCounters(rows.filter((r) => !failedRow(world ? undefined : tl?.needs, r)), now, spend.usd), [rows, now, spend.usd, world, tl?.needs])
+  const owed = queue.filter((i) => !failedItem(world ? undefined : tl?.needs, i)).length
   // The cards the counter counts that no queue item names: the panel lists them too, so it glows for them as for an ask.
   const waiting = useMemo(() => waitingOf(unaskedCards(rows), rows, queue, world ? undefined : tl?.needs), [rows, queue, world, tl?.needs])
 
@@ -450,12 +452,12 @@ export default function Ops() {
       <div className="relative flex min-h-0 flex-1 gap-2.5">
         {reg.queue === 'side' && (
           <aside aria-label="Needs you" className="flex w-[300px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-hull/60">
-            <RegionHead title="Needs you" count={queue.length} glow={waits} onFold={() => setQFold('folded')} fold="[" />
+            <RegionHead title="Needs you" count={owed} glow={waits} onFold={() => setQFold('folded')} fold="[" />
             {queuePanel}
           </aside>
         )}
-        {reg.queue === 'folded' && <Tab side="left" label={`Needs you · ${asksWord(queue.length)}`} onClick={() => setQFold('open')} glow={waits} />}
-        {reg.queue === 'page' && <section aria-label="Needs you" className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-hull/60"><RegionHead title="Needs you" count={queue.length} glow={waits} />{queuePanel}</section>}
+        {reg.queue === 'folded' && <Tab side="left" label={`Needs you · ${asksWord(owed)}`} onClick={() => setQFold('open')} glow={waits} />}
+        {reg.queue === 'page' && <section aria-label="Needs you" className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-hull/60"><RegionHead title="Needs you" count={owed} glow={waits} />{queuePanel}</section>}
         {reg.canvas && (
           <main aria-label={`${a.lens} lens`} className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
             {picks && picked.size > 0 && <BulkBar count={picked.size} offers={offers} onVerb={(v) => bulk.start(v, picked)} onClear={unpick} />}

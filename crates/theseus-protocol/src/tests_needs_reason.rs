@@ -451,3 +451,19 @@ fn a_budget_says_what_it_is_now_what_is_asked_and_what_a_no_does() {
         assert!(!format!("{r:?}").contains("that much again"), "{r:?}");
     }
 }
+
+/// A failure is listed and in no count of what needs him; a run blocked or out of budget is counted.
+#[test]
+fn a_failure_is_listed_and_not_counted() {
+    let of = |how| of_failure(WorkKind::Task, how, None, Some(5.0));
+    let needs = [
+        ("exe_failed", of(Fell::Failed)),
+        ("exe_blocked", of(Fell::Blocked)),
+        ("exe_spent", of(Fell::OutOfBudget)),
+    ];
+    let mut list = crate::TaskListResult::default();
+    assert_eq!(list.needs_count(), None);
+    list.needs = Some(needs.map(|(id, r)| (id.to_string(), r)).into());
+    assert_eq!(list.needs_count(), Some(2));
+    assert!(of(Fell::Failed).suggesting("Open it.", None).failed);
+}

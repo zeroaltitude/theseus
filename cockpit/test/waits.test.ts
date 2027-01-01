@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { queueOf } from '../src/ops/queue.ts'
-import { asksOf, waitingIds, waitsOf } from '../src/ops/waits.ts'
+import { asksOf, owedOf, waitingIds, waitsOf } from '../src/ops/waits.ts'
 import { bookOf } from '../src/simple/work/model.ts'
 import { confirm, NOW, record, view } from './ops-fixtures.ts'
 import { answersOf, needsOf } from './stand-in/answers.ts'
@@ -25,6 +25,9 @@ test('the list is the daemon’s: each thing once, by its question, its run or i
   assert.deepEqual(list.map((w) => w.key), ['tsk_mine', 'q:act_1'], 'one whose record is not in the lists yet is not drawn as an empty line')
   assert.deepEqual([...waitingIds(needs, [asks])].sort(), ['act_1', 'tsk_gone', 'tsk_mine'], 'counted: its record comes with the next read')
   assert.deepEqual(asksOf(list, 'tsk_other', undefined), [], 'a question stands only on what it is about')
+  const failed = { ...needs, tsk_mine: { ...needs.tsk_mine, failed: true } }
+  assert.deepEqual([...waitingIds(failed, [asks])].sort(), ['act_1', 'tsk_gone'], 'a failure is not counted')
+  assert.equal(owedOf(waitsOf(failed, queue, [mine])), owedOf(list) - 1, 'and is still listed')
 })
 
 test('a change whose card is over is no entry, whatever its task still holds; one whose card is open is', () => {

@@ -235,4 +235,9 @@ fn an_approval_does_not_hide_another_runs_failure_in_the_same_conversation() {
             "rtn_1"
         ]
     );
+    let failed = got
+        .iter()
+        .filter(|r| r.reason.failed)
+        .map(|r| r.id.as_str());
+    assert!(failed.eq(["exe_other", "exe_run", "job_1", "rtn_1"]));
 }

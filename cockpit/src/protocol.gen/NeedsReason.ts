@@ -20,4 +20,9 @@ suggest: string,
 /**
  * The button for that; none where only he can choose, or where waiting is the advice.
  */
-press?: NeedsPress, };
+press?: NeedsPress, 
+/**
+ * A run or a task that failed: listed, with its answers, and in no count of what needs him (`theseus status` says it
+ * as failed, beside that count).
+ */
+failed?: boolean, };
