@@ -26,14 +26,13 @@ function VesselBody({ v, model }: { v: Vessel; model: ShipModel }) {
   const st = stateWord(v)
   const her = v.kind !== 'task'
   const raw = rawState(v)
-  const out = model.vessels.filter((x) => x.out).length
   return (
     <>
       <Head noun={vesselNoun(v)} sea={vesselSea(v)} right={v.taskShort} />
       <div className="mt-0.5 font-display text-[13.5px] font-semibold leading-snug text-ivory">{v.title}</div>
       <div className={`num text-[11.5px] ${TONE[st.tone]}`}>{st.word} <span className="text-ink-faint">· {st.sea}</span></div>
       {!her && raw !== st.word && <div className="num max-w-[380px] truncate text-[10.5px] text-ink-faint">{raw}</div>}
-      {her ? <div className="num mt-1 text-[11px] text-ink-dim">her newest {count(v.benches.length, 'turn')} on deck · {count(out, 'boat')} out</div>
+      {her ? <div className="num mt-1 text-[11px] text-ink-dim">her newest {count(v.benches.length, 'turn')} on deck</div>
         : <div className="num mt-1 text-[11px] text-ink-dim">{count(v.turns, 'turn')} · {count(v.toolCalls, 'tool call')} · {usdShort(v.cost)}{v.limit ? ` of ${usdShort(v.limit)}` : ''}</div>}
       {v.project && <div className="num text-[11px] text-ink-dim">for {v.project}</div>}
       <div className="num text-[11px] text-ink-faint">last active {ago(v.lastActive, model.now)}</div>

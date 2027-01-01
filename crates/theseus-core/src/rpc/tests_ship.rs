@@ -66,7 +66,7 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
         boats, want,
         "out first, then back; not the check, nor the one of nine days ago"
     );
-    assert_eq!((d.back_day, d.back_week), (1, 1));
+    assert_eq!((d.out, d.back_day, d.back_week), (1, 1, 1));
     assert_eq!(d.hands[&check.session_id], task.session_id);
     let rows = d.turns.iter().filter(|t| t.session_id == task.session_id);
     assert_eq!(rows.count(), 12, "a boat's newest twelve");

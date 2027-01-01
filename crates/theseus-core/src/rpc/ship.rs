@@ -1,7 +1,7 @@
 //! `ship.deck` (344): the benches, the boats and their people for the Ship. Who belongs where is `part.rs`'s rule. It reads
 //! the newest booked turns back from the ledger's end, and the tasks by their index: never the whole ledger.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -205,11 +205,15 @@ impl Core {
         let back = |b: &DeckBoat, days: u64| !b.out && b.at_ms + days * DAY_MS >= now;
         let mut all: Vec<DeckBoat> = own.into_values().collect();
         all.retain(|b| b.out || back(b, 7));
-        all.sort_by(|a, b| (b.out, b.at_ms, &a.session_id).cmp(&(a.out, a.at_ms, &b.session_id)));
+        // Where more are out than the chart holds, those that ask him come first.
+        let asks = self.sessions_that_need_him()?;
+        let asks: HashSet<String> = asks.into_iter().map(|s| s.session_id).collect();
+        let rank = |b: &DeckBoat| (b.out, b.out && asks.contains(&b.session_id), b.at_ms);
+        all.sort_by(|a, b| (rank(b), &a.session_id).cmp(&(rank(a), &b.session_id)));
+        out.out = all.iter().filter(|b| b.out).count() as u32;
         out.back_day = all.iter().filter(|b| back(b, 1)).count() as u32;
         out.back_week = all.iter().filter(|b| back(b, 7)).count() as u32;
-        let out_now = all.iter().filter(|b| b.out).count();
-        all.truncate(BOATS.max(out_now));
+        all.truncate(BOATS);
         for b in &mut all {
             b.project = self.project_over(&b.session_id)?;
         }

@@ -23,9 +23,10 @@ pub struct ShipDeckResult {
     pub turns: Vec<DeckTurn>,
     /// The name of each place a turn of hers names.
     pub places: BTreeMap<String, String>,
-    /// Every boat that is out, then those back in the last seven days, the newest first.
+    /// The boats that are out, then those back in the last seven days, the newest first: twenty at most.
     pub boats: Vec<DeckBoat>,
-    /// How many boats came back in the last day, and in the last seven, drawn or not.
+    /// How many boats are out, came back in the last day, and in the last seven, drawn or not.
+    pub out: u32,
     pub back_day: u32,
     pub back_week: u32,
     /// The boats' sessions, and the sessions whose turns are on her deck.

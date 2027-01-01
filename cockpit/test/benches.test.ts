@@ -13,7 +13,7 @@ const node = (n: number, sid: string, kind: string, at: number, detail: object =
   ({ node_id: `n${n}`, kind, session_id: sid, position: n, at_unix_ms: at, turn_id: `t${Math.floor(n / 10)}`, text: 'hello', detail, bytes: 0 }) as NodeInfo
 const deck = (o: Partial<ShipDeckResult> = {}): ShipDeckResult => ({
   turns: [turn(1, 'dm', { place: 'd:1' }), turn(2, 'web', { place: 'web', calls: 30 }), turn(3, 'boat')], places: { 'd:1': 'DM @ada', web: 'The web' },
-  boats: [{ session_id: 'boat', out: true, at_ms: NOW, project: 'A chart' }, { session_id: 'home', out: false, at_ms: NOW - 3 * 86_400_000 }], back_day: 0, back_week: 1,
+  boats: [{ session_id: 'boat', out: true, at_ms: NOW, project: 'A chart' }, { session_id: 'home', out: false, at_ms: NOW - 3 * 86_400_000 }], out: 1, back_day: 0, back_week: 1,
   sessions: [session('dm'), session('web'), session('boat', { kind: 'task', turns: 9, execution_state: 'waiting' }), session('home', { kind: 'task', execution_state: 'complete' })],
   hands: { helper: 'boat' }, now: {}, ...o,
 })

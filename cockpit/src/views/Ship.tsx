@@ -476,7 +476,7 @@ function Cartouche({ model, synthetic, live, asOf, deck, span }: { model: ShipMo
   const failed = boats.filter((v) => v.rig === 'flare').length
   // The chart draws twenty boats; the Fleet page has every one.
   const back = deck ? { out: 0, day: deck.back_day, week: deck.back_week }[span] : 0
-  const more = back - boats.filter((v) => !v.out).length
+  const more = deck ? deck.out + back - boats.length : 0
   return (
     <div data-ship-ui className="ship-cartouche pointer-events-none absolute left-4 top-4">
       <div className="flex items-baseline gap-3">
@@ -487,8 +487,9 @@ function Cartouche({ model, synthetic, live, asOf, deck, span }: { model: ShipMo
       <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-ink-dim">
         <span>{n(model?.vessels[0]?.kind === 'task' ? 0 : model?.vessels[0]?.benches.length)} turns on deck</span>
         <span>{n(model?.formations.filter((f) => f.port).length)} places</span>
-        <span className="text-live">{n(boats.filter((v) => v.out).length, '')} boats out</span>
-        {span !== 'out' && <span>{n(back)} back{more > 0 ? <span className="text-ink-faint">, {more} of them on the Fleet page alone</span> : ''}</span>}
+        <span className="text-live">{n(deck?.out ?? boats.filter((v) => v.out).length, '')} boats out</span>
+        {span !== 'out' && <span>{n(back)} back</span>}
+        {more > 0 && <span className="text-ink-faint">{more} more on the Fleet page</span>}
         {!!waiting && <span className="text-wait">{n(waiting, '')} waiting for you</span>}
         {!!failed && <span className="text-fault">{n(failed, '')} failed</span>}
       </div>
@@ -499,8 +500,7 @@ function Cartouche({ model, synthetic, live, asOf, deck, span }: { model: ShipMo
 
 /** Out now · And back today · And this week, each with how many boats that is, as the daemon counts them. */
 function SpanBar({ span, deck, onPick }: { span: Span; deck: NonNullable<ShipData['deck']>; onPick: (f: Span) => void }) {
-  const out = deck.boats.filter((b) => b.out).length
-  const counts = { out, day: out + deck.back_day, week: out + deck.back_week }
+  const counts = { out: deck.out, day: deck.out + deck.back_day, week: deck.out + deck.back_week }
   return (
     <div data-ship-ui className="ship-statebar pointer-events-auto absolute left-4 top-[98px] flex items-center gap-1" role="radiogroup" aria-label="Which boats the chart holds">
       {SPANS.map((f) => (

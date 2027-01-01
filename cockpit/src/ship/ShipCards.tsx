@@ -52,7 +52,7 @@ export function VesselCard(p: CardProps) {
         <div className="min-w-0 flex-1">
           <div className="ship-engraved text-[10px]">{her ? 'the ship · one stream for all places' : `task ${v.taskShort ?? ''}`}</div>
           <h2 className="truncate font-display text-[16px] font-semibold text-ivory" title={v.title}>{v.title}</h2>
-          <div className={cn('num text-[11.5px]', her && lit.length ? 'text-live' : TONE[st.tone])}>{her && lit.length ? `talking in ${lit.join(', ')}` : st.word} <span className="text-ink-faint">· {her ? `${count(model.vessels.filter((x) => x.out).length, 'boat')} out` : st.sea}</span></div>
+          <div className={cn('num text-[11.5px]', her && lit.length ? 'text-live' : TONE[st.tone])}>{her && lit.length ? `talking in ${lit.join(', ')}` : st.word} <span className="text-ink-faint">· {her ? `${count(p.deck.out, 'boat')} out` : st.sea}</span></div>
         </div>
         <button type="button" onClick={onClose} title="Let the selection go (Esc)" className="rounded px-1 text-ink-faint hover:text-ink">×</button>
       </header>
@@ -69,7 +69,6 @@ function Hers({ v, model, deck, today, then }: CardProps) {
   for (const t of turns) by.set(t.place!, (by.get(t.place!) ?? 0) + 1)
   const last = turns.at(-1)
   const before = sum(all, 'place', 'turns') - turns.length
-  const out = deck.boats.filter((b) => b.out)
   const asks = model.vessels.filter((x) => x.out && x.rig === 'lantern').length
   const fresh = model.planks.filter((x) => x.at > now - 7 * DAY_MS).length
   const on = deck.sessions.find((s) => s.session_id === last?.session_id)
@@ -83,7 +82,7 @@ function Hers({ v, model, deck, today, then }: CardProps) {
         {before > 0 && !all?.building && <Row name="in her wake" tone="text-ink-dim">{count(before, 'turn')} before these</Row>}
         {today && !today.building && <Row name="today">{usdShort(sum(today, 'place', 'usd'))} talking · {usdShort(sum(today, 'work', 'usd'))} on boats · {usdShort(sum(today, 'upkeep', 'usd'))} upkeep</Row>}
         {(on?.profile ?? last?.model) && <Row name="model">{[on?.profile, last?.model?.replace(/^claude-/, '')].filter(Boolean).join(' · ')}</Row>}
-        <Row name="boats">{out.length} out{asks > 0 && <span className="text-wait"> · {asks} {asks === 1 ? 'asks' : 'ask'} you</span>} · {deck.back_day} back today</Row>
+        <Row name="boats">{deck.out} out{asks > 0 && <span className="text-wait"> · {asks} {asks === 1 ? 'asks' : 'ask'} you</span>} · {deck.back_day} back today</Row>
         {model.planks[0] && <Row name="planks" tone="text-money">{fresh} new this week <span className="text-ink-faint">· the last {when(model.planks[0].at)}</span></Row>}
         {__FIRST_SHIP__ !== null && <Row tone="text-ink-faint"><span title="Of the lines of the first daemon, of 25 September 2026, those that no change has taken out since, as git counts lines">{__FIRST_SHIP__}% of the first ship is still aboard</span></Row>}
       </dl>

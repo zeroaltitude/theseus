@@ -476,7 +476,7 @@ impl Core {
 
     /// The sessions that need the owner, the longest waiting first: the board's, which holds each of them, or before it is
     /// seeded every session's own answer.
-    fn sessions_that_need_him(&self) -> Result<Vec<theseus_protocol::SessionInfo>, RpcFailure> {
+    pub(super) fn sessions_that_need_him(&self) -> Result<Vec<theseus_protocol::SessionInfo>, RpcFailure> {
         let needs = |s: &theseus_protocol::SessionInfo| s.shelf == Some(Shelf::NeedsYou);
         let mut all = match self.push.seeded() {
             true => {

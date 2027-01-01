@@ -13,13 +13,13 @@ turns: Array<DeckTurn>,
  */
 places: { [key in string]: string }, 
 /**
- * Every boat that is out, then those back in the last seven days, the newest first.
+ * The boats that are out, then those back in the last seven days, the newest first: twenty at most.
  */
 boats: Array<DeckBoat>, 
 /**
- * How many boats came back in the last day, and in the last seven, drawn or not.
+ * How many boats are out, came back in the last day, and in the last seven, drawn or not.
  */
-back_day: number, back_week: number, 
+out: number, back_day: number, back_week: number, 
 /**
  * The boats' sessions, and the sessions whose turns are on her deck.
  */
