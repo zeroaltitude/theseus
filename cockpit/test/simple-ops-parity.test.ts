@@ -96,8 +96,12 @@ test('the order j and k walk is every entry of every list once, top to bottom', 
   const ended = orderOf(w, DRAWERS)
   for (const r of w.cols.done) assert.ok(ended.includes(r.id) && !w.order.includes(r.id), `${r.id} ended: it is in a drawer, not in what is shown now`)
   const said = (session: string) => ({ place: session, name: session, session, yours: true, line: 'x', at_ms: 1 })
-  const talked = workSetOf({ ...store(), places: [said('ses_rest'), said(w.order[0])] })
-  assert.deepEqual(talked.order, [...w.order, 'ses_rest'], 'the keys reach a place, and one at work once')
+  const talked = workSetOf({ ...store(), places: [said('ses_rest'), said(w.flight[0].id)] })
+  const needs = w.queue.length + w.waiting.length
+  const lists = w.order.slice(needs)
+  assert.deepEqual(talked.order, [...w.order.slice(0, needs), 'ses_rest', w.flight[0].id, ...lists.filter((id) => id !== w.flight[0].id)], 'the places stand right under what needs him (349), and one at work is met once')
+  assert.deepEqual(orderOf(talked, [], true), [...w.order, 'ses_rest'], 'in a column of their own they come after the lists')
+  assert.deepEqual(orderOf(talked, DRAWERS).slice(needs, needs + 2), ['ses_rest', w.flight[0].id], 'and a drawer that opens leaves them in sight')
 })
 
 test('each page still runs the steps this test runs: the simple page one work set, the Ship’s its own pipeline', () => {

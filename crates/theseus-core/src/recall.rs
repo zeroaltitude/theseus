@@ -321,6 +321,7 @@ impl Memory {
             events: 0,
             adjacency: None,
             recalls: None,
+            sorted_ms: None,
         }
     }
 

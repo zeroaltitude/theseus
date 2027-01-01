@@ -34,4 +34,8 @@ adjacency?: AdjacencyHealth,
  * Recall's recent outcomes (theseus-w9qv): absent until a turn has
  * recalled in this daemon's life.
  */
-recalls?: RecallOutcomes, };
+recalls?: RecallOutcomes, 
+/**
+ * When a night last sorted what memory took in, unix ms (349).
+ */
+sorted_ms?: number, };

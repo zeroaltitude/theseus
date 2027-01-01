@@ -3,14 +3,15 @@
 //
 // It is the Operations page's work set read plainly (`ops/board.ts`'s rows and `ops/queue.ts`'s asks, nothing of its
 // own), so a number here is the number there. It reads and does not poll: the board from the one `work.watch`,
-// `task.list`, `confirm.list` and `session.list` on their pushes, and today's spend from the ledger's one copy.
+// `task.list`, `confirm.list` and `session.list` on their pushes, and today's spend as the daemon adds it up (`ledger.spend`).
 // What is selected is in the address (`?sel=`, and `?pane=details`), so a link reopens it. Every act is the
 // Operations page's own: an answer is `work.answer`, a message is `turn.submit`, each confirmed where that page
 // confirms it.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { ArrowLeft, CalendarClock, CircleCheck, CircleDollarSign, CircleHelp, CircleX, Columns2, Inbox, Keyboard, ListTodo, Loader, MessagesSquare, PencilLine, Plus, ShieldQuestion, X, type LucideIcon } from 'lucide-react'
-import type { ConfirmRequest, Health, NeedsReason, Pill, SessionInfo, SessionListResult, Shelf, TaskListResult, TaskRecord } from '@protocol'
+import { keepPreviousData } from '@tanstack/react-query'
+import { ArrowLeft, CalendarClock, CircleCheck, CircleDollarSign, CircleHelp, CircleX, Columns2, HeartPulse, Inbox, Keyboard, ListTodo, Loader, MessagesSquare, PencilLine, Plus, ShieldQuestion, X, type LucideIcon } from 'lucide-react'
+import type { ConfirmRequest, Health, LedgerSpendResult, NeedsReason, Pill, SessionInfo, SessionListResult, Shelf, TaskListResult, TaskRecord } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
 import { DEFCON_HREF } from '@/lib/defcon'
 import { useTick } from '@/lib/hooks'
@@ -20,6 +21,7 @@ import { SHELF_NAME, SHELF_SAYS, readDrawers, toggled, writeDrawers } from '@/li
 import { useHistoryRows } from '@/lib/history'
 import { useWorkBoard } from '@/lib/workwatch'
 import { ago, cn, short, usd } from '@/lib/format'
+import { upkeepLine } from '@/lib/upkeep'
 import { Panel, Empty } from '@/components/ui'
 import { ConfirmCard } from '@/components/ConfirmCard'
 import type { OpsRow } from '@/ops/board'
@@ -119,7 +121,8 @@ export default function SimpleOps() {
   // The one work set (`./ops/workset.ts`): the Operations page's steps, so a number here is the number there.
   const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, needs: tl?.needs, next: tl?.next, confirms, places, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.needs, tl?.next, confirms, places, history.rows, now])
   const { queue, rows, waiting, next } = work
-  const spend = { usd: work.spendUsd }
+  // What today cost in all, his upkeep too: the day's one sum, as the Money river has it.
+  const { data: spend } = useRpc<LedgerSpendResult>('ledger.spend', { by: 'part', since_ms: new Date(now).setHours(0, 0, 0, 0), limit: 200 }, 60_000, { placeholderData: keepPreviousData })
 
   // What is open beside the lists: the address's choice, else the first thing that waits, else the newest work in
   // flight, else the place last spoken in.
@@ -168,17 +171,18 @@ export default function SimpleOps() {
   const menuSession = menu ? sessions.find((x) => x.session_id === menu.sid) : undefined
   const onMenu = (kind: 'model' | 'mode', sid: string) => setMenu({ kind, sid })
   // `j` and `k` walk what is drawn.
-  const walked = { ...work, order: open.length ? orderOf(work, open) : [...work.order, ...orderOf(work, pinned).filter((id) => pinned.length > 0 && !work.order.includes(id))] }
+  const arr = useFrame((f) => f.arr)
+  const apart = arr === 'extra' || arr === 'tall'
+  const shown = orderOf(work, [], apart)
+  const walked = { ...work, order: open.length ? orderOf(work, open, apart) : [...shown, ...orderOf(work, pinned).filter((id) => pinned.length > 0 && !shown.includes(id))] }
   // The choice a key moves to is scrolled into view.
   useEffect(() => { document.querySelector('.simple-row[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }) }, [sel])
 
 
   // The columns (GitHub issue 158): the lists, what is open, and where there is room its details beside it; on a very
   // wide screen the lists take two columns, and one thing can be kept while another is opened next to it.
-  const arr = useFrame((f) => f.arr)
   // On a phone nothing is open until it is chosen, so nothing is marked.
   const lit = arr === 'phone' ? asked : sel
-  const apart = arr === 'extra' || arr === 'tall'
   const besideId = arr === 'extra' ? params.get('beside') : null
   const kept = besideId && besideId !== sel ? selectedOf(work, sessions, besideId) : null
   const second = kept && (kept.item || kept.row || kept.session) ? kept : null
@@ -227,6 +231,12 @@ export default function SimpleOps() {
       </Panel>
     </div>
   )
+  const up = health && upkeepLine(health, now)
+  const upkeep = up && (
+    <Link to="/telemetry?v=system" className="ops-unseen" data-testid="ops-upkeep" title="What Theseus does to stay himself: judging, memory, and taking in what you gave him. This opens Systems.">
+      <HeartPulse size={14} className="shrink-0" aria-hidden /> <span><b className="mr-1.5">Upkeep</b> <span className={up.tone === 'fault' ? 'text-fault' : up.tone === 'wait' ? 'text-wait' : 'text-ink-dim'}>{up.words}</span></span>
+    </Link>
+  )
   const drawer = (d: Shelf) => (
     <DrawerPanel key={d} d={d} of={work.drawers[d]} pinned={pinned.includes(d)} onPin={() => pin(d, !pinned.includes(d))}
       unseen={unseen} group={ofGroup} row={ofRow} talk={ofTalk} />
@@ -245,7 +255,7 @@ export default function SimpleOps() {
         <Stat n={lines.flight} label="working" tone={lines.flight > 0 ? 'live' : undefined} onClick={() => jump('ops-flight')} title="what works now, a line each; a panel is one" />
         <Stat n={lines.planned} label="waiting" onClick={() => jump('ops-planned')} title="tasks that are yours to do, scheduled work, and what is blocked or paused" />
         <Stat n={unseen.n} label="finished" onClick={() => { show(unseen.drawers); jump('ops-drawers') }} title="what finished and you have not looked at yet; it opens the drawers they are in, these first" />
-        <Stat n={usd(spend.usd, 2)} label="spent today" tone="money" title="what today's model calls cost, from the ledger" />
+        <Stat n={spend && !spend.building ? usd(spend.total_usd + (spend.beside_usd ?? 0), 2) : '—'} label="spent today" tone="money" title="all that today cost: places, work and upkeep, as Money shows it" />
       </>}
       actions={<>
         <button type="button" onClick={() => setKeysOpen(true)} className="brass-button" title="The keys that work on this page (press ? too)"><Keyboard size={14} aria-hidden /> Keys</button>
@@ -271,6 +281,7 @@ export default function SimpleOps() {
               </Rows>
             </Panel>
           </div>
+          {!apart && talks}
           {seen}
           <Drawers work={work.drawers} open={open} onNow={() => show([])} onFlip={flip} />
           {open.length > 0 ? open.map(drawer) : <>
@@ -283,12 +294,12 @@ export default function SimpleOps() {
                 </Rows>
               </Panel>
             </div>
+            {!apart && upkeep}
             <Planned stages={tl?.stages} key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={scheduled} paused={paused} pausedPanels={work.pausedGroups.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
-            {!apart && talks}
             {!apart && pinned.map(drawer)}
           </>}
         </div></Col>
-        {apart && <Col id="later" name="Places, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{!open.length && pinned.map(drawer)}</div></Col>}
+        {apart && <Col id="later" name="Places, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{upkeep}{!open.length && pinned.map(drawer)}</div></Col>}
         <Col id="open" name="What is open" grip={splits}>
           <Detail stages={tl?.stages} needs={tl?.needs} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
             note={noteOf(item?.key)} onNote={(n) => { if (item) putNote(item.key, n) }} onMenu={onMenu} onPick={pick} onBack={() => pick(null)} onHere={() => setAt('open')} marked={!!second && !beside} onKeep={arr === 'extra' && sel && sel !== besideId ? () => set({ beside: sel }) : undefined} />
