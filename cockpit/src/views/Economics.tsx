@@ -10,8 +10,8 @@ import { AlertTriangle, Bot, Brain, CalendarClock, Coins, PiggyBank, Receipt, Ti
 import type { CatalogList, Health, SessionInfo } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
-import { providerCalls, totalIn, type ProviderCall } from '@/lib/derive'
-import { useHistoryRows } from '@/lib/history'
+import { CALL_ROWS, providerCalls, totalIn, type ProviderCall } from '@/lib/derive'
+import { useKindRows } from '@/lib/history'
 import { cacheBy, pricing, split } from '@/lib/money'
 import { ms, pct, short, tokens, usd } from '@/lib/format'
 import type { EChartsOption } from '@/lib/chart'
@@ -35,8 +35,8 @@ interface Palette { keyOf: (model: string) => string; colorOf: (key: string) => 
 
 export default function Economics() {
   const nav = useNavigate()
-  // Every billed call in the record: the whole ledger, not its newest rows (a read caps at 1,000).
-  const { rows } = useHistoryRows()
+  // Every billed call in the record: every row of a call, and no other.
+  const { rows } = useKindRows(CALL_ROWS)
   const calls = useMemo(() => providerCalls(rows), [rows])
   const { data: cat } = useRpc<CatalogList>('catalog.list', undefined, 60_000)
   const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)

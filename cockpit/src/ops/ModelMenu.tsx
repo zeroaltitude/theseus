@@ -8,7 +8,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Undo2, X } from 'lucide-react'
 import type { CatalogList, ProfileList, SessionInfo, SessionMode, SessionModeResult, SessionProfileResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
-import { useHistoryRows } from '@/lib/history'
+import { useKindRows } from '@/lib/history'
 import { pricing } from '@/lib/money'
 import { cn } from '@/lib/format'
 import { Pill } from '@/components/ui'
@@ -16,9 +16,12 @@ import { heldAt, MODES, modeAsk, profileRows, profileToast, stickyWith } from '.
 import { useOpsAct } from './act'
 import { useOpsUi } from './ui'
 
+/** The rows that say what a session holds, however old. */
+const HELD = ['session.profile_set']
+
 /** The session's held model: the ledger's, or what this page just set until the ledger catches up. */
 export function useSticky(sessionId: string): string | null {
-  const rows = useHistoryRows().rows
+  const rows = useKindRows(HELD).rows
   const held = useOpsUi((s) => s.held[sessionId])
   return stickyWith(rows, sessionId, held)
 }
@@ -27,7 +30,7 @@ export function useSticky(sessionId: string): string | null {
  *  the closure was drawn). */
 export function useHolder(): (sid: string, to: string | null) => void {
   const hold = useOpsUi((s) => s.hold)
-  const rows = useHistoryRows().rows
+  const rows = useKindRows(HELD).rows
   const now = useRef(rows)
   useEffect(() => { now.current = rows }, [rows])
   return (sid, to) => hold(sid, to, heldAt(now.current, sid))

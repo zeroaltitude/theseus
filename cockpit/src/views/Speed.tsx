@@ -16,7 +16,7 @@ import { useNavigate } from 'react-router'
 import { Gauge as GaugeIcon, HardDrive, History, Rocket, Timer } from 'lucide-react'
 import type { BenchHistoryResult, BenchRun, Health, LedgerEntry, SessionInfo, Span, StartupPhase } from '@protocol'
 import { useRpc } from '@/lib/rpc'
-import { useHistoryRows } from '@/lib/history'
+import { DAY_MS, useKindRows } from '@/lib/history'
 import { quantile } from '@/lib/derive'
 import type { EChartsOption } from '@/lib/chart'
 import { cn, ms, pct, short, stamp } from '@/lib/format'
@@ -33,6 +33,9 @@ import { Segmented } from '@/components/ui'
 import { Dial, Engraved, Needle, Ticks, arc, polar } from '@/ship/instruments'
 
 type D = Record<string, any>
+
+const TRACES = ['turn.trace']
+const SERVING = ['server.serving']
 
 /** The README's table ("Fast is a contract"): each budget, its unit, and where the wall reads it. */
 const CONTRACTS = [
@@ -93,12 +96,14 @@ export default function Speed() {
   const { data: h } = useRpc<Health>('health', undefined, 5000)
   const { data: bh } = useRpc<BenchHistoryResult>('bench.history', { last: 400 }, 60_000)
   const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 10_000)
-  const { rows } = useHistoryRows()
+  // A day's traces, and at least the last 50 (each is large); every start there is.
+  const { rows } = useKindRows(TRACES, DAY_MS, 50)
+  const { rows: served } = useKindRows(SERVING)
   const [onlyMain, setOnlyMain] = useState<'main' | 'every branch'>('main')
   const title = useMemo(() => new Map((sl?.sessions ?? []).map((s) => [s.session_id, s.title || s.label || short(s.session_id)])), [sl])
 
-  const turns = useMemo(() => rows.filter((r) => r.kind === 'turn.trace').map(costOf).filter((x): x is TurnCost => !!x), [rows])
-  const starts = useMemo(() => startsOf(rows), [rows])
+  const turns = useMemo(() => rows.map(costOf).filter((x): x is TurnCost => !!x), [rows])
+  const starts = useMemo(() => startsOf(served), [served])
   const serving = h?.startup.find((p) => p.name === 'socket')?.end_us
   const runs = useMemo(() => (bh?.runs ?? []).filter((r) => onlyMain === 'every branch' || r.label.startsWith('main ')), [bh, onlyMain])
   const lastWith = (phase: string) => [...runs].reverse().find((r) => phaseOf(r, phase))
@@ -175,7 +180,7 @@ export default function Speed() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 2xl:grid-cols-[1.4fr_1fr]">
-        <ChartPanel id="overhead" help="speed.overhead" title={`Each turn · harness overhead, the turn less its model and tools · ${turns.length} traced`} icon={<Timer size={13} />} height={320}
+        <ChartPanel id="overhead" help="speed.overhead" title={`Each turn · harness overhead, the turn less its model and tools · ${turns.length} traced, ${turns.length > 50 ? 'the last day' : 'the newest'}`} icon={<Timer size={13} />} height={320}
           legend={PARTS.map((pt) => ({ key: pt, label: PART_WORDS[pt], color: PART_COLORS[pt], mark: 'rect' as const }))}
           empty={turns.length ? undefined : 'no turn traces in the record'} table={overheadTable(turns, title)}>
           <Overheads turns={turns} title={title} onPick={(sid) => nav(`/session/${sid}`)} />

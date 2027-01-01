@@ -206,6 +206,41 @@ async fn a_pages_total_is_counted_in_the_same_snapshot_as_its_rows() {
     assert!(reads > 10, "{reads} reads raced the writer");
 }
 
+/// `kinds` reads the rows of several kinds and none between them, and a page of them goes on from its `older`; `brief`
+/// leaves a named kind's large fields out, and every other row whole.
+#[tokio::test]
+async fn a_page_of_some_kinds_and_a_brief_row() {
+    let core = test_core("ok");
+    let large = "x".repeat(2_000);
+    for i in 0..30u64 {
+        for kind in ["judge.call", "turn.started", "loop.started"] {
+            let data = json!({"i": i, "answers": [large.as_str()], "why": "short"});
+            core.store
+                .append_ledger(&LedgerRow::named(kind, None, None, data))
+                .unwrap();
+        }
+    }
+    let page = |before, brief: &[&str]| {
+        core.ledger_tail(LedgerTailParams {
+            n: Some(40),
+            kinds: vec!["judge.call".into(), "turn.started".into()],
+            brief: brief.iter().map(|k| k.to_string()).collect(),
+            before: Some(before),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let new = page(u64::MAX, &["judge.call"]);
+    let old = page(new.older.expect("twenty rows more"), &[]);
+    assert_eq!((new.rows.len(), old.rows.len(), old.older), (40, 20, None));
+    assert!(new.rows.iter().all(|r| r.kind != "loop.started"));
+    for r in &new.rows {
+        assert_eq!(r.data["why"], "short");
+        assert_eq!(r.data.get("answers").is_none(), r.kind == "judge.call");
+    }
+    assert!(old.rows.iter().all(|r| r.data.get("answers").is_some()));
+}
+
 /// `theseus ledger -k recall.ran -n <N> --json` is `ledger.tail { kind: "recall.ran" }` with no
 /// session. It returns every session's recall row (those rows are scoped `recall:<session>` for
 /// `memory.recalls`, and the tail by kind does not care), each whole: two sessions, a greeting

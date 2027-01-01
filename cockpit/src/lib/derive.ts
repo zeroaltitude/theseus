@@ -7,7 +7,7 @@ import { ledgerKind, type Tone } from './taxonomy'
 import { providerCalls, type ProviderCall } from './calls'
 
 // A billed call's shape and its reading are pure (calls.ts), so the tested modules can name them.
-export { providerCalls, totalIn, type ProviderCall, type RateLimit } from './calls'
+export { CALL_ROWS, providerCalls, totalIn, type ProviderCall, type RateLimit } from './calls'
 // The context compiles' series is pure too (contextRows.ts): one row kind, the per-call one.
 export { contextSeries, isContextCompile } from './contextRows'
 

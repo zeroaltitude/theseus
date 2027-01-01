@@ -16,6 +16,12 @@ export const STATE_READ_N = 20
 /** How many nodes of one session are read (`node.list`'s newest). */
 export const SESSION_NODES_N = 2000
 
+/** How much of a node's text is read: its light's hover card shows 160 characters of it. */
+export const NODE_CLIP = 200
+
+/** How long ships that arrive wait for each other. */
+const MERGE_MS = 400
+
 /** How many sessions are read at once. */
 export const READ_PARALLEL = 4
 
@@ -104,8 +110,16 @@ export function createReader(o: ReaderOpts): Reader {
   let total = 0
   let done = 0
   let gone = false
+  // The first ship is drawn at once, and then those that came meanwhile together: each merge builds the model again.
+  const came: [string, NodeInfo[]][] = []
+  let merged = -Infinity
+  const merge = () => {
+    merged = Date.now()
+    for (const [sid, nodes] of came.splice(0)) o.merge(sid, nodes)
+  }
   const finish = () => {
     if (active > 0 || queue.length > 0) return
+    merge()
     total = 0
     done = 0
     o.progress(null)
@@ -115,8 +129,8 @@ export function createReader(o: ReaderOpts): Reader {
     while (!gone && active < READ_PARALLEL && queue.length > 0) {
       const sid = queue.shift()!
       active++
-      o.call('node.list', { session_id: sid, kind: null, n: SESSION_NODES_N })
-        .then((r) => { if (!gone) o.merge(sid, r.nodes) })
+      o.call('node.list', { session_id: sid, kind: null, n: SESSION_NODES_N, clip: NODE_CLIP })
+        .then((r) => { if (gone) return; came.push([sid, r.nodes]); if (Date.now() - merged >= MERGE_MS) merge() })
         .catch(() => { asked.delete(sid) }) // a session that went away: asked again when the plan next names it
         .finally(() => {
           active--

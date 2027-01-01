@@ -1,127 +1,183 @@
-// The whole ledger, in the page (theseus-logs, round two). The time machine folds it, the money river prices it, the
-// speed wall reads its traces and starts, and the boundaries board its holds and grants: one copy, read once and then
-// followed.
+// The ledger's rows, in the page (theseus-logs, round two; the newest first, branch 339). One copy of the newest rows for
+// every view that reads the ledger as a whole, and one of some kinds for a view that needs those alone, however old.
 //
-// - The walk: `ledger.tail` with `after` (theseus-xo0m), a thousand rows a page, from the first row to the last.
-// - Following: every few seconds, only the rows after the last one read.
-// - A daemon from before `after` ignores it and answers with its newest rows and no `next`. Then the history keeps
-//   those, follows by the tail, and says it is partial: it reaches back only as far as they do.
-import { useEffect } from 'react'
+// - Newest first: a copy starts at the ledger's end and reads back as far as its views ask: a day, and at least `LEAST`
+//   rows, unless one asks for more (the ship's log's picker, a page's range). A longer view reads on from where the copy
+//   stands, never again what it has.
+// - Cheap growth: what is read back joins the copy in steps, each as large as the copy, so a long read is copied, and
+//   every view computed again, a few times in all and not at each page.
+// - Following: every few seconds the rows after the last one. A copy of some kinds reads when the whole copy gained a
+//   row of them. A page out of sight reads nothing, unless its sound is on.
+// - Rows of the kinds in `BRIEF` come without their large fields: a third of a day's bytes, which no view of the whole
+//   copy reads. A turn's trace comes whole in a copy of traces, and the Ledger reads the one row it opens.
+import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import type { LedgerEntry, LedgerTailResult } from '@protocol'
-import { call, client, useConn, usePaused } from './rpc'
+import { call, inSight, useConn, usePaused } from './rpc'
+import { enough, joined, type Ask } from './walk.ts'
 
-export interface LedgerHistory {
-  /** Every row read, oldest first (by WAL position). */
+export const DAY_MS = 86_400_000
+const LEAST = 2000
+const FOLLOW_MS = 2500
+
+/** The kinds whose large fields the whole copy leaves out. */
+const BRIEF = ['judge.call', 'judge.report', 'turn.trace', 'memory.gated', 'memory.labeled', 'tool.notified', 'resident.peak']
+
+interface Rows {
+  /** The rows read, oldest first (by WAL position). */
   rows: LedgerEntry[]
   /** The last position read: the next read's `after`. */
   last: number
-  /** The walk has reached the ledger's end at least once. */
-  ready: boolean
-  /** The daemon cannot page: `rows` begin at its newest thousand, not at the first row. */
-  partial: boolean
+  /** `rows` begin at the ledger's first row, or its first of the copy's kinds. */
+  whole: boolean
   /** The ledger's row count, as the last answer said. */
   total: number
   error?: string
 }
 
-export const useLedgerHistory = create<LedgerHistory>(() => ({ rows: [], last: 0, ready: false, partial: false, total: 0 }))
-
-const PAGE = 1000
-const FOLLOW_MS = 2500
-
-let users = 0
-let busy = false
-let timer: ReturnType<typeof setTimeout> | null = null
-
-/** Rows after `last`, appended once each. */
-function append(st: LedgerHistory, rows: LedgerEntry[]): Pick<LedgerHistory, 'rows' | 'last'> | null {
-  const fresh = rows.filter((r) => r.position > st.last)
-  if (!fresh.length) return null
-  return { rows: st.rows.concat(fresh), last: fresh[fresh.length - 1].position }
+export interface LedgerHistory extends Rows {
+  /** What this view asked for is read. */
+  ready: boolean
+  /** The copy is not the ledger itself: it may begin later, and some rows lack their large fields. */
+  partial: true
 }
 
-/** Read until the end: pages with `after`, or (an older daemon) its newest rows. */
-async function readOn(): Promise<void> {
-  if (busy) return
-  busy = true
-  try {
-    for (let pages = 0; pages < 10_000; pages++) {
-      const st = useLedgerHistory.getState()
-      if (st.partial) {
-        const r = await call<LedgerTailResult>('ledger.tail', { n: PAGE })
-        const next = append(st, r.rows)
-        if (next || r.total !== st.total || st.error !== undefined) useLedgerHistory.setState({ ...(next ?? {}), total: r.total, ready: true, error: undefined })
-        return
+class Copy {
+  readonly store = create<Rows>(() => ({ rows: [], last: 0, whole: false, total: 0 }))
+  readonly asks = new Set<Ask>()
+  /** The next page back ends before this position: at first past every one, undefined once the first row is read. */
+  private cursor: number | undefined = Number.MAX_SAFE_INTEGER
+  private reading = { on: false, back: false }
+  private timer: ReturnType<typeof setTimeout> | undefined
+  /** The rows this copy holds: of some kinds, of one session, or every one. */
+  private readonly of: { kinds?: readonly string[]; session_id?: string }
+  readonly part: boolean
+  constructor(of: Copy['of'] = {}) { this.of = of; this.part = !!(of.kinds ?? of.session_id) }
+  private readonly holds = (r: LedgerEntry) => (!this.of.kinds || this.of.kinds.includes(r.kind)) && (!this.of.session_id || r.session_id === this.of.session_id)
+
+  private page(at: { before: number } | { after: number }) {
+    // A turn's trace is about 80 KB, and the daemon closes a connection that has too much to send.
+    const traces = this.of.kinds?.includes('turn.trace')
+    return call<LedgerTailResult>('ledger.tail', { n: traces ? 100 : 1000, ...at, ...this.of, ...(!traces && { brief: BRIEF }) })
+  }
+
+  /** Read one way at a time each: back from the oldest row, and on from the last. */
+  private async once(way: 'on' | 'back', read: () => Promise<void>): Promise<void> {
+    if (this.reading[way]) return
+    this.reading[way] = true
+    try { await read() } catch (e) {
+      this.store.setState({ error: String((e as { message?: string })?.message ?? e) })
+    } finally { this.reading[way] = false }
+  }
+
+  /** Read back until every reader has what it asked for. */
+  private back = () => this.once('back', async () => {
+    let pages: LedgerEntry[][] = []
+    let { length: n, 0: oldest } = this.store.getState().rows
+    const join = (total?: number) => this.store.setState((st) => {
+      const rows = joined(pages, st.rows)
+      pages = []
+      return { rows, last: Math.max(st.last, rows.at(-1)?.position ?? 0), whole: this.cursor === undefined, ...(total === undefined ? {} : { total, error: undefined }) }
+    })
+    try {
+      while (this.cursor !== undefined && this.asks.size && !enough(this.asks, n, oldest?.at_unix_ms)) {
+        const r = await this.page({ before: this.cursor })
+        this.cursor = r.older
+        pages.push(r.rows)
+        n += r.rows.length
+        oldest = r.rows[0] ?? oldest
+        if (n >= 2 * this.store.getState().rows.length || r.older === undefined || enough(this.asks, n, oldest?.at_unix_ms)) join(r.total)
       }
-      const r = await call<LedgerTailResult>('ledger.tail', { n: PAGE, after: st.last })
-      const next = append(st, r.rows)
-      // No cursor, a full page, and more rows in the ledger than it holds: a daemon that ignored `after`.
-      const ignored = r.next === undefined && r.rows.length > 0 && r.rows[0].position <= st.last
-      const short = st.last === 0 && r.next === undefined && r.total > r.rows.length
-      if (ignored || short) {
-        useLedgerHistory.setState({ ...(next ?? {}), partial: true, total: r.total, ready: true, error: undefined })
-        return
-      }
-      // Nothing new and nothing changed: no new state, so no view draws again for a quiet poll.
-      if (next || r.total !== st.total || st.error !== undefined || (r.next === undefined && !st.ready)) {
-        useLedgerHistory.setState({ ...(next ?? {}), total: r.total, error: undefined, ...(r.next === undefined ? { ready: true } : {}) })
-      }
-      if (r.next === undefined) return
+    } finally { if (pages.length) join() }
+  })
+
+  /** Read the rows after the last one. */
+  private on = () => this.once('on', async () => {
+    for (let after: number | undefined = this.store.getState().last; after !== undefined;) {
+      const r: LedgerTailResult = await this.page({ after })
+      after = r.next
+      // Nothing new: no new state, so no view draws again for a quiet read.
+      this.store.setState((st) => {
+        const fresh = r.rows.filter((x) => x.position > st.last)
+        return fresh.length || st.error ? { rows: st.rows.concat(fresh), last: fresh.at(-1)?.position ?? st.last, total: r.total, error: undefined } : st
+      })
     }
-  } catch (e) {
-    useLedgerHistory.setState({ error: String((e as { message?: string })?.message ?? e) })
-  } finally {
-    busy = false
+  })
+
+  /** Read what is asked for, then follow: one loop, which a second view never doubles. */
+  follow = (): void => {
+    clearTimeout(this.timer)
+    this.timer = undefined
+    if (!this.asks.size) return
+    const st = this.store.getState()
+    void Promise.all([st.last || st.whole ? this.on() : undefined, this.back()]).then(() => {
+      if (this.asks.size && !this.timer && !this.part && !usePaused.getState().paused && inSight()) this.timer = setTimeout(this.follow, FOLLOW_MS)
+    })
+  }
+
+  /** The whole copy gained rows: this one reads on when some are its own. */
+  heard(rows: LedgerEntry[]): void { if (this.asks.size && rows.some(this.holds)) this.follow() }
+
+  /** A view reads this copy, until the returned call. */
+  hold(ask: Ask, later = 0): () => void {
+    this.asks.add(ask)
+    const wait = later && !this.store.getState().rows.length ? setTimeout(this.follow, later) : undefined
+    if (!wait) this.follow()
+    return () => {
+      this.asks.delete(ask)
+      clearTimeout(wait)
+      if (!this.asks.size) { clearTimeout(this.timer); this.timer = undefined }
+    }
   }
 }
 
-/** One follower for the page: a read in flight schedules the next itself, so two views mounting at once never start
- *  two loops. While paused it reads once, and schedules nothing. */
-function follow() {
-  if (timer) { clearTimeout(timer); timer = null }
-  if (users <= 0 || busy) return
-  void readOn().finally(() => {
-    if (users > 0 && !timer && !usePaused.getState().paused) timer = setTimeout(() => { timer = null; follow() }, FOLLOW_MS)
-  })
+const whole = new Copy()
+export const useLedgerHistory = whole.store
+const copies = new Map<string, Copy>()
+const copyOf = (key: string): Copy => {
+  let c = copies.get(key)
+  if (!c) { c = new Copy(JSON.parse(key) as ConstructorParameters<typeof Copy>[0]); copies.set(key, c) }
+  return c
 }
 
 /** Read the rows after the last one now: the heartbeat bar's refresh, paused or not. */
-export const readNow = (): void => follow()
+export const readNow = (): void => whole.follow()
 
-// A reconnect may follow a restart, whose rows came while the link was down: read on from the last position. The
-// first connection is not one: the views' own first reads come first, and `useHistoryRows` starts the walk.
-client.onOpen(() => { if (users > 0 && useLedgerHistory.getState().rows.length) follow() })
-// Going on after a pause: follow again.
-usePaused.subscribe((s, prev) => { if (prev.paused && !s.paused) follow() })
+// Going on after a pause, and a page back in sight: follow again. (A new connection mounts its views' reads anew.)
+usePaused.subscribe((s, prev) => { if (prev.paused && !s.paused) readNow() })
+document.addEventListener('visibilitychange', () => { if (inSight()) readNow() })
+onNewRows((rows) => { for (const c of copies.values()) c.heard(rows) })
 
-/** How long the ship's log lets a page land before its first walk: the landing view's own reads and first frame (the
+/** How far back `t` lies, in whole days: a number that stands while a drag moves the moment. */
+export const backTo = (t: number): number => Math.max(1, Math.ceil((Date.now() - t) / DAY_MS)) * DAY_MS
+
+/** How long the ship's log lets a page land before its first read: the landing view's own reads and first frame (the
  *  Ship's) come first. */
-const UNHURRIED_MS = 1500
+const UNHURRIED_MS = 300
 
-/** The whole ledger, kept fresh while mounted. Every caller shares one copy and one follower. A view that shows it at
- *  once reads it at once; `unhurried` (the ship's log, on every page) starts the first walk only after the page has
- *  landed, unless a view needs it sooner. */
-export function useHistoryRows(unhurried = false): LedgerHistory {
+const useCopy = (c: Copy, back: number, least: number, later = 0): LedgerHistory => {
   const open = useConn((s) => s.status === 'open')
-  useEffect(() => {
-    users++
-    let later: ReturnType<typeof setTimeout> | undefined
-    if (open) {
-      if (unhurried && !useLedgerHistory.getState().rows.length) later = setTimeout(follow, UNHURRIED_MS)
-      else follow()
-    }
-    return () => {
-      users--
-      if (later) clearTimeout(later)
-      if (users <= 0 && timer) { clearTimeout(timer); timer = null }
-    }
-  }, [open, unhurried])
-  return useLedgerHistory()
+  const ask = useMemo<Ask>(() => ({ since: Date.now() - back, least }), [back, least])
+  useEffect(() => (open ? c.hold(ask, later) : undefined), [open, c, ask, later])
+  const st = c.store()
+  return useMemo(() => ({ ...st, partial: true, ready: st.whole || (st.rows.length > 0 && enough([ask], st.rows.length, st.rows[0].at_unix_ms)) }), [st, ask])
 }
 
-/** Hear the rows the page's copy gains from now on, each batch oldest first: for a hook that acts on new rows (the
- *  Ship's horn and flare) without drawing again on every read. It reads nothing itself: the copy is followed while a
+/** The ledger's newest rows, kept fresh while mounted: those of the last `back` ms (Infinity is every row). Every caller
+ *  shares one copy and one follower. `unhurried` (the ship's log, on every page) starts the first read only after the
+ *  page has landed, unless a view needs it sooner. */
+export const useHistoryRows = (unhurried = false, back = DAY_MS): LedgerHistory => useCopy(whole, back, LEAST, unhurried ? UNHURRIED_MS : 0)
+
+/** The rows of some kinds, kept fresh while mounted: those of the last `back` ms (Infinity is every one), and
+ *  at least the newest `least` however old; of one session, when it is named. With neither, the whole copy. */
+export function useKindRows(kinds: readonly string[], back = Infinity, least = 0, session?: string): LedgerHistory {
+  // The whole copy says when a row of them came.
+  useCopy(whole, 0, 1, UNHURRIED_MS)
+  return useCopy(kinds.length || session ? copyOf(JSON.stringify({ kinds: kinds.length ? kinds : undefined, session_id: session })) : whole, back, least)
+}
+
+/** Hear the rows the page's copy gains at its end from now on, each batch oldest first: for a hook that acts on new rows
+ *  (the Ship's horn and flare) without drawing again on every read. It reads nothing itself: the copy is followed while a
  *  view holds `useHistoryRows`. Returns the unsubscribe. */
 export function onNewRows(fn: (rows: LedgerEntry[]) => void): () => void {
   let seen = useLedgerHistory.getState().last
@@ -132,9 +188,4 @@ export function onNewRows(fn: (rows: LedgerEntry[]) => void): () => void {
     seen = st.last
     fn(fresh.reverse())
   })
-}
-
-/** Rows of some kinds, from the shared history, in order. */
-export function ofKinds(rows: LedgerEntry[], kinds: ReadonlySet<string>): LedgerEntry[] {
-  return rows.filter((r) => kinds.has(r.kind))
 }

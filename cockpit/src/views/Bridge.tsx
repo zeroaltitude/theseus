@@ -4,8 +4,8 @@
 // marks, a model in its slot's colour (the same as on Economics), a state's colour only with a shape and a word, the
 // figures in the ink, a tooltip built as DOM, and a table of the same numbers behind each panel's toggle. One range, in
 // the address (`?range=`), scopes every chart under it; the tiles above it each say what they count. The rows are the
-// page's one copy of the ledger (`useHistoryRows`): the Bridge keeps no ledger loop of its own, only one tail read while
-// that copy is still being read, so it opens on the newest rows.
+// page's one copy of the ledger (`useHistoryRows`): the Bridge keeps no ledger loop of its own, and opens on the
+// newest rows.
 import { useDeferredValue, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
@@ -16,8 +16,8 @@ import { STARTUP_LEGEND, TOKEN_LEGEND, TURNS_LEGEND, contextTable, startupTable,
 import { NowStrip } from '@/components/NowStrip'
 import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry, SessionInfo } from '@protocol'
 import { useRpc } from '@/lib/rpc'
-import { isContextCompile, providerCalls, spendCurve, totalIn, turnRows, useLedger, type ProviderCall, type RateLimit } from '@/lib/derive'
-import { useHistoryRows } from '@/lib/history'
+import { isContextCompile, providerCalls, spendCurve, totalIn, turnRows, type ProviderCall, type RateLimit } from '@/lib/derive'
+import { DAY_MS, useHistoryRows } from '@/lib/history'
 import { ago, clock, monthDay, ms, pct, short, stamp, tokens, usd } from '@/lib/format'
 import { ledgerKind, stateTone, type Tone } from '@/lib/taxonomy'
 import { Echart } from '@/components/Echart'
@@ -40,8 +40,6 @@ type Range = (typeof RANGES)[number]
 const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { '30m': 30 * 60_000, '6h': 6 * 3600_000, '24h': 24 * 3600_000, '7d': 7 * 86400_000 }
 const RANGE_WORDS: Record<Range, string> = { '30m': 'the last 30 minutes', '6h': 'the last 6 hours', '24h': 'the last 24 hours', '7d': 'the last 7 days', all: 'all of the record' }
 
-const EMPTY: LedgerEntry[] = []
-
 /** The smallest window with enough to see: a busy daemon opens on its last half hour, an idle one on its history. */
 function autoRange(rows: LedgerEntry[], now: number): Range {
   for (const r of ['30m', '6h', '24h', '7d'] as const) {
@@ -58,14 +56,9 @@ export function Bridge() {
   const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 2000)
   const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 2000)
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 2000)
-  // The whole ledger, shared and followed. The record is read oldest first, a page at a time: until it is whole, the
-  // Bridge draws the newest 1,000 rows from one tail read (it opens on now, as it did when it read only those), and then
-  // the whole record, once; the tail read stops. Re-deriving every chart for each page of a long read starved the
-  // deferred render, which drew nothing until the read ended. Deferred, so the switch never holds up a click.
+  // The ledger's newest rows, shared and followed, the newest read first. Deferred, so they never hold up a click.
   const history = useHistoryRows()
-  const { data: tail } = useLedger(1000, 2000, undefined, undefined, !history.ready)
-  const shown = history.ready ? history.rows : tail?.rows ?? EMPTY
-  const rows = useDeferredValue(shown)
+  const rows = useDeferredValue(history.rows)
   const calls = useMemo(() => providerCalls(rows), [rows])
   const sessions = useMemo(() => sl?.sessions ?? [], [sl])
   const title = useMemo(() => titleOf(sessions), [sessions])
@@ -96,6 +89,8 @@ export function Bridge() {
   const [params, setParams] = useSearchParams()
   const picked = RANGES.find((r) => r === params.get('range'))
   const range = picked ?? (rows.length ? autoRange(rows, now) : '30m')
+  // A longer range than the day the page opens with reads further back.
+  const { ready } = useHistoryRows(false, range === 'all' ? Infinity : Math.max(DAY_MS, RANGE_MS[range]))
   const setRange = (r: Range) => setParams((p) => { p.set('range', r); return p }, { replace: true })
   const start = range === 'all' ? Math.min(now - 60_000, rows[0]?.at_unix_ms ?? now) : now - RANGE_MS[range]
   const span = useMemo(() => [start, now] as const, [start, now])
@@ -135,7 +130,7 @@ export function Bridge() {
         <Segmented value={range} options={RANGES} onChange={setRange} />
         <span className="num text-[11px] text-ink-faint">
           {RANGE_WORDS[range]}{picked ? '' : ' (chosen for you: the smallest window with 25 rows)'} · {inRange.length.toLocaleString()} of {rows.length.toLocaleString()} ledger rows read
-          {!history.ready && ` · the newest rows while the record is read (${history.rows.length.toLocaleString()} of ${history.total ? history.total.toLocaleString() : '…'})`}
+          {!ready && ' · reading…'}
         </span>
       </div>
 

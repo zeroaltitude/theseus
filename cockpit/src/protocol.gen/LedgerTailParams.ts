@@ -8,7 +8,18 @@ export type LedgerTailParams = { n: number | null,
  * Only rows of this kind (e.g. "turn.ended", "provider.error"). A renamed
  * kind also reads the rows stored under its old name.
  */
-kind: string | null, session_id: string | null, 
+kind: string | null, 
+/**
+ * Only rows of these kinds, beside `kind`: a view of a few kinds reads
+ * them however far back they lie, and not the rows between (branch 339).
+ */
+kinds?: Array<string>, 
+/**
+ * Kinds whose rows come without their large fields (over 512 bytes): a
+ * copy of the newest rows holds what its views read, and the whole row
+ * is a read of it alone.
+ */
+brief?: Array<string>, session_id: string | null, 
 /**
  * Only rows after this WAL position, and the first `n` of them, where
  * without it the read is the newest `n` (theseus-xo0m). A walk over the

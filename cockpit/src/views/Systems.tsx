@@ -1,6 +1,6 @@
 // Systems: the machine under the harness. Config and secrets (names, never values), the last start, the kernel,
 // the daemon's children, the broker's grants, Discord, approval channels, context files, profiles, and the catalog.
-import { useMemo, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import {
@@ -12,7 +12,7 @@ import { call, useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { ago, ms, short, stamp, tokens, uptime, us, usd } from '@/lib/format'
 import { stateTone } from '@/lib/taxonomy'
-import { useHistoryRows } from '@/lib/history'
+import { useKindRows } from '@/lib/history'
 import { Startup } from '@/components/instruments'
 import { AwsCard, PhasesCard, PushFields, RecentRows, StoreCard } from '@/components/SystemsCards'
 import { HandsGrid } from '@/components/HandsGrid'
@@ -26,6 +26,10 @@ import { ceilingWords } from '@/lib/ceiling'
 import { importedWords, syncWords } from '@/lib/sessionwords'
 import { ShipsWheel } from '@/components/ShipsWheel'
 
+/** The newest rows of each, however old, and no other row of the ledger. */
+const DISCORD = ['bound', 'command', 'confirm', 'disconnected', 'error', 'ignored', 'label', 'message.in', 'message.out', 'missed', 'ready', 'tighten'].map((k) => `discord.${k}`)
+const APPROVAL = ['approval.refused']
+
 export default function Systems() {
   const { data: h, dataUpdatedAt } = useRpc<Health>('health', undefined, 2000)
   const { data: pl } = useRpc<ProfileList>('profile.list', undefined, 15_000)
@@ -33,9 +37,8 @@ export default function Systems() {
   const now = useTick(1000)
   const nav = useNavigate()
   // The Discord binding's traffic and the approval channels' rows: the shared copy of the ledger, never a read of its own.
-  const { rows } = useHistoryRows()
-  const discordRows = useMemo(() => rows.filter((r) => r.kind.startsWith('discord.')).slice(-12).reverse(), [rows])
-  const approvalRows = useMemo(() => rows.filter((r) => r.kind.startsWith('approval.')).slice(-8).reverse(), [rows])
+  const discordRows = useKindRows(DISCORD, 0, 12).rows.slice(-12).reverse()
+  const approvalRows = useKindRows(APPROVAL, 0, 8).rows.slice(-8).reverse()
   if (!h) return <Panel help={false} title="Systems" bodyClassName="h-64"><Empty>reading health…</Empty></Panel>
   const k = h.kernel
   const st = (k.startup ?? {}) as Record<string, any>

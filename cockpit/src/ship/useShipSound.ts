@@ -11,7 +11,7 @@ import { create } from 'zustand'
 import type { Health } from '@protocol'
 import { useCalm } from '@/lib/calm'
 import { onNewRows, useLedgerHistory } from '@/lib/history'
-import { client, useRpc } from '@/lib/rpc'
+import { client, setHeard, useRpc } from '@/lib/rpc'
 import { ShipAudio } from './audio'
 import { tpmOf } from './sea.ts'
 import { cueHere, cueOf, cueOfRow, newEar, type Cue } from './sound'
@@ -31,6 +31,8 @@ const theAudio = () => (audio ??= new ShipAudio())
 
 /** The one toggle: off on every page load, whatever an earlier page did. */
 const useSound = create<{ on: boolean }>(() => ({ on: false }))
+
+useSound.subscribe((s) => setHeard(s.on))
 
 /** The Sound button's state and its toggle. */
 export function useShipSound(): ShipSound {

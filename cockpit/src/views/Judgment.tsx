@@ -34,8 +34,8 @@ import { PackLadder } from '@/components/PackLadder'
 import { PackVersions } from '@/components/PackVersions'
 import { packLine } from '@/lib/packs'
 import { localDay } from '@/lib/learning'
-import { ONTO_READS, ontoLine, ontoStatsOf } from '@/lib/ontostats'
-import { useHistoryRows } from '@/lib/history'
+import { ONTO_READS, ONTO_ROWS, ontoLine, ontoStatsOf } from '@/lib/ontostats'
+import { backTo, DAY_MS, useKindRows } from '@/lib/history'
 import { noticeWords } from '@/lib/scores'
 
 type D = Record<string, any>
@@ -68,10 +68,10 @@ export default function Judgment() {
   const all = useMemo(() => (list?.judgments ?? []).map(judged), [list])
   const shown = useMemo(() => (world ? all.filter((j) => j.at <= world.t) : all), [all, world])
   const stats = useMemo(() => packStats(shown), [shown])
-  // The ontology pack's line (theseus-wzvxp): its judgments, acts and confirms, counted over the ledger's own rows (the
-  // judgments read above are a window of 500), as of the moment under the time machine; one line per version read
+  // The ontology pack's line (theseus-wzvxp): its judgments, acts and confirms, counted over the ledger's own rows of
+  // the last day (the judgments read above are a window of 500), as of the moment under the time machine; one line per version read
   // (onto.v1 and onto.v2, issue 46), under that version's own row.
-  const { rows: ledger } = useHistoryRows()
+  const { rows: ledger } = useKindRows(ONTO_ROWS, world ? backTo(world.t) + DAY_MS : DAY_MS)
   const asOf = useMemo(() => (world ? ledger.filter((r) => r.at_unix_ms <= world.t) : ledger), [ledger, world])
   const onto = useMemo(() => new Map(ONTO_READS.map((v) => [v, ontoStatsOf(asOf, { pack: v })] as const)), [asOf])
   const modes = useMemo(() => {
@@ -94,7 +94,7 @@ export default function Judgment() {
       <div className="flex min-h-0 flex-col gap-3">
         <Panel help="judgment.main" className="shrink-0" title="Judgment" icon={<Scale size={14} />} actions={
           world
-            ? <Pill tone="wait">as of {stamp(world.t)}: {world.judge.calls} calls · {money(world.judge.costMicros)}{world.judge.paused ? ' · paused' : ''}</Pill>
+            ? <Pill tone="wait">as of {stamp(world.t)}: {world.judge.calls} calls{world.judge.since ? ` since ${stamp(world.judge.since)}` : ''} · {money(world.judge.costMicros)}{world.judge.paused ? ' · paused' : ''}</Pill>
             : h && <Pill tone={h.enabled ? (h.paused ? 'wait' : 'ok') : 'idle'}>{h.enabled ? `breaker ${h.breaker}${(h.breakers ?? []).map((b) => ` · ${b.replace(': ', ' breaker ')}`).join('')} · key ${h.key || '?'}` : 'off'}</Pill>
         }>
           {!h?.enabled && !all.length ? (
@@ -121,7 +121,7 @@ export default function Judgment() {
                         {s?.classes.length ? s.classes.map((c) => `${c.cls} ${ms(c.p50)} / ${ms(c.p95)} (${c.calls})`).join(' · ') : '—'}
                       </td>
                     </tr>
-                    {onto.get(p) && <tr><td colSpan={6} className="num px-3 pb-1.5 text-[11px] text-ink-faint">{ontoLine(onto.get(p)!)}</td></tr>}
+                    {onto.get(p) && <tr><td colSpan={6} className="num px-3 pb-1.5 text-[11px] text-ink-faint">the last day: {ontoLine(onto.get(p)!)}</td></tr>}
                     </Fragment>
                   )
                 })}

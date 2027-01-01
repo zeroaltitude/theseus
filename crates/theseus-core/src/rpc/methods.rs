@@ -1869,6 +1869,14 @@ impl Core {
                 .iter()
                 .map(|(pos, node)| (*pos, crate::quoted::shown(&self.store, node)))
                 .map(|(pos, node)| self.marked_answer(Self::node_info(pos, &node)))
+                .map(|mut info| {
+                    if let Some(n) = p.clip {
+                        super::brief::clip(&mut info.text, n);
+                        super::brief::clip(&mut info.thinking, n);
+                        super::brief::clip_all(&mut info.detail, n);
+                    }
+                    info
+                })
                 .collect(),
             total: self.store.node_count()?,
         })
@@ -2135,7 +2143,16 @@ impl Core {
         let n = p.n.unwrap_or(20).min(1000);
         let page = theseus_store::Page {
             kind: theseus_store::kinds::LEDGER,
-            tags: ledger_tags(p.kind.as_deref(), p.session_id.as_deref()),
+            tags: p
+                .kinds
+                .iter()
+                .chain(&p.kind)
+                .flat_map(|k| ledger_tags(Some(k), p.session_id.as_deref()))
+                .chain(match (&p.kind, p.kinds.is_empty()) {
+                    (None, true) => ledger_tags(None, p.session_id.as_deref()),
+                    _ => Vec::new(),
+                })
+                .collect(),
             after: p.after,
             before: p.before,
             since_ms: p.since_ms,
@@ -2149,7 +2166,10 @@ impl Core {
             .records
             .iter()
             .map(|r| {
-                let row: crate::ledger::LedgerRow = r.decode()?;
+                let mut row: crate::ledger::LedgerRow = r.decode()?;
+                if p.brief.iter().any(|k| row.is_kind(k)) {
+                    super::brief::large_fields_out(&mut row.data);
+                }
                 Ok(LedgerEntry {
                     position: r.position,
                     at_unix_ms: row.at_unix_ms,
@@ -2178,6 +2198,7 @@ impl Core {
         n: usize,
     ) -> Result<LedgerTailResult, RpcFailure> {
         let filtered = p.kind.is_some()
+            || !p.kinds.is_empty()
             || p.session_id.is_some()
             || p.since_ms.is_some()
             || p.until_ms.is_some();
@@ -2190,7 +2211,10 @@ impl Core {
         let window_full = read.len() == scan;
         let rows: Vec<LedgerEntry> = read
             .into_iter()
-            .filter(|(_, r)| p.kind.as_deref().is_none_or(|k| r.is_kind(k)))
+            .filter(|(_, r)| {
+                (p.kind.is_none() && p.kinds.is_empty())
+                    || p.kinds.iter().chain(&p.kind).any(|k| r.is_kind(k))
+            })
             .filter(|(_, r)| {
                 p.session_id
                     .as_deref()

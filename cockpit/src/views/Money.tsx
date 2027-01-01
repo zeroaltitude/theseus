@@ -12,9 +12,9 @@ import { Coins, Landmark, PiggyBank, Timer, Waves } from 'lucide-react'
 import type { ActionInfo, CatalogList, Health, LedgerEntry, SessionInfo } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
-import { useHistoryRows } from '@/lib/history'
+import { useKindRows } from '@/lib/history'
 import { useWorld } from '@/lib/world'
-import { providerCalls, type ProviderCall } from '@/lib/derive'
+import { CALL_ROWS, providerCalls, type ProviderCall } from '@/lib/derive'
 import { pricing, split } from '@/lib/money'
 import type { EChartsOption } from '@/lib/chart'
 import { clock, pct, short, stamp, tokens, usd } from '@/lib/format'
@@ -73,7 +73,7 @@ export default function Money() {
   // Deferred: the river lays itself out again for each moment, and a scrub's needle never waits for it.
   const world = useDeferredValue(useWorld())
   const end = world?.t ?? tick
-  const { rows } = useHistoryRows()
+  const { rows } = useKindRows(CALL_ROWS)
   const { data: cat } = useRpc<CatalogList>('catalog.list', undefined, 60_000)
   const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)
   const { data: al } = useRpc<{ actions: ActionInfo[] }>('action.list', { n: 500 }, 3000)

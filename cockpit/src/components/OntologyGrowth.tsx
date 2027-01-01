@@ -1,13 +1,13 @@
 // What the machines wrote into the ontology (theseus-dd3kw, R7): the growth chart over the ledger's `ontology.*` rows, and
 // the list of what a machine origin minted, each with its judgment's link and an undo. It needs no read of its own: the
-// ledger is the page's shared history (`useHistoryRows`), so the chart is every row there is. Its pure half is
+// ledger is read for its `ontology.*` rows (`useKindRows`), so the chart is every row there is. Its pure half is
 // `lib/ontology.ts`, tested by `test/ontology.test.ts`.
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ChartColumnStacked, Sprout, Undo2 } from 'lucide-react'
 import type { OntologyUndoParams, OntologyUndoResult } from '@protocol'
-import { confidenceWords, growthOf, growthWords, judgmentHref, mintedOf, renamedOf, seriesOf, undoAsk, type Minted } from '@/lib/ontology'
-import { useHistoryRows } from '@/lib/history'
+import { confidenceWords, growthOf, growthWords, judgmentHref, mintedOf, ONTOLOGY_ROWS, renamedOf, seriesOf, undoAsk, type Minted } from '@/lib/ontology'
+import { useKindRows } from '@/lib/history'
 import { cn, ago } from '@/lib/format'
 import { CHROME, MARK, TIME_LABELS, TIP_FRAME, TONE_MARK, baseAxis, barRadius, countTick, slotColor, slots, stackTop, valueAxis } from '@/lib/viz'
 import { tip, type TipRow } from '@/lib/viztip'
@@ -21,7 +21,7 @@ const C = CHROME.dark
 /** The growth chart: columns, a day each, stacked by the origin that made the category; the kinds added as a line over
  *  its own count; and a day on which a write was later undone marked by a ring in the fault tone, with the count in its tip. */
 export function GrowthPanel() {
-  const { rows, ready, error } = useHistoryRows()
+  const { rows, ready, error } = useKindRows(ONTOLOGY_ROWS)
   // The window ends at the day the view was opened (a page left open past midnight reads on from it until reloaded).
   const [now] = useState(() => new Date())
   const growth = useMemo(() => growthOf(rows, now), [rows, now])
@@ -83,7 +83,7 @@ export function GrowthPanel() {
  *  judgment's link. An undo is `ontology.undo` of the write, confirmed with the words it sends; an undone mint is struck
  *  through, with when it was taken back. One write may mint several categories, and an undo takes them all. */
 export function MintedPanel({ disabled }: { disabled: boolean }) {
-  const { rows } = useHistoryRows()
+  const { rows } = useKindRows(ONTOLOGY_ROWS)
   const minted = useMemo(() => mintedOf(rows), [rows])
   const renamed = useMemo(() => renamedOf(rows), [rows])
   const { write, busy, refused } = useOntologyWrite()

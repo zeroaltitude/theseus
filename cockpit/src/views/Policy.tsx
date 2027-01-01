@@ -16,7 +16,7 @@ import { CheckCheck, ChevronDown, ChevronRight, Lock, Search, ShieldAlert, Shiel
 import type { DefconSignalView, DefconStatus, ExplainCondition, ExplainLayer, Health, PlaceExplain, PolicyExplainResult, SessionInfo, ToolExplain } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
-import { useHistoryRows } from '@/lib/history'
+import { useKindRows } from '@/lib/history'
 import { useAsOf } from '@/lib/timemachine'
 import { ceilingWords } from '@/lib/ceiling'
 import { RESULTS, filterTools, isResult, placeSummary, sortTools, toolLine, type Result } from '@/lib/policyview'
@@ -27,6 +27,7 @@ import { Tightenings } from '@/components/Tightenings'
 import { useAct } from '@/components/ConfirmCard'
 import type { Tone } from '@/lib/taxonomy'
 
+const TIGHTENED = ['policy.tightened', 'policy.untightened']
 const TONE: Record<string, Tone> = { open: 'ok', notify: 'live', approve: 'wait', refused: 'fault' }
 
 export default function Policy() {
@@ -44,10 +45,10 @@ export default function Policy() {
   const { data, error, isFetching } = useRpc<PolicyExplainResult>('policy.explain', session ? { session_id: session } : {}, 0)
   const { data: h } = useRpc<Health>('health', undefined, 3000)
   const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 0)
-  const { rows } = useHistoryRows()
+  const { rows } = useKindRows(TIGHTENED)
   const titleOf = useMemo(() => new Map((sl?.sessions ?? []).map((s) => [s.session_id, s.title || s.label || short(s.session_id)])), [sl])
   const title = (sid?: string | null) => (sid ? titleOf.get(sid) ?? short(sid) : '—')
-  const log = useMemo(() => rows.filter((r) => r.kind === 'policy.tightened' || r.kind === 'policy.untightened').slice(-6).reverse(), [rows])
+  const log = useMemo(() => rows.slice(-6).reverse(), [rows])
   const places = data?.places ?? []
   const togglePlace = (key: string) => {
     const cur = openPlaces.size ? new Set(openPlaces) : new Set(places.slice(0, 1).map((p) => p.place))

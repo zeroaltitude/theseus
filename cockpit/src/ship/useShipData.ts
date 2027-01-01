@@ -9,7 +9,8 @@
 //   node.written reads its nodes again.
 // - L1 and jobs: a call node's gate decision (`class: "l1"`); for a node from before, tool.job_started rows and
 //   tool.started pushes; and tool.ended and the actions in flight: action.list's newest 500, and every action not
-//   settled however old (its `unsettled` read, theseus-hnof.3), so a job that has run for hours keeps its gear.
+//   settled however old (its `unsettled` read, theseus-hnof.3), so a job that has run for hours keeps its gear. Both are
+//   read again when a push says a call started or ended, at most once a second.
 // - Reach: node.reach for the selected vessel's nodes, read only while it is selected.
 // - Flares: a failure's push (turn.failed, or execution.changed into failed), or its turn.failed row in the page's one
 //   copy of the ledger, for a session the Ship does not watch; once a failure, whichever comes first (`flares.ts`).
@@ -20,10 +21,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { createStore, useStore } from 'zustand'
 import type {
-  ActionInfo, ConfirmRequest, ExecutionInfo, ExecutionView, Health, LedgerEntry, NodeInfo, NodeReachResult, ProfileListResult,
+  ActionInfo, ConfirmRequest, ExecutionInfo, ExecutionView, Health, NodeInfo, NodeReachResult, ProfileListResult,
   SessionInfo, TaskInfo,
 } from '@protocol'
-import { onNewRows } from '@/lib/history'
+import { onNewRows, useLedgerHistory } from '@/lib/history'
 import { call, client, useConn, useRpc } from '@/lib/rpc'
 import type { ShipFilter } from '@/lib/sessionState'
 import type { World } from '@/lib/timemachine'
@@ -32,7 +33,7 @@ import { buildModel, type ReachLink, type ShipModel } from './model'
 import { tpmOf } from './sea.ts'
 import { mergeActions } from './watch.ts'
 import { endsJob, jobsRunning } from './jobs.ts'
-import { createReader, readPlan, SESSION_NODES_N, type Reader } from './readplan.ts'
+import { createReader, NODE_CLIP, readPlan, SESSION_NODES_N, type Reader } from './readplan.ts'
 
 type D = Record<string, unknown>
 
@@ -66,6 +67,11 @@ export interface ShipData {
 }
 
 const NONE = new Map<string, number>()
+
+/** How often the calls are read when no push says to, and how many of a read session's newest nodes a push reads
+ *  again. */
+const ACTIONS_MS = 10_000
+const NEW_NODES_N = 200
 
 /** The nodes of the selected vessel whose reach is read (`node.reach` is one call a node): the newest. */
 export const REACH_N = 160
@@ -161,13 +167,14 @@ export function useShipLive(selected: string | undefined, world: World | null, f
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 2000)
   const { data: health } = useRpc<Health>('health', undefined, 2000)
   const { data: profiles } = useRpc<ProfileListResult>('profile.list', undefined, 10_000)
-  const { data: jobs } = useRpc<{ rows: LedgerEntry[] }>('ledger.tail', { n: 2000, kind: 'tool.job_started', session_id: null }, 8000)
-  const { data: calls } = useRpc<{ rows: LedgerEntry[] }>('ledger.tail', { n: 400, kind: 'provider.call', session_id: null }, 5000)
-  const anyWork = (sl?.sessions ?? []).some((s) => s.attention?.level === 'working' || s.execution_state === 'running')
-  const { data: al } = useRpc<{ actions: ActionInfo[] }>('action.list', { execution_id: null, n: 500 }, anyWork ? 1000 : 5000)
+  // The jobs in the sandbox and the model calls of the last minute: from the page's one copy of the ledger, which the
+  // watch holds. The set is the same object until a job joins it, so a new row alone builds no new model.
+  const rows = useLedgerHistory((s) => s.rows)
+  const boxed = useMemo(() => rows.flatMap((r) => { const d = r.kind === 'tool.job_started' ? r.data as D | null : null; return d?.class === 'l1' && typeof d.correlation_id === 'string' ? [d.correlation_id] : [] }).join(), [rows])
+  const { data: al } = useRpc<{ actions: ActionInfo[] }>('action.list', { execution_id: null, n: 500 }, ACTIONS_MS)
   // The newest 500 count model calls too: after 500 later calls a job running for hours drops out of them. Every
   // action not settled, however old, read beside them, keeps it (and every question waiting) on the Ship.
-  const { data: ul } = useRpc<{ actions: ActionInfo[] }>('action.list', { unsettled: true }, anyWork ? 1000 : 5000)
+  const { data: ul } = useRpc<{ actions: ActionInfo[] }>('action.list', { unsettled: true }, ACTIONS_MS)
   const actions = useMemo(() => mergeActions(al?.actions, ul?.actions), [al, ul])
 
   // A session's nodes, read again shortly after it says it wrote one (debounced per session).
@@ -176,7 +183,8 @@ export function useShipLive(selected: string | undefined, world: World | null, f
     if (pending.current.has(sid)) return
     pending.current.set(sid, setTimeout(() => {
       pending.current.delete(sid)
-      call<{ nodes: NodeInfo[] }>('node.list', { session_id: sid, kind: null, n: SESSION_NODES_N })
+      // Once read, only what is new of it: its newest nodes.
+      call<{ nodes: NodeInfo[] }>('node.list', { session_id: sid, kind: null, n: store.getState().read.has(sid) ? NEW_NODES_N : SESSION_NODES_N, clip: NODE_CLIP })
         .then((r) => store.setState((s) => mergeRead(s, sid, r.nodes)))
         .catch(() => {})
     }, delay))
@@ -222,7 +230,9 @@ export function useShipLive(selected: string | undefined, world: World | null, f
   const [flares] = useState(newFlares)
   useEffect(() => {
     const arrive = (s: Live) => [...s.arrivals, Date.now()]
-    return client.onNotify((method, params) => {
+    let asked: ReturnType<typeof setTimeout> | undefined
+    const off = client.onNotify((method, params) => {
+      if (method === 'tool.started' || method === 'tool.ended' || method === 'execution.changed') asked ??= setTimeout(() => { asked = undefined; void queries.invalidateQueries({ queryKey: ['action.list'] }) }, 1000)
       const p = (params ?? {}) as D
       const sid = typeof p.session_id === 'string' ? p.session_id : undefined
       const cid = typeof p.correlation_id === 'string' ? p.correlation_id : undefined
@@ -293,6 +303,7 @@ export function useShipLive(selected: string | undefined, world: World | null, f
           break
       }
     })
+    return () => { off(); clearTimeout(asked) }
   }, [store, queries, readSession, flares])
 
   // A turn that fails in a session the Ship does not watch (a model the daemon cannot price fails before it runs) says
@@ -425,11 +436,7 @@ export function useShipLive(selected: string | undefined, world: World | null, f
       })
     }
     if (!sl || !el) return null
-    const l1 = new Set(st.l1)
-    for (const r of jobs?.rows ?? []) {
-      const d = (r.data ?? {}) as D
-      if (d.class === 'l1' && typeof d.correlation_id === 'string') l1.add(d.correlation_id)
-    }
+    const l1 = new Set([...st.l1, ...boxed.split(',')])
     // Jobs running: dispatched and not settled (the action list), and those tool.started said began.
     const run = jobsRunning(st.running, st.ended, cancelled, actions ?? [])
     const reserved = new Map<string, number>()
@@ -456,9 +463,9 @@ export function useShipLive(selected: string | undefined, world: World | null, f
       now: st.now,
       placesSeen,
     })
-  }, [world, sl, el, tl, cl, jobs, actions, cancelled, st.nodes, st.l1, st.running, st.ended, st.streaming, st.failedAt, st.reports, st.born, st.bornSessions, st.reach, st.active, st.now, placesSeen])
+  }, [world, sl, el, tl, cl, boxed, actions, cancelled, st.nodes, st.l1, st.running, st.ended, st.streaming, st.failedAt, st.reports, st.born, st.bornSessions, st.reach, st.active, st.now, placesSeen])
 
-  const tpm = useMemo(() => (calls ? tpmOf(calls.rows, st.now) : null), [calls, st.now])
+  const tpm = useMemo(() => (rows.length ? tpmOf(rows, Math.max(st.now, rows[rows.length - 1].at_unix_ms)) : null), [rows, st.now])
 
   return {
     model, progress: st.progress, reachCap: !world && st.reachOf && st.reachOf.total > st.reachOf.read ? st.reachOf : undefined, health, profiles, tpm: world ? world.gauges.tpm : tpm, arrivals: world ? 0 : st.arrivals.length,

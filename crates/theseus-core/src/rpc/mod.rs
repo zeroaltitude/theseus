@@ -15,6 +15,7 @@ mod ask_again;
 mod aws;
 mod bindings;
 mod books;
+mod brief;
 mod budgets;
 mod cache_health;
 mod calendar;

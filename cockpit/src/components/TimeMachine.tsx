@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
 import { ChevronLeft, ChevronRight, History, Radio } from 'lucide-react'
-import { useHistoryRows } from '@/lib/history'
+import { backTo, DAY_MS, useHistoryRows } from '@/lib/history'
 import { axisOf, useAsOf } from '@/lib/timemachine'
 import { marksOf, type Mark, type MarkKind } from '@/lib/marks'
 import { FOLDS } from '@/lib/world'
@@ -33,12 +33,13 @@ export function TimeMachine() {
   const t = useAsOf((s) => s.t)
   const setT = useAsOf((s) => s.set)
   const calm = useCalm((s) => s.calm)
-  // The log's own walk waits for the page to land, unless the moment is already set (a link with ?t=).
-  const h = useHistoryRows(t === null)
   const now = useTick(5000)
   const loc = useLocation()
   const [params, setParams] = useSearchParams()
-  const [span, setSpan] = useState<Span>('all')
+  const [span, setSpan] = useState<Span>('1d')
+  // A day of the log, and more when the picker or the moment asks for it. The first read waits for the page to land,
+  // unless the moment is already set (a link with ?t=).
+  const h = useHistoryRows(t === null, Math.max(DAY_MS, SPANS[span], t === null ? 0 : backTo(t)))
   const [hover, setHover] = useState<{ x: number; at: number; near: Mark[]; quiet?: number } | null>(null)
   const track = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -207,7 +208,7 @@ export function TimeMachine() {
         <History size={15} className="text-gold" />
         <div className="leading-tight">
           <div className="ship-engraved text-[10px]">Ship&rsquo;s log</div>
-          <div className="num text-[10px] text-ink-faint">{h.rows.length ? `since ${stamp(first)}` : h.error ? 'not read' : 'reading…'}{h.partial ? ' · partial' : ''}</div>
+          <div className="num text-[10px] text-ink-faint">{h.rows.length ? `since ${stamp(first)}` : h.error ? 'not read' : 'reading…'}{h.rows.length && !h.ready ? ' · reading…' : ''}</div>
         </div>
       </div>
 
@@ -249,7 +250,7 @@ export function TimeMachine() {
       </div>
       <button type="button" onClick={() => step(1)} title="The mark after (→)" className="rounded p-1 text-ink-faint hover:bg-gold/10 hover:text-ink"><ChevronRight size={15} /></button>
 
-      <div className="flex shrink-0 items-center rounded-md bg-black/30 p-0.5 ring-1 ring-line" title="How much of the log the track shows">
+      <div className="flex shrink-0 items-center rounded-md bg-black/30 p-0.5 ring-1 ring-line" title="How much of the log the track shows; all reads back to its first row">
         {(Object.keys(SPANS) as Span[]).map((s) => (
           <button key={s} type="button" onClick={() => setSpan(s)}
             className={cn('num rounded px-1.5 py-0.5 text-[10px] font-medium', s === span ? 'bg-gold/15 text-gold' : 'text-ink-faint hover:text-ink')}>{s}</button>

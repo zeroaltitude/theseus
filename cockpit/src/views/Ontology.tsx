@@ -10,8 +10,8 @@ import { Fragment, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ChevronDown, ChevronRight, Compass, ListTree, Pencil, Plus, Shapes } from 'lucide-react'
 import type { OntologyCategory, OntologyCategoryAddParams, OntologyGuidance, OntologyGuidanceSetParams } from '@protocol'
-import { ancestorsOf, confidenceWords, FOLD_AT, groupKeyOf, groupsOf, ORIGIN_CHOICES, originCounts, originFilter, originOf, originParam, originsOf, parents, parseOriginParam, shown, treeOrder, withinCounts, type FilteredRow, type KindGroup } from '@/lib/ontology'
-import { useHistoryRows } from '@/lib/history'
+import { ancestorsOf, confidenceWords, FOLD_AT, groupKeyOf, groupsOf, ONTOLOGY_ROWS, ORIGIN_CHOICES, originCounts, originFilter, originOf, originParam, originsOf, parents, parseOriginParam, shown, treeOrder, withinCounts, type FilteredRow, type KindGroup } from '@/lib/ontology'
+import { useKindRows } from '@/lib/history'
 import { openGroups, toggled } from '@/lib/groupfold'
 import { cn, clock } from '@/lib/format'
 import { useAsOf } from '@/lib/timemachine'
@@ -51,7 +51,7 @@ export default function Ontology() {
   // The origin filter (theseus-tq7s8): each category's origin and confidence from the ledger's first row of it, the picked
   // origins in the address (`?origin=`). A category that matches keeps its ancestors as context; nothing else is hidden,
   // and a category the ledger has no row for is `unknown`, an option of its own.
-  const { rows: ledger } = useHistoryRows()
+  const { rows: ledger } = useKindRows(ONTOLOGY_ROWS)
   const origins = useMemo(() => originsOf(ledger), [ledger])
   const counts = useMemo(() => originCounts(rows, origins), [rows, origins])
   const filtering = wanted.size > 0
