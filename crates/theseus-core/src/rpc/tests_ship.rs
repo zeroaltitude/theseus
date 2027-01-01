@@ -36,6 +36,10 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
     let long = json!({"cost_usd": 2.0, "loops": 4, "tool_calls": 9, "elapsed_ms": 60_000, "model": "m-big"});
     let dm_id = Some(dm.session_id.as_str());
     r.row(r.now, "turn.ended", dm_id, Some("trn_long"), long);
+    // The web's talk works: on a turn whose words came from there.
+    r.turn(&web, "local", Some("web"), 0.0);
+    let (web_id, turn) = (web.session_id.as_str(), format!("trn_{}", r.n));
+    r.row(r.now, "turn.started", Some(web_id), Some(&turn), json!({}));
     let d = r.core.ship_deck(&ShipDeckParams::default()).unwrap();
 
     let hers: Vec<_> = d.turns.iter().filter(|t| t.place.is_some()).collect();
@@ -46,9 +50,9 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
             .count()
     };
     // The long one has no exchange, so nothing says where it was asked.
-    assert_eq!((of("discord:dm:7"), of("web"), of("before")), (19, 20, 1));
+    assert_eq!((of("discord:dm:7"), of("web"), of("before")), (18, 21, 1));
     assert_eq!(d.places["discord:dm:7"], "DM @ada");
-    let last = hers.last().unwrap();
+    let last = hers.iter().find(|t| t.turn_id == "trn_long").unwrap();
     assert_eq!((last.loops, last.calls, last.ms), (4, 9, 60_000));
 
     let boats: Vec<_> = (d.boats.iter())

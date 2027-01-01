@@ -22,7 +22,7 @@ pub(super) struct Rig {
     pub(super) core: Arc<Core>,
     _dir: tempfile::TempDir,
     pub(super) now: u64,
-    n: u64,
+    pub(super) n: u64,
 }
 
 impl Rig {

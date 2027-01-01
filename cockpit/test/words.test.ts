@@ -130,18 +130,18 @@ test('a vessel keeps its recorded state and attention, and its turns of the last
 
 test('the vessel card keeps every datum: its state, its turns and the last hour’s (N5), its messages (N1) and calls (theseus-n7ra)', () => {
   const vessel = v({ state: 'waiting', attention: { level: 'ready', label: 'ready' }, turns: 17, goldPlanks: 2 })
-  const c = cardLines(vessel, { user: 19, model: 33, call: 25 }, 3, '4m ago')
+  const c = cardLines(vessel, { messages: 19, models: 33, calls: 25, failed: 3 }, '4m ago')
   assert.equal(c.state, 'waiting · ready')
   assert.equal(c.turns, '17 · 2 in the last hour · last 4m ago')
   assert.equal(c.calls, '19 messages · 33 model calls · 25 tool calls')
   assert.equal(c.failed, ', 3 failed')
   // One of each, none in the last hour, none failed.
-  const one = cardLines(v({ state: 'running', turns: 1, goldPlanks: 0 }), { user: 1, model: 1, call: 1 }, 0, 'now')
+  const one = cardLines(v({ state: 'running', turns: 1, goldPlanks: 0 }), { messages: 1, models: 1, calls: 1, failed: 0 }, 'now')
   assert.equal(one.turns, '1 · last now')
   assert.equal(one.calls, '1 message · 1 model call · 1 tool call')
   assert.equal(one.failed, null)
   // The card draws these lines, not its own.
   const view = readFileSync(new URL('../src/views/Ship.tsx', import.meta.url), 'utf8')
-  assert.match(view, /const card = cardLines\(v, \{ user: kinds\.user, model: kinds\.model, call: kinds\.call \}, failed, ago\(v\.lastActive, now\)\)/)
+  assert.match(view, /const card = cardLines\(v, didOf\(v, model\), ago\(v\.lastActive, now\)\)/)
   for (const line of ['{card.state}', '{card.turns}', '{card.calls}', '{card.failed}']) assert.ok(view.includes(line), line)
 })

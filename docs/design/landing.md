@@ -132,6 +132,7 @@ hand ([setup.md](../setup.md)).
 |---|---|
 | The new program serves | the owner, in one line: `✅ Live: …`, with the review, the guarded files and what nobody could say of it (above). The caller too |
 | It is on main and does not run | the owner: `⚠️ On main, not live: …`, with the reason. The caller too |
+| The same two, called for in his own DM | live: the line alone, no turn, and the conversation has it on record. Not live: the caller's turn alone, which tells him with what comes next |
 | It conflicts, the gate is red, the guard says no, or something may be private | the caller, who mends it and lands again. Main is as it was |
 | The same, and the caller's task has ended | the owner, since nobody else is there to hear it |
 

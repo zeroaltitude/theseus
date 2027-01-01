@@ -9,11 +9,11 @@ import { Tabs } from 'radix-ui'
 import { ArrowDown, ArrowLeft, Brain, Coins, Copy, Gavel, GitBranch, Layers, OctagonX, Pause, Play, ScrollText, ShieldCheck, Timer, X } from 'lucide-react'
 import type { CatalogList, CompilationInfo, ContextFileRef, ExecutionInfo, Health, LedgerEntry, SessionHistory, Span, Tightening } from '@protocol'
 import { call, useRpc, usePush, useSessionWatch } from '@/lib/rpc'
-import { useLedger, providerCalls, turnRows, type ProviderCall, type TurnRow } from '@/lib/derive'
+import { providerCalls, turnRows, type ProviderCall, type TurnRow } from '@/lib/derive'
 import { planningNow } from '@/lib/turns'
-import { useHistoryRows } from '@/lib/history'
+import { backTo, DAY_MS, NO_KINDS, useKindRows } from '@/lib/history'
 import { deckReads, readsMore } from '@/lib/deckread'
-import { deckRows, wholeHistory } from '@/lib/sessionrows'
+import { turnsBefore } from '@/lib/sessionrows'
 import { admitted, dropDraft, useDrafts } from '@/lib/drafts'
 import { summarize } from '@/lib/summary'
 import { noticesOf, scoresOf } from '@/lib/scores'
@@ -106,20 +106,18 @@ function SessionDeck({ id }: { id: string }) {
   const partial = (hist?.nodes.length ?? 0) >= reads
   const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 3000)
   const { data: comps } = useRpc<{ compilations: CompilationInfo[] }>('compilation.list', { session_id: id, n: 50 }, 10_000)
-  // The session's rows, every one, from the page's one copy of the ledger (theseus-kuzw); a tail read of its newest
-  // rows stands in while that copy is read, so the deck opens on now.
-  const history = useHistoryRows()
-  const whole = wholeHistory(history)
-  const { data: tail } = useLedger(1000, 4000, undefined, id, !whole)
-  const ledgerRows = useMemo(() => deckRows(history, id, tail?.rows), [history, id, tail])
   const { data: health } = useRpc<Health>('health', undefined, 5000)
   // The time machine's moment (null while live): the transcript is the nodes written by then, and the spans, calls, and
   // ledger rows beside it stop there too. Each is filtered once per moment, so a scrub redraws only what changed.
   const asOf = useDeferredValue(useAsOf((x) => x.t))
+  // The session's newest rows, followed; for a moment of the past, back to the day before it.
+  const own = useKindRows(NO_KINDS, asOf === null ? 0 : backTo(asOf) + DAY_MS, 1000, id)
+  const ledgerRows = own.whole || own.rows.length ? own.rows : undefined
   const rows = useMemo(() => (asOf === null ? ledgerRows : ledgerRows?.filter((r) => r.at_unix_ms <= asOf)), [ledgerRows, asOf])
   const nodes = useMemo(() => (asOf === null ? hist?.nodes : hist?.nodes.filter((n) => n.at_unix_ms <= asOf)), [hist, asOf])
 
-  const turns = useMemo(() => turnRows(rows), [rows])
+  const older = turnsBefore(useMemo(() => turnRows(ledgerRows), [ledgerRows]), hist?.session.turns ?? 0, own.whole)
+  const turns = useMemo(() => turnRows(rows).map((t, i) => ({ ...t, n: older + i + 1 })), [rows, older])
   const turnMap = useMemo(() => new Map(turns.map((t) => [t.turn_id, t])), [turns])
   // `?turn=` (from the Ship's bench, theseus-hnof): the transcript opens at that turn, outlined once.
   const turnLink = deckParams.get('turn')
@@ -190,7 +188,7 @@ function SessionDeck({ id }: { id: string }) {
 
   if (!s || !hist || !nodes) return <Panel help={false} title="session" bodyClassName="h-64"><Empty>{isLoading ? 'reading the session…' : `no session ${short(id)}`}</Empty></Panel>
 
-  const inspected = { turns, traces, comps: comps?.compilations ?? [], rows, calls, session: s, nodes }
+  const inspected = { turns, traces, comps: comps?.compilations ?? [], rows, calls, session: s, nodes, whole: own.whole, past: asOf !== null }
   return (
     <div data-step={step} className="flex h-full min-h-0 flex-col gap-[var(--gap)]">
       {task && <TaskHeader s={s} task={task} view={taskView} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
@@ -354,9 +352,11 @@ const TABS = [
 
 /** The session's numbers, as tabs. Where two stand side by side each has its own query, and a tab open in one is not
  *  offered in the other. */
-function Inspector({ param, tab, not, turns, traces, comps, rows, calls, session, nodes }: {
+function Inspector({ param, tab, not, turns, traces, comps, rows, calls, session, nodes, whole, past }: {
   param: 'tab' | 'tab2'; tab: TabId; not?: TabId
   turns: TurnRow[]; traces: Map<string, Span>; comps: CompilationInfo[]; rows: Rows; calls: ProviderCall[]; session: SessionHistory['session']; nodes: SessionHistory['nodes']
+  /** The rows are every one of the session's; and a moment of the past is shown. */
+  whole: boolean; past: boolean
 }) {
   const [, setParams] = useSearchParams()
   return (
@@ -372,8 +372,8 @@ function Inspector({ param, tab, not, turns, traces, comps, rows, calls, session
       </Tabs.List>
       <Tabs.Content value="timeline" className="min-h-0 flex-1"><TimelineTab turns={turns} traces={traces} rows={rows} /></Tabs.Content>
       <Tabs.Content value="context" className="min-h-0 flex-1 overflow-auto"><ContextTab comps={comps} rows={rows} session={session} /></Tabs.Content>
-      <Tabs.Content value="spend" className="min-h-0 flex-1 overflow-auto"><SpendTab turns={turns} calls={calls} /></Tabs.Content>
-      <Tabs.Content value="graph" className="min-h-0 flex-1"><SessionGraph nodes={nodes} /></Tabs.Content>
+      <Tabs.Content value="spend" className="min-h-0 flex-1 overflow-auto"><SpendTab turns={turns} calls={calls} spent={whole || past ? undefined : session.cost_usd} whole={whole} /></Tabs.Content>
+      <Tabs.Content value="graph" className="min-h-0 flex-1"><SessionGraph nodes={nodes} turns={turns} /></Tabs.Content>
       <Tabs.Content value="ledger" className="min-h-0 flex-1"><LedgerTab rows={rows} /></Tabs.Content>
     </Tabs.Root>
   )
@@ -473,11 +473,11 @@ function TimelineTab({ turns, traces, rows }: { turns: TurnRow[]; traces: Map<st
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div data-slides="" className="flex gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
-        {withTrace.map((t, i) => (
+        {withTrace.map((t) => (
           <button key={t.turn_id} onClick={() => { setPick(t.turn_id); setSpan(null); replay.stop() }} title={t.failed ? 'this turn failed' : undefined}
             className={cn('num shrink-0 rounded-md px-2 py-1 text-left text-[10.5px] ring-1 ring-inset transition-colors',
               t.turn_id === turnId ? 'bg-live/10 text-live ring-live/30' : 'text-ink-faint ring-line hover:text-ink')}>
-            <div>turn {i + 1} · {clock(t.start)}</div>
+            <div>turn {t.n} · {clock(t.start)}</div>
             <div className="flex items-center gap-1">
               {t.failed && <><X size={10} style={{ color: TONE_MARK.fault }} aria-hidden /><span className="text-ink">failed</span> ·</>}
               {ms(t.elapsed_ms)} · {usd(t.cost)}
@@ -686,7 +686,8 @@ function ContextFiles({ files }: { files: ContextFileRef[] }) {
   )
 }
 
-function SpendTab({ turns, calls }: { turns: TurnRow[]; calls: ProviderCall[] }) {
+/** What the session cost: `spent` is its own sum, where the calls here are only its newest (`whole` is false). */
+function SpendTab({ turns, calls, spent, whole }: { turns: TurnRow[]; calls: ProviderCall[]; spent?: number; whole: boolean }) {
   // What caching did for this session, at the catalog's prices (net of what its writes cost over plain input).
   const { data: cat } = useRpc<CatalogList>('catalog.list', undefined, 60_000)
   const cache = useMemo(() => cacheBy(calls, () => 'session', pricing(cat))[0], [calls, cat])
@@ -695,9 +696,10 @@ function SpendTab({ turns, calls }: { turns: TurnRow[]; calls: ProviderCall[] })
   const [mixTable] = useTableView('deckmix')
   return (
     <div className="flex flex-col gap-3 p-3">
+      {!whole && <div className="text-[11.5px] text-ink-faint">of the newest {calls.length} model calls and {turns.length} turns{spent === undefined ? '' : '; the spend is the whole session’s'}</div>}
       <div className="grid grid-cols-3 gap-4">
-        <Field label="model calls" mono>{calls.length}</Field>
-        <Field label="spend in rows" mono>{usd(total)}</Field>
+        <Field label={whole ? 'model calls' : 'newest model calls'} mono>{calls.length}</Field>
+        <Field label={spent === undefined ? 'spend in rows' : 'spend'} mono>{usd(spent ?? total)}</Field>
         <Field label="avg per call" mono>{usd(calls.length ? total / calls.length : 0)}</Field>
         {cache && <>
           <Field label="read from cache" mono>{pct(cache.read / cache.input, 1)} of {tokens(cache.input)} in</Field>
@@ -742,14 +744,14 @@ function TurnCost({ turns }: { turns: TurnRow[] }) {
           const i = (Array.isArray(ps) ? ps[0] : ps)?.dataIndex
           const t = turns[i]
           if (!t) return ''
-          return tip(`turn ${i + 1} · ${stamp(t.start)}`, [
+          return tip(`turn ${t.n} · ${stamp(t.start)}`, [
             { value: usd(t.cost), label: t.failed ? 'its cost; the turn failed' : 'its cost', color: t.failed ? TONE_MARK.fault : CATEGORICAL.dark[0], mark: 'rect' },
             { value: ms(t.elapsed_ms), label: 'it took', strong: false },
             { value: `${t.loops ?? '?'} · ${t.tool_calls ?? 0}`, label: 'loops · tool calls', strong: false },
           ], t.model)
         },
       },
-      xAxis: { type: 'category', data: turns.map((_, i) => `t${i + 1}`), ...axis },
+      xAxis: { type: 'category', data: turns.map((t) => `t${t.n}`), ...axis },
       yAxis: { ...vaxis, min: 0, max: sc.max, interval: sc.interval, axisLabel: { ...vaxis.axisLabel, formatter: usdTick(sc.interval) } },
       series: [{
         type: 'bar', barMaxWidth: MARK.bar,
@@ -761,11 +763,11 @@ function TurnCost({ turns }: { turns: TurnRow[] }) {
 }
 
 function turnCostTable(turns: TurnRow[]) {
-  type R = TurnRow & { i: number }
+  type R = TurnRow
   return {
-    caption: 'each turn of the session, its cost', rows: turns.map((t, i) => ({ ...t, i })), rowKey: (r: R) => r.turn_id,
+    caption: 'each turn of the session, its cost', rows: turns, rowKey: (r: R) => r.turn_id,
     columns: [
-      { key: 'turn', label: 'turn', num: true, cell: (r: R) => r.i + 1 },
+      { key: 'turn', label: 'turn', num: true, cell: (r: R) => r.n },
       { key: 'at', label: 'started', cell: (r: R) => stamp(r.start) },
       { key: 'took', label: 'took', num: true, cell: (r: R) => ms(r.elapsed_ms) },
       { key: 'cost', label: 'cost', num: true, cell: (r: R) => usd(r.cost) },

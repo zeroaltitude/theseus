@@ -95,6 +95,13 @@ fn write(
     Ok(())
 }
 
+/// Whether the wake `short`, by the end of its id, brings the word of a landing: what it says is for whoever called, and no
+/// place shows it above the answer.
+pub fn woke(store: &Store, short: &str) -> bool {
+    let of = |l: &Landing| theseus_kernel::wake_id(&l.call).ends_with(short);
+    read(store).is_ok_and(|all| all.iter().any(of))
+}
+
 /// Put `l` into the book.
 pub fn add(store: &Store, l: Landing) -> Result<()> {
     write(store, |all| {

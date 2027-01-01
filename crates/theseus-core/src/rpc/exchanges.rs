@@ -30,6 +30,7 @@ pub(super) const OWN: &[&str] = &[
     method::EXCHANGE_GISTS,
     method::EXCHANGE_TOPICS,
     method::PLACE_LIST,
+    method::SHIP_DECK,
 ];
 
 /// Those of them that are not kept to his own surfaces here.
@@ -175,6 +176,11 @@ impl Core {
                 let private = conn.surface.reads_private();
                 let read = super::import::blocking(move || self.place_list(private));
                 serde_json::to_value(read.await?)
+            }
+            method::SHIP_DECK => {
+                let p = parse(params)?;
+                let read = super::import::blocking(move || Ok(self.ship_deck(&p)));
+                serde_json::to_value(read.await??)
             }
             method::EXCHANGE_GISTS => return self.exchange_gists(params, conn).await,
             method::EXCHANGE_TOPICS => {

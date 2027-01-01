@@ -487,6 +487,89 @@ async fn an_install_that_cannot_be_checked_is_told_and_over() {
     assert!(!y.one().goes_on());
 }
 
+/// Called for in his own DM, it is told once (branch 341): live, the daemon's one line and no model, and the conversation has it on
+/// record; not live, the caller's turn alone, which reads that he was not told. And no place shows the words of the wake.
+#[tokio::test]
+async fn in_his_own_dm_he_reads_one_message() {
+    let y = yard(|_| {});
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let l = y.calls("owner");
+    y.core.outbox.bind_place("dm:42", &l.session).unwrap();
+    let said = y.core.land(l.clone(), y.at.clone()).await.unwrap();
+    assert!(said.contains("you get no turn for that"), "{said}");
+    // The yard has nothing to install with: it is on main, and not live.
+    assert_eq!(y.pass().await, 0);
+    assert!(y.told().is_empty(), "{:?}", y.told());
+    let heard = y.heard(&l);
+    assert!(
+        heard.starts_with("⚠️ On main, not live: Trim the sails. Why: "),
+        "{heard}"
+    );
+    assert!(heard.contains("He has not been told"), "{heard}");
+
+    y.builds("oars", &[("oars.txt", "long\n")]);
+    let l = y.lands().await.unwrap();
+    book::of(&y.core.store, &l.call, |l| {
+        (l.step, l.merge) = (Step::Merged, Some(l.commit.clone()))
+    })
+    .unwrap();
+    let serves = y.one().commit;
+    (y.core.landings_go_live(&[y.one()], Some(&serves)))
+        .await
+        .unwrap();
+    assert_eq!(
+        y.told(),
+        ["✅ Live: Trim the sails. Review: none: one word."]
+    );
+    let e = y.core.kernel.execution(&l.execution).unwrap().unwrap();
+    assert!(
+        e.wakes.iter().all(|w| w.id != wake_id(&l.call)),
+        "no turn of its own"
+    );
+    let nodes = y.core.store.session_nodes(&l.session).unwrap();
+    let last = serde_json::to_string(&nodes.last().unwrap().1.body).unwrap();
+    assert!(
+        last.contains("✅ Live: Trim the sails") && last.contains("He read this line here"),
+        "{last}"
+    );
+}
+
+/// The word of a landing is for whoever called: the reply of the turn it wakes shows no line of it, as it does of another wake.
+#[tokio::test]
+async fn no_place_shows_the_words_of_a_landings_wake() {
+    let y = yard(|_| {});
+    let c = &y.core;
+    let talk = crate::tests_tasks::parent_session(c);
+    c.outbox.bind_place("dm:43", &talk).unwrap();
+    crate::test_support::turn(c, &talk, "Good morning.").await;
+    let e = crate::tests_tasks::parent_exec(c, &talk).id;
+    let l = Landing {
+        call: "act_landing".into(),
+        step: Step::Live,
+        ..Landing::default()
+    };
+    book::add(&c.store, l).unwrap();
+    for (call, note) in [("act_landing", "the sails"), ("act_bell", "ring the bell")] {
+        let wake = NewWake {
+            due_at_ms: c.kernel.now_ms(),
+            note: note.into(),
+            ..NewWake::default()
+        };
+        (c.kernel)
+            .create_wake(&e, Some(wake_id(call)), wake, "test")
+            .unwrap();
+    }
+    crate::test_support::turn(c, &talk, "And?").await;
+    let mut said = (c.outbox.open_for("discord:dm:43").into_iter())
+        .filter(|a| crate::outbox::kind_of(a) == "reply")
+        .map(|a| crate::outbox::body_of(&a).clone());
+    let reply = said.next_back().expect("its reply");
+    let shown = reply["wakes"].as_array().unwrap();
+    let lines: Vec<_> = shown.iter().filter_map(|w| w["text"].as_str()).collect();
+    assert_eq!((shown.len(), lines.len()), (2, 1), "{reply}");
+    assert!(lines[0].contains("ring the bell"), "{lines:?}");
+}
+
 /// His word on a guarded file is for it as the commit has it: where main moved, that is with main taken into it.
 #[tokio::test]
 async fn a_guarded_change_takes_main_in_before_it_is_judged() {

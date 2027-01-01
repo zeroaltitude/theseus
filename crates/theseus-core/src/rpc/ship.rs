@@ -9,12 +9,14 @@ use theseus_protocol::{now_unix_ms, LedgerEntry, LedgerTailParams, SessionListPa
 
 use super::server::RpcFailure;
 use super::Core;
-use crate::part::Sorter;
+use crate::part::{Belongs, Sorter};
 
 /// What is drawn at most (design 340): her benches, the boats, and the benches of each.
 const BENCHES: usize = 40;
 const BOATS: usize = 20;
 const BOAT_BENCHES: usize = 12;
+/// The kinds of row that book a turn.
+const BOOKED: [&str; 2] = ["turn.ended", "turn.failed"];
 /// The turns read back at a time, and how many times: a stretch of work longer than this hides her older turns.
 const PAGE: usize = 300;
 const PAGES: usize = 20;
@@ -46,14 +48,15 @@ impl Core {
         self.benches(&mut sorter, now, &mut out)?;
         self.boats(&mut sorter, now, &mut out)?;
         for b in &out.boats {
-            let (rows, _) = self.booked(Some(&b.session_id), None, BOAT_BENCHES, now)?;
+            let (rows, _) =
+                self.newest_rows(&BOOKED, Some(&b.session_id), None, BOAT_BENCHES, now)?;
             let its = rows.into_iter().filter_map(|r| turn_of(r, None));
             out.turns.extend(its);
         }
         for e in self.kernel.open_executions()? {
             // What runs now says nothing of an older deck.
             if p.at_ms.is_none() && matches!(e.state, ExecState::Running | ExecState::Queued) {
-                let (key, name) = sorter.of(&e.session_id, None);
+                let (key, name) = self.works_for(&mut sorter, &e.session_id, now)?;
                 if let Some(at) = key.strip_prefix("place:") {
                     out.places.insert(at.into(), name);
                 }
@@ -75,9 +78,26 @@ impl Core {
         Ok(out)
     }
 
-    /// The newest `n` booked turns before `before` that had ended by `now`, the oldest first, and where the next page ends.
-    fn booked(
+    /// What a session at work works for: its running turn's own place, which need not be where the session was opened.
+    fn works_for(
         &self,
+        sorter: &mut Sorter<'_>,
+        session: &str,
+        now: u64,
+    ) -> Result<Belongs, RpcFailure> {
+        let (rows, _) = self.newest_rows(&["turn.started"], Some(session), None, 1, now)?;
+        let turn = rows.first().and_then(|r| r.turn_id.as_deref());
+        let of = sorter.of(session, turn);
+        Ok(match of.0 == "place:before" {
+            true => sorter.of(session, None),
+            false => of,
+        })
+    }
+
+    /// The newest `n` rows of `kinds` before `before` by `now`, the oldest first, and where the next page ends.
+    fn newest_rows(
+        &self,
+        kinds: &[&str],
         session: Option<&str>,
         before: Option<u64>,
         n: usize,
@@ -85,7 +105,7 @@ impl Core {
     ) -> Result<(Vec<LedgerEntry>, Option<u64>), RpcFailure> {
         let mut got = self.ledger_tail(LedgerTailParams {
             n: Some(n),
-            kinds: vec!["turn.ended".into(), "turn.failed".into()],
+            kinds: kinds.iter().map(|k| k.to_string()).collect(),
             session_id: session.map(str::to_string),
             before: Some(before.unwrap_or(u64::MAX)),
             until_ms: Some(now),
@@ -104,7 +124,7 @@ impl Core {
     ) -> Result<(), RpcFailure> {
         let mut before = None;
         for _ in 0..PAGES {
-            let (rows, older) = self.booked(None, before, PAGE, now)?;
+            let (rows, older) = self.newest_rows(&BOOKED, None, before, PAGE, now)?;
             for r in rows.into_iter().rev() {
                 let Some(s) = &r.session_id else { continue };
                 let (key, name) = sorter.of(s, r.turn_id.as_deref());

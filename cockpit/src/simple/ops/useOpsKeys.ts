@@ -9,7 +9,8 @@ import { useOpsAct } from '../../ops/act'
 import { answerOf, step, type Answer } from '../../ops/queue'
 import { keyName, pressTwice, typingIn, type Verb } from '../../ops/keys'
 import { useOpsUi } from '../../ops/ui'
-import { lastTurnOf } from '../../ops/sections'
+import { lastTurn } from '../../ops/lastturn'
+import type { lastTurnOf } from '../../ops/sections'
 import { nextReview, reviewOf } from '../../ops/review'
 import { focusOf, resolveHere, type SimpleVerb } from './keys'
 import { stepBy, type WorkSet } from './workset'
@@ -110,7 +111,7 @@ export function useOpsKeys(p: KeyPage) {
         mode_menu: () => { if ((f.focusSession?.kind === 'conversation' || f.focusSession?.kind === 'task') && allowed('mode_menu')) q.menu('mode', f.focusSession.session_id) },
         compose: () => { if (sid) q.write(); else say('Choose a conversation or a run to write to.') },
         parent: () => { const to = row?.task?.info?.parent_session_id; if (to) q.pick(to); else say('It reports to nothing above it.') },
-        last_turn: () => { const t = sid ? lastTurnOf(q.history, sid) : undefined; if (sid && t) go(`/session/${sid}/turn/${t}`); else say('No turn has ended in it yet.') },
+        last_turn: () => { void (sid ? lastTurn(q.history, sid) : Promise.resolve(undefined)).then((t) => { if (t) go(`/session/${sid}/turn/${t}`); else say('No turn has ended in it yet.') }, (e: Error) => say(e.message)) },
         scroll_up: () => scrollTranscript(q.pane(), -0.85),
         scroll_down: () => scrollTranscript(q.pane(), 0.85),
         scroll_end: () => scrollTranscript(q.pane(), Infinity),

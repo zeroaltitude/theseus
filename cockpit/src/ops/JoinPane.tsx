@@ -11,9 +11,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Paperclip, SendHorizontal, X } from 'lucide-react'
 import type { Attachment, Health, SessionHistoryResult, SessionInfo, SessionMode, SessionModeResult } from '@protocol'
 import { useRpc, usePush } from '@/lib/rpc'
-import { turnRows, useLedger } from '@/lib/derive'
-import { useHistoryRows } from '@/lib/history'
-import { deckRows, wholeHistory } from '@/lib/sessionrows'
+import { turnRows } from '@/lib/derive'
+import { NO_KINDS, useKindRows } from '@/lib/history'
 import { BLANK, reading, resume, useComposing } from '@/lib/composing'
 import { addDraft, admitted, dropDraft, failDraft, useDrafts } from '@/lib/drafts'
 import { cn, ago } from '@/lib/format'
@@ -62,14 +61,10 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
   const all = useDrafts((x) => x.drafts)
   const drafts = useMemo(() => all.filter((d) => d.session === sid), [all, sid])
   useEffect(() => { for (const d of admitted(drafts, hist?.nodes ?? [])) dropDraft(d.id) }, [drafts, hist])
-  // The turns' headers (time, loops, cost, the speed of issue 133) come from the session's ledger rows: the page's one
-  // copy once it is read to the end, and until then a tail read of the session's newest rows, as the deck reads them
-  // (theseus-kuzw). Without the tail, a ledger of 400,000 rows left every recent turn's header empty for the whole walk
-  // (bundle 260).
-  const history = useHistoryRows()
-  const whole = wholeHistory(history)
-  const { data: sessionTail } = useLedger(1000, 4000, undefined, sid, !whole && !!sid)
-  const turns = useMemo(() => new Map(turnRows(sid ? deckRows(history, sid, sessionTail?.rows) : []).map((t) => [t.turn_id, t])), [history, sid, sessionTail])
+  // The turns' headers (time, loops, cost, the speed of issue 133) come from the session's newest ledger rows, as the deck
+  // reads them.
+  const { rows: own } = useKindRows(NO_KINDS, 0, 1000, sid)
+  const turns = useMemo(() => new Map(turnRows(sid ? own : []).map((t) => [t.turn_id, t])), [own, sid])
   const pick = useRef<HTMLInputElement | null>(null)
 
   // The browser reads the bytes; the one builder makes the attachment, cap and all.
