@@ -410,11 +410,11 @@ impl Core {
                 Session,
                 Some(&rec.session_id),
                 None,
-                "Session {} opened ({}); its execution {} has a spend limit of {}.",
+                "Session {} opened ({}); its execution {} has {}.",
                 crate::narrative::short(&rec.session_id),
                 rec.kind.as_str(),
                 crate::narrative::short(&exec.id),
-                crate::narrative::dollars(exec.budget.limit_micros)
+                crate::narrative::spend_limit(exec.budget.limit_micros)
             );
         }
         if let Some(name) = &persona {

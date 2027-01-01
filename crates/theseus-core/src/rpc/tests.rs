@@ -1945,7 +1945,7 @@ async fn narrative_watch_streams_a_turn_and_refuses_when_off() {
     };
     for (part, needle) in [
         (NarrativePart::Session, "opened (conversation)"),
-        (NarrativePart::Session, "has a spend limit of $100."),
+        (NarrativePart::Session, "has no spend limit."),
         (NarrativePart::Turn, "started by discord:zeroaltitude"),
         (NarrativePart::Turn, "2 characters of input"),
         (NarrativePart::Turn, "ended after 1 loop"),

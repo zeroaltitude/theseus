@@ -646,7 +646,7 @@ fn health(core: &Core) -> String {
     );
     let _ = writeln!(
         out,
-        "- kernel {} · turns held {}/{} · a job's default budget ${:.2}",
+        "- kernel {} · turns held {}/{} · {} · a job's default budget ${:.2}",
         if h.kernel.accepting {
             "accepting"
         } else {
@@ -654,6 +654,13 @@ fn health(core: &Core) -> String {
         },
         u64::from(h.kernel.turns_held) + h.kernel.calls_behind,
         h.kernel.admission_ceiling,
+        match h.kernel.spend_limit_usd > 0.0 {
+            true => format!(
+                "spend limit ${:.2} a conversation",
+                h.kernel.spend_limit_usd
+            ),
+            false => "no spend limit a conversation".to_string(),
+        },
         core.cfg.kernel.spend_limit_usd / 4.0
     );
     let failed: Vec<&str> = h.secrets.failed.iter().map(|f| f.name.as_str()).collect();

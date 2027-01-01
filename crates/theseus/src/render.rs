@@ -1871,6 +1871,9 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
         lingering_note(k.lingering_wrappers),
         // What a session's spend limit does when reached (theseus-usei).
         k.spend_limit_mode.as_ref().map_or_else(String::new, |m| {
+            if k.spend_limit_usd <= 0.0 {
+                return " · no spend limit a conversation".to_string();
+            }
             format!(" · spend limit ${:.2} a session, {m}", k.spend_limit_usd)
         })
     ));

@@ -158,10 +158,10 @@ impl Fact for ExecutionOpened<'_> {
         say.line(
             Session,
             format!(
-                "Session {} had no execution; opened {} with a spend limit of {}.",
+                "Session {} had no execution; opened {} with {}.",
                 narrative::short(self.session_id),
                 narrative::short(self.execution_id),
-                narrative::dollars(self.limit_micros)
+                narrative::spend_limit(self.limit_micros)
             ),
         );
     }

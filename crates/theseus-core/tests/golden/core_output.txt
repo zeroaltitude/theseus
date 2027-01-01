@@ -54,7 +54,7 @@ notify node.written {"kind":"assistant_message","node_id":"msg_#7","session_id":
 notify loop.ended {"advancer":"until_no_tool_calls","decision":"end_turn:no_tool_calls","loop_index":#,"provider_stop_reason":"end_turn","tool_calls":#,"turn_id":"turn_#4"}
 notify turn.ended {"awaiting_confirm":null,"context_tokens":#,"context_window":#,"continuation":false,"cost_usd":#,"defcon":{"hard":#,"level":#,"soft":#},"elapsed_ms":#,"execution_id":"exe_#2","first_token_ms":#,"inspect_url":"http://localhost:#/session/ses_#1/turn/turn_#4","loops":#,"model":"claude-sonnet-#-#","output":"Hello.","profile":"sonnet","provider":"anthropic","provider_stop_reason":"end_turn","recent_spend":{"day_usd":#,"window_hours":#,"window_usd":#},"request_id":"req_fake","session_cost_usd":#,"session_id":"ses_#1","stop_details":null,"stop_reason":"no_tool_calls","tool_calls":#,"turn_id":"turn_#4","usage":{"cache_creation_input_tokens":#,"cache_read_input_tokens":#,"input_tokens":#,"output_tokens":#}}
   its trace: the span tree drawn above
-narrate session session=ses_#1 turn=- Session …#1 had no execution; opened …#2 with a spend limit of $#.
+narrate session session=ses_#1 turn=- Session …#1 had no execution; opened …#2 with no spend limit.
 narrate session session=ses_#1 turn=- Woken by new input from test.
 narrate turn session=ses_#1 turn=turn_#4 Turn …#4 started by test on sonnet (claude-sonnet-#-#): # characters of input; up to # loops.
 narrate loop session=ses_#1 turn=turn_#4 Loop # of up to #.
@@ -1183,7 +1183,7 @@ notify node.written {"kind":"assistant_message","node_id":"msg_#133","session_id
 notify loop.ended {"advancer":"until_no_tool_calls","decision":"end_turn:no_tool_calls","loop_index":#,"provider_stop_reason":"end_turn","tool_calls":#,"turn_id":"turn_#125"}
 notify turn.ended {"awaiting_confirm":null,"context_tokens":#,"context_window":#,"continuation":false,"cost_usd":#,"decode":{"calls":#,"decode_ms":#,"output_tokens":#,"written_tokens":#},"defcon":{"hard":#,"level":#,"soft":#},"elapsed_ms":#,"execution_id":"exe_#123","first_token_ms":#,"inspect_url":"http://localhost:#/session/ses_#122/turn/turn_#125","loops":#,"model":"claude-sonnet-#-#","output":"Setting it.\n\nWake set.","planned":{"loops":[#],"reply":"Wake set."},"profile":"sonnet","provider":"anthropic","provider_stop_reason":"end_turn","recent_spend":{"day_usd":#,"window_hours":#,"window_usd":#},"request_id":"req_fake","session_cost_usd":#,"session_id":"ses_#122","stop_details":null,"stop_reason":"no_tool_calls","tool_calls":#,"turn_id":"turn_#125","usage":{"cache_creation_input_tokens":#,"cache_read_input_tokens":#,"input_tokens":#,"output_tokens":#}}
   its trace: the span tree drawn above
-narrate session session=ses_#122 turn=- Session …#122 had no execution; opened …#123 with a spend limit of $#.
+narrate session session=ses_#122 turn=- Session …#122 had no execution; opened …#123 with no spend limit.
 narrate session session=ses_#122 turn=- Woken by new input from test.
 narrate turn session=ses_#122 turn=turn_#125 Turn …#125 started by test on sonnet (claude-sonnet-#-#): # characters of input; up to # loops.
 narrate loop session=ses_#122 turn=turn_#125 Loop # of up to #.
