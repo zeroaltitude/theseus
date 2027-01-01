@@ -43,7 +43,6 @@ mod init;
 mod install;
 mod logq;
 mod mcp;
-mod self_setup;
 mod stdio;
 mod stop_wait;
 mod systemd;
@@ -123,8 +122,8 @@ struct Cli {
 
 impl Cli {
     /// What the flags every command takes name, for a program of the person's own that serves nothing.
-    fn named(&self) -> self_setup::Named<'_> {
-        self_setup::Named {
+    fn named(&self) -> init::steps::Named<'_> {
+        init::steps::Named {
             config: self.config.as_deref(),
             token_file: self.op_token_file.as_deref(),
             state_dir: self.state_dir.as_deref(),
@@ -161,10 +160,6 @@ enum Cmd {
     /// A guided first setup (issue 121): the bot's token as a reference, your name, a one-time code you send the bot
     /// in a direct message to bind you as the owner, then a config and a bindings file, checked. `theseus init` runs it.
     Init(init::InitArgs),
-    /// What self-improvement needs before it can fix Theseus's own code and offer the fixes to the shared Theseus
-    /// (issue 160): a GitHub key, a fork, a clone, Rust, a proof build and the settings. It looks, shows what it would
-    /// do, and does nothing before your yes. `theseus self setup` runs it.
-    SelfSetup(self_setup::SelfSetupArgs),
     /// Rebuild the store from a local WAL directory (or another store's directory) and exit.
     /// The source is only read; a store already in place is moved aside with --force, never deleted.
     Restore {
@@ -310,7 +305,6 @@ fn run() -> Result<()> {
         Some(Cmd::ExampleBindings) => return out(theseus_discord::EXAMPLE_BINDINGS),
         Some(Cmd::Init(args)) => init::main(args, &cli.named()),
         Some(Cmd::Config { lacks: true, .. }) => return config_lacks(&cli),
-        Some(Cmd::SelfSetup(args)) => self_setup::main(args, &cli.named()),
         _ => {}
     }
     if let Some(Cmd::JobWrapper { args }) = cli.cmd {

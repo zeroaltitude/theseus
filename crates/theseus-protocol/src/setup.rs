@@ -1,4 +1,4 @@
-//! A setup command's plan (issues 160, 161, 168): what `theseus lsp setup` and `theseus self setup` would do, step by step, for a
+//! A setup command's plan (issues 160, 161, 168): what `theseus lsp setup` would do, step by step, for a
 //! person to read or for the agent they already have. One type for every setup command, and one set of flags:
 //!
 //! - `--plan` shows it and changes nothing; `--plan --json` prints this [`Plan`].
@@ -168,7 +168,7 @@ pub struct Setup {
 }
 
 /// Every setup, in the order they are done: the first two make a Theseus, the others are on request.
-pub const SETUPS: [Setup; 5] = [
+pub const SETUPS: [Setup; 4] = [
     Setup {
         command: "scripts/setup.sh",
         gives: "Theseus's programs, built on this machine",
@@ -217,15 +217,6 @@ pub const SETUPS: [Setup; 5] = [
         gives: "an AWS account it can work in",
         steps: &[],
         yours: &["account", "stacks"],
-    },
-    Setup {
-        command: "theseus self setup",
-        gives: "a Theseus that mends its own faults, and asks before it uses or shares a fix",
-        steps: &[
-            "joined", "machine", "tools*", "fork", "clone", "rust", "proof", "settings",
-            "reviewer", "stays-*",
-        ],
-        yours: &["key", "service", "start", "built", "unsent"],
     },
 ];
 

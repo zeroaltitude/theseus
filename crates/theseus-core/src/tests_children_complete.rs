@@ -102,20 +102,6 @@ const BARE: &[(&str, &str)] = &[
         "test-only: `ssh-keygen` for a throwaway key, waited for",
     ),
     (
-        "theseusd/src/self_setup/tests.rs",
-        "test-only: git over a throwaway repository, waited for",
-    ),
-    (
-        "theseusd/src/self_setup/machine.rs",
-        "production, `theseusd self-setup` (issue 160): a program's `--version`, waited for; `main.rs`'s `Cmd::SelfSetup` \
-         arm exits before `daemon()` spawns `reap_children`, so no sweep runs in that process",
-    ),
-    (
-        "theseusd/src/self_setup/steps.rs",
-        "production, `theseusd self-setup` (issue 160): git, rustup, cargo and the installed `theseus`, each waited for, in \
-         the process its row above names",
-    ),
-    (
         "theseusd/src/init.rs",
         "production, `theseusd init` (issue 121): `op read`, `stty` and the setups it offers, each waited for; \
          `main.rs`'s `Cmd::Init` arm exits before `daemon()` spawns `reap_children`, so no sweep runs in that \

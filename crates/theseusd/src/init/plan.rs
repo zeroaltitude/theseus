@@ -9,8 +9,8 @@ use theseus_core::Config;
 use theseus_protocol::setup::{Maker, Plan, State, Step, NEEDS};
 
 use super::service::{self, Unit};
+use super::steps::{self, blocked, plan_of, Named, Seen};
 use super::{mine, tell, Ask, InitArgs, Place};
-use crate::self_setup::{self, blocked, plan_of, Named, Seen};
 
 /// A path or a word as a shell takes it back.
 pub(super) fn quoted(word: &str) -> String {
@@ -108,7 +108,7 @@ pub(super) struct Daemon {
 impl Daemon {
     pub fn asked(at: &Place, cfg: &Config, unit: &Unit) -> Result<Self> {
         // In this order: a service that comes up between the two looks is not taken for one that was started by hand.
-        let health = self_setup::theseus(cfg, &["health"]);
+        let health = steps::theseus(cfg, &["health"]);
         let active = service::active(health.is_some())?;
         let current = (health.as_ref()).is_some_and(|h| up_to_date(at, cfg, unit, h));
         let mut said = Self {
@@ -233,7 +233,7 @@ fn up_to_date(at: &Place, cfg: &Config, unit: &Unit, health: &serde_json::Value)
         .unwrap_or(0);
     let same = unit.another_program().is_some()
         || health["build"]["commit"].as_str() == theseus_core::build().commit.as_deref();
-    same && self_setup::started_ms(cfg).is_some_and(|at| at > last)
+    same && steps::started_ms(cfg).is_some_and(|at| at > last)
 }
 
 /// The service, where it starts another Theseus than the one of these settings: which of the two is meant is the person's to say.
@@ -383,13 +383,13 @@ pub(super) fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Resu
     let found = look(args, &at, &named, &unit)?;
     let plan = found.plan();
     let Some(id) = &args.apply else {
-        return self_setup::shown(ask, &plan, args.json);
+        return steps::shown(ask, &plan, args.json);
     };
-    if !self_setup::same(ask, &plan, id) {
+    if !steps::same(ask, &plan, id) {
         return Ok(2);
     }
     let (Some(cfg), false) = (&found.cfg, blocked(&found.steps)) else {
-        return Ok(self_setup::left(ask, &plan));
+        return Ok(steps::left(ask, &plan));
     };
     if plan.has_to_do() {
         service::write_unit(&unit, &named)?;
@@ -402,7 +402,7 @@ pub(super) fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Resu
     }
     // What is left is looked at again: a start may have settled it, or not.
     let left = look(args, &at, &named, &Unit::installed()?)?.plan();
-    Ok(self_setup::left(ask, &left))
+    Ok(steps::left(ask, &left))
 }
 
 /// How a person talks to it now.

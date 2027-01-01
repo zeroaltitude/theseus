@@ -83,7 +83,6 @@ mod tests {
             "waits for your yes",
             "`theseus lsp setup`",
             "`theseus aws bootstrap`",
-            "`theseus self setup`",
         ] {
             assert!(new.contains(part), "{part}: {new}");
         }

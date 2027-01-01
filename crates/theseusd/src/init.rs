@@ -13,8 +13,7 @@
 //!    them (`[places] owner`, the DM's `[[dm]]` binding).
 //! 4. **New settings** are the template for this machine (`theseusd example-config --for-this-host`), cut to what differs from the
 //!    defaults ([`new_settings`]).
-//! 5. **The start**, once nothing is missing: self-improvement is offered in one sentence (issue 160; `theseus self setup` does the
-//!    rest), then the user service, set up and started only on a yes (`--install`, or yes at the question; [`service`]).
+//! 5. **The start**, once nothing is missing: the user service, set up and started only on a yes (`--install`, or yes at the question; [`service`]).
 //! 6. **Language servers** are offered in one sentence (issue 161): `theseus lsp setup` does the rest.
 //!
 //! **For the agent a person already has** (issue 168): `--keys` is the person's part alone, at their own terminal;
@@ -29,11 +28,12 @@ use theseus_core::config_change::edit::{apply, Change};
 use theseus_core::Config;
 use theseus_protocol::setup;
 
-use crate::self_setup::Named;
+use crate::init::steps::Named;
 
 mod mine;
 mod plan;
 mod service;
+pub(crate) mod steps;
 mod tell;
 
 /// The model's key, as the template names it: what new settings hold in its place until it is given.
@@ -618,7 +618,6 @@ pub fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Result<i32>
         return Ok(0);
     }
     // Before the service, which is made for the settings as they end up (issue 160).
-    offer_self_improvement(ask, &at.config)?;
     let installed = match unknown {
         Some(e) => {
             ask.say(&format!(
@@ -631,31 +630,6 @@ pub fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Result<i32>
     };
     offer_language_servers(ask, &at.dir)?;
     Ok(if installed { 0 } else { 3 })
-}
-
-/// Offer self-improvement in one sentence (issue 160): on a yes `theseusd self-setup` asks the rest itself. What comes
-/// of it is its own to say, and changes nothing of this setup.
-fn offer_self_improvement(ask: &mut dyn Ask, config: &Path) -> Result<()> {
-    let yes = ask
-        .line(
-            "Theseus can fix faults in its own code and offer you each fix, to use and to share. Set that up now \
-             (`theseus self setup`)? [y/N]",
-        )?
-        .is_some_and(|a| yes(&a));
-    if !yes {
-        ask.say("`theseus self setup` sets it up, whenever you like.");
-        return Ok(());
-    }
-    let me = std::env::current_exe()?;
-    let done = std::process::Command::new(me)
-        .arg("--config")
-        .arg(config)
-        .arg("self-setup")
-        .status();
-    if let Err(e) = done {
-        ask.say(&format!("The setup did not run: {e}"));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

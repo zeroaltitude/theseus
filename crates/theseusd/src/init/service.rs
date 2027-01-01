@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context as _, Result};
 use theseus_core::Config;
 
+use super::steps::{within, Named};
 use super::Ask;
-use crate::self_setup::{within, Named};
 
 pub(super) const UNIT: &str = "theseusd.service";
 /// How long a new service has to answer.
@@ -253,7 +253,7 @@ pub(super) fn start(cfg: &Config) -> Result<()> {
     // Best effort: where it takes root, the plan has it as the person's own step.
     let _ = run(within(120, "loginctl").arg("enable-linger"));
     let since = Instant::now();
-    while crate::self_setup::theseus(cfg, &["health"]).is_none() {
+    while crate::init::steps::theseus(cfg, &["health"]).is_none() {
         if since.elapsed() > UP {
             let vault = match cfg.names_a_vault() {
                 true => " Its settings name keys in 1Password: `scripts/setup.sh --op-token-file FILE` names the file with the token.",
@@ -278,7 +278,7 @@ pub(super) fn answers(cfg: &Config, ask: &mut dyn Ask) -> Result<()> {
         matches!(state, Some("starting" | "down" | "backfilling"))
     };
     while since.elapsed() < INDEXED
-        && crate::self_setup::theseus(cfg, &["health"]).is_some_and(comes)
+        && crate::init::steps::theseus(cfg, &["health"]).is_some_and(comes)
     {
         std::thread::sleep(Duration::from_millis(500));
     }

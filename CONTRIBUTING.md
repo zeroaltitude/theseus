@@ -64,7 +64,6 @@ keep it in your own copy: the licences let you.
 
 ## Your own Theseus
 
-- **It can take part for you.** `theseus self setup` makes a fork, and asks you before anything is sent: [docs/self-improvement.md](docs/self-improvement.md).
 - **You are the owner of your install, and that is all you need for it.** Who may sign for *this project* is another question; the list is `scripts/keel-signers`.
 - **You may keep a project of your own from this code.** Put your own key into that list, in one commit on your own main. No code needs changing for it.
 

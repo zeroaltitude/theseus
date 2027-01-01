@@ -612,7 +612,7 @@ fn a_flag_takes_a_reference_and_never_a_key() {
 #[test]
 fn what_the_installed_service_names_is_gone_on_with() {
     use super::service::Unit;
-    use crate::self_setup::Named;
+    use crate::init::steps::Named;
     let shown = "{ path=/usr/local/lib/theseus/0a1b2c3d/theseusd ; argv[]=/usr/local/lib/theseus/0a1b2c3d/theseusd --config \
                  /home/ana/my files/t.toml --state-dir /srv/t --op-token-file /home/ana/op ; ignore_errors=no ; pid=7 }";
     let unit = Unit::read(shown);
@@ -658,7 +658,7 @@ fn the_place_is_where_the_settings_say() {
     };
     let at = Place::of(
         &args,
-        &crate::self_setup::Named::default(),
+        &crate::init::steps::Named::default(),
         &super::service::Unit::default(),
     )
     .unwrap();

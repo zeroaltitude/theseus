@@ -97,7 +97,6 @@ The first two make a Theseus. Offer the other three once, at the end, and set on
 | `theseus init` | a Theseus that runs and answers, in a terminal and on Discord | `service`, `question` | `keys`, `linger` |
 | `theseus lsp setup` | better answers to questions about code | `server-*`, `program`, `settings`, `unit`, `theseus`, `theseus-code-files`, `list`, `service`, `question`, `by-hand`, `services`, `delete`, `stays`, `remove` | `folders`, `not-running`, `yours`, `theseus-code-rust`, `theseus-code`, `restart`, `clone` |
 | `theseus aws bootstrap` | an AWS account it can work in | nothing | `account`, `stacks` |
-| `theseus self setup` | a Theseus that mends its own faults, and asks before it uses or shares a fix | `joined`, `machine`, `tools*`, `fork`, `clone`, `rust`, `proof`, `settings`, `reviewer`, `stays-*` | `key`, `service`, `start`, `built`, `unsent` |
 <!-- its end -->
 
 More on the last three: [lsp-service.md](lsp-service.md); [self-improvement.md](self-improvement.md); and `theseus aws
