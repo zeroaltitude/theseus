@@ -213,7 +213,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   )
   const { data: spent } = useRpc<LedgerSpendResult>('ledger.spend', { by: 'part', since_ms: midnightOf(now), ...(then ? { until_ms: then } : {}), limit: 200 }, 15_000)
   const money = spent && !spent.building ? usd(spent.groups.reduce((a, g) => a + g.usd, 0), 2) : '—'
-  const stats = [[day?.talks ?? 0, 'talks today'], [day?.tasks ?? 0, `${w.task}s`]] as const
+  const stats = [[day?.talks ?? 0, then ? 'talks' : 'talks today'], [day?.tasks ?? 0, `${w.task}s`]] as const
   if (brass) return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-baseline gap-x-4">

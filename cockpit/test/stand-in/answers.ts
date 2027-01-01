@@ -102,7 +102,11 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         const groups = [...its, of('upkeep:judging', 'Judging', 4.5, 31_000, 'jev'), of('upkeep:memory', 'Memory', 1.2, 40, 'haiku-5')]
         return { by: 'part', groups, more: 0, more_usd: 0, total_usd: its.reduce((a, g) => a + g.usd, 0), turns: its.reduce((a, g) => a + g.turns, 0), sessions: its.length, turns_without_cost: 0, no_cost_recorded: false, overlaps: false, building: false, beside_usd: 5.7 }
       }
-      case 'log.read': return p.after ? { turns: [], boats: [], last: p.after } : logOf(now, false, p.until_ms ? 1 + Math.round((now - p.until_ms - 86_400_000) / 86_400_000) : 0)
+      case 'log.read': {
+        if (p.after) return { turns: [], boats: [], last: p.after }
+        const log = logOf(now, false, p.to ? 900 - Number(p.to) + 1 : 0)
+        return p.to || !p.until_ms ? log : { ...log, turns: log.turns.filter((t) => t.turn.at_ms <= p.until_ms), boats: log.boats.filter((b) => b.start_ms <= p.until_ms) }
+      }
       case 'narrative.watch': return { lines: [] }
       case 'confirm.list': return { confirms: w.confirms ?? [] }
       case 'work.answer': w.confirms = (w.confirms ?? []).filter((c) => c.correlation_id !== p.question_id); return {}
