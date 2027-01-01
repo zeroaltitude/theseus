@@ -10,7 +10,7 @@ use super::{
     exec_program, program_of, repoint, rooted, short, signal, Machine, Pending, Presence, Stage,
     Unit, CONFIRM_WITHIN_SECS, SERVICE,
 };
-use crate::landing::{blocking, gate};
+use crate::landing::blocking;
 use crate::ledger::LedgerRow;
 use crate::rpc::Core;
 
@@ -107,12 +107,16 @@ impl Core {
         }
     }
 
+    /// Whether `merge` can be installed here. Asked before its build: ten minutes of it for nothing help nobody.
+    pub(in crate::landing) async fn installable(&self, merge: &str) -> Result<()> {
+        let (m, c) = (self.landing.machine.get(), merge.to_string());
+        blocking(move || plan(&m, &c)).await.map(drop)
+    }
+
     /// Build `merge` and restart the service onto it. An error is that it did not happen, with what runs as it was.
     pub(in crate::landing) async fn install(&self, merge: &str, what: &str) -> Result<()> {
         let m = self.landing.machine.get();
-        let (of, c) = (m.clone(), merge.to_string());
-        // Asked first: a build of ten minutes for nothing helps nobody.
-        blocking(move || plan(&of, &c)).await?;
+        self.installable(merge).await?;
         self.root_row(
             "started",
             merge,
@@ -121,8 +125,7 @@ impl Core {
             Value::Null,
         );
         let place = self.landing_place()?;
-        let c = merge.to_string();
-        let done = match blocking(move || gate::release(&place, &c)).await {
+        let done = match self.release_of(&place, merge).await {
             Ok(release) => self.restarts_onto(m, merge, what, release).await,
             Err(e) => Err(e),
         };

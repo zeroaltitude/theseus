@@ -14,6 +14,8 @@ use crate::rpc::Core;
 
 /// The META key of the install that is under way, or the last one.
 const KEY: &str = "self.install.pending";
+/// The room on the disk of the builds below which a landing's build is not kept: a whole one again, and the gate's own floor.
+const ROOM: u64 = 150 << 30;
 /// How often health is looked at while waiting.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 
@@ -110,7 +112,10 @@ impl Core {
                 );
                 let numbers = json!({"took_ms": took.as_millis() as u64, "commands": c.moved, "commands_left": c.left});
                 self.root_row("verified", &p.merge, &what, &why, numbers);
-                let ended = || self.landing_place().and_then(|p| left_by_the_build(&p));
+                let ended = || {
+                    self.landing_place()
+                        .and_then(|p| left_by_the_build(&p, ROOM))
+                };
                 if let Err(e) = theseus_store::blocking(ended) {
                     tracing::warn!(error = %format!("{e:#}"), "what the install's build left was not cleared");
                 }
@@ -142,8 +147,9 @@ impl Core {
 }
 
 /// The language servers' program of this build goes to `~/.local/bin`, where `theseus lsp` finds it: the helper brings only the four it
-/// knows. One that is a link or somebody else's stays. Then the build goes: it is gigabytes, and is made again.
-fn left_by_the_build(p: &Place) -> anyhow::Result<()> {
+/// knows. One that is a link or somebody else's stays. Then the build goes where the disk has less than `room` left: the next
+/// landing begins on what this one built, which saves it every package that is not ours.
+fn left_by_the_build(p: &Place, room: u64) -> anyhow::Result<()> {
     use std::os::unix::fs::MetadataExt as _;
     const BROKER: &str = "theseus-lspd";
     let (built, at) = (
@@ -159,6 +165,25 @@ fn left_by_the_build(p: &Place) -> anyhow::Result<()> {
         std::fs::copy(&built, &new)?;
         std::fs::rename(&new, &at)?;
     }
-    remove_all(&p.target())?;
+    if theseus_tools::sys::space(&p.target())?.free < room {
+        remove_all(&p.target())?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The build stays for the next landing, and goes where the disk is short.
+    #[tokio::test]
+    async fn the_build_is_kept_while_the_disk_has_room() {
+        let y = crate::landing::tests::yard(|_| {});
+        let at = y.place.target().join("debug");
+        std::fs::create_dir_all(&at).unwrap();
+        left_by_the_build(&y.place, 0).unwrap();
+        assert!(at.exists());
+        left_by_the_build(&y.place, u64::MAX).unwrap();
+        assert!(!y.place.target().exists());
+    }
 }

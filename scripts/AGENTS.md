@@ -220,8 +220,9 @@ It runs, in order:
 1. *Without the lock*, every compile: `cargo fmt --all -- --check`, then `scripts/shape.sh` (no Rust file over 2,500
    lines unless listed), then `features` (the six shipped binaries get no fewer features built alone than in the
    workspace; see "Releases" in `RELEASES.md`, and "Features"), then `cargo clippy --workspace --all-targets -- -D warnings`, which also
-   holds the shape budget's functions (see "The shape budget"); then the cockpit's `npm run lint`, `npm test`, and
-   `npm run build`, before the suite, whose tests of `/` read that build. When `cockpit/node_modules` is missing, the
+   holds the shape budget's functions (see "The shape budget"). Beside the compiles, which take only the time nobody else
+   wants (`chrt -i`), its "aside part" runs the helpers' own tests and the cockpit's `npm run lint`, `npm test`, and
+   `npm run build`; the gate waits for it before the lock (`aside_end`), so before the suite, whose tests of `/` read that build. When `cockpit/node_modules` is missing, the
    gate installs it first (`npm ci --offline` from npm's cache, then `npm ci` over the network), and fails, saying
    why, when it can't or there is no npm (theseus-i5xo: it used to skip, and the tests of `/` then passed on their
    not-built branch); it also fails when the build leaves no `crates/theseusd/cockpit/dist/index.html`. A failing
@@ -270,6 +271,7 @@ It runs, in order:
      profile, line and expression, and whether HEAD has it or only the working tree). A line under this run's profile
      (or under `[profile.default]` while the run's profile has none) is ACTIVE: the phase is called `suite filtered` in
      the table. A line parked under another profile is named and marked `NOT this run's`, and the phase keeps its name.
+     It runs half the cores' number of tests at a time, 8 at least (`NEXTEST_TEST_THREADS`, where a caller set it).
      The suite passes no `-E`, so a default-filter is the only filter there is, and nextest counts what it skips with the
      `#[ignore]`d tests, so a stale line was invisible in the result. The gate never refuses one.
 

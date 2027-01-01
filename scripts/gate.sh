@@ -93,7 +93,8 @@ export PATH="$HOME/.cargo/bin:$PATH"
 # edit loop that wants the cache says CARGO_INCREMENTAL=1.
 export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 
-# `--locked-part DIR ASKED LABEL` is the gate calling itself under the lock, not an option.
+# `--locked-part DIR ASKED LABEL` is the gate calling itself under the lock, and `--aside-part DIR LABEL` beside its own
+# compiles (`aside_begin`): not options.
 part=whole
 if [ "${1:-}" = --locked-part ]; then
   [ "$#" -eq 4 ] || { echo "gate: --locked-part is the gate's own call, not an option" >&2; exit 2; }
@@ -101,6 +102,11 @@ if [ "${1:-}" = --locked-part ]; then
   locked_dir=$2
   asked=$3
   label=$4
+elif [ "${1:-}" = --aside-part ]; then
+  [ "$#" -eq 3 ] || { echo "gate: --aside-part is the gate's own call, not an option" >&2; exit 2; }
+  part=aside
+  locked_dir=$2
+  label=$3
 elif [ "${1:-}" = --bench-bins ]; then
   [ "$#" -eq 2 ] || { echo "gate: --bench-bins takes one cargo message file" >&2; exit 2; }
   part=bench-bins
@@ -331,7 +337,7 @@ judged=""
 # reported, and scripts/test_gate_tree.py holds that: a new stand-down that does not register reddens there.
 #
 # ACROSS THE LOCK, TOO. Five of these sites run in the locked part, which is another process (machine_checks),
-# so a registration there reaches the verdict line only because save_locked_record writes it into locked.rec and
+# so a registration there reaches the verdict line only because save_part_record writes it into locked.rec and
 # the gate above reads it back. Those five -- the two benches, the turn bench's record, the size check and the
 # suite's filter -- are most of what a lane gate stands down, so a list that did not cross the lock would have
 # missed nearly everything it exists to report.
@@ -443,10 +449,10 @@ summary() {
     printf '%s,"%s",total,%s,%s\n' "$when" "$label" "$total" "$status"
   } >>"$times" 2>/dev/null || echo "gate: the phase times were NOT logged to $times"
 }
-# The locked part's phases, for the gate that called it: one line each, `phase SECONDS NAME`,
+# The phases of a part (locked, aside), for the gate that called it: one line each, `phase SECONDS NAME`,
 # and `failed SECONDS NAME` for the one that stopped it. (Its first line, `began EPOCH`, is
 # written when it takes the lock.) Written however the part ends, a failure's too.
-save_locked_record() {
+save_part_record() {
   local i s
   {
     for i in "${!phase_names[@]}"; do
@@ -468,7 +474,41 @@ save_locked_record() {
     for s in ${skipped[@]+"${skipped[@]}"}; do
       printf 'skipped 0 %s\n' "$s"
     done
-  } >>"$gate_tmp/locked.rec" 2>/dev/null || true
+    for s in ${warned[@]+"${warned[@]}"}; do
+      printf 'warned 0 %s\n' "$s"
+    done
+  } >>"$gate_tmp/$part.rec" 2>/dev/null || true
+}
+# A part's record into this process's table. `part_began` is when the locked part took the lock.
+part_began=""
+read_part_record() {
+  local kind secs name
+  while read -r kind secs name; do
+    case "$kind" in
+      began)
+        part_began=$secs
+        phase_names+=("lock wait")
+        phase_secs+=("$((secs - $2))")
+        ;;
+      phase)
+        phase_names+=("$name")
+        phase_secs+=("$secs")
+        ;;
+      failed)
+        phase_now=$name
+        phase_began=$((SECONDS - secs))
+        ;;
+      skipped)
+        skip "$name"
+        ;;
+      warned)
+        warn "$name"
+        ;;
+      said)
+        suite_said="$name"
+        ;;
+    esac
+  done <"$1"
 }
 # THE TREE THE GATE JUDGES (theseus-4vsrz). The gate compiles one tree and then runs the tests of whatever tree is there,
 # so a tree that moved in between (a branch checked out in it, a reset, an edit) gave a failure that looked exactly like a
@@ -566,13 +606,17 @@ tree_check() {
 
 # A gate that a signal ends reads `$?` as 0 in this trap, so `gate_done` says it did not finish.
 gate_done=""
+# The aside part (`aside_begin`), while it goes.
+aside_pid=""
 on_exit() {
   local status=$?
-  if [ "$part" = locked ]; then
-    [ "$status" -eq 0 ] || not_reached
-    save_locked_record
+  if [ "$part" != whole ]; then
+    [ "$status" -eq 0 ] || [ "$part" != locked ] || not_reached
+    save_part_record
     return
   fi
+  # A gate that ends early leaves nothing of it running.
+  [ -z "$aside_pid" ] || kill -- "-$aside_pid" 2>/dev/null || kill "$aside_pid" 2>/dev/null || true
   # A gate that failed is checked once more: on a tree that moved, the red is not a verdict. A 75 counts as a move only
   # when tree_check wrote its marker or the re-check finds one: a phase that exits 75 on an unmoved tree is a failure.
   local moved=""
@@ -772,6 +816,13 @@ suite() {
     view_withheld_set | sed 's/^/gate:   /'
     echo "gate:   nextest filter: $view_e"
   fi
+  # Half the machine's cores, as .config/nextest.toml means it: its number is written for 16 of them, and on 64 the suite
+  # took 15 minutes on an eighth of the machine. Never fewer than that number; a caller's own value stands.
+  local cores threads
+  cores="$(nproc)"
+  threads=$((cores / 2 > 8 ? cores / 2 : 8))
+  export NEXTEST_TEST_THREADS="${NEXTEST_TEST_THREADS:-$threads}"
+  echo "gate: the suite runs $NEXTEST_TEST_THREADS tests at a time, on $cores cores"
   routine_test --workspace --no-fail-fast ${view_args[@]+"${view_args[@]}"} 2>&1 | tee "$log"
   if [ "$phase_label" = "suite filtered" ]; then
     echo "gate: the suite above ran under a default-filter (suite filters, above): its \"skipped\" count includes the tests the filter excluded"
@@ -1467,7 +1518,7 @@ cockpit_built() {
 test_build() {
   local json="$gate_tmp/test-build.json"
   # (`env -u`: nextest warns that --no-run ignores the lane's NEXTEST_TEST_THREADS.)
-  env -u NEXTEST_TEST_THREADS cargo nextest run --workspace --no-run \
+  env -u NEXTEST_TEST_THREADS ${yields[@]+"${yields[@]}"} cargo nextest run --workspace --no-run \
     --cargo-message-format json-render-diagnostics >"$json"
   bench_bins_check "$json"
 }
@@ -1528,7 +1579,7 @@ machine_checks() {
 # Take the lock around machine_checks, by running the gate again as the locked part. The wait,
 # the hold, and the part's phases go into this run's log and table.
 locked_checks() {
-  local asked status=0 began="" kind secs name rec="$gate_tmp/locked.rec" users held queued
+  local asked status=0 began="" rec="$gate_tmp/locked.rec" users held queued
   tree_check "before the lock: the compiles are done"
   asked=$(date +%s)
   echo "gate: the compiles are done; taking the shared gate lock ($lock) for the tests and benches"
@@ -1547,31 +1598,8 @@ locked_checks() {
   phase_began=$SECONDS
   THESEUS_GATE_ROOT="$PWD" flock -o "$lock" "$self" --locked-part "$gate_tmp" "$asked" "$label" || status=$?
   phase_now=""
-  if [ -f "$rec" ]; then
-    while read -r kind secs name; do
-      case "$kind" in
-        began)
-          began=$secs
-          phase_names+=("lock wait")
-          phase_secs+=("$((began - asked))")
-          ;;
-        phase)
-          phase_names+=("$name")
-          phase_secs+=("$secs")
-          ;;
-        failed)
-          phase_now=$name
-          phase_began=$((SECONDS - secs))
-          ;;
-        skipped)
-          skip "$name"
-          ;;
-        said)
-          suite_said="$name"
-          ;;
-      esac
-    done <"$rec"
-  fi
+  [ ! -f "$rec" ] || read_part_record "$rec" "$asked"
+  began=$part_began
   # A STAND-DOWN THAT IS NOT A SKIP FLAG (2026-11-10 15:44). The furthest any self build has reached failed here:
   # the frozen copy of this script was not executable, `flock` could not exec it ("Permission denied", status 126),
   # so the locked part never began and the suite and the benches never ran. The prose above said so. The summary did
@@ -1615,6 +1643,38 @@ locked_checks() {
   echo "gate: lock released after holding it $(($(date +%s) - began)) s"
   [ "$status" -eq 0 ] || exit "$status"
 }
+
+# BESIDE THE COMPILES (331). The helpers' own tests and the cockpit read nothing a compile makes and need no quiet machine,
+# and one after the other they held the gate up for six and a half minutes of the 37 that it took on 64 cores. They run
+# beside clippy and the test build now, by the gate starting itself as its "aside part": the same checks, each as fatal
+# as it was. Its words come as one piece where it is waited for, before the lock, so the suite still finds the cockpit
+# built, and no bench or test runs beside it. In a session of its own, so that a gate which ends early ends it too.
+# The compiles beside it take only the time that nobody else wants (`yields`): some of the cockpit's tests, in a browser,
+# have failed beside a neighbour's compile.
+yields=()
+if chrt -i 0 true 2>/dev/null; then yields=(chrt -i 0); fi
+aside_checks() {
+  phase "script tests" script_tests
+  # The cockpit before the suite, which reads its build at / (theseus-vm3n.6).
+  phase cockpit cockpit
+}
+aside_begin() {
+  THESEUS_GATE_ROOT="$PWD" setsid "$self" --aside-part "$gate_tmp" "$label" >"$gate_tmp/aside.log" 2>&1 &
+  aside_pid=$!
+}
+aside_end() {
+  local status=0 began=$SECONDS
+  wait "$aside_pid" || status=$?
+  aside_pid=""
+  echo "gate: what ran beside the compiles (waited $((SECONDS - began)) s for it):"
+  cat "$gate_tmp/aside.log"
+  [ ! -f "$gate_tmp/aside.rec" ] || read_part_record "$gate_tmp/aside.rec"
+  [ "$status" -eq 0 ] || exit "$status"
+}
+if [ "$part" = aside ]; then
+  aside_checks
+  exit 0
+fi
 
 if [ "$part" = locked ]; then
   began=$(date +%s)
@@ -1712,20 +1772,19 @@ phase "status page" ran_or_skipped python3 scripts/status-page.py
 # landing tool, the self loop's join), and a merge made by hand did not. A branch never touches STATS.md, so off main
 # the script says it skipped and the verdict names it.
 phase stats ran_or_skipped python3 scripts/stats.py --check
-# The two warning phases, between the file ceiling above and clippy's function ceiling below, and before the
-# compiles so that a branch which reddens clippy's `too_many_lines` already has the near-ceiling list above the
-# failure. Neither can fail the gate (their own comments say why).
+# A warning phase, between the file ceiling above and clippy's function ceiling below, and before the compiles so that a
+# branch which reddens clippy's `too_many_lines` already has the near-ceiling list above the failure. It cannot fail the
+# gate (its own comment says why).
 phase "line pressure" line_pressure
-phase "script tests" script_tests
 # The last cheap phase: from the next one on, the gate resolves and compiles, and a disk that cannot hold it refuses here.
 phase "disk floor" disk_floor
+# The helpers' tests and the cockpit, beside the compiles; `aside_end` waits for them.
+aside_begin
 # The five shipped binaries get every feature the tests' build gives them (theseus-dr2x).
 phase features scripts/features.sh
-phase clippy cargo clippy --workspace --all-targets -q -- -D warnings
+phase clippy ${yields[@]+"${yields[@]}"} cargo clippy --workspace --all-targets -q -- -D warnings
 # jev-probe and its module are behind the judge crate's `probe` feature, which the workspace build leaves off.
-phase clippy-probe cargo clippy -p theseus-judge --features probe --all-targets -q -- -D warnings
-# The cockpit before the suite, which reads its build at / (theseus-vm3n.6).
-phase cockpit cockpit
+phase clippy-probe ${yields[@]+"${yields[@]}"} cargo clippy -p theseus-judge --features probe --all-targets -q -- -D warnings
 # Every compile first, without the lock: the test binaries (what the suite runs), and with them the binaries
 # the benches run (theseus-7ykr).
 phase "test build" test_build
@@ -1744,6 +1803,7 @@ phase "real daemon tests" real_daemon_tests
 # doc says why, and scripts/shape.sh owns the hard ones).
 export THESEUS_PROMPT_TARGET="$target_dir"
 phase prompt ran_or_skipped scripts/prompt-step.sh
+aside_end
 locked_checks
 phase deny deny_check
 if [ -n "$door_after" ]; then phase "own gate.sh" door_own; fi
