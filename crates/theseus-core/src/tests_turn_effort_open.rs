@@ -88,10 +88,10 @@ async fn a_turn_at_jevs_effort_repeats_the_cached_prefix() {
     let r = &o.r;
     let one = turn(&r.core, None, "Where do the herons nest?", None).await;
     assert_eq!(one.profile, "fable");
-    says(&jev, "fable", "low", 0.95);
+    says(&jev, "fable", "medium", 0.95);
     let two = turn(&r.core, Some(&one.session_id), "And the egrets?", None).await;
     assert_eq!(two.profile, "fable", "the level is never a switch");
-    assert_eq!(decided(&r.core.store)[1]["effort_ran"], "low");
+    assert_eq!(decided(&r.core.store)[1]["effort_ran"], "medium");
     says(&jev, "fable", "high", 0.95);
     turn(&r.core, Some(&one.session_id), "Thanks.", None).await;
     let reqs = r.claude.requests();
@@ -113,15 +113,15 @@ async fn a_turn_at_jevs_effort_repeats_the_cached_prefix() {
     let n = r1.messages.len();
     let roles: Vec<&Value> = r2.messages[n..].iter().map(|m| &m["role"]).collect();
     assert_eq!(roles, ["assistant", "system", "user"], "{:?}", r2.messages);
-    assert_eq!(r2.messages[n + 1], level_message("low"));
-    assert_eq!(effective(r2), Some(Effort::Low));
+    assert_eq!(r2.messages[n + 1], level_message("medium"));
+    assert_eq!(effective(r2), Some(Effort::Medium));
     assert!(r2.betas.iter().any(|b| b == BETA_TURN_EFFORT));
     keeps(r2, r3, "the turn after it");
     assert_eq!(r3.messages[r2.messages.len() + 1], level_message("high"));
     assert_eq!(effective(r3), Some(Effort::High), "Fable 5.2's default");
     assert_eq!(
         recorded(r, &one.session_id),
-        [Some(Effort::High), Some(Effort::Low), Some(Effort::High)]
+        [Some(Effort::High), Some(Effort::Medium), Some(Effort::High)]
     );
 }
 
@@ -133,7 +133,7 @@ async fn a_turn_at_jevs_effort_repeats_the_cached_prefix() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_historys_messages_follow_the_records() {
     let jev = FakeJev::start().unwrap();
-    says(&jev, "fable", "low", 0.95);
+    says(&jev, "fable", "medium", 0.95);
     let opus = "claude-opus-5-5";
     let o = open(&jev, 4, |c| {
         c.model.live = "fable".into();
@@ -166,7 +166,7 @@ async fn the_historys_messages_follow_the_records() {
     let fable = &reqs[1];
     assert_eq!(fable.model, "claude-fable-5-2");
     assert!(carries(&fable.messages[1], &reqs[0].messages[1]));
-    assert_eq!(fable.messages[0], level_message("low"));
+    assert_eq!(fable.messages[0], level_message("medium"));
     assert_eq!(
         fable.messages[3],
         level_message("high"),

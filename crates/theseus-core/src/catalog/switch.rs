@@ -163,25 +163,3 @@ pub fn switch_cost_among(
         cost,
     }
 }
-
-/// Whether switching the next request from the warm model `current` to `to`
-/// costs more than staying, for `prefix_tokens` of resident prefix at
-/// `period`'s prices: the comparison [`switch_cost`] makes for each candidate,
-/// by the same band, for one. The route's warm-cache guard reads it
-/// (`routing::model::warm_guard`, route.v13). False where the catalog prices
-/// either model not at all.
-pub fn costs_more_to_switch(
-    catalog: &Catalog,
-    current: &str,
-    to: &str,
-    prefix_tokens: u64,
-    period: PricePeriod,
-) -> bool {
-    let (Some(warm), Some(next)) = (catalog.get(current), catalog.get(to)) else {
-        return false;
-    };
-    classify(
-        warm.cache_read_price_in(prefix_tokens, period),
-        next.input_price_in(prefix_tokens, period),
-    ) == SwitchCost::CheaperToStay
-}

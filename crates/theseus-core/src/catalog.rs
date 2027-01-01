@@ -83,7 +83,7 @@ mod peak;
 pub mod plans;
 pub use peak::price_period_at;
 mod switch;
-pub use switch::{costs_more_to_switch, switch_cost, switch_cost_among, Switch};
+pub use switch::{switch_cost, switch_cost_among, Switch};
 
 pub const BUILTIN_VERSION: &str = "2026-12-16.1";
 

@@ -1,11 +1,10 @@
-//! `gpt_oss`, Cerebras's gpt-oss-120b, as a pick (issue 131): the option and the cheap tier, the context fit's
+//! `gpt_oss`, Cerebras's gpt-oss-120b, as a pick (issue 131): the option, the context fit's
 //! arithmetic, the floor's fallback from a profile the turn marked too small for its request, from a picture and from
-//! no profile at all, and the warm-cache guard holding a move to it back from a warm cache, its hits being priced as
-//! input. The turn's own marking is `turn::route_step`'s (`tests_fit` there).
+//! no profile at all. The turn's own marking is `turn::route_step`'s (`tests_fit` there).
 
 use super::super::tests;
 use super::super::{decide, short_cost, Ask, Pick, Profile, Profiles, Reason, Verdict};
-use super::{fits, room, Warm, CHEAP_TIER, OPTIONS, PARENT, TOO_BIG};
+use super::{fits, room, PARENT, TOO_BIG};
 use crate::catalog::cerebras::GPT_OSS;
 use crate::config::RoutingConfig;
 
@@ -49,13 +48,6 @@ fn picked(choice: &str) -> Verdict {
 
 fn ask(v: &Verdict) -> Ask<'_> {
     tests::ask(v, "sonnet", 1_000)
-}
-
-#[test]
-fn gpt_oss_is_an_option_of_the_cheap_tier_on_its_catalog_row() {
-    assert_eq!(super::model_of("gpt_oss"), Some(GPT_OSS));
-    assert!(CHEAP_TIER.contains(&"gpt_oss"));
-    assert_eq!(OPTIONS.iter().filter(|(o, _)| *o == "gpt_oss").count(), 1);
 }
 
 /// The room is the window less the output the profile's call reserves: 131,072 less 8,192 with the template's cap,
@@ -112,30 +104,5 @@ fn a_picture_or_no_profile_stays_where_it_was() {
     assert_eq!(
         (d.profile.as_str(), d.switch, d.reason),
         ("sonnet", false, Reason::Fallback)
-    );
-}
-
-/// A move to it from a session warm on Sonnet stays: its hits cost what input costs, so the next request costs more
-/// there than reading Sonnet's cache. With nothing warm the move stands.
-#[test]
-fn the_warm_cache_guard_holds_a_move_to_it_back() {
-    let c = crate::catalog::Catalog::builtin();
-    let (cfg, ps, v) = (RoutingConfig::default(), with_gpt_oss(), picked("gpt_oss"));
-    let moved = decide(&cfg, &ps, &ask(&v));
-    assert!(moved.switch);
-    let warm = Warm {
-        model: "claude-sonnet-5-5",
-        prefix_tokens: 64_000,
-        period: theseus_judge::builders::PricePeriod::Peak,
-        catalog: &c,
-    };
-    let g = super::warm_guard(moved.clone(), "gpt_oss", "sonnet", &ps, Some(&warm));
-    assert_eq!(
-        (g.profile.as_str(), g.reason, g.switch),
-        ("sonnet", Reason::CacheHold, false)
-    );
-    assert_eq!(
-        super::warm_guard(moved.clone(), "gpt_oss", "sonnet", &ps, None),
-        moved
     );
 }

@@ -31,6 +31,8 @@ fn rig_no_search_to(jev: &FakeJev, tool: &str, aws: bool) -> (Rig, Arc<FakeProvi
         Some(jev),
         2,
         move |cfg| {
+            // A place whose own model is small: the floor leaves it there.
+            cfg.model.live = "haiku".into();
             cfg.places.owner = Some(vec![format!("discord:{}", crate::tests_places::OWNER)]);
             if aws {
                 cfg.aws = toml::from_str(

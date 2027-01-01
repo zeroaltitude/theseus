@@ -6,8 +6,8 @@
 //! - **It is routed as a message is** ([`TurnRunner::wake_point`]). Once the wake's line is written, the route
 //!   pack (and the effort and the work beside it, as for a task's brief) judges that line in the mode the turn
 //!   gives it, its verdict waited for beside the first compile, and `decide_route` moves the turn as it moves a
-//!   message's (the data rule, the cache hold, route.v14's unsure rule, the warm-cache guard), with its
-//!   `route.decided` row. A hold or another pin of the owner's keeps the pack from being asked (`route_mode`), so a held
+//!   message's (the data rule, the cache hold, the floor), with its `route.decided` row, and **for itself alone**: where it
+//!   went never stands for the next message (`floored`, build 325). A hold or another pin of the owner's keeps the pack from being asked (`route_mode`), so a held
 //!   conversation's wake runs on the hold and says so. Not `classify`, the split or the other inbound packs: the
 //!   line is the harness's, no person's ask.
 //! - **It starts from what its note needs** ([`opening`]). Its first view holds slot G, the window and the
@@ -36,6 +36,11 @@ use crate::view::record::Room;
 pub(crate) const WAKE_HERE_TOKENS: u64 = 8_000;
 
 impl Turn<'_> {
+    /// No person's message opened the turn, in a conversation: a wake, a report, an answer to a card.
+    pub(super) fn unasked(&self) -> bool {
+        self.continuation && self.tc.task.is_none()
+    }
+
     /// The turn is a conversation's wake turn: a continuation that took a wake, not a task's, not a promise
     /// wake's (the module comment).
     pub(super) fn wake_opened(&self) -> bool {

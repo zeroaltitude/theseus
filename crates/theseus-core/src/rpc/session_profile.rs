@@ -15,7 +15,7 @@
 //!   means every message runs on X until it is let go). Both places mark the
 //!   turn's target `chosen` (`Target::held`, `held to <profile>`), so routing
 //!   moves neither its model nor its effort: no verdict, brief or checkpoint
-//!   moves it, route.v14's unsure rule and warm return and the warm-cache guard
+//!   moves it, route.v14's unsure rule and warm return and the floor
 //!   never see it, and the profile's own effort stands, as for `-P`. Letting go
 //!   gives the session back to routing from its next turn.
 //! - **The refusal** is `TurnRunner::profile_refusal`'s: a profile that does

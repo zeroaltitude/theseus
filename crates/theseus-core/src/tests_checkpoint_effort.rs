@@ -133,9 +133,9 @@ fn row(d: &Value) -> (Value, Value, Value, Value, Value) {
 }
 
 /// A verdict asking less of a turn at `high` (on the session's base, where
-/// no floor holds it) leaves it at `high`: a checkpoint never lowers. `low`,
-/// two steps down, which the sticky rule would not hold (`medium`, one step,
-/// it holds: the row says `sticky`).
+/// no floor holds it) leaves it at `high`: a checkpoint never lowers. `low`
+/// is `medium` in a conversation (build 325), one step down, which the
+/// sticky rule holds: the row says `sticky`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_checkpoint_never_lowers_effort() {
     let (rig, claude, _jev) = routed("sonnet_high", "routine_coding", ("low", 0.95));
@@ -148,9 +148,9 @@ async fn a_checkpoint_never_lowers_effort() {
         (
             json!("sonnet_high"),
             json!(false),
-            json!("applied"),
+            json!("sticky"),
             json!(false),
-            json!("low")
+            json!("medium")
         ),
         "{rows:?}"
     );

@@ -91,7 +91,7 @@ fn tail_blocks(q: &ProviderRequest) -> Vec<String> {
 async fn a_routed_turn_in_a_project_conversation_carries_the_slice() {
     let jev = FakeJev::start().unwrap();
     mode(&jev, "quick", 0.92);
-    let (r, haiku) = rig_haiku(&jev, 2, |_| {});
+    let (r, haiku) = rig_haiku(&jev, 2, |c| c.model.live = "haiku".into());
     let sid = attached(&r.core);
     let res = turn(
         &r.core,

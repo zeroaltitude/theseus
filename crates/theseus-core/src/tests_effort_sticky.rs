@@ -155,10 +155,10 @@ async fn sticky_effort_applies_under_the_prefix_floor() {
 /// bounds and the evidence bar act first (xhigh at 0.95 is above the bar).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sticky_effort_applies_a_two_level_change() {
-    let (_r, reqs, rows, _) = talk(&["medium", "xhigh", "low"], long).await;
+    let (_r, reqs, rows, _) = talk(&["medium", "xhigh", "medium"], long).await;
     assert_eq!(top(&reqs[1]).as_deref(), Some("xhigh"));
     assert_eq!(rows[1]["effort_reason"], "applied");
-    assert_eq!(top(&reqs[2]).as_deref(), Some("low"), "xhigh to low");
+    assert_eq!(top(&reqs[2]).as_deref(), Some("medium"), "xhigh to medium");
     assert_eq!(rows[2]["effort_reason"], "applied");
 }
 
@@ -166,8 +166,8 @@ async fn sticky_effort_applies_a_two_level_change() {
 /// request carried.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_route_records_asked_and_sent_effort() {
-    let (_r, reqs, rows, res) = talk(&["low", "medium"], long).await;
-    assert_eq!(top(&reqs[1]).as_deref(), Some("low"));
+    let (_r, reqs, rows, res) = talk(&["medium", "high"], long).await;
+    assert_eq!(top(&reqs[1]).as_deref(), Some("medium"));
     let d = &rows[1];
     assert_eq!(
         (
@@ -175,7 +175,7 @@ async fn the_route_records_asked_and_sent_effort() {
             d["effort_ran"].clone(),
             d["effort_sent"].clone()
         ),
-        (json!("medium"), json!("medium"), json!("low"))
+        (json!("high"), json!("high"), json!("medium"))
     );
     assert_eq!(
         (d["effort_reason"].clone(), d["effort_applied"].clone()),
@@ -188,7 +188,7 @@ async fn the_route_records_asked_and_sent_effort() {
             ro.effort_reason.as_deref(),
             ro.effort_applied.as_deref()
         ),
-        (Some("medium"), Some("sticky"), Some("low")),
+        (Some("high"), Some("sticky"), Some("medium")),
         "the result's applied level is the one sent"
     );
 }
@@ -234,28 +234,28 @@ async fn per_message_effort_is_catalog_data() {
     assert!(takes("claude-fable-5-1") && takes("claude-sonnet-5-5"));
     assert!(!takes("claude-opus-5-5"), "Opus 5.5's effort stays sticky");
     // The current Sonnet as the built-in has it: an effort-only message.
-    let (_r, reqs, _, _) = talk_on(&["low"], |_| {}).await;
+    let (_r, reqs, _, _) = talk_on(&["max"], |_| {}).await;
     assert!(carries(&reqs[0]) && reqs[0].betas.iter().any(|b| b == BETA_TURN_EFFORT));
     assert_ne!(
         top(&reqs[0]).as_deref(),
-        Some("low"),
+        Some("max"),
         "the profile's own stays on top"
     );
     // The same turn with the row turned off: the level is the top-level one.
-    let (_r, reqs, _, _) = talk_on(&["low"], |c| {
+    let (_r, reqs, _, _) = talk_on(&["max"], |c| {
         c.catalog.extend([flip(SONNET, false)]);
     })
     .await;
     assert!(!carries(&reqs[0]) && !reqs[0].betas.iter().any(|b| b == BETA_TURN_EFFORT));
-    assert_eq!(top(&reqs[0]).as_deref(), Some("low"));
+    assert_eq!(top(&reqs[0]).as_deref(), Some("max"));
     // Fable 5.1 with it turned off.
-    let (_r, reqs, _, _) = talk(&["low"], |c| {
+    let (_r, reqs, _, _) = talk(&["max"], |c| {
         c.model.live = "fable".into();
         c.catalog.extend([flip("claude-fable-5-1", false)]);
     })
     .await;
     assert!(!carries(&reqs[0]));
-    assert_eq!(top(&reqs[0]).as_deref(), Some("low"));
+    assert_eq!(top(&reqs[0]).as_deref(), Some("max"));
 }
 
 /// A long conversation on a model without per-message effort, a turn for

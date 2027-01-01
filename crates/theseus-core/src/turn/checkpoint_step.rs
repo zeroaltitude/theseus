@@ -698,7 +698,14 @@ impl TurnRunner {
         // A task's base is Jev's own pick or its parent's, never a place the owner put it: it keeps no task on Fable.
         let put = (!a.task).then_some(own);
         let d = routing::model::leave_dear(&self.cfg.routing, d, &ask, put, &profiles, &lives);
-        let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives);
+        let d = match a.task {
+            true => routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives),
+            // In a conversation no checkpoint takes the turn below the floor; an unsure one leaves it where it is.
+            false => {
+                let bases = (ask.base, own);
+                routing::model::floor(d, bases, true, t.route.images, &profiles).0
+            }
+        };
         routing::model::warm_return(d, own, &profiles, &lives)
     }
 

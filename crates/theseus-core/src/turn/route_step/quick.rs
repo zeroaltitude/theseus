@@ -120,8 +120,8 @@ impl TurnRunner {
     }
 
     /// A quick reply the turn moved to another model (from `from`): compiled small, and sent back to `from` on a 429.
-    /// A one-turn detour that is not compiled quick (a sure pick of `routing::model::ONE_TURN` whose shape is not
-    /// quick, build 259) keeps `from` too: the turn's end keeps the session's own target as its last
+    /// A one-turn detour that is not compiled quick (the floor's, or a wake
+    /// turn's move) keeps `from` too: the turn's end keeps the session's own target as its last
     /// ([`Self::detoured_from`]), and a 429 or a refused compile there goes back to it, as a quick reply's does.
     pub(super) fn quick_moved<'a>(
         &self,

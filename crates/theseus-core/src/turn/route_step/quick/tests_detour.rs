@@ -4,7 +4,7 @@
 //!
 //! - route.v26's Q cases (`packs/route.v26.shape.cases.toml`): Jev answering a case's labels, the call lands on the
 //!   labelled model, on a new conversation; and a quick one lands on gpt-oss-120b on a long conversation warm on
-//!   Sonnet too, past the cache hold and the warm-cache guard, and the session stays on Sonnet;
+//!   Sonnet too, past the cache hold, and the session stays on Sonnet;
 //! - the two limits' words: the plan's tokens a minute is never called a window, and a request no fresh minute holds
 //!   fails before any call saying so; a `429` on the plan says its minute was spent.
 
@@ -90,6 +90,10 @@ async fn each_quick_case_lands_on_the_model_the_pack_says() {
                     "{id}: a quick reply offers no tool"
                 );
                 assert_eq!(res.model, "gpt-oss-120b", "{id}");
+            }
+            // No small talk: the floor answers.
+            "haiku" if tools != "no_tools" || history == "much" => {
+                assert_eq!(on_claude[a0].model, SONNET, "{id}");
             }
             "haiku" => {
                 assert_eq!((on_cerebras.len(), on_claude.len()), (c0, a0 + 1), "{id}");

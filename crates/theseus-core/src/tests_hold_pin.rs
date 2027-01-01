@@ -3,7 +3,7 @@
 //! routing moves none of them. Each path a held session's turns take, through the core, with the fake Jev saying
 //! another model and another effort: a person's message (`turn.submit`), the driver's continuation (a failed turn's
 //! retry), a wake's turn, a task's turns (its brief and its checkpoints), a conversation turn's checkpoints, and
-//! route.v14's unsure rule and route.v13's warm-cache guard. Letting go gives the session back to routing, a turn's
+//! route.v14's unsure rule. Letting go gives the session back to routing, a turn's
 //! own `-P` still outranks the hold (as the hold outranks `profile use`: `rpc::tests_live_pin`), and a hold is no
 //! correction of routing on route.v1's ladder or in the learning loop's `chosen` rule.
 
@@ -241,13 +241,13 @@ async fn a_held_implicit_models_row_says_the_level_its_request_carried() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn letting_go_gives_the_session_back_to_routing_from_its_own_base() {
     let jev = FakeJev::start().unwrap();
-    says(&jev, "haiku", "low", 0.97);
+    says(&jev, "fable", "low", 0.97);
     let r = rig(Some(&jev), 3, |_| {});
     let sid = conversation(&r.core);
     let moved = say(&r.core, &sid, "Say hello.", json!({})).await;
     assert_eq!(
         (moved.profile.as_str(), reason(&moved)),
-        ("haiku", "verdict")
+        ("fable", "verdict")
     );
     assert!(session(&r.core, &sid).routed.is_some(), "routing moved it");
     hold(&r.core, &sid, Some("opus"));
@@ -371,7 +371,7 @@ async fn a_held_conversations_continuation_runs_on_the_hold_at_its_effort() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_held_continuation_keeps_routings_move_and_its_base() {
     let jev = FakeJev::start().unwrap();
-    says(&jev, "haiku", "low", 0.97);
+    says(&jev, "fable", "low", 0.97);
     let claude = Arc::new(FakeProvider::scripted(vec![
         Scripted::Fail(ProviderError::Overloaded {
             message: "overloaded_error".into(),
@@ -387,7 +387,7 @@ async fn a_held_continuation_keeps_routings_move_and_its_base() {
     let m = moved.clone().expect("routing moved it");
     assert_eq!(
         (m.profile.as_deref(), m.from.as_deref()),
-        (Some("haiku"), Some("sonnet"))
+        (Some("fable"), Some("sonnet"))
     );
     hold(&r.core, &sid, Some("opus"));
     let exec = session(&r.core, &sid).execution_id.unwrap();
@@ -399,7 +399,7 @@ async fn a_held_continuation_keeps_routings_move_and_its_base() {
         "the held continuation kept the move and its base"
     );
     hold(&r.core, &sid, None);
-    says(&jev, "haiku", "high", 0.31);
+    says(&jev, "fable", "high", 0.31);
     let after = say(&r.core, &sid, "And now?", json!({})).await;
     let route = after.route.as_ref().unwrap();
     assert_eq!(
@@ -408,11 +408,11 @@ async fn a_held_continuation_keeps_routings_move_and_its_base() {
             route.reason.as_str(),
             route.from.as_str()
         ),
-        ("sonnet", "unsure", "haiku"),
+        ("opus", "unsure", "fable"),
         "{route:?}"
     );
     let models: Vec<String> = claude.requests().iter().map(|q| q.model.clone()).collect();
-    assert_eq!(models, [HAIKU, OPUS, SONNET]);
+    assert_eq!(models, ["claude-fable-5-2", OPUS, OPUS]);
 }
 
 /// A held conversation's wake: the turn the driver runs at its time, the note its input, is on the hold at its effort.
@@ -565,7 +565,7 @@ fn haiku_long(c: &mut Config) {
     c.catalog.insert(HAIKU.into(), row);
 }
 
-/// route.v13's warm-cache guard and the cache hold, and route.v14's unsure rule, run only where routing decides, so
+/// The cache hold, the floor and route.v14's unsure rule run only where routing decides, so
 /// never on a held turn. Unheld, this session's three turns would read `cache_hold` (a held switch to Haiku), then
 /// `cache_hold` again (the guard: Haiku costs more than Sonnet's warm cache), then `unsure` (an answer under its
 /// bar); held, each is pinned on Sonnet at the profile's own effort, and Jev's levels never reach a request.

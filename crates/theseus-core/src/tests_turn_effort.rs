@@ -71,7 +71,7 @@ async fn the_turns_later_loops_repeat_its_message() {
     let work = work.path().canonicalize().unwrap();
     std::fs::write(work.join("a.txt"), "the heron nests by the weir").unwrap();
     mode(&jev, "chat", 0.95);
-    effort(&jev, "low", 0.95);
+    effort(&jev, "medium", 0.95);
     let r = rig(Some(&jev), 0, |c| {
         c.model.live = "fable".into();
         c.tools.projects_dir = Some(work.to_string_lossy().into_owned());
@@ -90,8 +90,8 @@ async fn the_turns_later_loops_repeat_its_message() {
     keeps(&reqs[0], &reqs[1], "the second loop");
     let systems = |q: &ProviderRequest| q.messages.iter().filter(|m| m["role"] == "system").count();
     assert_eq!((systems(&reqs[0]), systems(&reqs[1])), (1, 1));
-    assert_eq!(effective(&reqs[1]), Some(Effort::Low));
-    assert_eq!(recorded(&r, &res.session_id), [Some(Effort::Low), None]);
+    assert_eq!(effective(&reqs[1]), Some(Effort::Medium));
+    assert_eq!(recorded(&r, &res.session_id), [Some(Effort::Medium), None]);
 }
 
 /// A model that is named as taking per-message effort and refuses it anyway
@@ -103,7 +103,7 @@ async fn the_turns_later_loops_repeat_its_message() {
 async fn a_400_on_the_messages_asks_again_without_them_and_remembers() {
     let jev = FakeJev::start().unwrap();
     mode(&jev, "chat", 0.95);
-    effort(&jev, "low", 0.95);
+    effort(&jev, "medium", 0.95);
     let r = rig(Some(&jev), 0, |c| {
         c.model.live = "fable".into();
         c.cache.keep_warm_min_tokens = 30_000;
@@ -127,7 +127,7 @@ async fn a_400_on_the_messages_asks_again_without_them_and_remembers() {
     assert!(!carries(&reqs[1]) && !reqs[1].betas.iter().any(|b| b == BETA_TURN_EFFORT));
     assert_eq!(
         effective(&reqs[1]),
-        Some(Effort::Low),
+        Some(Effort::Medium),
         "the level moved to the top"
     );
     let rows: Vec<(u64, crate::ledger::LedgerRow)> = r.core.store.ledger_tail(2000).unwrap();

@@ -137,9 +137,92 @@ async fn a_conversations_wake_is_routed_as_a_message_is() {
                 .is_some_and(|q| q.keys().any(|k| k.ends_with("/model")))
     });
     assert!(asked_wake, "the route pack judged the wake's line");
-    // The message's row is the message's own, and the session's next message starts from the move, as after
-    // any routed message.
+    // The message's row is the message's own, and the wake's move was its own too: the next message starts where the last
+    // one did (build 325).
     assert_eq!(decided(&r.core.store).len(), 2);
+    let s = crate::tests_route::session(&r.core, &sid);
+    assert!(
+        s.routed.as_ref().is_none_or(|r| r.profile.is_none()),
+        "{:?}",
+        s.routed
+    );
+    assert_eq!(s.last_target.map(|t| t.model).as_deref(), Some(SONNET));
+}
+
+/// Seen live on 2026-12-31 11:30: a wake that Jev read as Haiku's work at 0.54 moved the owner's direct messages there. It
+/// runs on the floor, and the conversation is left where it was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wake_read_as_small_work_leaves_his_conversation_on_its_model() {
+    let jev = FakeJev::start().unwrap();
+    says(&jev, "opus", "medium", 0.97);
+    jev.script_when(
+        "⏰ wake",
+        None,
+        "model",
+        Jev::Choice {
+            option: "haiku".into(),
+            confidence: 0.97,
+        },
+    );
+    let claude = Arc::new(FakeProvider::scripted(tide_tables()));
+    let r = routed(&jev, &claude);
+    let set =
+        crate::tests_route::turn(&r.core, None, "Wake me to check the tide tables.", None).await;
+    let sid = set.session_id.clone();
+    until_event("the wake's turn", || claude.requests().len() == 3).await;
+    let models: Vec<String> = claude.requests().iter().map(|q| q.model.clone()).collect();
+    assert_eq!(models, [OPUS, OPUS, SONNET]);
+    let wake = wake_turns(&r.core, &sid);
+    until_event("the wake's end", || {
+        crate::tests_judge::kinds(&r.core.store, "turn.ended")
+            .iter()
+            .any(|e| e.turn_id.as_deref() == Some(&wake[0]))
+    })
+    .await;
+    let s = crate::tests_route::session(&r.core, &sid);
+    assert_eq!(s.routed.and_then(|r| r.profile).as_deref(), Some("opus"));
+}
+
+/// Nor does a checkpoint in such a turn: it moves the turn, and the conversation stays where it was (build 325).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_checkpoint_in_a_wakes_turn_leaves_his_conversation_on_its_model() {
+    let jev = FakeJev::start().unwrap();
+    says(&jev, "sonnet", "medium", 0.97);
+    jev.script_when(
+        "failing: 3 failed",
+        None,
+        "model",
+        Jev::Choice {
+            option: "opus".into(),
+            confidence: 0.97,
+        },
+    );
+    let mut script = tide_tables();
+    script.truncate(2);
+    script.extend(crate::tests_turn_checkpoint::loops(8));
+    let claude = Arc::new(FakeProvider {
+        delay_ms: 60,
+        ..FakeProvider::scripted(script)
+    });
+    let r = routed(&jev, &claude);
+    let set =
+        crate::tests_route::turn(&r.core, None, "Wake me to check the tide tables.", None).await;
+    let sid = set.session_id.clone();
+    until_event("the wake's turn ends", || {
+        crate::tests_judge::kinds(&r.core.store, "turn.ended").len() == 2
+    })
+    .await;
+    assert!(
+        claude.requests().iter().any(|q| q.model == OPUS),
+        "the turn moved"
+    );
+    let s = crate::tests_route::session(&r.core, &sid);
+    assert!(
+        s.routed.as_ref().is_none_or(|r| r.profile.is_none()),
+        "{:?}",
+        s.routed
+    );
+    assert_eq!(s.last_target.map(|t| t.model).as_deref(), Some(SONNET));
 }
 
 /// The wake's model for the long conversation below: a long answer to each `REEF n`, a one-second wake when

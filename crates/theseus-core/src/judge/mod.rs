@@ -424,7 +424,6 @@ impl JudgeService {
     /// warmth (route.v13): the model's TTL ([`Self::cache_ttl_for`]), and at
     /// most five minutes in a task's session, whose conversation is cached for
     /// five minutes whatever its profile says (`RequestSpec::conversation_ttl`).
-    /// The route facts and the turn's warm-cache guard both read it.
     pub(crate) fn warm_ttl(&self, model: Option<&str>, task: bool) -> u64 {
         let ttl = self.cache_ttl_for(model);
         if task {

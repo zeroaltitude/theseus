@@ -59,16 +59,25 @@ pub(crate) fn words(p: &Placed<'_>) -> String {
         "cache_hold" => "kept on the warm cache".into(),
         "cold" if p.switch => format!("cache cold: routed fresh to {to}"),
         "cold" => "cache cold: routed fresh".into(),
-        "unsure" if p.switch => format!("Jev unsure: on {to}"),
+        "unsure" if p.switch => format!("Jev unsure: {}", on(p)),
         "unsure" => format!("Jev unsure: {OWN}"),
         "fallback" => match p.pick {
             Some(pick) => format!("{pick} could not run it: {OWN}"),
             None => format!("fell back to {OWN}"),
         },
-        "late" => format!("Jev was late: {OWN}"),
-        "unreachable" => format!("Jev unreachable: {OWN}"),
-        "no_verdict" => format!("no word from Jev: {OWN}"),
+        "late" => format!("Jev was late: {}", on(p)),
+        "unreachable" => format!("Jev unreachable: {}", on(p)),
+        "no_verdict" => format!("no word from Jev: {}", on(p)),
         other => other.replace('_', " "),
+    }
+}
+
+/// Where a turn runs that Jev named no model for: the session's own, or the floor (`routing::model::floor`).
+fn on(p: &Placed<'_>) -> String {
+    match (p.switch, p.detour) {
+        (true, true) => format!("this turn on {}", p.profile),
+        (true, false) => format!("on {}", p.profile),
+        _ => OWN.into(),
     }
 }
 
