@@ -142,7 +142,11 @@ harness_only?: HarnessOnly,
 /**
  * Dollars across every session, from the model catalog.
  */
-cost_usd_total: number, catalog_version: string, 
+cost_usd_total: number, 
+/**
+ * What no turn booked (upkeep and speech), beside `cost_usd_total`. Absent until its past is read.
+ */
+beside_turns_usd_total?: number, catalog_version: string, 
 /**
  * Channel bindings (M3: Discord) and what each is doing.
  */

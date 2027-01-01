@@ -1,7 +1,7 @@
 // Money from the record: the catalog's per-million rates, and a provider call's cost split by token kind. Shared by
 // Economics and the money river, so "saved by caching" means one thing everywhere: what the cache reads would have
 // cost as plain input, less what they cost.
-import type { CatalogList } from '@protocol'
+import type { CatalogList, Health } from '@protocol'
 import type { ProviderCall } from './calls.ts'
 
 export interface Price { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h: number }
@@ -17,10 +17,13 @@ export function pricing(cat?: CatalogList): Map<string, Price> {
   return m
 }
 
+/** All that was spent: the turns, and what no turn booked (upkeep and speech), once the daemon has read it. */
+export const allSpent = (h: Health | undefined) => (h ? h.cost_usd_total + (h.beside_turns_usd_total ?? 0) : undefined)
+
 export interface Split { input: number; cacheRead: number; cacheWrite: number; cacheWrite1h: number; output: number; saved: number }
 
 /** A call's cost split by token kind, from the catalog's rates: 5-minute and 1-hour cache writes each at their own. */
-export function split(c: ProviderCall, p?: Price): Split {
+export function split(c: Pick<ProviderCall, 'usage'>, p?: Price): Split {
   if (!p) return { input: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 0, saved: 0 }
   const u = c.usage
   const w1h = Math.min(u.cache_creation_1h_input_tokens ?? 0, u.cache_creation_input_tokens)

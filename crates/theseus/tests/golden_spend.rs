@@ -185,6 +185,20 @@ fn spend_by_day_and_by_person_print_a_table_and_the_total() {
         "spend_by_topic",
         &run(&["budgets", "--by", "topic", "-n", "1"], Some(topics), None),
     );
+    let mut parts = vec![
+        group("place:cli", "The terminal", 1.0, 8, 2, None),
+        group("work:rest", "3 smaller", 0.75, 8, 2, None),
+        group("upkeep:judging", "Judging", 0.25, 40, 0, None),
+    ];
+    for (g, part) in parts.iter_mut().zip(["place", "work", "upkeep"]) {
+        g["part"] = json!(part);
+    }
+    let mut parts = spend("part", parts, 1.75, 16, 4);
+    parts["beside_usd"] = json!(0.25);
+    golden(
+        "spend_by_part",
+        &run(&["budgets", "--by", "part"], Some(parts), None),
+    );
 }
 
 /// A window alone groups by day; an imported session says it has no cost recorded, not zero; a window with no

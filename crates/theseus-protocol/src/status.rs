@@ -102,6 +102,10 @@ pub struct HealthResult {
     /// Dollars across every session, from the model catalog.
     #[serde(default)]
     pub cost_usd_total: f64,
+    /// What no turn booked (upkeep and speech), beside `cost_usd_total`. Absent until its past is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub beside_turns_usd_total: Option<f64>,
     #[serde(default)]
     pub catalog_version: String,
     /// Channel bindings (M3: Discord) and what each is doing.

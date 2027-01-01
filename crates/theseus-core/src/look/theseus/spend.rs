@@ -125,7 +125,7 @@ pub(super) fn words(core: &Core, i: &Input, class: PlaceClass, cuts: &Cuts) -> (
         let _ = write!(out, ", {} with no known cost", r.turns_without_cost);
     }
     out.push_str(".\n");
-    let stored = matches!(r.by.as_str(), "place" | "person" | "topic");
+    let stored = matches!(r.by.as_str(), "place" | "person" | "topic" | "part");
     for g in &r.groups {
         let name = if stored {
             outside = true;
@@ -158,6 +158,12 @@ pub(super) fn words(core: &Core, i: &Input, class: PlaceClass, cuts: &Cuts) -> (
             r.more,
             if r.more == 1 { "" } else { "s" },
             r.more_usd
+        );
+    }
+    if let Some(b) = r.beside_usd {
+        let _ = writeln!(
+            out,
+            "Upkeep and speech, which no turn booked, are ${b:.4} more, and in these groups."
         );
     }
     if r.overlaps {

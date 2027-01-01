@@ -88,6 +88,16 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       case 'work.unwatch': case 'session.watch': case 'session.unwatch': case 'narrative.unwatch': return {}
       case 'executions.watch': return { ...zero, executions }
       case 'execution.list': return { executions }
+      // What it was for (342): each conversation a place, each task work, and what judging cost.
+      case 'ledger.spend': {
+        const of = (key: string, label: string, usd: number, turns: number, model: string, open?: string) => ({
+          key, label, usd, turns, sessions: 1, part: key.split(':')[0], open,
+          flows: [{ model, usd, turns, usage: { input_tokens: 9_000 * turns, output_tokens: 1_900 * turns, cache_read_input_tokens: 380_000 * turns, cache_creation_input_tokens: 22_000 * turns } }],
+        })
+        const its = w.sessions.map((s) => of(`${s.kind === 'task' ? 'work' : 'place'}:${s.session_id}`, s.title || s.session_id, s.cost_usd ?? 0, s.turns ?? 1, s.model ?? 'sonnet-5.6', s.session_id))
+        const groups = [...its, of('upkeep:judging', 'Judging', 4.5, 31_000, 'jev'), of('upkeep:memory', 'Memory', 1.2, 40, 'haiku-5')]
+        return { by: 'part', groups, more: 0, more_usd: 0, total_usd: its.reduce((a, g) => a + g.usd, 0), turns: its.reduce((a, g) => a + g.turns, 0), sessions: its.length, turns_without_cost: 0, no_cost_recorded: false, overlaps: false, building: false, beside_usd: 5.7 }
+      }
       case 'narrative.watch': return { lines: [] }
       case 'confirm.list': return { confirms: w.confirms ?? [] }
       case 'work.answer': w.confirms = (w.confirms ?? []).filter((c) => c.correlation_id !== p.question_id); return {}

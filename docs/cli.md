@@ -81,7 +81,7 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
   its limit; from your own private conversation, ask: a card shows both limits, and your press of Approve reopens it.
   `budgets settle CALL --usd DOLLARS` and `budgets forgive CALL` count a call whose spend is unknown; asked for there, a
   card shows what is held and what it will count as.
-  `theseus budgets --by day|place|session|model|person|topic [--since T] [--until T] [--session S] [-n N]` reports what the
+  `theseus budgets --by day|place|session|model|person|topic|part [--since T] [--until T] [--session S] [-n N]` reports what the
   sessions' turns cost in a window, grouped, from the daemon's one aggregation (`ledger.spend`), which the agent's
   `look.theseus spend` reads too: live spend only (an imported session has no cost recorded, never zero), and its total is
   the lifetime figure `budgets` lists. `--since`/`--until` alone group by day.

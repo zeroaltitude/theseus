@@ -827,6 +827,13 @@ fn keep_total(weak: &std::sync::Weak<crate::rpc::Core>, tick: std::time::Duratio
             return;
         };
         core.runner.advance_day_total();
+        drop(core);
+        // The costs beside the turns too (342), a page a unit: the first time, the whole past.
+        while let Some(core) = crate::startup::core_for_a_unit(weak) {
+            if !matches!(core.beside.read_on(&core.store), Ok(Some(false))) {
+                break;
+            }
+        }
     }
 }
 

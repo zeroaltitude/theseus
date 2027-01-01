@@ -11,6 +11,7 @@ import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry, SessionInfo } 
 import { ChartPanel, type TableSpec } from '@/components/ChartPanel'
 import { KindTile } from '@/components/KindTile'
 import { Segmented } from '@/components/ui'
+import { allSpent } from '@/lib/money'
 import { providerCalls } from '@/lib/derive'
 import { ago, bytes, ms, pct, stamp, tokens, uptime, usd } from '@/lib/format'
 import { useHistoryRows } from '@/lib/history'
@@ -80,7 +81,7 @@ export default function TelemetryBoard() {
         <RunningPane facts={running} counted={counted} />
         <FailuresPane failures={failures} errors={h?.provider_errors ?? 0} title={title} />
         <HoursPane id="t-hours-spend" what="cost" hours={hours} className="sf-double" />
-        <SpendPane spend={spend} limit={h?.kernel.spend_limit_usd} total={h?.cost_usd_total} />
+        <SpendPane spend={spend} limit={h?.kernel.spend_limit_usd} total={allSpent(h)} />
         <LatencyPane rows={latency} n={callsIn.length} />
         <HeadroomPane rows={headroom} now={now} />
         <MachinePane facts={machine} host={h?.machine?.host} />

@@ -16,12 +16,13 @@
 //!   `model` the turn's own, `place` and `person` the turn's exchange (the fallback for a place is the session's
 //!   binding; a turn with no exchange has no person: `unknown`), `topic` the topics its session holds (a session
 //!   counts under each, so the groups can add to more than the total: `overlaps`).
+//! - **By `part`**, what each dollar was for, also shows what no turn booked: `spend_part.rs`.
 //! - **Read only**, off every lock: the two booking kinds' postings (a row a turn), never a scan of the whole ledger. The
 //!   window is each row's own time, not the time index's (the time a row was written).
 
 use std::collections::{HashMap, HashSet};
 
-use theseus_protocol::{error_code, LedgerSpendParams, LedgerSpendResult, SpendGroup};
+use theseus_protocol::{error_code, LedgerSpendParams, LedgerSpendResult, SpendGroup, Usage};
 use theseus_store::pages::{ledger_kind, ledger_kind_session};
 use theseus_store::{kinds, Page};
 
@@ -31,16 +32,20 @@ use crate::ledger::LedgerRow;
 use crate::session::SessionRecord;
 
 /// What `by` may be.
-pub const AXES: [&str; 6] = ["day", "place", "session", "model", "person", "topic"];
+pub const AXES: [&str; 7] = [
+    "day", "place", "session", "model", "person", "topic", "part",
+];
 /// Groups listed unless asked for fewer or more, and the most.
-const DEFAULT_GROUPS: usize = 20;
-const MAX_GROUPS: usize = 200;
+pub(super) const DEFAULT_GROUPS: usize = 20;
+pub(super) const MAX_GROUPS: usize = 200;
 /// Rows read from the index for one page.
 const PAGE: usize = 1000;
 /// The two kinds that book a turn: every turn writes exactly one.
 const BOOKING: [&str; 2] = ["turn.ended", "turn.failed"];
 /// A turn whose place or person nothing proves.
 const UNKNOWN: &str = "unknown";
+/// A turn that failed before it could say its model.
+pub(super) const NO_MODEL: &str = "(a failed turn)";
 
 /// A sum of dollars at the micro-dollar the budgets are kept in. Floating sums differ in their last bits by the order
 /// they are added in, so a total is never a float sum of turns: each SESSION's turns are added in the order they were
@@ -57,12 +62,13 @@ pub(crate) fn whole_micros(usd: f64) -> i64 {
 }
 
 /// One booked turn.
-struct Booked {
-    session: String,
-    turn: Option<String>,
+pub(super) struct Booked {
+    pub(super) session: String,
+    pub(super) turn: Option<String>,
     at_ms: u64,
-    usd: Option<f64>,
-    model: Option<String>,
+    pub(super) usd: Option<f64>,
+    pub(super) model: Option<String>,
+    pub(super) usage: Usage,
 }
 
 /// A group while it fills.
@@ -133,6 +139,10 @@ impl Core {
         out.sessions = sessions.len() as u64;
         out.total_usd = per_session.values().map(|&s| whole_micros(s)).sum::<i64>() as f64 / 1e6;
         out.overlaps = by == "topic";
+        if by == "part" {
+            self.spend_by_part(&p, &turns, &mut out)?;
+            return Ok(out);
+        }
         let mut all: Vec<SpendGroup> = groups
             .into_iter()
             .map(|(key, g)| SpendGroup {
@@ -142,6 +152,7 @@ impl Core {
                 turns: g.turns,
                 sessions: g.sessions.len() as u64,
                 held: g.held,
+                ..Default::default()
             })
             .collect();
         if by == "day" {
@@ -244,7 +255,13 @@ impl Core {
                 {
                     continue;
                 }
+                let usage = match &row.data["usage"] {
+                    // A turn that failed says what it had used by then.
+                    serde_json::Value::Null => &row.data["usage_so_far"],
+                    u => u,
+                };
                 turns.push(Booked {
+                    usage: serde_json::from_value(usage.clone()).unwrap_or_default(),
                     session: sid,
                     turn: row.turn_id.clone(),
                     at_ms: row.at_unix_ms,
@@ -296,10 +313,10 @@ impl Keyer {
     fn keys(&mut self, core: &Core, t: &Booked) -> Vec<(String, String, Option<u64>)> {
         let one = |k: String| vec![(k.clone(), k, None)];
         match self.by.as_str() {
-            "" => Vec::new(),
+            "" | "part" => Vec::new(),
             "day" => one(core.kernel.day_ceiling().day_of(t.at_ms).0),
             "session" => one(t.session.clone()),
-            "model" => one(t.model.clone().unwrap_or_else(|| "(a failed turn)".into())),
+            "model" => one(t.model.clone().unwrap_or_else(|| NO_MODEL.into())),
             "place" => one(self.place(core, t)),
             "person" => self.person(core, t),
             _ => self.topics_of(t),

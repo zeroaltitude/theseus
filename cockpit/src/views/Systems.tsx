@@ -6,6 +6,7 @@ import { Link, useNavigate } from 'react-router'
 import {
   Baby, Bot, Cpu, FileText, KeyRound, Network, Radio, Rocket, Server, Settings2, ShieldCheck, Tags,
 } from 'lucide-react'
+import { allSpent } from '@/lib/money'
 import { CARD_BODY } from '@/lib/cardfit'
 import type { CatalogList, Health, ProfileList } from '@protocol'
 import { call, useRpc } from '@/lib/rpc'
@@ -56,7 +57,7 @@ export default function Systems() {
         <Field label="providers" mono>{h.providers.join(', ')}</Field>
         <Field label="ledger rows" mono>{h.ledger_rows.toLocaleString()}</Field>
         <Field label="provider errors" mono>{h.provider_errors}</Field>
-        <Field label="spend" mono>{usd(h.cost_usd_total)}</Field>
+        <Field label="spend" mono>{usd(allSpent(h) ?? 0)}</Field>
         <Field label="catalog" mono>{h.catalog_version ?? '—'}</Field>
         <Field label="narrative" mono>{h.narrative ? 'on' : 'off'}</Field>
         <Field label="turns held · ceiling" mono>{h.kernel.turns_held} / {h.kernel.admission_ceiling}</Field>
