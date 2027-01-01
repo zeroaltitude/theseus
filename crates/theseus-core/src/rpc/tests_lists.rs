@@ -296,6 +296,7 @@ async fn node_list_and_history_through_the_index_answer_as_the_scan_did() {
                 session_id: session.clone(),
                 kind: kind.map(str::to_string),
                 n: Some(n),
+                ..Default::default()
             })
             .unwrap();
         let mut want: Vec<(u64, Node)> = match &session {
