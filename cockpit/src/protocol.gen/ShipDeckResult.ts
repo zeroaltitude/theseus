@@ -16,7 +16,11 @@ places: { [key in string]: string },
 /**
  * The boats that are out, then those back in the last seven days, the newest first: twenty at most.
  */
-boats: Array<DeckBoat>, far: Array<DeckSail>, 
+boats: Array<DeckBoat>, 
+/**
+ * The boats after those twenty, in the same order: a few hundred at most.
+ */
+far: Array<DeckSail>, 
 /**
  * How many boats are out, came back in the last day, and in the last seven, drawn or not.
  */
