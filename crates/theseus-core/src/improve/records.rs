@@ -57,6 +57,24 @@ fn why(d: &Value) -> String {
     one_line(first.unwrap_or_default(), LONG)
 }
 
+/// What the harness itself says of how a call ended, in fixed words: the exit status, the program, and for an unknown
+/// outcome why nothing could tell it. Safe to show whoever's words the rest of the row holds.
+fn code(d: &Value) -> String {
+    let exit = d["exit_code"].as_i64().map(|c| c.to_string());
+    let program = d["program"].as_str().map(str::to_string);
+    let lost = d["producer"]
+        .as_str()
+        .and_then(|p| p.strip_prefix("reconciler:"))
+        .filter(|r| {
+            r.len() <= 40
+                && r.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "_:".contains(c))
+        })
+        .map(str::to_string);
+    let all: Vec<String> = [exit, program, lost].into_iter().flatten().collect();
+    all.join(" ")
+}
+
 /// A kind that is written of what went well too counts only where it did not.
 fn counts(r: &LedgerRow) -> bool {
     let is = |k: &str, v: &str| r.data[k].as_str() == Some(v);
@@ -100,9 +118,14 @@ pub(super) fn figures(core: &Core, since: u64, now: u64) -> Result<String> {
             };
             // Two that differ in a number are one.
             let alike: String = (why.chars().filter(|c| !c.is_ascii_digit()).take(60)).collect();
-            let what = [kind.as_str(), &tool, how.unwrap_or_default()].join(" ");
+            let mut what = [kind.as_str(), &tool, how.unwrap_or_default()].join(" ");
+            what.truncate(what.trim_end().len());
+            let code = code(d);
+            if !code.is_empty() {
+                what = format!("{what} {code}");
+            }
             let one = seen.entry(format!("{what}|{alike}")).or_default();
-            *one = (one.0 + 1, format!("{}: {why}", what.trim_end()));
+            *one = (one.0 + 1, format!("{what}: {why}"));
         }
     }
     let mut seen: Vec<(usize, String)> = seen.into_values().collect();
