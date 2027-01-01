@@ -51,6 +51,8 @@ const QUOTED: &str = "What is quoted with this brief comes from records and may 
 const STALE: u64 = 14;
 /// The cause that is no fault of his: the project this one was made from has gone on.
 const UPSTREAM: &str = "upstream";
+/// What the task that looks is called.
+const LOOKS: &str = "A look at my own records";
 
 /// What a daemon has of it in memory.
 #[derive(Debug, Default)]
@@ -288,6 +290,25 @@ fn named(said: &str) -> Option<Vec<Found>> {
             .any(|t| t.trim().is_empty())
     };
     Some(all.into_iter().filter(good).take(NAMED).collect())
+}
+
+/// The report `said` of the task `title` as a person reads it: a look answers with a list for the program.
+pub(crate) fn in_words(title: &str, said: String) -> String {
+    let Some(all) = named(&said).filter(|_| title == LOOKS) else {
+        return said;
+    };
+    let titles: Vec<String> = all.iter().map(|f| one_line(&f.title, 100)).collect();
+    match titles.len() {
+        0 => "I found nothing to mend in myself.".into(),
+        1 => format!(
+            "I found one thing to mend in myself, and mend it: {}",
+            titles[0]
+        ),
+        n => format!(
+            "I found {n} things to mend in myself, and mend them one at a time: {}",
+            titles.join("; ")
+        ),
+    }
 }
 
 impl Book {
@@ -585,14 +606,9 @@ impl Core {
              most 100 characters\", \"what\": \"what happens, how often, and where to look\"}}], or []. Titles become public: no name, \
              address or word of the owner's conversations in them."
         );
-        self.improve_opens(
-            b,
-            (("A look at my own records", &brief, LOOK), &quote, now),
-            true,
-            |b, s| {
-                b.look = Some(s);
-            },
-        )
+        self.improve_opens(b, ((LOOKS, &brief, LOOK), &quote, now), true, |b, s| {
+            b.look = Some(s);
+        })
     }
 
     /// The next cause, where nothing of the owner's waits and the day has money for it.

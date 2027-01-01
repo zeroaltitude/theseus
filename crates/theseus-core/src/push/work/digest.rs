@@ -69,13 +69,14 @@ impl WorkBoard {
             }
             if v.kind == WorkKind::Task
                 && v.state == WorkState::Cancelled
-                && v.position > since
+                // By its own record: its view is drawn again with a restart, and when whose it is is read again.
+                && self.execs.get(&v.id).is_some_and(|e| e.exec_pos > since)
                 && wanted_here(&v.id, &v.root, named, &under)
             {
                 cancelled.push(scope.show(v, scrubber));
             }
         }
-        cancelled.sort_by_key(|v| (v.at_ms, v.id.clone()));
+        cancelled.sort_by_key(|v| (v.ended_at_ms, v.id.clone()));
         let mut now = Rollup::default();
         let mut questions: Vec<WorkView> = Vec::new();
         for v in self.views.values() {

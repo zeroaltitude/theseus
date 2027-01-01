@@ -499,9 +499,21 @@ impl Core {
             if heard && (!his || turn) {
                 return Ok(vec![]);
             }
-            let (post, mut records) = self
-                .outbox
-                .stage_to_operator(Some(&l.session), json!({"kind": "landed", "text": line}))?;
+            // Of what he found himself it is told where that task reports.
+            let e = self.kernel.execution(&l.execution)?;
+            let own = e.map_or(Ok(None), |e| {
+                let is = crate::improve::is_its(&self.store, &self.kernel, &e);
+                is.map(|is| e.reports_to.filter(|_| is))
+            })?;
+            let (post, mut records) = match own {
+                Some(at) => {
+                    let body = json!({"kind": "notice", "text": line});
+                    self.outbox.stage(&l.session, &l.execution, &at, body)?
+                }
+                None => self
+                    .outbox
+                    .stage_to_operator(Some(&l.session), json!({"kind": "landed", "text": line}))?,
+            };
             told = Some(post);
             if alone {
                 let text = format!("{line} Main holds it as {merge}. He read this line here.");

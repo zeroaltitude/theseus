@@ -24,7 +24,7 @@ import { owedOf, type Wait } from '@/ops/waits'
 import { Answers, At, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, Top, When } from './parts'
 
 interface Common { book: Book; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }
-const where = (e: Entry, projects: readonly ProjectInfo[]): ReactNode => (e.place ? <At place={e.place} of={e.record?.id} /> : (projects.find((p) => p.id === e.project)?.title ?? (e.project ? 'a project' : e.kind === 'project' || e.talk ? undefined : 'in no project')))
+const where = (e: Entry, projects: readonly ProjectInfo[]): ReactNode => (e.place ? <At place={e.place} of={e.record?.id} /> : (projects.find((p) => p.id === e.project)?.title ?? (e.project ? 'a project' : e.starter === 'theseus' ? 'he found it himself' : e.kind === 'project' || e.talk ? undefined : 'in no project')))
 /** The chosen one is this, or a role of the panel this stands for. */
 const holds = (e: Entry, book: Book, sel: string | null) => sel != null && (e.id === sel || (book.panelOf.has(e.id) && book.panelOf.get(e.id) === book.panelOf.get(sel)))
 const panelName = (e: Entry) => named({ title: e.title, panel: e.view?.panel ?? e.task?.panel }).panel

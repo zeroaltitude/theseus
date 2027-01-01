@@ -8,7 +8,7 @@
 //! `Started::others` is Agents. It is with Agents when an agent or Theseus started it, or it hangs under one that is, and
 //! no person has written in it (META `session.person.<session>`, written with the first message of one, so it stays with
 //! Humans from then on) and no person's terminal or page has it open now (`SessionBus::opened`). Everything else is with
-//! Humans. Sessions from before the mark are sorted once, after a start, by who wrote their first message ([`sort_old`]).
+//! Humans, and so is Theseus's work on himself (`is_ordinary`). Sessions from before the mark are sorted once, after a start, by who wrote their first message ([`sort_old`]).
 
 use theseus_kernel::{Execution, Kernel, SessionKind};
 use theseus_protocol::work::card::{Started, StartedBy};
@@ -208,8 +208,18 @@ fn inherits(kernel: &Kernel, e: &Execution, theirs: &str) -> bool {
     matches!(up, Some(Ok(Some(up))) if up.authority.principal == theirs)
 }
 
+/// Whether the task `e`, which Theseus started, is listed as any other: his work on himself (`improve`) is. The run of a planned
+/// task is told by that task, and what the self loop opened until build 326 stays where it was.
+fn is_ordinary(store: &Store, e: &Execution) -> bool {
+    let record = || crate::task_graph::get(store, &crate::task_graph::of_session(&e.session_id));
+    e.kind == SessionKind::Task
+        && e.authority.principal != "self"
+        && matches!(record(), Ok(Some(t)) if t.parent.is_none())
+}
+
 pub(crate) fn own(store: &Store, kernel: &Kernel, e: &Execution) -> Option<Started> {
-    if let Ok(Some(s)) = store.get_meta::<Started>(&key(&e.session_id)) {
+    if let Ok(Some(mut s)) = store.get_meta::<Started>(&key(&e.session_id)) {
+        s.others &= !(s.by == StartedBy::Theseus && is_ordinary(store, e));
         return Some(s);
     }
     let said = |by| Some(Started::new(by, None));

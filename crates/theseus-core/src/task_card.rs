@@ -46,13 +46,14 @@ impl Core {
         let clean = |s: &str| self.tools.scrubber.scrub(s).0;
         let graph =
             crate::task_graph::get(&self.store, &crate::task_graph::of_session(&e.session_id));
-        let asked = (graph.ok().flatten()).and_then(|t| asked_of(&clean(&t.objective)));
+        let graph = graph.ok().flatten();
+        let title = graph.as_ref().map_or("", |t| &t.title);
         let report = (e.state == ExecState::Complete)
             .then(|| crate::task::last_message(nodes.iter()))
             .flatten()
-            .map(|(_, text)| clean(&text));
+            .map(|(_, text)| clean(&crate::improve::in_words(title, text)));
         TaskCard {
-            asked,
+            asked: graph.as_ref().and_then(|t| asked_of(&clean(&t.objective))),
             outcome: self.outcome(e, report.as_deref()),
             left: (report.as_deref().and_then(left_of))
                 .or_else(|| self.steps_left(e).map(|l| clean(&l))),

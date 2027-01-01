@@ -454,3 +454,61 @@ async fn the_slot_waits_behind_a_just_written_unprompted_post() {
     assert!(c.digest_tick(now + window), "the window opened");
     until("the digest post", || !digest_posts(&c).is_empty()).await;
 }
+
+/// KEY (seen live 01-01): a cancel is told once, with the time it was made, however often its view is drawn again since: a
+/// restart draws every one of them, and so does a person who takes the conversation above it over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cancel_is_told_once_and_with_its_own_time() {
+    use crate::session::SessionRecord;
+    use theseus_protocol::work::card::{Started, StartedBy};
+    let r = crate::tests_tasks::rig(|_| Scripted::text("Noted."), |_| {});
+    let core = &r.core;
+    let talk = crate::tests_tasks::parent_session(core);
+    crate::test_support::turn(core, &talk, "hello").await;
+    let agents = Started::new(StartedBy::Agent, Some("claude".into()));
+    let agents = crate::started::record(&talk, &agents).unwrap();
+    crate::started::placed_again(&core.store, &talk, vec![agents]).unwrap();
+    core.push.ensure(core).await.unwrap();
+    let rec = core.store.get_session::<SessionRecord>(&talk).unwrap();
+    let home = rec.unwrap().execution_id.unwrap();
+    let how = theseus_kernel::Opening::default();
+    let child = core
+        .kernel
+        .open_task_owned(&home, "act_pile", 1_000_000, how, |t| {
+            let rec = SessionRecord {
+                execution_id: Some(t.id.clone()),
+                ..SessionRecord::with_id(t.session_id.clone(), t.kind, Some("The pile".into()))
+            };
+            let kind = theseus_store::kinds::SESSION;
+            let by = Started::new(StartedBy::Conversation, None);
+            Ok(vec![
+                theseus_store::NewRecord::json(kind, Some(&t.session_id), &rec)?,
+                crate::started::record(&t.session_id, &by)?,
+            ])
+        });
+    let child = child.unwrap().task;
+    let (scope, all) = (crate::push::WorkScope::default(), Default::default());
+    let at = || core.push.work_snapshot(9, &scope).0;
+    let told = |since: u64| {
+        let d = core.digest_blocking(since, None, &scope, &all, false);
+        let lines = d.unwrap().lines.into_iter();
+        let of = lines.filter(|l| l.kind == DigestKind::Cancelled);
+        of.map(|l| l.at_ms).collect::<Vec<_>>()
+    };
+    let before = at();
+    core.cancel_if_open(&child.id, "the CLI").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let ended = core.kernel.execution(&child.id).unwrap().unwrap();
+    let first = told(before);
+    assert!(first.len() == 1 && first[0].abs_diff(ended.updated_at_ms) < 1_000);
+    let seen = at();
+    assert!(told(seen).is_empty());
+    let key = format!("session.person.{talk}");
+    let his = theseus_store::NewRecord::json(theseus_store::kinds::META, Some(&key), &true);
+    crate::started::placed_again(&core.store, &talk, vec![his.unwrap()]).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let drawn = core.work_view(&child.id).unwrap();
+    assert!(drawn.position > seen, "it was drawn again: {drawn:?}");
+    assert!(told(seen).is_empty(), "it was told already");
+    assert_eq!(told(before), first, "and its time stands");
+}

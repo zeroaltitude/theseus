@@ -65,6 +65,8 @@ impl Core {
                 }
                 _ => None,
             });
+        let title = rec.map_or("", |r| &r.title);
+        let node = node.map(|said| crate::improve::in_words(title, said));
         node.or_else(|| ev.and_then(|e| e.note.clone()))
             .or_else(|| reason.map(String::from))
             .filter(|t| !t.trim().is_empty())
