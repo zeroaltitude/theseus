@@ -27,8 +27,9 @@
 //! killed from outside (`kill -9`, the memory running out) leaves what it watched running. So a job whose wrapper is
 //! gone holds the key for as long as anything lives in its cgroup or in the session its wrapper led ([`orphans`]),
 //! and at its limit that is ended here, as its wrapper would have, when all of it runs in views of its own. Where
-//! the wrapper was killed and there is no cgroup, something may have left its session unseen: the key then waits
-//! [`UNSURE`], and no longer.
+//! the wrapper was killed and there was no cgroup, something may have left its session unseen: the key then waits
+//! [`UNSURE`], and no longer. A wrapper killed before this daemon started is in no look for wrappers: what runs of
+//! its job is found by the jobs' cgroups and the spool's records ([`unwatched`]), and holds the key as the others do.
 //!
 //! **What a report is trusted for.** The record holds a report as the spool gave it: its producer and its exit
 //! are what its writer said, and nothing authenticates the writer. That the report, the marker and the pid file
@@ -43,6 +44,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::os::fd::OwnedFd;
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -112,6 +114,8 @@ pub(super) struct Before {
     /// When it started, and when its limit is up, on the wall's clock.
     pub at_ms: u64,
     pub limit_ms: Option<u64>,
+    /// Its job's cgroup, once it was seen to be there: gone since, it was empty, for no other is removed.
+    pub cgroup: Option<PathBuf>,
 }
 
 /// The value of the wrapper's own argument `name` (those before `--`).
@@ -385,7 +389,7 @@ pub(super) fn found(
         .map(|w| wrapper(core, spool, w, now, watch))
         .collect();
     let mut held = watch.keep(live, &proc_read::read);
-    held.extend(orphans(core, spool, watch));
+    held.extend(orphans(core, spool, since, watch));
     match failed {
         // The jobs known say more to the owner than a look that failed beside them; either refuses.
         Some(e) if held.is_empty() => Err(e),
@@ -396,16 +400,67 @@ pub(super) fn found(
 /// How long the key waits for a job whose wrapper was killed when nothing can say whether something of it runs.
 const UNSURE: u64 = 15 * 60_000;
 
-/// The jobs of before whose wrapper was seen to go and that hold the key still. One that no longer does is forgotten.
-fn orphans(core: &crate::Core, spool: &Spool, watch: &Watch) -> Vec<Before> {
-    let jobs = theseus_kernel::cgroup::ready_jobs();
+/// The jobs of before whose wrapper is gone and that hold the key still. One that no longer does is forgotten.
+fn orphans(core: &crate::Core, spool: &Spool, since: u64, watch: &Watch) -> Vec<Before> {
+    let jobs = theseus_kernel::cgroup::jobs_dir();
+    let action = |id: &str| core.kernel.action(id).ok().flatten();
+    let found = unwatched(spool, jobs.as_deref(), since, &action);
+    let mut known = watch.0.lock().unwrap();
+    let Known { held, gone, .. } = &mut *known;
+    for b in found {
+        let watched = held.values().any(|(h, _)| h.job == b.job);
+        if !watched && gone.iter().all(|(g, _)| g.job != b.job) {
+            gone.push((b, theseus_protocol::now_unix_ms()));
+        }
+    }
     let mut out = Vec::new();
-    watch.0.lock().unwrap().gone.retain(|(b, seen)| {
-        let cgroup = jobs.map(|j| j.dir.join(format!("job-{}", b.job)));
-        out.extend(after(b, *seen, cgroup.as_deref(), killed(core, spool, b)));
-        out.last().is_some_and(|o| o.proc == b.proc)
+    gone.retain(|(b, seen)| {
+        let holds = after(b, *seen, killed(core, spool, b));
+        out.extend(holds.clone());
+        holds.is_some()
     });
     out
+}
+
+/// The jobs of which something runs that started no later than `since`, by the cgroups below `jobs` and by the sessions of
+/// the wrappers that the spool still names: whether a wrapper of them runs is the caller's to ask. Not a shell command
+/// with no mask, which holds no key back ([`his`]).
+fn unwatched(
+    spool: &Spool,
+    jobs: Option<&std::path::Path>,
+    since: u64,
+    action: &dyn Fn(&str) -> Option<theseus_kernel::Action>,
+) -> Vec<Before> {
+    let dirs = jobs.and_then(|d| std::fs::read_dir(d).ok());
+    let names = dirs.into_iter().flatten().flatten().map(|e| e.file_name());
+    let mut ids = spool.named().unwrap_or_default();
+    ids.extend(names.filter_map(|n| Some(n.to_str()?.strip_prefix("job-")?.to_string())));
+    let job = |id: String| {
+        let named = || spool.read_pid(&id).or_else(|| spool.read_lingering(&id));
+        // A start no process has: while one has the wrapper's number, a session of it is not read.
+        let proc = tree::Proc {
+            pid: is_job_id(&id).then(named)?.unwrap_or(u32::MAX),
+            start: 0,
+        };
+        let cgroup = jobs
+            .map(|d| d.join(format!("job-{id}")))
+            .filter(|d| d.is_dir());
+        let look = |_| tree::orphans(proc, cgroup.as_deref()).ok();
+        let left = (0..LOOKS).find_map(look)?;
+        left.iter().find(|p| p.start <= since)?;
+        let a = action(&id)?;
+        let his = a.tool == crate::sandbox::PROC_RUN;
+        let holds = !his || left.iter().any(|p| own_view::masked(p.pid));
+        holds.then(|| Before {
+            proc,
+            job: id,
+            stage: Stage::Left,
+            at_ms: a.dispatched_at_ms.unwrap_or(a.planned_at_ms),
+            limit_ms: Some(a.deadline_at_ms),
+            cgroup,
+        })
+    };
+    ids.into_iter().filter_map(job).collect()
 }
 
 /// Whether the wrapper of `b`, which is gone, did not leave by itself: the spool still names it, or the record says that
@@ -421,16 +476,14 @@ fn killed(core: &crate::Core, spool: &Spool, b: &Before) -> bool {
 }
 
 /// How the job `b` stands, whose wrapper was seen to be gone at `seen`; none when it holds the key no longer.
-fn after(b: &Before, seen: u64, cgroup: Option<&std::path::Path>, killed: bool) -> Option<Before> {
+fn after(b: &Before, seen: u64, killed: bool) -> Option<Before> {
     let now = theseus_protocol::now_unix_ms();
     let unsure = seen.saturating_add(UNSURE);
     let limit = b.limit_ms.unwrap_or(unsure);
-    let look = || tree::orphans(b.proc, cgroup);
+    let look = || tree::orphans(b.proc, b.cgroup.as_deref());
     let (stage, limit) = match look() {
-        // A cgroup that is there and empty says that nothing is left. A session does not.
-        Ok(l) if l.is_empty() && (!killed || cgroup.is_some_and(std::path::Path::is_dir)) => {
-            return None
-        }
+        // A cgroup that is empty, or removed since, says that nothing is left. A session does not.
+        Ok(l) if l.is_empty() && (!killed || b.cgroup.is_some()) => return None,
         Ok(l) if !l.is_empty() && now <= limit => (Stage::Left, limit),
         Ok(l) if !l.is_empty() && !own_view::apart(&l) => (Stage::Stays(Alone::View), limit),
         Ok(l) if !l.is_empty() => {
@@ -445,10 +498,12 @@ fn after(b: &Before, seen: u64, cgroup: Option<&std::path::Path>, killed: bool) 
                     job = b.job,
                     "signing: what a killed wrapper left past its limit was ended"
                 );
-                return after(b, seen, cgroup, killed);
+                return after(b, seen, killed);
             }
             (Stage::Stays(Alone::Asked), limit)
         }
+        // It was seen to run, and now no look can say.
+        Err(_) if now < limit => (Stage::Lost, limit.max(unsure)),
         _ if now < unsure => (Stage::Lost, unsure),
         _ => return None,
     };
@@ -494,7 +549,8 @@ fn wrapper(core: &crate::Core, spool: &Spool, w: Live, now: u64, watch: &Watch) 
     let lingers = is(&|j| lingers(spool, j, proc.pid));
     let cgroup = own_arg(&cmdline, "--cgroup")
         .zip(job.as_deref())
-        .map(|(dir, j)| std::path::Path::new(&dir).join(format!("job-{j}")));
+        .map(|(dir, j)| std::path::Path::new(&dir).join(format!("job-{j}")))
+        .filter(|d| d.is_dir());
     let own_view = || {
         let own = own_view::all_below(proc.pid, cgroup.as_deref());
         if let Err(why) = &own {
@@ -526,6 +582,7 @@ fn wrapper(core: &crate::Core, spool: &Spool, w: Live, now: u64, watch: &Watch) 
         stage,
         at_ms,
         limit_ms: limit.map(|l| at_ms.saturating_add(l)),
+        cgroup,
     }
 }
 

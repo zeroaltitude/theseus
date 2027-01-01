@@ -109,6 +109,15 @@ pub fn apart(left: &BTreeSet<tree::Proc>) -> bool {
     left.iter().all(|p| own(p) || !tree::alive(*p))
 }
 
+/// Whether `pid` runs under a light mask, whatever that covers; so one is taken that runs and whose view cannot be read.
+pub fn masked(pid: u32) -> bool {
+    let name = crate::mask::TMPFS_NAME.to_str().unwrap_or_default();
+    match proc_read::read(pid, "mountinfo") {
+        Read::Bytes(b) => String::from_utf8_lossy(&b).contains(name),
+        told => !matches!(told, Read::Gone),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

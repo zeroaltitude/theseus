@@ -71,6 +71,17 @@ pub fn ready_jobs() -> Option<&'static Jobs> {
     READY.get()
 }
 
+/// Where the jobs of this daemon's unit have their cgroups: also those of the daemon before it, while this one has not
+/// readied its own ([`ready`], [`ready_group`]) yet.
+pub fn jobs_dir() -> Option<PathBuf> {
+    let found = || {
+        let own = own().ok()?;
+        let group = own.parent()?.join(GROUP);
+        Some(if group.is_dir() { group } else { own })
+    };
+    ready_jobs().map(|j| j.dir.clone()).or_else(found)
+}
+
 /// This process's cgroup (v2), as a directory.
 pub fn own() -> io::Result<PathBuf> {
     let s = fs::read_to_string("/proc/self/cgroup")?;
@@ -410,13 +421,25 @@ impl Job {
     }
 }
 
-/// Every process in the cgroup at `dir`, or an error when one could not be told; none where there is no such
-/// cgroup.
+/// Every process in the cgroup at `dir` and in those below it, which a job may make for itself; none where there is no
+/// such cgroup. An error when one could not be told, or when none is found and the kernel says that one is there.
 pub(crate) fn members(dir: &Path) -> io::Result<BTreeSet<u32>> {
-    let tasks = match fs::read_to_string(dir.join("cgroup.threads")) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
-        t => t?,
-    };
+    let (mut tasks, mut dirs) = (String::new(), vec![dir.to_path_buf()]);
+    while let Some(d) = dirs.pop() {
+        match fs::read_to_string(d.join("cgroup.threads")) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            t => tasks.push_str(&t?),
+        }
+        for e in fs::read_dir(&d)? {
+            let e = e?;
+            if e.file_type()?.is_dir() {
+                dirs.push(e.path());
+            }
+        }
+    }
+    if tasks.is_empty() && field(dir, "cgroup.events", "populated ") == Some(1) {
+        return Err(io::Error::other("its processes could not be found"));
+    }
     let of = |t: &str| t.parse().ok().and_then(tgid);
     tasks
         .split_whitespace()
