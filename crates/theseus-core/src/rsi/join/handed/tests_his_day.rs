@@ -28,7 +28,7 @@ fn says(req: &ProviderRequest, at: &str) -> Scripted {
         let calls = json!(req.messages).to_string();
         return match calls.matches("\"tool_result\"").count() {
             0 => {
-                let line = format!("cd {at} && echo trimmed > sails.txt && git add -A && git commit -q -m 'trim the sails'");
+                let line = format!("cd {at} && echo trimmed > sails.txt && git add -A && git -c user.name=b -c user.email=b@example.com commit -q -m 'trim the sails'");
                 Scripted::tools(
                     "",
                     &[("c1", "proc_run", json!({"argv": ["sh", "-c", line]}))],
