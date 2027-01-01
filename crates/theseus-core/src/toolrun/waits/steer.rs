@@ -108,7 +108,7 @@ pub struct Steer {
     exec: String,
     /// Every session's, for the boundary's one load.
     total: Arc<AtomicUsize>,
-    /// The owner holds the task: its waits return, as for a message.
+    /// The owner holds the task: the calls that only wait return, as for a message.
     held: AtomicBool,
     /// An offer arrived, or the hold: waits return.
     raised: Notify,
@@ -345,14 +345,9 @@ impl Steers {
         self.joined.lock().unwrap().remove(session);
     }
 
-    /// What a call of `session`'s turn yields to: a person's message.
+    /// What a call of `session`'s turn yields to: a person's message, and for one that only waits what [`Watch::over`] says.
     pub fn watch(&self, session: &str) -> Watch {
-        Watch(self.get(session), false)
-    }
-
-    /// What a wait yields to, which does nothing but wait: news of any kind.
-    pub fn watch_all(&self, session: &str) -> Watch {
-        Watch(self.get(session), true)
+        Watch(self.get(session))
     }
 
     /// News came in for `session`: its running turn, if it has one, reads it at its next loop boundary, and its waits
@@ -459,13 +454,19 @@ impl Drop for Turning {
 
 /// What a wait reads: whether a message waits for its turn, and a signal for
 /// when one arrives. A wait outside a turn that takes offers never yields.
-pub struct Watch(Option<Arc<Steer>>, bool);
+pub struct Watch(Option<Arc<Steer>>);
 
 impl Watch {
-    /// A message waits, the owner holds the task, or other news came where this yields to it.
+    /// A message waits.
     pub fn pending(&self) -> bool {
+        self.0.as_ref().is_some_and(|s| s.pending())
+    }
+
+    /// Whether a call that only waits is over: a message waits, other news came, or the owner holds the task. A command that
+    /// runs in the turn is no such call: it ends, and the turn reads the news, or the task parks, after it.
+    pub fn over(&self) -> bool {
         let on = |f: &AtomicBool| f.load(Ordering::Acquire);
-        (self.0.as_ref()).is_some_and(|s| s.pending() || on(&s.held) || self.1 && on(&s.news))
+        (self.0.as_ref()).is_some_and(|s| s.pending() || on(&s.held) || on(&s.news))
     }
 
     /// Resolves at the next message to arrive, whatever already waits; never,
@@ -493,6 +494,15 @@ impl Watch {
     /// Resolves when a message waits (at once if one does); never, for a
     /// turn that takes none.
     pub async fn raised(&self) {
+        self.until(Self::pending).await;
+    }
+
+    /// Resolves when a call that only waits is over ([`Watch::over`]).
+    pub async fn ends(&self) {
+        self.until(Self::over).await;
+    }
+
+    async fn until(&self, holds: impl Fn(&Self) -> bool) {
         let Some(s) = &self.0 else {
             return std::future::pending().await;
         };
@@ -500,7 +510,7 @@ impl Watch {
             let n = s.raised.notified();
             tokio::pin!(n);
             n.as_mut().enable();
-            if self.pending() {
+            if holds(self) {
                 return;
             }
             n.await;

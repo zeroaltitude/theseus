@@ -454,7 +454,7 @@ async fn wait_for(
                 );
             }
         }
-        if steer.pending() {
+        if steer.over() {
             *interrupted = true;
             return format!(
                 "a message arrived, so the wait ended after {} ms",
@@ -480,7 +480,7 @@ async fn wait_for(
         }
         let changed = tokio::select! {
             got = tokio::time::timeout(step, rx.changed()) => got,
-            () = steer.raised() => continue,
+            () = steer.ends() => continue,
         };
         match changed {
             Ok(Ok(())) => quiet_from = Instant::now(),

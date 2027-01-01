@@ -513,7 +513,7 @@ async fn wait(core: Arc<Core>, f: Found, secs: u64, asked: u64) -> AsyncMediaRes
     let until = Instant::now() + Duration::from_secs(secs);
     // A message queued behind this turn ends the wait at once, the job
     // untouched (theseus-qu1lc).
-    let steer = rt.job_waits.steers.watch_all(&f.action.session_id);
+    let steer = rt.job_waits.steers.watch(&f.action.session_id);
     // `[tools] job_wait_beat_secs`: a job whose output stands still that long
     // returns the wait with what it saw. 0 watches nothing.
     let beat = Duration::from_secs(core.cfg.tools.job_wait_beat_secs);
@@ -536,7 +536,7 @@ async fn wait(core: Arc<Core>, f: Found, secs: u64, asked: u64) -> AsyncMediaRes
         if ended(&a) {
             return theseus_store::blocking(|| delivered(&core, &f, &a, ""));
         }
-        if steer.pending() {
+        if steer.over() {
             let text = format!(
                 "Job {} is still running. Something new came in, so this wait returned early; its \
                  result also arrives by itself when it ends.",
@@ -584,7 +584,7 @@ async fn wait(core: Arc<Core>, f: Found, secs: u64, asked: u64) -> AsyncMediaRes
         };
         tokio::select! {
             () = &mut settled => {}
-            () = steer.raised() => {}
+            () = steer.ends() => {}
             () = tokio::time::sleep(left.min(look)) => {}
         }
     }

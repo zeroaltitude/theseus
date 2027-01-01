@@ -430,7 +430,7 @@ pub(crate) async fn wait_on_tasks(
     let rt = &core.tools;
     let t0 = Instant::now();
     let until = t0 + ask.timeout;
-    let steer = rt.job_waits.steers.watch_all(&session_id);
+    let steer = rt.job_waits.steers.watch(&session_id);
     // Ops says "waiting on n tasks" from this row until the matching `ended` (theseus-z9mze.6).
     fact::Rec {
         narrator: &core.narrator,
@@ -471,7 +471,7 @@ pub(crate) async fn wait_on_tasks(
         if beside.is_some_and(|b| b.is_zero()) {
             break;
         }
-        if beside.is_none() && steer.pending() {
+        if beside.is_none() && steer.over() {
             interrupted = true;
             break;
         }
@@ -496,7 +496,7 @@ pub(crate) async fn wait_on_tasks(
         let nap = beside.map_or(nap, |b| nap.min(b));
         tokio::select! {
             () = &mut settled => {}
-            () = steer.raised(), if beside.is_none() => {}
+            () = steer.ends(), if beside.is_none() => {}
             () = tokio::time::sleep(nap) => {}
         }
     }

@@ -39,6 +39,8 @@ const WIRE: &str = "self_propose_change";
 struct Model {
     calls: Mutex<Vec<(String, Value)>>,
     requests: Mutex<Vec<ProviderRequest>>,
+    /// Done once, as its next call is answered.
+    answering: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Provider for Model {
@@ -51,6 +53,9 @@ impl Provider for Model {
         on_delta: DeltaSink<'a>,
     ) -> ProviderFuture<'a> {
         self.requests.lock().unwrap().push(req.clone());
+        if let Some(f) = self.answering.lock().unwrap().take() {
+            f();
+        }
         let answers_a_call = crate::tests_places::answers_a_call(req);
         let answer = match self.calls.lock().unwrap().pop() {
             Some((tool, input)) if !answers_a_call => {
@@ -171,6 +176,31 @@ impl Rig {
     /// One turn whose model makes `call`, and the result it read.
     pub(crate) async fn turn(&self, sid: &str, tool: &str, input: Value) -> String {
         self.turn_as(sid, None, tool, input).await
+    }
+
+    /// [`Self::turn`], the loop halted as its model makes `call`. Its turn stands still after the call, as any of the loop's
+    /// does while it is halted, until this lets the loop go on.
+    async fn turn_halted(&self, sid: &str, input: Value, p: SelfHaltParams) -> String {
+        let core = self.core.clone();
+        *self.model.answering.lock().unwrap() = Some(Box::new(move || {
+            core.self_halt(&p, &Answerer::from("the CLI")).unwrap();
+        }));
+        let (said, ()) = tokio::join!(self.turn(sid, WIRE, input), self.goes_on(sid));
+        said
+    }
+
+    /// The halted loop goes on once the turn in `sid` has one result more.
+    async fn goes_on(&self, sid: &str) {
+        let results = || {
+            let nodes = self.core.store.session_nodes(sid).unwrap();
+            (nodes.iter())
+                .filter(|(_, n)| matches!(n.body, crate::node::Body::ToolResult { .. }))
+                .count()
+        };
+        let before = results();
+        crate::test_support::until_within("result of the call", 60, || results() > before).await;
+        let who = Answerer::from("the CLI");
+        self.core.self_resume(&Default::default(), &who).unwrap();
     }
 
     /// A message in `sid`, for whatever turn hears it.
@@ -332,11 +362,10 @@ async fn only_what_he_asked_for_is_landed() {
 #[tokio::test]
 async fn a_halted_switch_does_not_probe_l1() {
     let r = rig(SelfMode::Act, Some("origin"));
-    r.core
-        .self_halt(&SelfHaltParams::default(), &Answerer::from("the CLI"))
-        .unwrap();
     let sid = r.session("self");
-    let said = r.turn(&sid, WIRE, propose()).await;
+    let said = r
+        .turn_halted(&sid, propose(), SelfHaltParams::default())
+        .await;
     assert!(!said.contains("the probe must not run"), "{said}");
     assert!(
         said.contains("halted") || said.contains("kill switch"),
@@ -513,8 +542,7 @@ async fn a_halt_between_phases_stops_it_and_the_row_says_where() {
         why: Some("the wind turned".into()),
         ..Default::default()
     };
-    r.core.self_halt(&p, &Answerer::from("the CLI")).unwrap();
-    let said = r.turn(&sid, WIRE, propose()).await;
+    let said = r.turn_halted(&sid, propose(), p).await;
     assert!(said.contains("Stopped before the commit"), "{said}");
     let rows = r.rows();
     assert_eq!(rows.len(), 1);
