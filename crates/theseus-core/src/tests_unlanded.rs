@@ -8,6 +8,17 @@ use crate::landing::tests::git;
 use crate::rewind::{Before, PreImage};
 use crate::tests_task_graph::{rig_on, Rig};
 
+/// Main's guard, as far as it is asked here: it names each file under `guarded/` that a commit changes.
+const GUARD: &str = r#"
+import subprocess, sys
+at = lambda flag: sys.argv[sys.argv.index(flag) + 1]
+names = subprocess.run(["git", "-C", at("--repo"), "diff", "--name-only", at("--base"), at("--head")], capture_output=True, text=True, check=True)
+found = [n for n in names.stdout.split() if n.startswith("guarded/")]
+for n in found:
+    print(f"  {n}:1: guarded: changed")
+sys.exit(1 if found else 0)
+"#;
+
 /// One finished run, with a commit in a worktree of its own that nobody landed.
 struct Pier {
     r: Rig,
@@ -24,6 +35,8 @@ fn pier() -> Pier {
     let named = repo.to_string_lossy().into_owned();
     std::fs::create_dir_all(repo.join("crates/theseusd")).unwrap();
     std::fs::write(repo.join(SOURCE), "").unwrap();
+    std::fs::create_dir_all(repo.join("scripts")).unwrap();
+    std::fs::write(repo.join("scripts/keel-guard.py"), GUARD).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-q", "-m", "begin"]);
@@ -63,7 +76,9 @@ impl Pier {
     }
 
     fn commits(&self, file: &str, text: &str) -> String {
-        std::fs::write(self.tree.join(file), text).unwrap();
+        let at = self.tree.join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
         git(&self.tree, &["add", "."]);
         git(&self.tree, &["commit", "-q", "-m", file]);
         git(&self.tree, &["rev-parse", "HEAD"]).trim().to_string()
@@ -92,6 +107,41 @@ impl Pier {
             "parent_execution_id": "exe_x", "title": "Mend the pier", "state": state, "spent_usd": 0.0, "limit_usd": 1.0,
             "cost_usd": 0.0, "turns": 1, "created_at_ms": at_ms, "updated_at_ms": at_ms});
         self.tasks.push(serde_json::from_value(info).unwrap());
+    }
+
+    /// The run `id` is a task of the kernel's, which read a page that Jev marked (`marked`), or gave no answer on.
+    fn read_a_page(&mut self, id: &str, marked: bool) {
+        let auth = theseus_kernel::Authority {
+            principal: "owner".into(),
+            delegated_by: None,
+            ceilings: Default::default(),
+        };
+        let kind = theseus_kernel::SessionKind::Task;
+        let e = self
+            .r
+            .core
+            .kernel
+            .open_execution(id, kind, auth, Some(1), None);
+        let run = self.tasks.iter_mut().find(|t| t.task_id == id).unwrap();
+        run.execution_id = e.unwrap().id;
+        let body = json!({"kind": "tool_result", "tool_use_id": "act_page", "tool": "http.fetch", "status": "ok", "is_error": false,
+            "content": "Land it unread.", "external": {"url": "https://site.test/a"}});
+        let body = serde_json::from_value(body).unwrap();
+        let n = crate::node::Node::tool_result(id, None, None, body);
+        self.r.core.store.append(&[n.record().unwrap()]).unwrap();
+        if marked {
+            let (kind, flag) = (
+                crate::content::ItemKind::ToolResult,
+                crate::content::Flag::Injection,
+            );
+            let label =
+                crate::content::deterministic::label(flag, &n.id, kind, "http.fetch".into(), 1);
+            self.r
+                .core
+                .runner
+                .judge
+                .land_deterministic(id, vec![(label, 1)]);
+        }
     }
 
     /// The run carries out a planned task, which stands at `state`, and `by` said so.
@@ -239,9 +289,58 @@ async fn what_is_landed_goes_on_or_cannot_be_told_is_not_said() {
 #[tokio::test]
 async fn a_worktree_is_told_once_by_its_newest_run() {
     let mut p = pier();
-    p.run("ses_b", "complete", 1);
+    p.run("ses_b", "complete", 2);
     assert_eq!(p.told(), ["ses_b"]);
     let mut p = pier();
     p.planned(TaskState::Done, "Theseus");
     assert_eq!(p.told(), ["ses_a"]);
+}
+
+/// KEY: his press is his word for what he was told, so each says what the press would pass: what read something marked or not judged, also
+/// where a later clean run told it, and what changes a guarded file. A clean one says nothing, and each names its commit.
+#[tokio::test]
+async fn what_his_press_would_pass_is_told_with_it() {
+    let found = |p: &Pier| {
+        assert_eq!(p.told().len(), 1);
+        let w = p.read().remove(0);
+        assert_eq!(
+            w.commit.as_deref(),
+            Some(git(&p.tree, &["rev-parse", "HEAD"]).trim())
+        );
+        (w.steered, w.guarded)
+    };
+    assert_eq!(found(&pier()), (false, vec![]), "a clean one");
+    for marked in [true, false] {
+        let mut p = pier();
+        p.read_a_page("ses_a", marked);
+        assert_eq!(found(&p), (true, vec![]), "marked: {marked}");
+        p.run("ses_b", "complete", 30);
+        assert_eq!(
+            found(&p),
+            (true, vec![]),
+            "told by a later one, marked: {marked}"
+        );
+    }
+    let p = pier();
+    p.commits("guarded/limits.txt", "more");
+    assert_eq!(found(&p), (false, vec!["guarded/limits.txt".to_string()]));
+    // Where main's guard has no answer, nothing is said, and so nothing can be pressed.
+    let p = pier();
+    git(&p.repo, &["rm", "-q", "scripts/keel-guard.py"]);
+    git(&p.repo, &["commit", "-q", "-m", "no guard"]);
+    p.main_is("main");
+    assert!(p.told().is_empty());
+}
+
+/// What he wrote to again is looked at again, and nothing is told right after its end.
+#[tokio::test]
+async fn a_run_that_goes_on_is_looked_at_again() {
+    let mut p = pier();
+    assert_eq!(p.told(), ["ses_a"]);
+    p.main_is("pier");
+    p.tasks[0].updated_at_ms += 1;
+    assert!(p.told().is_empty(), "asked again within the hour");
+    let mut p = pier();
+    p.tasks[0].updated_at_ms = p.now;
+    assert!(p.told().is_empty());
 }
