@@ -16,7 +16,7 @@ export function HeldTalk({ sid }: { /** what its place or its row opens now; ano
   const Menu = menu === 'model' ? ModelMenu : ModeMenu
   return (
     <div className="op-talk flex min-h-0 flex-1 flex-col">
-      {sid && held && sid !== held && <button type="button" data-testid="newer-talk" className="border-b border-line px-3 py-1.5 text-left text-[12px] text-live hover:underline" onClick={() => hold(sid)}>Another talk here is newer: open it</button>}
+      {sid && held && sid !== held && <button type="button" data-testid="newer-talk" className="border-b border-line px-3 py-1.5 text-left text-[12px] text-live hover:underline" onClick={() => hold(sid)}>Another talk here: open it</button>}
       <div className="min-h-0 flex-1"><JoinPane key={held} sessionId={held} session={session} onMenu={setMenu} /></div>
       {menu && session && <Menu session={session} onClose={() => setMenu(null)} />}
     </div>
