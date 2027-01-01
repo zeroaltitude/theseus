@@ -185,7 +185,7 @@ pub fn brief(t: &TaskRecord, more: &PlanMore, now_ms: u64) -> String {
 }
 
 /// What a run said last, where nothing came after it: with a call behind it, it was no end.
-fn last_word<'n>(nodes: impl DoubleEndedIterator<Item = &'n Node>) -> Option<String> {
+pub(crate) fn last_word<'n>(nodes: impl DoubleEndedIterator<Item = &'n Node>) -> Option<String> {
     let last = nodes.rev().find(|n| {
         matches!(
             n.body,

@@ -304,9 +304,9 @@ Here is how the last phase is done.
 - When a change the owner asked for cannot fit, **ask him with the numbers**: the measured figure, the bound, what
   was cut already, and the options (a raise, or less scope). A raise he grants is written into the test's comment
   and its design note with his quoted yes. Most such bounds are keel findings anyway.
-- **Nobody adds prose to `crates/theseus-core/AGENTS.md`.** A session sees only its first 64 KiB. Core notes go to
-  `docs/design/<topic>.md`, indexed in [`design/README.md`](design/README.md), with one line in the crate guide at
-  most. The same goes for any context file near its ceiling: `python3 scripts/context-ceiling.py` prints the room.
+- **The `AGENTS.md` files stay short**: every session pays for each line on every call. What goes in, what stays out and the
+  limits are in the root [`AGENTS.md`](../AGENTS.md#keeping-these-files-current). Depth goes in the module's doc comment or in
+  `docs/design/<topic>.md`, indexed in [`design/README.md`](design/README.md). `python3 scripts/context-ceiling.py` prints the room.
 
 ## 10. Judgment packs and benchmarks
 

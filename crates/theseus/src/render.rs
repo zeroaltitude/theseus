@@ -1788,9 +1788,9 @@ pub fn fmt_price(p: f64) -> String {
 }
 
 /// Health's lines about the owner's own instruction file and the context
-/// files the settings name, while one is not carried as it is on disk.
+/// files the settings name, while one is not carried as it is on disk; and whether he improves himself.
 fn push_accepted(o: &mut Vec<Line>, h: &theseus_protocol::HealthResult) {
-    for line in h.own_file.iter().chain(&h.held_files) {
+    for line in h.own_file.iter().chain(&h.held_files).chain(&h.improves) {
         push(o, Tag::Plain, line);
     }
 }

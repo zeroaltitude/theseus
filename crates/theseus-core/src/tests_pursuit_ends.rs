@@ -81,6 +81,8 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
             (None, true) => Scripted::text("Built: the tide card is on its branch."),
             _ => Scripted::text("It builds."),
         },
+        // A role reads the pursuit's own brief too, as its objective.
+        _ if first.contains("WRITEBRIEF") => Scripted::text("The tide card is written."),
         // The first fail says nothing of what would earn a pass, and is not taken.
         None if first.contains("REVIEWBRIEF one") => verdict("fail", json!([])),
         Some("v_1") if first.contains("REVIEWBRIEF one") => verdict(
@@ -96,6 +98,28 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
             Scripted::tools("", &[("t_ask", "owner_ask", ask)])
         }
         _ if first.contains("TASKBRIEF") && mode == "card" => Scripted::text("Asked."),
+        None if first.contains("TASKBRIEF") && mode == "panel" => {
+            let asks = json!({"pieces": [{"quote": "the tide card for the Wrenfield lane", "role": "objective"}]});
+            let roles = json!([{"name": "writer", "brief": "WRITEBRIEF", "arrangement": asks}, {"name": "reviewer", "brief": "REVIEWBRIEF one", "check_of": "writer"}]);
+            let panel = json!({"title": "Tide", "rounds": 1, "roles": roles});
+            Scripted::tools("", &[("t_panel", "task_panel", panel)])
+        }
+        Some(_) if first.contains("TASKBRIEF") && mode == "panel" => {
+            let all = serde_json::to_string(req.messages.last().unwrap()).unwrap();
+            let id = all
+                .split("pnl_")
+                .nth(1)
+                .filter(|_| !all.contains(" ended: "));
+            let Some(id) = id else {
+                return Scripted::text("The panel is over.");
+            };
+            let id: String = id.chars().take_while(char::is_ascii_alphanumeric).collect();
+            let call = json!({"panel": format!("pnl_{id}")});
+            Scripted::tools(
+                "",
+                &[(&format!("t_{}", req.messages.len()), "task_panel", call)],
+            )
+        }
         _ if first.contains("TASKBRIEF") => pursues(req),
         Some(_) => Scripted::text("It is under way."),
         None if last.contains("PROPOSAL") => Scripted::text(crate::tests_pursuit::PROPOSAL),
@@ -256,6 +280,76 @@ async fn done_is_main_or_a_card_he_answered() {
     crate::tests_ask::answer_from_cli(&r.core, &id, "choice:0").await;
     assert_eq!(owed(&p, "card:Land the tide card"), Ok(()));
     assert!(owed(&p, "card:paint the reef").is_err(), "another question");
+}
+
+/// A panel in a pursuit opens its reviewer, whose round is the panel's own: nobody can name its work in `review_of`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pursuits_panel_opens_its_reviewer() {
+    // `task.panel` is offered where the tools menu is.
+    let menu = |cfg: &mut crate::Config| {
+        cfg.tools.defer.enabled = true;
+        (cfg.tools.defer.always_loaded).extend(["tasks", "helpers"].map(String::from));
+    };
+    let r = rig_parts(script, true, menu, |_| {});
+    said_yes(&r, "panel").await;
+    let p = pursuits(&r).pop().unwrap();
+    let kids = || r.core.kernel.tasks(Some(&p.execution)).unwrap();
+    until_within("the pursuit's turn ends", 30, || now(&r, &p).turns == 1).await;
+    assert_eq!(kids().len(), 2, "{}", read(&r, &p.session));
+    let back =
+        |k: &theseus_kernel::Execution| theseus_protocol::sent_back(k.ended_reason.as_deref());
+    assert_eq!(kids().iter().filter(|k| back(k)).count(), 1, "{:?}", kids());
+    assert!(!read(&r, &p.session).contains("could not start"));
+}
+
+/// He cancels the builder: its orchestrator takes a turn at once and reads it, hours before its next look. Held, or cancelled
+/// with what is under it, it takes none.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_builder_wakes_its_pursuit_unless_it_is_held_or_goes_too() {
+    for how in ["builder", "held", "all"] {
+        let r = rig_parts(script, true, |_| {}, |_| {});
+        let (sid, _) = said_yes(&r, "loop").await;
+        let p = pursuits(&r).pop().unwrap();
+        let exec = |id: &str| r.core.kernel.execution(id).unwrap().unwrap();
+        let kids = || r.core.kernel.tasks(Some(&p.execution)).unwrap();
+        until_within("the pursuit sleeps and its builder waits", 30, || {
+            now(&r, &p).turns == 1 && kids().iter().any(|k| k.state == ExecState::Waiting)
+        })
+        .await;
+        let builder = kids().remove(0).id;
+        let parent = crate::tests_tasks::parent_exec(&r.core, &sid).id;
+        match how {
+            "builder" => {
+                r.core.cancel_execution(&builder, "him").await.unwrap();
+                until_within("its turn", 30, || exec(&p.execution).turns > 1).await;
+                until_within("it reads the cancel", 30, || {
+                    read(&r, &p.session).contains("cancelled by him")
+                })
+                .await;
+                continue;
+            }
+            "held" => {
+                r.core.kernel.hold_all(Some(1));
+                r.core.cancel_execution(&builder, "him").await.unwrap();
+                assert_eq!(exec(&p.execution).state, ExecState::Waiting);
+            }
+            _ => {
+                let mut ended = vec![];
+                r.core
+                    .cancel_tasks_under(&parent, "him", &mut ended)
+                    .await
+                    .unwrap();
+                assert_eq!(ended, [builder, p.execution.clone()]);
+                assert_eq!(exec(&p.execution).state, ExecState::Cancelled);
+            }
+        }
+        assert_eq!(exec(&p.execution).turns, 1, "{how}");
+        let woken = crate::test_support::rows_100k(&r.core, "execution.queued");
+        let mut his = woken
+            .iter()
+            .filter(|w| w["execution_id"] == p.execution.as_str());
+        assert!(!his.any(|w| w["why"] == "report"), "{how}: {woken:?}");
+    }
 }
 
 /// Six at work in the conversation: the seventh is not refused. It waits in line, takes no turn, and starts when one ends.
