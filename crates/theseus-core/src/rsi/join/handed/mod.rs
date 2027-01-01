@@ -27,6 +27,8 @@ mod land;
 pub(crate) mod tests;
 #[cfg(test)]
 mod tests_asked;
+#[cfg(test)]
+mod tests_his_day;
 
 pub(super) use land::Landing;
 

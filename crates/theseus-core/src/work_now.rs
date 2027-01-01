@@ -174,6 +174,7 @@ pub(crate) fn text(r: &Read) -> String {
     let fits = |t: &String| t.encode_utf16().count() <= FITS;
     // Its numbers alone, and no more of them than fit.
     all.find(fits)
+        // plain cut: every word in it was masked before it came here
         .unwrap_or_else(|| text_of(r, 0).chars().take(FITS).collect())
 }
 

@@ -1,6 +1,5 @@
 //! The stage from what was found, rule by rule, and the case nothing answers (`stage::place`).
 
-use serde_json::json;
 use theseus_kernel::{ExecState, Wake};
 use theseus_protocol::rsi::SelfPipelineItem;
 use theseus_protocol::work::changes::{ChangeRow, ChangeStage as Stage, ChangeWaits as Waits};

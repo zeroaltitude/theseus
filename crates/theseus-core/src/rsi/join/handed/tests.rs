@@ -16,7 +16,7 @@ use crate::approval::{Answerer, Surface};
 use crate::config::self_improve::SelfInstall;
 use crate::owner_proof::Proofs;
 use crate::rsi::join::contribute::card::NOT_THE_PRESS;
-use crate::rsi::join::tests::{git, rig_with, Rig};
+use crate::rsi::join::tests::{git, rig_parts, Rig};
 use crate::rsi::join::tests_publish::{cards, owner_in_dm, owner_presses, owner_presses_with};
 use crate::rsi::join::{Pass, Seams};
 
@@ -51,7 +51,15 @@ fn desk_with(install: SelfInstall, listed: bool) -> Desk {
 }
 
 pub(super) fn desk_of(edit: impl FnOnce(&mut crate::config::Config), listed: bool) -> Desk {
-    let r = rig_with(SelfMode::Act, edit);
+    desk_parts(edit, |_| {}, listed)
+}
+
+pub(super) fn desk_parts(
+    edit: impl FnOnce(&mut crate::config::Config),
+    parts: impl FnOnce(&mut crate::rpc::Parts),
+    listed: bool,
+) -> Desk {
+    let r = rig_parts(SelfMode::Act, edit, parts);
     let root = r.f.place.state.parent().unwrap().to_path_buf();
     let (at, key) = (root.join("builder"), root.join("signer"));
     let made = Command::new("ssh-keygen")

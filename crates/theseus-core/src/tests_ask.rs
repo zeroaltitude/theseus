@@ -261,6 +261,8 @@ async fn who_has_others_at_work_asks_and_goes_on() {
         assert_eq!(res.awaiting_confirm, None, "it goes on: {res:?}");
         let open = r.core.kernel.pending_confirms().unwrap();
         assert_eq!(open.len(), 1, "the question stands");
+        let now = r.core.work_now().await;
+        assert!(now.contains("**Waits for you: 1 "), "{now}");
         let id = open[0].correlation_id.clone();
         let want = match answered {
             true => {
