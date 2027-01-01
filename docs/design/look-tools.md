@@ -136,9 +136,11 @@ answer "what failed last night", "which tool fails most and why", "why did Jev f
 this cost me this week" without a shell.
 
 - **`ledger`** reads the ledger through the store's indexes, never a scan of it:
-  - *Rows:* `kind` (a kind such as `action.failed`, or a family ending in a dot such as `action.`; a renamed kind reads its
-    old rows too), `session`, `since` and `until` (a span like `2h` or a time in UTC), `limit` (1 to 100, 20): the newest
-    first, one line each.
+  - *Rows:* `kind` (a kind such as `action.failed`, a family ending in a dot such as `action.` or written as a glob,
+    `action.*`, or several of them separated by commas; a renamed kind reads its old rows too), `session`, `since` and
+    `until` (a span like `2h` or a time in UTC), `limit` (1 to 100, 20): the newest first, one line each.
+  - *`match`* is not for the ledger or the spend: it filters the `log` and `ontology` parts. A call that gives it to
+    either is refused with the fields that do narrow the parts it named, and `kind` is among them for the ledger alone.
   - *`by`* (`kind`, `tool` or `day`) counts a window instead of listing it, and the window must be named (a kind, a session
     or a `since`), so no call counts the whole ledger; a count stops at 20,000 rows and says so. With `by: tool` over
     `action.failed` (and over `action.declined`) it is the tool-failure report: which tool fails most, and the newest cause of each (the failure's class and
