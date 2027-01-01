@@ -190,23 +190,30 @@ async fn an_answered_card_wakes_no_held_task() {
     assert_eq!(child_calls(&r), 2);
 }
 
-/// Seen live on 2026-12-31, 20:28: a restart during the pause woke a self review and two self builds, which are
-/// conversations and no tasks. Under way they stand still at their next loop, and a restart calls no model for them.
-#[tokio::test]
-async fn self_work_under_way_stands_still_through_a_restart_too() {
-    let mut r = counting();
+/// A turn of self-improvement's own in `role`, as the loop opens one: its first call is under way.
+async fn self_turn(r: &mut Rig, role: crate::rsi::roles::Role) -> tokio::task::JoinHandle<()> {
     let own = theseus_kernel::Authority {
         principal: crate::rsi::SELF_PRINCIPAL.into(),
         ..Default::default()
     };
     let p = theseus_protocol::SessionOpenParams::default();
-    let rec = r
-        .core
-        .open_session_with(p, (own, None), &|_| Ok(vec![]))
-        .unwrap();
-    let (core, sid) = (r.core.clone(), rec.session_id.clone());
-    let builds = tokio::spawn(async move { turn(&core, &sid, "CHILD: a self build").await });
+    let in_role = |rec: &crate::session::SessionRecord| Ok(vec![role.record(&rec.session_id)?]);
+    let rec = r.core.open_session_with(p, (own, None), &in_role).unwrap();
+    r.core.tools.self_pr.remember_role(&rec.session_id, role);
+    let core = r.core.clone();
+    let runs = tokio::spawn(async move {
+        turn(&core, &rec.session_id, "CHILD: self work").await;
+    });
     r.entered.recv().await.unwrap();
+    runs
+}
+
+/// Seen live on 2026-12-31, 20:28: a restart during the pause woke a self review and two self builds, which are
+/// conversations and no tasks. Under way they stand still at their next loop, and a restart calls no model for them.
+#[tokio::test]
+async fn self_work_under_way_stands_still_through_a_restart_too() {
+    let mut r = counting();
+    let builds = self_turn(&mut r, crate::rsi::roles::Role::Builder).await;
     r.core
         .steer_words("pause everything", &him())
         .await
@@ -214,8 +221,7 @@ async fn self_work_under_way_stands_still_through_a_restart_too() {
     r.model.gate.add_permits(2);
     a_while().await;
     assert_eq!(child_calls(&r), 1, "its next loop waits");
-    let model: std::sync::Arc<FakeProvider> =
-        std::sync::Arc::new(FakeProvider::scripted(vec![Scripted::text("Built.")]));
+    let model = std::sync::Arc::new(FakeProvider::scripted(vec![Scripted::text("Built.")]));
     let again = restarted_on(&r.core, model.clone());
     tokio::spawn(crate::harness::drive(again.clone()));
     a_while().await;
@@ -228,6 +234,45 @@ async fn self_work_under_way_stands_still_through_a_restart_too() {
     r.core.steer_words("resume", &him()).await.unwrap();
     builds.await.unwrap();
     assert_eq!(child_calls(&r), 2);
+}
+
+/// Seen live on 2026-12-31, 20:28 to 21:15: a halt stopped all but a fixer's turn, which went on for 47 minutes. A hold of
+/// everything and a halt of self-improvement each hold a turn of every role at its next loop, and a restart wakes none.
+#[tokio::test]
+async fn a_hold_and_a_halt_hold_a_turn_of_every_self_role() {
+    use crate::rsi::roles::Role;
+    for role in [Role::Builder, Role::Reviewer, Role::Fixer] {
+        for halt in [false, true] {
+            let mut r = counting();
+            let runs = self_turn(&mut r, role).await;
+            match halt {
+                true => drop(r.core.self_halt(&Default::default(), &him()).unwrap()),
+                false => drop(
+                    r.core
+                        .steer_words("pause everything", &him())
+                        .await
+                        .unwrap(),
+                ),
+            }
+            r.model.gate.add_permits(2);
+            a_while().await;
+            assert_eq!(child_calls(&r), 1, "{role:?}, halt {halt}");
+            let model = std::sync::Arc::new(FakeProvider::scripted(vec![Scripted::text("On.")]));
+            let again = restarted_on(&r.core, model.clone());
+            tokio::spawn(crate::harness::drive(again.clone()));
+            a_while().await;
+            assert!(
+                model.requests().is_empty(),
+                "{role:?}, halt {halt}: woken by a restart"
+            );
+            match halt {
+                true => drop(r.core.self_resume(&Default::default(), &him()).unwrap()),
+                false => drop(r.core.steer_words("resume", &him()).await.unwrap()),
+            }
+            runs.await.unwrap();
+            assert_eq!(child_calls(&r), 2, "{role:?}, halt {halt}: it goes on");
+        }
+    }
 }
 
 /// A wait of its own ends with the hold: the task parks at once, not when the ten minutes are over.
