@@ -20,6 +20,8 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
 - `src/courier/aside.rs` and `src/runtime/task_moved.rs`: what a task says of itself leaves his DM and private channels for
   the notify channel, plain, and his reply there finds its way back (`docs/design/notify-channel.md`). A new note that
   only tells him of a task says so with `outbox::BESIDE_KEY`; every request that writes one goes through `Lane::sent`.
+- `src/courier/work_note.rs`, `src/runtime/needs_me.rs` (build 325): one message a piece of work; the word that brings the cards
+  of what waits, and `/status` (`docs/design/notify-channel.md`).
 - `src/render/wakes.rs` (theseus-lherl): `/wakes`, each wake's title, a series' weekdays and end.
 - `src/render/preview.rs` (theseus-z6au): an edit's approval card carries its hunk, the question's `preview`, as a
   ```` ```diff ```` block when it is a line or so; a longer one is behind **Show code** (next line). The tool lines are unchanged:
@@ -276,7 +278,7 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
     while the card that pinged still waits (`State::card_may_ping`: a question answered and a next one asked buzzes
     again): a burst's later cards are created silent, and when the window ends with any still open one message says
     `🔴 N questions need you` (edited to "answered" when none is). Quiet 1 h makes the place's cards silent.
-  - **The status line** (`runtime/presence.rs`): the presence reads counts only, `🔴 1 needs you · ⚙️ 3 running`
+  - **The status line** (`runtime/presence.rs`): the presence reads counts only, `🔴 1 needs you (/needs) · ⚙️ 3 running`
     (everyone who can see the bot sees it), cleared when nothing works or waits, never twice inside 10 s (`Pacer`, a pure
     state machine; the latest wins), sent again after READY. `[discord] status_line`. The bot's About Me (the developer
     portal's text, not set by the binding): "I run your tasks. The 📋 board pinned in our DM shows what's going; I ping

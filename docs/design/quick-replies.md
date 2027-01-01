@@ -1,5 +1,11 @@
 # Quick replies that fit, and plan-aware limits (issue 131, parts 2 to 4)
 
+**Since build 325 (2026-12-31) a small model answers small talk alone.** In a conversation the least that answers is the mode
+model at medium effort (`routing::model::floor`): a late, missing or unsure answer of Jev runs there for that turn, and never
+on the model before it. A pick of `gpt_oss` or Haiku is a detour only for a message that `classify` calls `social`; the
+questions of fact among the cases below go to the floor. `ONE_TURN` and the warm-cache guard, which weighed moves that the
+floor no longer makes, are gone; what follows says so where it names them as they were.
+
 The owner, 2026-12-16 16:20: "The quick reply could be supplemented with jev classifications of 'requires tools',
 'involves significant history' or more as you need. I like the cerebras model sheet we maintain have an on demand
 versus subscription context window ... then the user / you will have to set the mode of the api key (on demand, sub 1,
@@ -237,7 +243,6 @@ Sonnet, Jev's 22:01:46 answers):
 | the confirm bar (0.40) | gpt_oss at 0.96 passes | unchanged |
 | the shape (`judge::quick`) | `history` under its 0.60 bar: not quick, so no detour | a sure gpt_oss pick is a detour without it |
 | the cache hold | 65,000 tokens past `cold_switch_tokens` (30,000): `cache_hold`, a hold set for gpt_oss | not reached |
-| the warm-cache guard, `CHEAP_TIER` | would stay on Sonnet's warm cache had the hold not | not reached |
 | `unsure_up`, `fresh` (a cold cache) | do not apply (a sure pick; a warm cache) | not reached |
 | the fit | (the whole request at gpt-oss-120b's rates fits paygo's window and minute) | unchanged; on the free plan it falls back, worded by the limit |
 | the switch, `route_to` | would have moved the session | the session's routing record and last target stay |
@@ -256,12 +261,11 @@ shared place may show it.
 |---|---|
 | a pin, "this turn only", `-P` | pinned by you |
 | a quick reply's detour | Jev: quick reply |
-| a `ONE_TURN` detour compiled whole | Jev: one turn on gpt_oss |
+| the floor, for this turn alone | Jev was late: this turn on sonnet |
 | Jev moved the session | Jev: moved to opus |
 | Jev named the model it is on | Jev: stays on sonnet |
 | Jev answered `parent` | your session's model |
 | the cache hold set a hold | held one turn to keep the cache |
-| the warm-cache guard stayed | kept on the warm cache |
 | a cold cache routed it fresh | cache cold: routed fresh to sonnet |
 | an unsure answer leaned up | Jev unsure: on sonnet |
 | an unsure answer stayed | Jev unsure: your session's model |

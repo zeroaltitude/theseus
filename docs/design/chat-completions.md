@@ -99,8 +99,6 @@ any `gpt-` model but this one open-weight model on Cerebras.
 - **With no profile for it**, the shipped config, a pick of `gpt_oss` stays where it was (`fallback`), as any option
   with no profile does. Until the operator adds the profile, a quick reply Jev sends there runs on the session's own
   model.
-- **The warm-cache guard** holds a move to it back from a warm cache. Its hits cost what input costs, so on a session
-  warm on Sonnet the next request costs more there than staying, and the turn stays (`cache_hold`).
 - **A task stalled on it steps up to Sonnet** (`next_model_up`): it is a light model, as Haiku and Flash are.
 
 ## 5. The context fit
