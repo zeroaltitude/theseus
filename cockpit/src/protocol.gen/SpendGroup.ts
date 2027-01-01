@@ -32,6 +32,14 @@ part?: string,
  */
 open?: string, 
 /**
+ * `by=part`: the tool calls of its turns.
+ */
+tools?: number, 
+/**
+ * `by=part`: when its newest turn was booked.
+ */
+last_ms?: number, 
+/**
  * `by=part`: this many names past `limit`, as one.
  */
 folded?: number, 

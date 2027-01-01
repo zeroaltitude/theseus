@@ -235,6 +235,12 @@ export type * from './FilesLeft';
 export type * from './FilesRestoreParams';
 export type * from './FilesRestoreResult';
 export type * from './Finished';
+export type * from './FleetDeck';
+export type * from './FleetHand';
+export type * from './FleetListParams';
+export type * from './FleetListResult';
+export type * from './FleetRow';
+export type * from './FleetState';
 export type * from './ForecastCalibrationParams';
 export type * from './ForecastCalibrationResult';
 export type * from './ForkOrigin';
@@ -969,9 +975,3 @@ export type * from './WorkWatchParams';
 export type * from './WorkWatchResult';
 export type * from './WorkingSet';
 export type * from './WrittenRun';
-export type { FleetDeck } from './FleetDeck'
-export type { FleetState } from './FleetState'
-export type { FleetHand } from './FleetHand'
-export type { FleetRow } from './FleetRow'
-export type { FleetListParams } from './FleetListParams'
-export type { FleetListResult } from './FleetListResult'
