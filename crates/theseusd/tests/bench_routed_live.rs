@@ -312,14 +312,15 @@ fn a_job_cannot_read_the_daemons_environment() {
 /// At the plain arm's $2 limit the money gate refuses the first call Jev
 /// sends to Opus or Fable: the profiles cap no output, so the reservation is
 /// 128,000 tokens at the model's price (about $2.6 and $5.2). A pick that
-/// reaches Haiku or Sonnet is unaffected.
+/// reaches Sonnet is unaffected.
 #[test]
 fn at_two_dollars_an_opus_or_fable_route_is_refused_by_the_money_gate() {
     for (mode, profile, model, refused) in [
         ("opus", "opus", OPUS, true),
         ("fable", "fable", "claude-fable-5-2", true),
         ("sonnet", "sonnet", SONNET, false),
-        ("haiku", "haiku", "claude-haiku-5-5", false),
+        // What answers him is Sonnet at the least (build 325).
+        ("haiku", "sonnet", SONNET, false),
     ] {
         let stand_in = FakeModel::start(no_calls);
         let jev = FakeJev::start().unwrap();

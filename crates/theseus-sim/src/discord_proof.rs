@@ -672,18 +672,20 @@ fn steps(r: &mut Rig, theseusd: &Path) -> Option<()> {
                     .find(|m| m.content.contains(DONE_TEXT))
                     .map(|m| format!("{:?}", first_line(&m.content)))
             })?;
-            // Today's pings with no config (theseus-l1y1): no closed card here.
+            // Today's pings with no config (theseus-l1y1): no closed card here. A fold of steps never pings (build 325).
             let bot = BOT_ID.to_string();
             let all = r.fake.all_messages();
             let silent: Vec<_> = all
                 .iter()
-                .filter(|m| m.author == bot && m.silent())
+                .filter(|m| m.author == bot && m.silent() && !m.content.starts_with("-# "))
                 .collect();
             if !silent.is_empty() {
                 return Err(format!("silent with no config: {silent:?}"));
             }
             let n = all.iter().filter(|m| m.author == bot).count();
-            Ok(format!("{done}; all {n} of the bot's creates pinged"))
+            Ok(format!(
+                "{done}; of the bot's {n} creates all but folds pinged"
+            ))
         },
     )
     .then_some(())?;
