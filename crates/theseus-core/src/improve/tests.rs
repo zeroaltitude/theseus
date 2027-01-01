@@ -106,12 +106,8 @@ fn stopped(b: &Book) -> bool {
     (b.causes.first()).is_some_and(|c| matches!(c.state, State::Stopped(_)))
 }
 
-/// KEY: his day. He looks at his records, finds a cause, mends it in a task that lands, and says so in one line of the morning note.
-/// Nobody is asked anything.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
-    let (y, model, _) = day(Some(("sails.txt", "trimmed")), |_| {});
-    let (core, main) = (&y.core, y.main());
+/// The channel his tasks report to stands, as the binding makes it; the DM and that channel.
+fn task_home(core: &Arc<Core>) -> (String, &'static str) {
     let (dm, tasks) = (core.home().unwrap().target.unwrap(), "discord:channel:77");
     // As the binding does where that channel stands: it is his alone.
     core.runner.place_rule.bind_more(crate::places::BoundPlace {
@@ -127,6 +123,16 @@ async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
         label: "#tasks".into(),
     };
     core.outbox.home_tasks(&dm, Some(at));
+    (dm, tasks)
+}
+
+/// KEY: his day. He looks at his records, finds a cause, mends it in a task that lands, and says so in one line of the morning note.
+/// Nobody is asked anything.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
+    let (y, model, _) = day(Some(("sails.txt", "trimmed")), |_| {});
+    let (core, main) = (&y.core, y.main());
+    let (dm, tasks) = task_home(core);
     let mended = |b: &Book| b.causes.first().is_some_and(|c| c.state == State::Mended);
     let b = until_book(&y, "cause is mended", mended).await;
     assert_eq!((b.causes.len(), b.causes[0].tries, b.runs.len()), (1, 1, 2));
@@ -195,6 +201,38 @@ async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
     let record = crate::task_graph::get(&core.store, &record(&look.task_id)).unwrap();
     assert_eq!(core.report_text(record.as_ref(), None).unwrap(), words);
     assert_eq!(in_words("Another task", "[]".into()), "[]");
+}
+
+/// KEY (review): what he found himself and does not run where it should is told to the owner, not only where the task reports: it may
+/// hold every landing after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_own_work_that_does_not_go_live_is_told_to_the_owner() {
+    let (y, ..) = day(Some(("sails.txt", "trimmed")), |c| c.landing.install = true);
+    let core = &y.core;
+    let (_, tasks) = task_home(core);
+    let merged = || {
+        let all = book::read(&core.store).unwrap();
+        all.into_iter().find(|l| l.step == book::Step::Merged)
+    };
+    until_book(&y, "landing on main", |_| merged().is_some()).await;
+    // What serves in the yard names no commit, so nothing ended by itself. This one cannot be found.
+    let gone = "0123456789abcdef0123456789abcdef01234567";
+    let l = merged().unwrap();
+    core.landings_go_live(&[l], Some(gone)).await.unwrap();
+    let said = |target: &str| {
+        let open = core.outbox.open_for(target);
+        let text = |a: &theseus_kernel::Action| {
+            crate::outbox::body_of(a)["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        };
+        open.iter()
+            .map(text)
+            .filter(|t| t.contains("On main, not live"))
+            .count()
+    };
+    assert_eq!((said(crate::outbox::OPERATOR_TARGET), said(tasks)), (1, 0));
 }
 
 /// KEY: while the owner holds everything, nothing of it is begun; and it goes on when he lets it.

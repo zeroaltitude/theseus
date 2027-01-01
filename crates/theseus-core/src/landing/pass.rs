@@ -379,7 +379,7 @@ impl Core {
     }
 
     /// Main holds each of `all`: told once the program that runs, built from `running`, does too, or that it will not.
-    pub(super) async fn landings_go_live(
+    pub(crate) async fn landings_go_live(
         self: &Arc<Self>,
         all: &[Landing],
         running: Option<&str>,
@@ -491,6 +491,8 @@ impl Core {
             true => false,
             false => (self.kernel.word_wake(&l.execution, &wake, &words, LAND)).unwrap_or(false),
         };
+        // What should run and does not is his to hear, whoever found it: it may hold every landing after it.
+        let held = self.cfg.landing.install && matches!(step, Step::NotLive(_));
         let mut told = None;
         book::with(&self.store, &l.call, |l| {
             (l.step, l.waits) = (step, None);
@@ -503,7 +505,7 @@ impl Core {
             let e = self.kernel.execution(&l.execution)?;
             let own = e.map_or(Ok(None), |e| {
                 let is = crate::improve::is_its(&self.store, &self.kernel, &e);
-                is.map(|is| e.reports_to.filter(|_| is))
+                is.map(|is| e.reports_to.filter(|_| is && !held))
             })?;
             let (post, mut records) = match own {
                 Some(at) => {
