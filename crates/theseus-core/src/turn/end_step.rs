@@ -50,7 +50,8 @@ pub(super) fn end_and_wake(
     let id = guard.execution_id.clone();
     kernel.frame(&[&id], |k| {
         let reports =
-            matches!(&end, TurnEnd::Complete { reason } if reason == super::join_step::REPORTED);
+            matches!(&end, TurnEnd::Complete { reason } if reason == super::join_step::REPORTED
+                || theseus_protocol::sent_back(Some(reason)));
         let (end, message) = match reports && unread() {
             true => (TurnEnd::Wait { wake: Wake::Input }, true),
             false => (end, false),

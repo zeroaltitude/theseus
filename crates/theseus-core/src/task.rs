@@ -735,7 +735,9 @@ pub fn create<'a>(
     let for_pursuit = (crate::pursuit::read(tc.store, tc.session_id))
         .map_err(|e| format!("Not started: {e:#}"))?
         .is_some_and(|p| p.is_open());
-    if for_pursuit && check.is_some() && i.review_of.is_none() {
+    // A panel counts its own rounds, and its roles have no such field.
+    let of_panel = || crate::task_panel::membership(tc.store, &task_ids(open_id).1).is_some();
+    if for_pursuit && check.is_some() && i.review_of.is_none() && !of_panel() {
         return Err(
             "Not started: name what this check reviews in `review_of`, the same name each time."
                 .into(),
