@@ -134,8 +134,12 @@ impl Core {
                 }),
             }
         }
-        let named = p.of.iter().map(|(s, t)| sorter.of(s, t.as_deref()));
-        out.names = named.collect();
+        for (s, turn) in &p.of {
+            // With no turn asked for, its last one says where it is: to look for where it was opened reads its whole talk.
+            let last = || self.record(Some(s)).ok().flatten()?.last_turn_id;
+            let turn = turn.clone().or_else(last);
+            out.names.push(sorter.of(s, turn.as_deref()));
+        }
         if let Some(n) = p.turns {
             out.turns = self.newest_turns(&mut sorter, n.min(BENCHES), &runs)?;
         }

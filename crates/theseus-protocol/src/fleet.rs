@@ -126,7 +126,7 @@ pub struct FleetListResult {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FleetNowParams {
-    /// What to name: a session, and its turn where one is known.
+    /// What to name: a session by its last turn, or the turn that is named.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<(String, Option<String>)>>", optional))]
     pub of: Vec<(String, Option<String>)>,

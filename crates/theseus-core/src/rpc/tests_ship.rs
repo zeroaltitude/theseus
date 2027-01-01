@@ -132,6 +132,11 @@ async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
     let turn = format!("trn_{}", r.n);
     let web_id = Some(web.session_id.as_str());
     r.row(r.now, "turn.started", web_id, Some(&turn), json!({}));
+    // With no turn named, a session is where its last one was.
+    let mut rec: crate::session::SessionRecord =
+        r.core.store.get_session(&web.session_id).unwrap().unwrap();
+    rec.last_turn_id = Some(turn.clone());
+    r.put(&web.session_id, kinds::SESSION, &rec);
     // The gulls were counted, and it said so; the check has begun and is at it.
     r.turn(&back, "local", None, 0.1);
     let (told, own) = (format!("trn_{}", r.n), Some(back.session_id.as_str()));
@@ -157,6 +162,7 @@ async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
     let of = vec![
         (check.session_id.clone(), None),
         (web.session_id.clone(), Some(turn.clone())),
+        (web.session_id.clone(), None),
     ];
     let now = r
         .core
@@ -178,7 +184,8 @@ async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
         names,
         [
             (&boat[..], "Chart the harbour"),
-            ("place:discord:dm:7", "DM @ada")
+            ("place:discord:dm:7", "DM @ada"),
+            ("place:discord:dm:7", "DM @ada"),
         ]
     );
     let turns: Vec<_> = (now.turns.iter())

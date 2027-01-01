@@ -5,7 +5,7 @@
  */
 export type FleetNowParams = { 
 /**
- * What to name: a session, and its turn where one is known.
+ * What to name: a session by its last turn, or the turn that is named.
  */
 of?: Array<[string, string | null]>, 
 /**

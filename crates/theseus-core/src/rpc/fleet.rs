@@ -138,7 +138,7 @@ impl Core {
         Ok(Some(row(&sum, FleetDeck::Ship, at.state, said.join(" · "))))
     }
 
-    fn record(&self, session: Option<&str>) -> anyhow::Result<Option<SessionRecord>> {
+    pub(super) fn record(&self, session: Option<&str>) -> anyhow::Result<Option<SessionRecord>> {
         session.map_or(Ok(None), |s| self.store.get_session(s))
     }
 
