@@ -13,6 +13,10 @@ pub struct LandingConfig {
     pub install: bool,
     /// The lock on main, which whoever lands by hand takes too; one of its own when unset.
     pub lock: Option<String>,
+    /// Theseus looks at his own records once a day and mends what he finds, where `repo` may be pushed to (`crate::improve`).
+    pub improve: bool,
+    /// The most that a day's work on himself may cost, in dollars.
+    pub improve_day_usd: f64,
     /// The free space that builds leave on every disk they write to, in GB: under it, finished build folders go.
     pub min_free_gb: u64,
 }
@@ -24,6 +28,8 @@ impl Default for LandingConfig {
             remote: None,
             install: false,
             lock: None,
+            improve: true,
+            improve_day_usd: 30.0,
             min_free_gb: 40,
         }
     }

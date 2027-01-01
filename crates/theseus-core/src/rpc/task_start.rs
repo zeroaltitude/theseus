@@ -127,11 +127,50 @@ impl Core {
         (task, root, cause): (&str, &crate::task_graph::TaskRecord, Option<Cause>),
         kept: &dyn Fn(&str) -> anyhow::Result<Vec<NewRecord>>,
     ) -> Result<(), String> {
+        let project =
+            (root.kind == theseus_protocol::tasks::TaskKind::Project).then(|| root.id.clone());
+        let under = Under {
+            task: Some(task),
+            project,
+            home_target: home.target.clone(),
+            cause,
+            kept,
+        };
+        self.opens((title, brief, budget), home, &under, ReportTo::Home)
+    }
+
+    /// Open a task of Theseus's work on himself (`improve`), on the owner's standing wish: under Home, with no task above it, and its
+    /// report goes to nobody. `kept` as in [`Self::open_under`].
+    pub(crate) fn open_own(
+        &self,
+        what: (&str, &str, theseus_kernel::Micros),
+        home: &crate::wake_home::Home,
+        kept: &dyn Fn(&str) -> anyhow::Result<Vec<NewRecord>>,
+    ) -> Result<(), String> {
+        let _plan = self.store.lock_task(crate::project::acts::LOCK);
+        let under = Under {
+            task: None,
+            project: None,
+            home_target: None,
+            cause: Some(Cause::Given),
+            kept,
+        };
+        self.opens(what, home, &under, ReportTo::Board)
+    }
+
+    fn opens(
+        &self,
+        (title, brief, budget): (&str, &str, theseus_kernel::Micros),
+        home: &crate::wake_home::Home,
+        under: &Under<'_>,
+        report_to: ReportTo,
+    ) -> Result<(), String> {
         let p = TaskStartParams {
             brief: brief.to_string(),
             title: Some(title.to_string()),
             home: Some(home.session_id.clone()),
             budget_usd: Some(micros_to_usd(budget)),
+            report_to: Some(report_to),
             ..Default::default()
         };
         let who = Answerer {
@@ -140,16 +179,7 @@ impl Core {
             discord: None,
             agent: None,
         };
-        let project =
-            (root.kind == theseus_protocol::tasks::TaskKind::Project).then(|| root.id.clone());
-        let under = Under {
-            task,
-            project,
-            home_target: home.target.clone(),
-            cause,
-            kept,
-        };
-        self.open_started(&p, &who, false, Some(&under))
+        self.open_started(&p, &who, false, Some(under))
             .map(|_| ())
             .map_err(|e| e.message)
     }
@@ -412,7 +442,7 @@ impl Core {
 
 /// The task a run of Theseus's is opened under, and what goes with it.
 struct Under<'a> {
-    task: &'a str,
+    task: Option<&'a str>,
     project: Option<String>,
     home_target: Option<String>,
     /// Whose word it is opened on.
@@ -424,7 +454,7 @@ struct Under<'a> {
 impl Under<'_> {
     /// The run's own record, under its task.
     fn hangs(&self, mut run: crate::task_graph::TaskRecord) -> crate::task_graph::TaskRecord {
-        run.parent = Some(self.task.to_string());
+        run.parent = self.task.map(str::to_string);
         run.origin.project.clone_from(&self.project);
         run.origin.self_started = true;
         run

@@ -62,7 +62,11 @@ own_file?: string,
  * The context files the settings name, one line each while what is on disk is not the version
  * accepted (or none is accepted), naming `theseus own-file accept --file PATH`. Empty otherwise.
  */
-held_files?: Array<string>, uptime_secs: number, 
+held_files?: Array<string>, 
+/**
+ * Whether Theseus improves himself, in one line: on, or off and what would turn it on.
+ */
+improves?: string, uptime_secs: number, 
 /**
  * The owner's own sessions: the imported and erased ones are `imported`'s (theseus-revl).
  */

@@ -358,6 +358,8 @@ pub struct Core {
     pub resident: crate::resident::Resident,
     /// What finished work on Theseus himself is on its way to main.
     pub landing: crate::landing::Board,
+    /// What it has of its work on itself.
+    pub improve: crate::improve::Board,
     /// The morning note's day (theseus-slvl.9).
     pub initiative: crate::initiative::State,
     /// The day what is late or stuck was looked at last (`project/told.rs`).
@@ -1101,6 +1103,7 @@ impl Core {
             episodes: Default::default(),
             resident: Default::default(),
             landing: Default::default(),
+            improve: Default::default(),
             initiative: Default::default(),
             told_day: Default::default(),
             links: Default::default(),

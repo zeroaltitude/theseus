@@ -1,0 +1,545 @@
+//! **Theseus improves himself** (issue 327; `docs/design/improve.md`): once a day he looks at his own records, and what he finds there
+//! he mends in ordinary tasks, one at a time. This is where such a task comes from, and nothing more: it works, is reviewed and lands
+//! (`work.land`) as any other does. The owner's standing wish is the word behind it (`Cause::Given`).
+//!
+//! - **On** where the clone of `[landing] repo` may be pushed to ([`off`]), and nowhere else. `[landing] improve = false` turns it off.
+//! - **The look** ([`records`]): figures first, then one call of a model over them, in a task without tools. It names causes. One that
+//!   was named before counts up, and is not kept twice.
+//! - **The work**: the first cause that is open gets a task, when nothing of the owner's waits to run or to land, and while the day has
+//!   money for it. Two tries without a landing, or an install that did not come about, end a cause.
+//! - **Told** in one line of the morning note. "Pause everything" holds all of it: the tick does not come here then.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use theseus_kernel::{usd, usd_to_micros, ExecState, Execution, Micros};
+use theseus_protocol::today::one_line;
+use theseus_store::{kinds, NewRecord};
+
+use crate::landing::{book, git, remote_of, short, Place};
+use crate::project::look::last_word;
+use crate::rpc::Core;
+use crate::store::Store;
+use crate::task_graph as graph;
+
+mod records;
+#[cfg(test)]
+mod tests;
+
+const KEY: &str = "improve.book";
+const DAY_MS: u64 = 86_400_000;
+/// How often the work is looked at, and how often a clone that could not be pushed to is asked again.
+const EVERY_MS: u64 = 60_000;
+const OFF_MS: u64 = 3_600_000;
+/// The most that the look itself may cost, and the least that a task is begun with.
+const LOOK: Micros = 2_000_000;
+const LEAST: Micros = 1_000_000;
+/// How often one cause is tried.
+const TRIES: u32 = 2;
+/// How many causes one look may name, and how many are kept.
+const NAMED: usize = 5;
+const KEPT: usize = 60;
+/// For how many days a cause that was not seen again stays open.
+const STALE: u64 = 14;
+/// The cause that is no fault of his: the project this one was made from has gone on.
+const UPSTREAM: &str = "upstream";
+
+/// What a daemon has of it in memory.
+#[derive(Debug, Default)]
+pub struct Board {
+    next_ms: AtomicU64,
+    busy: AtomicBool,
+    /// Why it is off, once that was asked: none is on.
+    off: Mutex<Option<Option<String>>>,
+}
+
+impl Board {
+    fn is_off(&self) -> Option<Option<String>> {
+        self.off
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// What is kept of it, in META.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Book {
+    /// The local day of the last look.
+    day: String,
+    /// The task that looks, while it does.
+    look: Option<String>,
+    /// He was told that it is on.
+    told: bool,
+    /// The first is worked on first.
+    causes: Vec<Cause>,
+    /// Its tasks of the last days, and what each may spend.
+    runs: Vec<Run>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Cause {
+    key: String,
+    title: String,
+    what: String,
+    /// On how many days.
+    seen: u32,
+    first_ms: u64,
+    last_ms: u64,
+    tries: u32,
+    /// The task at work on it.
+    run: Option<String>,
+    state: State,
+    ended_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum State {
+    /// With why the last try did not mend it.
+    #[default]
+    Open,
+    Again(String),
+    Mended,
+    Stopped(String),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Run {
+    session: String,
+    at_ms: u64,
+    limit: Micros,
+}
+
+/// What a look names.
+#[derive(Debug, Deserialize)]
+struct Found {
+    key: String,
+    title: String,
+    what: String,
+}
+
+fn read(store: &Store) -> Result<Book> {
+    Ok(store.get_meta(KEY)?.unwrap_or_default())
+}
+
+fn record(b: &Book) -> Result<NewRecord> {
+    NewRecord::json(kinds::META, Some(KEY), b)
+}
+
+/// Whether the run in `session` is one of these and has spent what it may: no call is made past it.
+pub fn spent(store: &Store, session: &str, spent: Micros) -> bool {
+    read(store).is_ok_and(|b| (b.runs.iter()).any(|r| r.session == session && spent >= r.limit))
+}
+
+fn day_of(ms: u64) -> String {
+    let d = crate::wake::local(ms);
+    format!("{:04}-{:02}-{:02}", d.year, d.month, d.day)
+}
+
+/// Why nothing can be landed from `p`, with what would change that; none where it can. What decides is a push that is not made: of a
+/// branch that there is not, since the right to push is one for all of them, and main has one door (`owner_proof::door`).
+fn off(p: &Place, remote: &str) -> Option<String> {
+    if p.signing_key().is_none() {
+        return Some(format!(
+            "{} has no user.signingkey, and nothing unsigned reaches main",
+            p.repo.display()
+        ));
+    }
+    let may = || -> Result<()> {
+        git::fetch(p, remote)?;
+        let (to, main) = (git::address(p, remote)?, git::main_of(p, remote)?);
+        let spec = format!("{main}:refs/heads/theseus-may-push");
+        let args = ["push", "-q", "--dry-run", "--no-verify", &to, &spec];
+        let o = git::within(p.git_command(&p.repo, &args)?)?;
+        anyhow::ensure!(o.status.success(), "the remote takes no push");
+        Ok(())
+    };
+    let why = may().err()?;
+    Some(format!(
+        "{} cannot be pushed to ({}). It needs a repository you may push to: your own fork, or the right to push to this one",
+        p.repo.display(),
+        one_line(&format!("{why:#}"), 160)
+    ))
+}
+
+/// The project this one was made from, where the clone names it and it has gone on.
+fn upstream(p: &Place, remote: &str) -> Option<Found> {
+    p.git_ok(&p.repo, &["remote", "get-url", UPSTREAM]).ok()?;
+    git::fetch(p, UPSTREAM).ok()?;
+    let (ours, theirs) = (
+        git::main_of(p, remote).ok()?,
+        git::main_of(p, UPSTREAM).ok()?,
+    );
+    (!git::holds(p, &ours, &theirs).ok()?).then(|| Found {
+        key: UPSTREAM.into(),
+        title: "Take in the new versions of the project this one was made from".into(),
+        what: format!(
+            "The remote `{UPSTREAM}` is at {}, which main does not hold. Merge its main (`git fetch {UPSTREAM} main`), keep what is this \
+             project's own, and land the merge.",
+            short(&theirs)
+        ),
+    })
+}
+
+/// The causes that a look's last words name: a JSON list, whatever stands around it.
+fn named(said: &str) -> Option<Vec<Found>> {
+    let list = said.get(said.find('[')?..=said.rfind(']')?)?;
+    let all: Vec<Found> = serde_json::from_str(list).ok()?;
+    let good = |f: &Found| {
+        ![&f.key, &f.title, &f.what]
+            .iter()
+            .any(|t| t.trim().is_empty())
+    };
+    Some(all.into_iter().filter(good).take(NAMED).collect())
+}
+
+impl Book {
+    /// What a look found, before what was open: one known counts up. One that was mended is open again when it is seen two days later.
+    fn takes(&mut self, found: Vec<Found>, now: u64) {
+        let mut first = vec![];
+        for f in found {
+            let old = self.causes.iter().position(|c| c.key == f.key);
+            let mut c = match old {
+                Some(i) => self.causes.remove(i),
+                None => Cause {
+                    key: f.key,
+                    first_ms: now,
+                    ..Cause::default()
+                },
+            };
+            (c.title, c.what) = (one_line(&f.title, 100), f.what);
+            (c.seen, c.last_ms) = (c.seen + 1, now);
+            if c.state == State::Mended && now.saturating_sub(c.ended_ms) > 2 * DAY_MS {
+                c.state = State::Open;
+                if c.key == UPSTREAM {
+                    c.tries = 0;
+                }
+            }
+            first.push(c);
+        }
+        first.append(&mut self.causes);
+        let stale = now.saturating_sub(STALE * DAY_MS);
+        first.retain(|c| c.run.is_some() || !c.open() || c.last_ms > stale);
+        first.truncate(KEPT);
+        self.causes = first;
+    }
+}
+
+impl Cause {
+    fn open(&self) -> bool {
+        matches!(self.state, State::Open | State::Again(_))
+    }
+
+    /// What its task is told.
+    fn brief(&self, p: &Place, remote: &str) -> String {
+        let again = match &self.state {
+            State::Again(why) => {
+                format!("\nAn earlier try did not mend it: {why}. Look first at what it left.\n")
+            }
+            _ => String::new(),
+        };
+        format!(
+            "Mend this in yourself. The owner's standing wish is that you improve yourself, so this is an ordinary task of yours: nobody \
+             is asked, and it lands with `work.land`.\n\n# {title}\n\n{what}\n\nYour records showed it on {seen} day(s).\n{again}\n\
+             - Work in a worktree of your own of {repo}, on a new branch from {remote}/main after a fetch, and never in that clone itself. \
+             Read its AGENTS.md first.\n\
+             - Find the cause in the code and the records. Where there is none in your own code, or it is mended already, change nothing and \
+             say so.\n\
+             - Make the smallest change that mends it, with a test that fails without it, in one signed commit. It is reviewed as its risk \
+             asks.\n\
+             - Then `work.land` with that worktree as `dir`. What stops it comes back to you: mend that, and land it again.\n\
+             - Leave what scripts/keel-guard.py guards, the owner's settings, and all that is outside that repository as they are. Where \
+             only such a change would mend it, say that.\n\
+             - The repository may be public: no name, address or word of the owner's conversations in code, tests, messages or the title.\n\
+             - At the end remove your worktree, and report in two lines what was wrong and what you did.",
+            title = self.title,
+            what = self.what,
+            seen = self.seen,
+            repo = p.repo.display(),
+        )
+    }
+}
+
+impl Core {
+    /// The driver's tick.
+    pub(crate) fn improve_if_due(self: &Arc<Self>) {
+        let b = &self.improve;
+        let wanted = self.cfg.landing.improve && self.cfg.landing.repo.is_some();
+        if !wanted || self.cfg.lacks.is_some() || self.kernel.now_ms() < b.next_ms.load(SeqCst) {
+            return;
+        }
+        if b.busy.swap(true, SeqCst) {
+            return;
+        }
+        let core = self.clone();
+        tokio::spawn(async move {
+            let rest = core.improve_once().await.unwrap_or_else(|e| {
+                tracing::warn!(error = %format!("{e:#}"), "the work on Theseus himself did not go on; tried again in an hour");
+                OFF_MS
+            });
+            (core.improve.next_ms).store(core.kernel.now_ms() + rest, SeqCst);
+            core.improve.busy.store(false, SeqCst);
+        });
+    }
+
+    /// One step of it, and for how long it rests then.
+    async fn improve_once(&self) -> Result<u64> {
+        let (now, mut b) = (self.kernel.now_ms(), read(&self.store)?);
+        let (p, remote) = (self.landing_place()?, remote_of(&self.cfg).to_string());
+        let was = b.clone();
+        let goes_on = self.improve_ended(&mut b, now, &p, &remote).await?;
+        let new_day = b.day != day_of(now);
+        if new_day || !matches!(self.improve.is_off(), Some(None)) {
+            let (at, r) = (p.clone(), remote.clone());
+            let why = crate::landing::blocking(move || Ok(off(&at, &r))).await?;
+            *(self.improve.off.lock()).unwrap_or_else(PoisonError::into_inner) = Some(why);
+        }
+        let on = self.improve.is_off() == Some(None);
+        if on && !b.told {
+            let text = format!(
+                "From now on I look at my own records once a day, mend what I find and land it, for at most {} a day. `[landing] improve = \
+                 false` turns it off.",
+                usd(self.improve_day())
+            );
+            (self.outbox).to_operator(None, json!({"kind": "notice", "text": text}))?;
+            b.told = true;
+        }
+        if b != was {
+            self.store.append(&[record(&b)?])?;
+        }
+        if !on {
+            return Ok(OFF_MS);
+        }
+        if !goes_on {
+            match new_day {
+                true => self.improve_looks(b, now)?,
+                false => self.improve_works(b, now, &p, &remote)?,
+            }
+        }
+        Ok(EVERY_MS)
+    }
+
+    fn improve_day(&self) -> Micros {
+        usd_to_micros(self.cfg.landing.improve_day_usd)
+    }
+
+    fn run_of(&self, session: &str) -> Result<Option<Execution>> {
+        let rec = graph::get(&self.store, &graph::of_session(session))?;
+        let exec = rec.as_ref().and_then(graph::execution_of);
+        Ok((exec.map(|id| self.kernel.execution(&id)).transpose()?).flatten())
+    }
+
+    /// Work in what has ended. Whether one of its tasks goes on.
+    async fn improve_ended(&self, b: &mut Book, now: u64, p: &Place, remote: &str) -> Result<bool> {
+        let over = |s: &str| -> Result<Option<String>> {
+            let e = self.run_of(s)?;
+            if e.as_ref().is_some_and(|e| !e.state.is_terminal()) {
+                return Ok(None);
+            }
+            let nodes = self.store.session_nodes(s)?;
+            Ok(Some(
+                last_word(nodes.iter().map(|(_, n)| n)).unwrap_or_else(|| {
+                    let why = e.and_then(|e| e.ended_reason);
+                    why.unwrap_or_else(|| "its task ended without a word".into())
+                }),
+            ))
+        };
+        if let Some(said) = b.look.as_deref().map(&over).transpose()? {
+            let Some(said) = said else { return Ok(true) };
+            b.look = None;
+            let mut found = named(&said).unwrap_or_else(|| {
+                tracing::warn!("the look at his own records named nothing that could be read; the next one is tomorrow");
+                vec![]
+            });
+            let (at, r) = (p.clone(), remote.to_string());
+            found.extend(crate::landing::blocking(move || Ok(upstream(&at, &r))).await?);
+            b.takes(found, now);
+        }
+        let Some(c) = b.causes.iter_mut().find(|c| c.run.is_some()) else {
+            return Ok(false);
+        };
+        let run = c.run.clone().unwrap_or_default();
+        let Some(said) = over(&run)? else {
+            return Ok(true);
+        };
+        let all = book::read(&self.store)?;
+        let landed = all.into_iter().rev().find(|l| l.session == run);
+        let guarded = landed.as_ref().is_some_and(|l| !l.guarded.is_empty());
+        let stopped = self.run_of(&run)?;
+        let stopped = stopped.is_some_and(|e| e.state == ExecState::Cancelled);
+        c.state = match landed.map(|l| l.step) {
+            Some(book::Step::Waits | book::Step::Merged) => return Ok(true),
+            Some(book::Step::Live) => State::Mended,
+            Some(book::Step::NotLive(_)) if !self.cfg.landing.install => State::Mended,
+            Some(book::Step::NotLive(why)) => State::Stopped(why),
+            _ if stopped => State::Stopped("its task was stopped".into()),
+            Some(book::Step::Stopped(why)) if guarded => State::Stopped(why),
+            Some(book::Step::Stopped(why)) if c.tries < TRIES => State::Again(why),
+            Some(book::Step::Stopped(why)) => State::Stopped(why),
+            None if c.tries < TRIES => State::Again(one_line(&said, 400)),
+            None => State::Stopped(one_line(&said, 400)),
+        };
+        (c.run, c.ended_ms) = (None, now);
+        Ok(false)
+    }
+
+    /// The day's look: its figures, and the task that reads them.
+    fn improve_looks(&self, mut b: Book, now: u64) -> Result<()> {
+        b.day = day_of(now);
+        b.runs.retain(|r| r.at_ms > now.saturating_sub(3 * DAY_MS));
+        let figures = records::figures(self, now.saturating_sub(DAY_MS), now)?;
+        let known = b.causes.iter().map(|c| {
+            let how = match &c.state {
+                State::Open | State::Again(_) => "open",
+                State::Mended => "mended",
+                State::Stopped(_) => "stopped",
+            };
+            format!("- {} ({how}): {}\n", c.key, c.title)
+        });
+        let brief = format!(
+            "These are the figures of your own last day: calls that failed, what the owner corrected, work that stood still, what cost most. \
+             Name what in your own program caused them and is worth mending, at most {NAMED}, the most useful first.\n\n\
+             A test that failed while you wrote code, a command that said no for a good reason, and a service that was down are no causes. \
+             What came once and did no harm is none either. None at all is a good answer.\n\n\
+             # Causes you have named before\n\nUse the same key for one of these.\n{known}\n# The figures\n\n{figures}\n\n\
+             Answer with a JSON list and nothing else: [{{\"key\": \"short-name\", \"title\": \"what is to be mended, in one plain line of at \
+             most 100 characters\", \"what\": \"what happens, how often, and where to look\"}}], or []. Titles become public: no name, \
+             address or word of the owner's conversations in them.",
+            known = known.collect::<String>(),
+        );
+        self.improve_opens(
+            b,
+            (("A look at my own records", &brief, LOOK), now),
+            true,
+            |b, s| {
+                b.look = Some(s);
+            },
+        )
+    }
+
+    /// The next cause, where nothing of the owner's waits and the day has money for it.
+    fn improve_works(&self, b: Book, now: u64, p: &Place, remote: &str) -> Result<()> {
+        let today = day_of(now);
+        let mut left = self.improve_day();
+        for r in b.runs.iter().filter(|r| day_of(r.at_ms) == today) {
+            let e = self.run_of(&r.session)?;
+            left = left.saturating_sub(e.map_or(r.limit, |e| e.budget.spent_micros));
+        }
+        let Some(at) = b
+            .causes
+            .iter()
+            .position(Cause::open)
+            .filter(|_| left >= LEAST)
+        else {
+            return Ok(());
+        };
+        // His work goes first: what waits for a turn, and what lands.
+        let waits = (self.kernel.tasks(None)?.iter()).any(|e| e.state == ExecState::Queued);
+        if waits || book::read(&self.store)?.iter().any(|l| l.goes_on()) {
+            return Ok(());
+        }
+        let c = &b.causes[at];
+        let (title, brief) = (c.title.clone(), c.brief(p, remote));
+        self.improve_opens(b, ((&title, &brief, left), now), false, |b, s| {
+            let c = &mut b.causes[at];
+            (c.run, c.tries) = (Some(s), c.tries + 1);
+        })
+    }
+
+    /// Open a task of it, in one frame with the book as `put` changes it.
+    fn improve_opens(
+        &self,
+        b: Book,
+        (what, now): ((&str, &str, Micros), u64),
+        looks: bool,
+        put: impl Fn(&mut Book, String),
+    ) -> Result<()> {
+        let opened = self.open_own(what, &self.home()?, &|session| {
+            let mut b = b.clone();
+            put(&mut b, session.to_string());
+            b.runs.push(Run {
+                session: session.to_string(),
+                at_ms: now,
+                limit: what.2,
+            });
+            let mut all = vec![record(&b)?];
+            if looks {
+                all.push(crate::tool_allow::task_record(session, &[])?);
+            }
+            Ok(all)
+        });
+        opened.map_err(|why| anyhow::anyhow!(why))
+    }
+
+    /// Whether it is on, for whoever asks how he is.
+    pub(crate) fn improves_health(&self) -> Option<String> {
+        let l = &self.cfg.landing;
+        let off = match (l.improve, &l.repo) {
+            (false, _) => Some("[landing] improve is false".into()),
+            (_, None) => Some(
+                "[landing] repo names no clone of a repository you may push to (docs/design/improve.md)".into(),
+            ),
+            _ => {
+                self.improve.is_off()?
+            }
+        };
+        Some(match off {
+            Some(why) => format!("improves himself: no: {why}"),
+            None => format!(
+                "improves himself: yes, for at most {} a day",
+                usd(self.improve_day())
+            ),
+        })
+    }
+
+    /// The morning note's line of it: what was found, mended and given up since yesterday, and what it cost.
+    pub(crate) fn improved_line(&self, now: u64) -> Option<String> {
+        let (b, since) = (read(&self.store).ok()?, now.saturating_sub(DAY_MS));
+        let titles = |which: &dyn Fn(&Cause) -> Option<String>| {
+            let all: Vec<String> = b.causes.iter().filter_map(which).collect();
+            (!all.is_empty()).then(|| all.join("; "))
+        };
+        let said = [
+            (
+                "Found",
+                titles(&|c| (c.first_ms > since).then(|| c.title.clone())),
+            ),
+            (
+                "Mended",
+                titles(&|c| {
+                    (c.state == State::Mended && c.ended_ms > since).then(|| c.title.clone())
+                }),
+            ),
+            (
+                "Given up",
+                titles(&|c| match &c.state {
+                    State::Stopped(why) if c.ended_ms > since => {
+                        Some(format!("{} ({})", c.title, one_line(why, 120)))
+                    }
+                    _ => None,
+                }),
+            ),
+        ];
+        let said: Vec<String> = (said.into_iter())
+            .filter_map(|(head, all)| Some(format!("{head}: {}.", all?)))
+            .collect();
+        let of = |r: &Run| Some(self.run_of(&r.session).ok()??.budget.spent_micros);
+        let cost: Micros = (b.runs.iter().filter(|r| r.at_ms > since))
+            .filter_map(of)
+            .sum();
+        (!said.is_empty()).then(|| {
+            format!(
+                "**My work on myself:** {} It cost {}.",
+                said.join(" "),
+                usd(cost)
+            )
+        })
+    }
+}

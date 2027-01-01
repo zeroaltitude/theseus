@@ -143,6 +143,7 @@ pub(crate) fn yard_with(
     let tweak = |c: &mut crate::Config| {
         c.landing.repo = Some(named);
         c.index.enabled = false;
+        c.landing.improve = false;
         edit(c);
     };
     let r = crate::tests_task_graph::rig_parts(dir, tweak, |p| {

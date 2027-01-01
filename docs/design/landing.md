@@ -3,8 +3,8 @@
 Finished work on Theseus himself goes live by one tool, `work.land`. The turn that did the work calls it. It merges the commit
 with main, tests the merge once, pushes main, installs the new build, and goes back by itself when that build is not healthy.
 
-The owner's request is the authority for all of it. Nobody is asked and there is no card. Who thought of the work makes no
-difference: what Theseus proposes needs the owner's yes before it is begun, and that yes makes it his request.
+The owner's word is the authority for all of it. Nobody is asked and there is no card. His word is his request, his yes to what
+Theseus proposed, a project that he gave him, or his standing wish that Theseus [improves himself](improve.md).
 
 Code: `crates/theseus-core/src/landing/`. The push is in `crates/theseus-core/src/owner_proof/door.rs`.
 
@@ -21,8 +21,9 @@ Code: `crates/theseus-core/src/landing/`. The push is in `crates/theseus-core/sr
 
 The call is refused, with the reason, when:
 
-- the turn is not shown to be the owner's request (`config_change::wall::his`). The record is followed from the turn to his own
-  message, through each task between. A guest's turn, a routine, an agent's process and a connected client are not his;
+- the turn is not shown to be the work of the owner's word (`his_word` in `tool.rs`). The record is followed from the turn to his own
+  message, through each task between, or to the project he gave. A guest's turn, a routine, an agent's process and a connected client
+  are not his;
 - the worktree holds changes that are not committed;
 - the landing clone has no `user.signingkey`;
 - the same commit is landing already.
@@ -95,7 +96,7 @@ Main is public, and it keeps every commit, also the lines that a later commit ta
 Main's own `scripts/keel-guard.py` names the guarded files that a change touches
 ([development.md](../development.md#the-keel)).
 
-- **The owner's request counts as his word on them.** `owner_proof/press.rs` reads it from the record again before the gate runs.
+- **The owner's request counts as his word on them.** A project he gave and his standing wish do not. `owner_proof/press.rs` reads it from the record again before the gate runs.
   It counts for that one commit, and for a file only as that commit has it. The line he gets names each such file.
 - **The clone's key must be on main's list of signers** (`scripts/keel-signers`, `signers.rs`). Owning an install does not make
   somebody a signer of the project it pushes to. If you keep a project of your own from this code, put your key on your list, in one
@@ -104,6 +105,10 @@ Main's own `scripts/keel-guard.py` names the guarded files that a change touches
   `SIGNATURE_ALONE` in the guard, and [owner-proof.md](owner-proof.md) says why. Without the signature the landing stops.
 - **The door asks once more.** It runs main's guard over the very merge it pushes, whatever the gate said. A main without a guard takes
   nothing. An unsigned merge never goes.
+
+- **An install asks too.** It brings all of main since the program that serves, also what somebody pushed by hand. So the guard of the
+  program that serves reads that whole range first (`unsigned` in `pass.rs`). A guarded change in it with neither a signature nor a landing that passed
+  it stops the install, and the owner is told. He signs for it on main, or installs it by hand.
 
 ## The install
 
@@ -146,6 +151,8 @@ repo = "~/theseus-landing"           # a clone that nobody works in. Without it 
 remote = "origin"                    # the remote whose main is read and pushed
 install = true                       # install what landed; false by default
 lock = "~/.theseus/self/join.lock"   # the lock on main; whoever lands by hand takes the same one
+improve = true                       # Theseus mends himself, too (improve.md)
+improve_day_usd = 30.0               # for at most that much a day
 min_free_gb = 40                     # free space that builds leave on the disk of [judge] build_root
 ```
 
