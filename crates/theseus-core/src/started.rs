@@ -208,7 +208,7 @@ fn inherits(kernel: &Kernel, e: &Execution, theirs: &str) -> bool {
     matches!(up, Some(Ok(Some(up))) if up.authority.principal == theirs)
 }
 
-fn own(store: &Store, kernel: &Kernel, e: &Execution) -> Option<Started> {
+pub(crate) fn own(store: &Store, kernel: &Kernel, e: &Execution) -> Option<Started> {
     if let Ok(Some(s)) = store.get_meta::<Started>(&key(&e.session_id)) {
         return Some(s);
     }

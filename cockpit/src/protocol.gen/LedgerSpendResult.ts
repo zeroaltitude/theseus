@@ -33,6 +33,11 @@ since_ms?: number, until_ms?: number,
  */
 overlaps: boolean, 
 /**
+ * `by=part`: what no turn booked, in the groups and not in `total_usd`: upkeep, and speech (with the place or the
+ * task it was said in). Absent while upkeep's past is still being read, once after an install: both are left out.
+ */
+beside_usd?: number, 
+/**
  * The ledger's index is being rebuilt: nothing was read, ask again.
  */
 building: boolean, };

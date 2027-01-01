@@ -12,8 +12,8 @@ export type LedgerSpendParams = {
  */
 since_ms?: number, until_ms?: number, 
 /**
- * How to group: `day` (the daemon's local day), `place`, `session`, `model`, `person` or `topic`. None:
- * the total alone.
+ * How to group: `day` (the daemon's local day), `place`, `session`, `model`, `person`, `topic` or `part`
+ * (what it was for: a place, work or upkeep). None: the total alone.
  */
 by?: string, 
 /**

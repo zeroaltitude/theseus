@@ -779,6 +779,7 @@ export type * from './Slot';
 export type * from './Span';
 export type * from './Speak';
 export type * from './Speaking';
+export type * from './SpendFlow';
 export type * from './SpendGroup';
 export type * from './SpoolStatus';
 export type * from './SpoolSweep';

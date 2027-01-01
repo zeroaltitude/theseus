@@ -565,8 +565,8 @@ pub struct LedgerSpendParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub until_ms: Option<u64>,
-    /// How to group: `day` (the daemon's local day), `place`, `session`, `model`, `person` or `topic`. None:
-    /// the total alone.
+    /// How to group: `day` (the daemon's local day), `place`, `session`, `model`, `person`, `topic` or `part`
+    /// (what it was for: a place, work or upkeep). None: the total alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub by: Option<String>,
@@ -598,6 +598,34 @@ pub struct SpendGroup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional, type = "number"))]
     pub held: Option<u64>,
+    /// `by=part`: `place`, `work` or `upkeep`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub part: Option<String>,
+    /// `by=part`: the newest session of it, for a click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub open: Option<String>,
+    /// `by=part`: this many names past `limit`, as one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub folded: Option<u64>,
+    /// `by=part`: its dollars and tokens by model; they add up to `usd`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<SpendFlow>>", optional))]
+    pub flows: Vec<SpendFlow>,
+}
+
+/// One model's share of a `by=part` group.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SpendFlow {
+    pub model: String,
+    pub usd: f64,
+    /// Turns; of what no turn booked, calls.
+    pub turns: u64,
+    /// As recorded: nothing where only the dollars are.
+    pub usage: crate::Usage,
 }
 
 /// `ledger.spend`'s answer. **Live spend only**: an imported session was never run here, so it has no cost
@@ -629,6 +657,11 @@ pub struct LedgerSpendResult {
     /// `by=person` or `topic`: the group counts a session under each it holds, so groups can add to more than
     /// the total.
     pub overlaps: bool,
+    /// `by=part`: what no turn booked, in the groups and not in `total_usd`: upkeep, and speech (with the place or the
+    /// task it was said in). Absent while upkeep's past is still being read, once after an install: both are left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub beside_usd: Option<f64>,
     /// The ledger's index is being rebuilt: nothing was read, ask again.
     pub building: bool,
 }

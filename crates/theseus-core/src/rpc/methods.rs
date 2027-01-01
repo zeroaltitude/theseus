@@ -102,6 +102,7 @@ impl Core {
             broker: self.tools.broker.status(),
             harness_only: Some(crate::broker::harness_only(&self.cfg, &self.tools.broker)),
             cost_usd_total: totals.cost_usd,
+            beside_turns_usd_total: self.beside.total_usd(),
             catalog_version: self.catalog.version.clone(),
             bindings: self.bindings_health(),
             narrative: self.narrator.on(),

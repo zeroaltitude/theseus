@@ -71,6 +71,7 @@ mod owner_press;
 mod owner_proof;
 mod proof_gate;
 mod spend;
+mod spend_part;
 pub(crate) mod vault_keep;
 mod vault_keep_waiting;
 pub(crate) use methods::ledger_tags;
@@ -219,6 +220,8 @@ mod tests_session_states;
 #[cfg(test)]
 mod tests_spend;
 #[cfg(test)]
+mod tests_spend_part;
+#[cfg(test)]
 mod tests_stop_all;
 #[cfg(test)]
 mod tests_store_status;
@@ -301,6 +304,8 @@ pub struct Core {
     pub narrator: Arc<Narrator>,
     started: Instant,
     provider_errors: AtomicU64,
+    /// What was paid beside the turns, kept by the hour (342).
+    pub(crate) beside: crate::beside::Beside,
     /// The live profile and where it came from ("config" | "runtime").
     live: std::sync::RwLock<(String, String)>,
     pub shutdown: tokio::sync::Notify,
@@ -1077,6 +1082,7 @@ impl Core {
             narrator,
             started: Instant::now(),
             provider_errors: AtomicU64::new(0),
+            beside: Default::default(),
             live: std::sync::RwLock::new(live),
             shutdown: tokio::sync::Notify::new(),
             bindings: BindingBoard::default(),
