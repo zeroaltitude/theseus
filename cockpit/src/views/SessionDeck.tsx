@@ -280,7 +280,7 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
     <div className="panel sf-shead relative z-20 flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
       <button onClick={onBack} className="rounded-md p-1 text-ink-faint hover:bg-white/5 hover:text-ink"><ArrowLeft size={16} /></button>
       <div className="min-w-0">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-sm:flex-wrap [&>.kind-word]:whitespace-nowrap">
           <KindWord kind={kind} word={place ? PLACE : kind === 'conversation' ? 'Talk' : kind === 'run' ? 'Task' : undefined} />
           <h1 className="truncate text-[17px] font-semibold text-ink">{name.lead}</h1>
           {name.panel && <span className="kind-word">in the panel {name.panel}</span>}

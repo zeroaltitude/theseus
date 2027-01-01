@@ -101,6 +101,22 @@ test('the Work page writes nothing and asks nobody else: opened, chosen, searche
   assert.doesNotMatch(kept, /tide|bird|lens|ses_|tsk_/i, 'nothing of the work is kept in the browser')
 })
 
+test('Ops lists the places right under what needs him, and upkeep in one line; a place’s own page says which (349)', { skip }, async () => {
+  await b.size(1920, 1080)
+  await b.go(url('/?sel=ses_talk1'), '[data-testid="ops-upkeep"]')
+  const ids = `[...document.querySelectorAll('[data-col="lists"] .sf-stack > *')].map((e) => e.id || e.dataset.testid)`
+  assert.deepEqual(await b.eval(ids), ['ops-needs', 'ops-talk', 'ops-unseen', 'ops-drawers', 'ops-flight', 'ops-upkeep', 'ops-planned'])
+  assert.equal(await b.eval(`document.querySelector('[data-testid="ops-upkeep"]').textContent.trim()`), 'Upkeep all well · memory sorted 4h ago')
+  await b.click('[data-drawer="done"]')
+  await b.until(`document.querySelector('#ops-drawer-done')`)
+  assert.ok(await b.eval(`!!document.querySelector('[data-col="lists"] #ops-talk')`), 'a drawer leaves the places in sight')
+  await b.go(url('/session/ses_talk1'), '.sf-shead h1')
+  const head = await b.eval<string>(`document.querySelector('.sf-shead').textContent`)
+  assert.match(head, /^Active placeDM @ana/)
+  assert.doesNotMatch(head, /Retire/, 'a place only gets quiet')
+  assert.match(await b.eval<string>(`document.querySelector('[data-col="side"]').textContent`), /^Tasks asked for here/)
+})
+
 test('a conversation’s project is seen and changed in place, on Work and on its own page, from what was shown', { skip }, async () => {
   await b.size(1440, 900)
   await b.go(url('/work'), '.wk-place')

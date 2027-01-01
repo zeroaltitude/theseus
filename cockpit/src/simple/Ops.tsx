@@ -3,14 +3,15 @@
 //
 // It is the Operations page's work set read plainly (`ops/board.ts`'s rows and `ops/queue.ts`'s asks, nothing of its
 // own), so a number here is the number there. It reads and does not poll: the board from the one `work.watch`,
-// `task.list`, `confirm.list` and `session.list` on their pushes, and today's spend from the ledger's one copy.
+// `task.list`, `confirm.list` and `session.list` on their pushes, and today's spend as the daemon adds it up (`ledger.spend`).
 // What is selected is in the address (`?sel=`, and `?pane=details`), so a link reopens it. Every act is the
 // Operations page's own: an answer is `work.answer`, a message is `turn.submit`, each confirmed where that page
 // confirms it.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { keepPreviousData } from '@tanstack/react-query'
 import { ArrowLeft, CalendarClock, CircleCheck, CircleDollarSign, CircleHelp, CircleX, Columns2, HeartPulse, Inbox, Keyboard, ListTodo, Loader, MessagesSquare, PencilLine, Plus, ShieldQuestion, X, type LucideIcon } from 'lucide-react'
-import type { ConfirmRequest, Health, NeedsReason, Pill, SessionInfo, SessionListResult, Shelf, TaskListResult, TaskRecord } from '@protocol'
+import type { ConfirmRequest, Health, LedgerSpendResult, NeedsReason, Pill, SessionInfo, SessionListResult, Shelf, TaskListResult, TaskRecord } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
 import { DEFCON_HREF } from '@/lib/defcon'
 import { useTick } from '@/lib/hooks'
@@ -120,7 +121,8 @@ export default function SimpleOps() {
   // The one work set (`./ops/workset.ts`): the Operations page's steps, so a number here is the number there.
   const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, needs: tl?.needs, next: tl?.next, confirms, places, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.needs, tl?.next, confirms, places, history.rows, now])
   const { queue, rows, waiting, next } = work
-  const spend = { usd: work.spendUsd }
+  // What today cost in all, his upkeep too: the day's one sum, as the Money river has it.
+  const { data: spend } = useRpc<LedgerSpendResult>('ledger.spend', { by: 'part', since_ms: new Date(now).setHours(0, 0, 0, 0), limit: 200 }, 60_000, { placeholderData: keepPreviousData })
 
   // What is open beside the lists: the address's choice, else the first thing that waits, else the newest work in
   // flight, else the place last spoken in.
@@ -171,8 +173,8 @@ export default function SimpleOps() {
   // `j` and `k` walk what is drawn.
   const arr = useFrame((f) => f.arr)
   const apart = arr === 'extra' || arr === 'tall'
-  const now_ = orderOf(work, [], apart)
-  const walked = { ...work, order: open.length ? orderOf(work, open, apart) : [...now_, ...orderOf(work, pinned).filter((id) => pinned.length > 0 && !now_.includes(id))] }
+  const shown = orderOf(work, [], apart)
+  const walked = { ...work, order: open.length ? orderOf(work, open, apart) : [...shown, ...orderOf(work, pinned).filter((id) => pinned.length > 0 && !shown.includes(id))] }
   // The choice a key moves to is scrolled into view.
   useEffect(() => { document.querySelector('.simple-row[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }) }, [sel])
 
@@ -253,7 +255,7 @@ export default function SimpleOps() {
         <Stat n={lines.flight} label="working" tone={lines.flight > 0 ? 'live' : undefined} onClick={() => jump('ops-flight')} title="what works now, a line each; a panel is one" />
         <Stat n={lines.planned} label="waiting" onClick={() => jump('ops-planned')} title="tasks that are yours to do, scheduled work, and what is blocked or paused" />
         <Stat n={unseen.n} label="finished" onClick={() => { show(unseen.drawers); jump('ops-drawers') }} title="what finished and you have not looked at yet; it opens the drawers they are in, these first" />
-        <Stat n={usd(spend.usd, 2)} label="spent today" tone="money" title="what today's model calls cost, from the ledger" />
+        <Stat n={spend && !spend.building ? usd(spend.total_usd + (spend.beside_usd ?? 0), 2) : '—'} label="spent today" tone="money" title="all that today cost: places, work and upkeep, as Money shows it" />
       </>}
       actions={<>
         <button type="button" onClick={() => setKeysOpen(true)} className="brass-button" title="The keys that work on this page (press ? too)"><Keyboard size={14} aria-hidden /> Keys</button>
