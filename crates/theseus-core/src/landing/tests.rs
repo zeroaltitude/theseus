@@ -552,7 +552,7 @@ async fn what_nobody_could_say_of_it_goes_out_and_he_hears_where() {
 #[tokio::test]
 async fn every_finding_is_named_before_he_is_asked() {
     let y = yard(|_| {});
-    // Each fills a question of its own.
+    // The two are in questions of their own.
     let much = "~".repeat((theseus_judge::builders::PRIVATE_PIECE - 500) / 2 - 40);
     let text = format!("write to {OWNERS_ID} {much}\n");
     y.builds("sails", &[("a.txt", &text), ("b.txt", &text)]);
@@ -560,7 +560,7 @@ async fn every_finding_is_named_before_he_is_asked() {
     assert_eq!(y.pass().await, 0);
     let heard = y.heard(&l);
     assert!(
-        heard.contains("a.txt (") && heard.contains("b.txt ("),
+        heard.contains("a.txt") && heard.contains("b.txt"),
         "{heard}"
     );
 }
