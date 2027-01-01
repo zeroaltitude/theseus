@@ -494,10 +494,9 @@ impl Core {
                     let body = json!({"kind": "notice", "text": line});
                     self.outbox.stage(&l.session, &l.execution, &at, body)?
                 }
-                None => {
-                    let body = json!({"kind": "landed", "text": line});
-                    self.outbox.stage_to_operator(Some(&l.session), body)?
-                }
+                None => self
+                    .outbox
+                    .stage_to_operator(Some(&l.session), json!({"kind": "landed", "text": line}))?,
             };
             told = Some(post);
             Ok(records)

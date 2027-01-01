@@ -464,6 +464,7 @@ async fn a_cancel_is_told_once_and_with_its_own_time() {
     let r = crate::tests_tasks::rig(|_| Scripted::text("Noted."), |_| {});
     let core = &r.core;
     let talk = crate::tests_tasks::parent_session(core);
+    crate::test_support::turn(core, &talk, "hello").await;
     let agents = Started::new(StartedBy::Agent, Some("claude".into()));
     let agents = crate::started::record(&talk, &agents).unwrap();
     crate::started::placed_again(&core.store, &talk, vec![agents]).unwrap();
