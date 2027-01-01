@@ -122,6 +122,9 @@ pub fn words(asked: Option<String>, req: &ConfirmRequest, who: &str) -> (Questio
                     false => format!("it has used {}", d(b.spent_usd)),
                 },
                 match (b.go_on_usd, req.task.is_some()) {
+                    _ if theseus_protocol::answer::paused(&req.input) => {
+                        "Yes resumes it; its spend and limit stay as they are.".into()
+                    }
                     (None, _) => "Yes resets its spend to $0 and the call runs.".into(),
                     (Some(to), true) => {
                         format!("Yes lets it spend up to {}; no stops the task.", d(to))
