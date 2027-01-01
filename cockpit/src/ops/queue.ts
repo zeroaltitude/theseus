@@ -10,6 +10,7 @@
 //   it): retry, dismiss or open. Under the time machine it is an execution that ended failed, blocked or out of budget.
 // The cursor is an item's key, never an index: a new item slides in where its age puts it and the cursor stays on the
 // item it was on (`keepCursor`).
+import { paused } from '../lib/answers.ts'
 import { usd } from '../lib/figures.ts'
 import type { ConfirmRequest, ExecutionInfo, TaskInfo, TaskRecord, WorkView } from '@protocol'
 import { deadlineOf } from '../lib/heldquestion.ts'
@@ -84,7 +85,7 @@ export function queueOf(q: QueueInput): QueueItem[] {
     const kind = ask ? 'question' : confirmKind(c)
     out.push({
       key: `q:${c.correlation_id}`, kind, since: c.requested_at_ms, owner: c.task ? `task ${c.task.title ?? c.task.short}` : title(c.session_id),
-      title: ask?.question?.prompt ?? c.plain?.what ?? (kind === 'budget' ? c.budget?.go_on_usd != null ? `Go on, up to ${usd(c.budget.go_on_usd)}` : 'Reset its spend to $0 and go on' : kind === 'change' ? 'Accept the task change' : `Approve ${c.tool}`),
+      title: ask?.question?.prompt ?? c.plain?.what ?? (kind === 'budget' ? paused(c) ? 'Resume it after the burn-rate pause' : c.budget?.go_on_usd != null ? `Go on, up to ${usd(c.budget.go_on_usd)}` : 'Reset its spend to $0 and go on' : kind === 'change' ? 'Accept the task change' : `Approve ${c.tool}`),
       sessionId: c.session_id, expiresAt: deadlineOf(c) || undefined, confirm: c, view: ask,
     })
   }
