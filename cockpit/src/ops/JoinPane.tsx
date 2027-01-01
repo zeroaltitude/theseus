@@ -31,6 +31,7 @@ import { FilingOf } from '@/components/Filing'
 import { StickyChip } from './ModelMenu'
 import { useWatchedSession } from './watch'
 import { usePlaceName } from './usePlaces'
+import { plainTitle } from '@/lib/panel'
 
 export function JoinPane({ sessionId, compact = false, session, focus = false, onMenu }: { sessionId?: string; compact?: boolean; session?: SessionInfo; focus?: boolean; onMenu?: (m: 'model' | 'mode', sid: string) => void }) {
   const qc = useQueryClient()
@@ -131,7 +132,7 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
       {!compact && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-1.5 text-[12px]">
           <span className="panel-title">join</span>
-          {!place && <span className="truncate text-ink">{session?.title || sid}</span>}
+          {!place && <span className="truncate text-ink">{plainTitle(session?.title || sid || '')}</span>}
           {sid && <StickyChip sessionId={sid} />}
           {mode && <span className="num rounded bg-white/5 px-1.5 text-[11px] text-ink-dim" title="⇧⇥ in the box cycles it">{mode.mode}</span>}
           {sid && onMenu && <button onClick={() => onMenu('model', sid)} disabled={!on('model_menu')} title="m: the model menu (outside the box)" className="rounded px-1.5 text-[11px] text-model ring-1 ring-line hover:text-ink">◇ model</button>}
