@@ -8,8 +8,10 @@ use std::time::Instant;
 use theseus_core::secrets::{Secret, SecretBoard};
 use theseus_sim::fake_discord::FakeDiscord;
 
+use super::notice_card::mask_card;
 use super::tests_bound::{upsert, CHANNEL};
 use super::*;
+use crate::render::NoticeCard;
 
 const VALUE: &str = "vault-token-4c8e1f7a92b3";
 /// Looks exactly like a key, and the vault never held it.
