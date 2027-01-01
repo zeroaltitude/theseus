@@ -89,7 +89,7 @@ fn bring(core: &Core, since: u64, limit: usize, min: f64) -> Result<Posted> {
     if done.left > 0 {
         let text = format!("📇 {} beyond these wait.", people_count(done.left));
         let more = format!("prop:M:{since}:{min}:{}", uuid::Uuid::now_v7().simple());
-        stage(core, json!({"text": text, "row": [[more, "Ten more"]]}))?;
+        stage(core, text, json!([[more, "Ten more"]]))?;
     }
     Ok(done)
 }
@@ -158,14 +158,16 @@ fn put(core: &Core, people: &[&Person], q: &Quoting) -> Result<()> {
     let row: Vec<[String; 2]> = (row.iter())
         .map(|w| [format!("prop:{}:{id}", &w[..1]), w.to_string()])
         .collect();
-    stage(core, json!({"text": text, "row": row}))?;
+    stage(core, text, json!(row))?;
     listed.iter().for_each(|t| card_staged(&core.store, t));
     Ok(())
 }
 
-fn stage(core: &Core, mut body: Value) -> Result<()> {
-    body["kind"] = json!("proposal_card");
-    let (post, frame) = core.outbox.stage_to_operator(None, body)?;
+fn stage(core: &Core, text: String, row: Value) -> Result<()> {
+    let (post, frame) = core.outbox.stage_to_operator(
+        None,
+        json!({"kind": "proposal_card", "text": text, "row": row}),
+    )?;
     core.store.append(&frame)?;
     core.outbox.posted(&post);
     Ok(())
