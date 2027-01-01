@@ -45,6 +45,12 @@ use super::{lock, Board, Entry, Live};
 /// The most changed files an answer names.
 const NAMED: usize = 8;
 
+/// Whether `why`, from [`Board::known`], says the server cannot be given this file ([`Mirror::refusal`]): a limit of
+/// what it can answer, which error reports say as such, and no fault of the server or the call.
+pub(super) fn not_given(why: &str) -> bool {
+    why.contains("is never given such a file") || why.contains("is not the same file as in")
+}
+
 /// A `mirrors` entry: a checkout's root, or a pattern of them, where `*` stands for any part of one name
 /// (`~/.theseus/self/trees/*`).
 #[derive(Debug, Clone, PartialEq, Eq)]

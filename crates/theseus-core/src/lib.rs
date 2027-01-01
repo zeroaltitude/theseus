@@ -534,6 +534,8 @@ mod tests_lsp_nav;
 #[cfg(test)]
 mod tests_lsp_overlay;
 #[cfg(test)]
+mod tests_lsp_unanswered;
+#[cfg(test)]
 mod tests_lsp_view;
 #[cfg(test)]
 mod tests_m3;

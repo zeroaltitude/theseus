@@ -781,10 +781,7 @@ impl Board {
                 // Neither is a shared place's edit in a checkout no question has connected to.
                 Ok(Ok(Some(Err(_)))) if !who.private && self.up_for(&e).is_none() => continue,
                 // A file of another checkout that cannot be laid over: said once a session for that file.
-                Ok(Ok(Some(Err(why))))
-                    if why.contains("is never given such a file")
-                        || why.contains("is not the same file as in") =>
-                {
+                Ok(Ok(Some(Err(why)))) if super::mirror::not_given(&why) => {
                     if who.private && self.first_time(session, &path) {
                         told.push(format!("[no error reports for this file: {why}]"));
                     }
