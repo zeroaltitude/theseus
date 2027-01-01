@@ -1,6 +1,5 @@
 //! No tool call holds the conversation (build 314), through the whole core: each road a call of the daemon's own process
-//! takes lets go of it for a message, or after its bound in a conversation, and its result arrives later, once. The
-//! owner's own case, a self change whose gate runs for half an hour, is in `rsi/tests_owner_work.rs`; the DM, a restart
+//! takes lets go of it for a message, or after its bound in a conversation, and its result arrives later, once. The DM, a restart
 //! and a stop are in `theseusd/tests/behind.rs`.
 
 use std::collections::BTreeMap;

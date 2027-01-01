@@ -85,12 +85,6 @@ fn merge_main(p: &Place, dir: &Path, main: &str) -> Result<Vec<String>> {
     merged(p, dir, &["merge", "--no-commit", "--no-ff", "-q", main])
 }
 
-/// The change `head` makes since it left the tree's own commit, in the tree at `dir` as uncommitted work, with none of its
-/// commits (`rsi::owner_work`): the paths left in conflict.
-pub(crate) fn squash_in(p: &Place, dir: &Path, head: &str) -> Result<Vec<String>> {
-    merged(p, dir, &["merge", "--squash", "-q", head])
-}
-
 fn merged(p: &Place, dir: &Path, args: &[&str]) -> Result<Vec<String>> {
     let o = p.git(dir, args)?;
     match o.status.code() {

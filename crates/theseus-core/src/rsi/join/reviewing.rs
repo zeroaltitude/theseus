@@ -123,8 +123,7 @@ pub(crate) fn builder_target(
 impl Run<'_> {
     /// [`reviewer_for`] this branch.
     async fn reviewer(&self) -> Reviewer {
-        let built =
-            (self.b.model.clone()).or_else(|| builder_model(self.core, self.b.session.as_deref()));
+        let built = builder_model(self.core, self.b.session.as_deref());
         reviewer_for(self.core, built, &self.b.why).await
     }
 }
@@ -546,11 +545,8 @@ impl Run<'_> {
             return Ok(None);
         };
         let now = theseus_protocol::now_unix_ms();
-        // One the owner asked for stays with the session that has it (`owner_work`), and the loop builds nothing of it.
-        if !crate::rsi::owner_work::taken(&t) {
-            t.state = TaskState::Proposed;
-            t.session = None;
-        }
+        t.state = TaskState::Proposed;
+        t.session = None;
         t.version += 1;
         t.updated_at_ms = now;
         t.evidence.push(TaskEvidence {
@@ -563,25 +559,11 @@ impl Run<'_> {
         Ok(Some(crate::task_graph::record(&t)?))
     }
 
-    /// Whether the change is one the owner asked for, built outside the loop.
-    pub(super) fn owners(&self) -> bool {
-        crate::task_graph::get(&self.core.store, &self.b.item)
-            .ok()
-            .flatten()
-            .is_some_and(|t| crate::rsi::owner_work::taken(&t))
-    }
-
     /// The verdict's row; a reject puts the item back on the backlog in its
     /// frame.
     pub(super) fn verdict(&mut self, v: Said) -> Result<()> {
         let reasons = v.reasons.clone();
         // The checks of what may be public are no review of the code (`contribute/ours.rs`).
-        let back = match v.model.is_empty() && v.reviewer.ends_with(super::contribute::ours::PUBLIC)
-        {
-            true => "was sent back before its review, by what may be public",
-            false if self.unread => "was sent back by the checks every change gets",
-            false => "was sent back by its review",
-        };
         if v.verdict == "fix" {
             self.asked.clone_from(&reasons);
         }
@@ -633,14 +615,6 @@ impl Run<'_> {
             None => rec.announce(&fact),
         }
         drop(_one);
-        if fact.verdict == "reject" && self.owners() {
-            self.card(crate::rsi::owner_work::back_card(
-                &self.b.branch,
-                &self.b.item,
-                back,
-                &reasons.join("; "),
-            ));
-        }
         self.pass
             .reviewed
             .push((self.b.branch.clone(), v.verdict.into()));

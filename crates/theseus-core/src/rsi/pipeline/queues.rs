@@ -410,7 +410,7 @@ pub(crate) fn join_held(store: &crate::store::Store, t: &TaskRecord) -> Result<H
     })
 }
 
-/// Why `item` takes no new change now, for a session outside the loop (`owner_work::take`): its newest green branch
+/// Why `item` takes no new change now, though he gives it back: its newest green branch
 /// joined, or waits for its review or the owner's card. One rejected, in conflict with main or held takes another.
 pub(crate) fn spoken_for(store: &crate::store::Store, item: &str) -> Result<Option<&'static str>> {
     let Some(seen) = Seen::read(store)? else {
@@ -672,7 +672,6 @@ impl Core {
             // A finding filed from chat waits a minute after its note is written (issue 57).
             if t.state != TaskState::Proposed
                 || crate::rsi::owner_work::taken(t)
-                || crate::rsi::owner_work::attempting(&t.id)
                 || self.rsi.pipeline.chat_holds.held(t)
             {
                 continue;

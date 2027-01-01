@@ -995,11 +995,6 @@ impl Core {
         reason: &str,
         w: &mut Write,
     ) -> Result<()> {
-        // What this tick read may be over: he may have had the item taken up since, and that attempt works in the tree of the same
-        // name, and closes it itself (build 307). Held to the end, so none begins in a tree that is being removed.
-        let Ok(_alone) = super::owner_work::Attempting::at(&e.item) else {
-            return Ok(());
-        };
         self.end_item_sessions(&e.item, None).await?;
         remove_trees(place, e, reason, w)?;
         // What its build made beside its tree (`orig-<slug>`) goes with it, aside (issue 89).

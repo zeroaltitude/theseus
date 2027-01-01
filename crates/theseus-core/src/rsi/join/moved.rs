@@ -88,10 +88,6 @@ impl Run<'_> {
     /// (`self_tree_open` would find this one); a tree that will not close is said.
     pub(super) async fn close_stale_tree(&self, text: &mut String, numbers: &mut Value) {
         let (p, c) = (self.place.clone(), self.b.item.clone());
-        // Not under an attempt he asked for, which works in that tree and closes it (build 307).
-        let Ok(_alone) = crate::rsi::owner_work::Attempting::at(&c) else {
-            return;
-        };
         // The item's sessions first (`Core::close_item_trees`): nothing of theirs outlives the tree.
         if let Err(e) = self.core.end_item_sessions(&c, None).await {
             tracing::warn!(error = %format!("{e:#}"), "self-join: the item's sessions were not ended");
