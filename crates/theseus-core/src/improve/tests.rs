@@ -26,11 +26,15 @@ fn says(req: &ProviderRequest, at: &str, file: Option<(&str, &str)>) -> Scripted
         assert!(req.tools.is_empty(), "the look has no tool");
         let all = json!(req.messages).to_string();
         assert!(
-            all.contains("- 1 times action.failed proc.run exit"),
+            all.contains("- 1 times action.failed proc.run exit 101 cargo: the sheet slipped"),
             "{all}"
         );
         assert!(
-            all.contains("- 1 times action.failed mcp:forge/list"),
+            all.contains("- 1 times action.failed mcp:forge/list refused: (others"),
+            "{all}"
+        );
+        assert!(
+            all.contains("- 1 times action.outcome_unknown proc.run wrapper_lost:SIGKILL: "),
             "{all}"
         );
         let all = json!([{"key": "slack-sails", "title": "Trim the sails", "what": "They hang."}]);
@@ -75,10 +79,16 @@ fn day(
         },
         move |p| {
             p.providers.values_mut().for_each(|m| *m = told.clone());
-            let why = json!({"failure": "exit", "tool": "proc.run", "detail": {"error": "the sheet slipped"}});
+            let why = json!({"failure": "exit", "exit_code": 101, "program": "cargo", "tool": "proc.run", "detail": {"error": "the sheet slipped"}});
             let theirs = json!({"failure": "refused", "tool": "mcp:forge/list", "detail": {"error": PLANTED}});
-            for data in [why, theirs] {
-                let kind = theseus_protocol::LedgerKind::ActionFailed;
+            let lost = json!({"producer": "reconciler:wrapper_lost:SIGKILL", "tool": "proc.run"});
+            use theseus_protocol::LedgerKind::{ActionFailed, ActionOutcomeUnknown};
+            let rows = [
+                (ActionFailed, why),
+                (ActionFailed, theirs),
+                (ActionOutcomeUnknown, lost),
+            ];
+            for (kind, data) in rows {
                 let row = LedgerRow::new(kind, None, None, data);
                 p.store.append_ledger(&row).unwrap();
             }

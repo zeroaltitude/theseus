@@ -37,3 +37,11 @@ fn a_fault_of_the_harness_is_not_a_refusal() {
         "Not started, the harness failed: the store is closed"
     );
 }
+
+/// A harness tool's failure keeps its words: without them its `action.failed` row said only that it failed.
+#[test]
+fn any_harness_tools_failure_keeps_its_words() {
+    let done = Err("the form lacks a verdict".to_string());
+    let detail = crate::task::completion_detail(crate::verdict_form::TOOL, 3, &done);
+    assert_eq!(detail["error"], "the form lacks a verdict");
+}
