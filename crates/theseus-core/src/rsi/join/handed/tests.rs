@@ -511,11 +511,7 @@ async fn what_cannot_go_on_is_refused_with_the_reason() {
         from_job: Some("ses_1".into()),
         ..good.clone()
     };
-    assert!(d
-        .hands_in(p)
-        .await
-        .unwrap_err()
-        .contains("self.propose_change"));
+    assert!(d.hands_in(p).await.unwrap_err().contains("work.land"));
     let job = Answerer {
         agent: Some(crate::peer_proc::JOB.into()),
         ..agent()

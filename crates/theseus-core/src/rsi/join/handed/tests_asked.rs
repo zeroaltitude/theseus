@@ -325,3 +325,26 @@ async fn what_is_called_off_while_the_suite_runs_is_not_pushed() {
         );
     }
 }
+
+/// Main holds it and the word of that was lost: it cannot be called off any more, and it goes on to its end.
+#[tokio::test]
+async fn what_main_holds_already_is_not_called_off() {
+    let d = desk();
+    d.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let by = d.lands().await.unwrap();
+    d.goes_on(0).await;
+    Book::update(&d.r.core.store, vec![], |b| b.handed[0].step = Step::Agreed).unwrap();
+    (d.r.core.kernel)
+        .cancel_wake(&by.execution, &wake_id(CALL), "him")
+        .unwrap();
+    for _ in 0..2 {
+        d.goes_on(0).await;
+    }
+    let h = Book::read(&d.r.core.store).unwrap().handed.remove(0);
+    assert!(matches!(h.step, Step::Merged(_)) && h.live, "{:?}", h.step);
+    let posts = d.r.posts();
+    assert!(
+        posts.len() == 1 && posts[0].starts_with("On main"),
+        "{posts:?}"
+    );
+}
