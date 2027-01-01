@@ -22,6 +22,8 @@ use crate::scrub::safe;
 const SAID: usize = 240;
 /// The rows read at a time where only what is new is asked for.
 const NEW: usize = 20;
+/// Later than any row: to ask for a moment reads the rows of its minute.
+const ALWAYS: u64 = u64::MAX / 4;
 /// How many turns of one talk are read back for the one that began it.
 const BACK: usize = 30;
 
@@ -60,7 +62,7 @@ impl Core {
         let mut out = LogResult::default();
         let (mut work, mut before) = (Vec::new(), p.to.map(|to| to + 1));
         // A row is found by when it was written, a moment after its turn ended: a read back goes by its place alone.
-        let by = if p.to.is_some() { u64::MAX / 4 } else { now };
+        let by = p.until_ms.filter(|_| p.to.is_none()).unwrap_or(ALWAYS);
         out.last = p.after.unwrap_or(0);
         let size = if p.after.is_some() { NEW } else { PAGE };
         'back: for _ in 0..PAGES {
@@ -91,7 +93,7 @@ impl Core {
             self.begun_before(&mut out.turns)?;
         }
         if p.until_ms.is_none() {
-            self.goes_on(&mut sorter, now, &mut out.turns)?;
+            self.goes_on(&mut sorter, &mut out.turns)?;
         }
         (out.turns).sort_by_key(|t| (t.turn.at_ms - t.turn.ms.min(t.turn.at_ms), t.turn.position));
         out.boats = self.log_boats(&mut sorter, (p.since_ms, now), work)?;
@@ -170,7 +172,7 @@ impl Core {
         }
         for (session, t) in first.into_iter().filter(|(_, t)| t.on) {
             let at = Some(t.turn.position);
-            let (rows, _) = self.newest_rows(&BOOKED, Some(&session), at, BACK, u64::MAX / 4)?;
+            let (rows, _) = self.newest_rows(&BOOKED, Some(&session), at, BACK, ALWAYS)?;
             for turn in rows.into_iter().rev().filter_map(|r| turn_of(r, None)) {
                 let t = self.log_turn(turn, t.key.clone(), t.name.clone())?;
                 let on = t.on;
@@ -184,18 +186,13 @@ impl Core {
     }
 
     /// The turns that go on in a place.
-    fn goes_on(
-        &self,
-        sorter: &mut Sorter<'_>,
-        now: u64,
-        turns: &mut Vec<LogTurn>,
-    ) -> Result<(), RpcFailure> {
+    fn goes_on(&self, sorter: &mut Sorter<'_>, turns: &mut Vec<LogTurn>) -> Result<(), RpcFailure> {
         for e in self.kernel.open_executions()? {
             if !matches!(e.state, ExecState::Running | ExecState::Queued) {
                 continue;
             }
             let (rows, _) =
-                self.newest_rows(&["turn.started"], Some(&e.session_id), None, 1, now)?;
+                self.newest_rows(&["turn.started"], Some(&e.session_id), None, 1, ALWAYS)?;
             let Some(turn) = rows.into_iter().find_map(|r| turn_of(r, None)) else {
                 continue;
             };
