@@ -37,7 +37,6 @@ pub enum FleetDeck {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum FleetState {
-    Asks,
     Working,
     /// It waits for a result, a time or a free place.
     Waiting,
@@ -87,6 +86,10 @@ pub struct FleetRow {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<FleetHand>>", optional))]
     pub hands: Vec<FleetHand>,
+    /// The open questions asked in it, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub asks: Vec<String>,
 }
 
 /// A helper or a check of a boat.
