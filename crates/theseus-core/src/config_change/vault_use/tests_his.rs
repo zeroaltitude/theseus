@@ -140,3 +140,39 @@ async fn a_message_to_a_task_of_his_counts_as_who_sent_it() {
         assert_eq!(open(&text), his, "{text}");
     }
 }
+
+/// A wake by which the harness goes on with his work is his, and a retry of a task of his has the first try's rights.
+#[tokio::test]
+async fn his_work_goes_on_as_his_after_a_failure() {
+    use crate::exchange::cause;
+    let o = rig_once();
+    let r = &o.r;
+    let parent = work::conversation(r).await;
+    let exec = crate::tests_tasks::parent_exec(&r.core, &parent).id;
+    let now = theseus_kernel::NewWake {
+        due_at_ms: 1,
+        note: "go on".into(),
+        ..Default::default()
+    };
+    let (k, s) = (&r.core.kernel, &r.core.store);
+    cause::go_on((k, s), (&parent, &exec), now, "pur_again").unwrap();
+    k.fire_due(&exec).unwrap();
+    r.steps_next(vec![whose(0)]);
+    r.try_continue(&parent).await.unwrap();
+    assert!(open(&said(r, &parent)), "{}", said(r, &parent));
+    // The retry's own call is in no transcript: the record leads to the first one's.
+    let task = work::task(r, &parent, "Chart the reef", None);
+    opened_by_the_call_in(r, &parent, &task.session_id);
+    s.update_session(
+        &task.session_id,
+        |rec: &mut crate::session::SessionRecord| {
+            let of = rec.task.as_mut().unwrap();
+            let first = cause::Cause::Call(std::mem::replace(&mut of.by, "act_retry".into()));
+            Ok(vec![cause::record("act_retry", &[first])?])
+        },
+    )
+    .unwrap();
+    r.steps_of_a_task(&task.session_id, vec![whose(0)]).await;
+    let text = said(r, &task.session_id);
+    assert!(open(&text), "{text}");
+}

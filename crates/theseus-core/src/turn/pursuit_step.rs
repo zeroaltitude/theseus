@@ -393,7 +393,12 @@ impl TurnRunner {
                 ..Default::default()
             };
             let by = theseus_kernel::new_id(crate::wake::PURSUIT_BY);
-            if let Ok(set) = self.kernel.create_wake(&p.execution, None, new, &by) {
+            if let Ok(set) = crate::exchange::cause::go_on(
+                (&*self.kernel, &self.store),
+                (&p.session, &p.execution),
+                new,
+                &by,
+            ) {
                 p.retries += 1;
                 p.next_at_ms = Some(set.wake.due_at_ms);
                 self.keep_now(&p, vec![]);

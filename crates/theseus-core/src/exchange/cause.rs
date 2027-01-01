@@ -47,6 +47,20 @@ pub enum Cause {
     Unshown,
 }
 
+/// Set a wake by which the harness goes on with `session`'s work (build 325): its last turn made it.
+pub fn go_on(
+    (k, store): (&theseus_kernel::Kernel, &Store),
+    (session, execution): (&str, &str),
+    new: NewWake,
+    by: &str,
+) -> anyhow::Result<WakeSet> {
+    let nodes = store.transcript(session)?;
+    let last = nodes.iter().rev().find_map(|(_, n)| n.turn_id.clone());
+    let id = theseus_kernel::wake_id(by);
+    let made = record(&id, &[last.map_or(Cause::Unshown, Cause::Turn)])?;
+    k.create_wake_with(execution, Some(id), new, by, vec![made])
+}
+
 /// What made the message `m`, which is read as `node` in the turn `turn` (build 325): the turn that wrote its words, his own hand
 /// for a task he gave, or nobody for a notice of the harness's. One whose writer cannot be found shows nothing.
 pub fn of_message(
@@ -206,7 +220,12 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
                 let rec: Option<SessionRecord> = store.get_session(&session).ok()?;
                 let task = rec?.task?;
                 let parents = store.transcript(&task.parent_session).ok()?;
-                match made_in(&parents, &task.by) {
+                // A retry has the rights of the first try: its call is that one's (`rpc/retry.rs`).
+                let mut by = task.by;
+                while let [Cause::Call(first)] = kept(store, &by).as_slice() {
+                    by.clone_from(first);
+                }
+                match made_in(&parents, &by) {
                     From::Turn(o) => (task.parent_session, o),
                     _ => return None,
                 }

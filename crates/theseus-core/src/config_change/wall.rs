@@ -116,7 +116,9 @@ pub(crate) fn his(tc: &TurnCtx<'_>) -> bool {
             return false;
         };
         let Some(of) = of else {
-            return !agents(tc) && !tc.others_turn() && tc.owners_doing();
+            return crate::sudo::agents_input(tc).is_none()
+                && !tc.others_turn()
+                && tc.owners_doing();
         };
         if theirs(&of.parent_session, &of.parent_execution) {
             return false;
@@ -124,12 +126,6 @@ pub(crate) fn his(tc: &TurnCtx<'_>) -> bool {
         at = session(&of.parent_session);
     }
     false
-}
-
-/// An agent's or a job's process wrote the input this turn goes on from.
-fn agents(tc: &TurnCtx<'_>) -> bool {
-    let kept = crate::rpc::agent_input_key(tc.session_id);
-    tc.sink.agent.is_some() || !matches!(tc.store.get_meta::<String>(&kept), Ok(None))
 }
 
 /// Whether this turn has read outside text: it alone, so nothing of it stays with the conversation or the task's next turn.

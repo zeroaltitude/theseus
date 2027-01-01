@@ -419,11 +419,13 @@ impl Copy {
             note,
         );
         let brief = Node::relayed(&task.session_id, None, Origin::Agent, &author, &text);
+        let first = crate::exchange::cause::Cause::Call(task_of.by.clone());
         let mut records = vec![NewRecord::json(
             theseus_store::kinds::SESSION,
             Some(&rec.session_id),
             &rec,
         )?];
+        records.push(crate::exchange::cause::record(correlation_id, &[first])?);
         records.push(brief.record()?);
         records.push(arrangement.record()?);
         let pieces = self

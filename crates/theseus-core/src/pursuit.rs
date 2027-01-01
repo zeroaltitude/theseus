@@ -860,7 +860,7 @@ pub fn catch_up(
             ..Default::default()
         };
         let by = theseus_kernel::new_id(crate::wake::PURSUIT_BY);
-        kernel.create_wake(&p.execution, None, new, &by)?;
+        crate::exchange::cause::go_on((kernel, store), (&p.session, &p.execution), new, &by)?;
         woke += 1;
     }
     Ok(woke)

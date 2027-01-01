@@ -689,6 +689,13 @@ impl Core {
                         OPERATOR,
                         note.unwrap_or("the operator declined"),
                     )?;
+                    // An asker who went on hears that too (`ask::goes_on`).
+                    let wake = theseus_kernel::wake_id(correlation_id);
+                    let said = format!(
+                        "he answers your question with no: {}",
+                        note.unwrap_or("nothing more")
+                    );
+                    k.word_wake(&a.execution_id, &wake, &said, by)?;
                 }
             }
             k.stage(std::slice::from_ref(&answered))?;
