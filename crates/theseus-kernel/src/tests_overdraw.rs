@@ -560,3 +560,58 @@ fn a_raise_lets_every_task_that_asked_about_that_sum_go_on() {
         "withdrawn, not answered"
     );
 }
+
+/// A conversation has no limit by default (`spend_limit_micros` 0). One of an
+/// older build that waits at its old limit goes on at the next start; then no
+/// call is refused, in either mode, and a job under it is bounded by its own
+/// budget alone, whose default is a share of `job_pool_micros`.
+#[test]
+fn a_conversation_with_no_limit_is_never_stopped_and_an_old_one_goes_on() {
+    for notify in [true, false] {
+        let none = || KernelConfig {
+            spend_limit_notify: notify,
+            job_pool_micros: 400_000,
+            ..limited(0)
+        };
+        let w = world_with(limited(100_000));
+        let (_, e, g) = following(&w);
+        let q = parked_at_limit(&w, g, 60_000, 60_000);
+
+        let (w, rep) = crash(w, none());
+        assert!(rep.limits_followed[0].proceeds);
+        let e = w.kernel.execution(&e.id).unwrap().unwrap();
+        assert!(e.budget.unlimited() && e.budget.question.is_none());
+        assert_eq!(e.state, ExecState::Queued);
+        let q = w.kernel.action(&q.correlation_id).unwrap().unwrap();
+        assert_eq!(
+            q.resolution.as_deref(),
+            Some("withdrawn: a conversation has no spend limit")
+        );
+
+        let g = w.kernel.admit(&e.id).unwrap();
+        for tool in [PROVIDER_TOOL, "aws.hand"] {
+            plan(&w, &g, tool, 50_000_000).unwrap();
+        }
+        assert_eq!(w.kernel.carve_pool(&e), 400_000);
+        let task = w
+            .kernel
+            .open_task(&g, &new_id("act"), 700_000, None, false, |_| Ok(vec![]))
+            .unwrap()
+            .task;
+        assert_eq!(task.budget.limit_micros, 700_000);
+        assert_eq!(w.kernel.overdraws(&task), notify, "a job's limit holds");
+    }
+}
+
+/// A place's cap holds under no limit at all, and with its end there is none.
+#[test]
+fn a_places_cap_holds_where_a_conversation_has_no_limit() {
+    let w = world_with(limited(0));
+    let (_, e, _) = following(&w);
+    w.kernel.place_limit(&e.id, Some(50_000)).unwrap();
+    let b = w.kernel.execution(&e.id).unwrap().unwrap().budget;
+    assert_eq!((b.limit_micros, b.pinned), (50_000, true));
+    w.kernel.place_limit(&e.id, None).unwrap();
+    let b = w.kernel.execution(&e.id).unwrap().unwrap().budget;
+    assert!(b.unlimited() && b.available() == Micros::MAX);
+}

@@ -124,12 +124,12 @@ impl Core {
                 Session,
                 Some(&rec.session_id),
                 None,
-                "Session {} forked from {} at position {}; its execution {} has a spend limit of {}.",
+                "Session {} forked from {} at position {}; its execution {} has {}.",
                 crate::narrative::short(&rec.session_id),
                 crate::narrative::short(&source.session_id),
                 at_position,
                 crate::narrative::short(&exec.id),
-                crate::narrative::dollars(exec.budget.limit_micros)
+                crate::narrative::spend_limit(exec.budget.limit_micros)
             );
         }
         Ok(SessionForkResult {

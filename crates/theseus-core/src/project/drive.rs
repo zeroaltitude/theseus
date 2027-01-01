@@ -426,7 +426,7 @@ impl Core {
 /// What a task of Theseus's gets for all its tries where nobody names a budget: a quarter of a conversation's limit, as a run
 /// gets that names none, and at most [`BUDGET`].
 pub fn budget(kernel: &theseus_kernel::Kernel) -> Micros {
-    BUDGET.min(kernel.config().spend_limit_micros / 4)
+    BUDGET.min(kernel.config().job_pool_micros / 4)
 }
 
 fn is_theseus(t: &TaskRecord) -> bool {

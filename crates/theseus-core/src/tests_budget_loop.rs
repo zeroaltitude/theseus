@@ -25,7 +25,7 @@ async fn the_loop_that_asks_the_budget_question_writes_its_loop_ended_row() {
     let mut cfg = Config::example();
     cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
     cfg.tools.roots = vec![];
-    cfg.kernel.spend_limit_usd = 1.50;
+    cfg.kernel.session_limit_usd = Some(1.50);
     cfg.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     let first = Scripted::Billed {
         usage: Usage {

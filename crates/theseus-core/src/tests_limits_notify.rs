@@ -141,7 +141,7 @@ async fn at_the_spend_limit_the_turn_goes_on_with_one_notice_and_one_more_at_twi
         diffing(4),
         Scripted::text("Done."),
     ];
-    let ran = one_turn(script, |c| c.kernel.spend_limit_usd = 0.50).await;
+    let ran = one_turn(script, |c| c.kernel.session_limit_usd = Some(0.50)).await;
     assert_eq!(
         (ran.res.stop_reason.as_str(), ran.res.loops),
         ("no_tool_calls", 5),
@@ -194,7 +194,7 @@ async fn at_the_spend_limit_the_turn_goes_on_with_one_notice_and_one_more_at_twi
 async fn ask_mode_parks_on_the_budget_question_as_before() {
     let script = vec![diffing(1), diffing(2), Scripted::text("Done.")];
     let ran = one_turn(script, |c| {
-        c.kernel.spend_limit_usd = 1.40;
+        c.kernel.session_limit_usd = Some(1.40);
         c.kernel.spend_limit_mode = SpendLimitMode::Ask;
     })
     .await;
@@ -293,7 +293,7 @@ async fn end_mode_ends_the_turn_at_max_loops_as_before() {
 async fn speech_past_a_notifying_limit_fits_and_past_an_asking_one_does_not() {
     for (mode, fits) in [(SpendLimitMode::Notify, true), (SpendLimitMode::Ask, false)] {
         let ran = turn_on(Config::example(), vec![Scripted::text("Hello.")], |c| {
-            c.kernel.spend_limit_usd = 0.001;
+            c.kernel.session_limit_usd = Some(0.001);
             c.kernel.spend_limit_mode = mode;
             // The turn's own call reserves past the hard stop at this limit
             // (theseus-jse4): what is asked here is speech's check alone.
@@ -305,5 +305,32 @@ async fn speech_past_a_notifying_limit_fits_and_past_an_asking_one_does_not() {
             fits,
             "{mode:?}"
         );
+    }
+}
+
+/// As it comes, a conversation has no limit, whatever `spend_limit_usd` says:
+/// it is told nothing and never waits, its spend is in the budgets with no
+/// limit beside it, and a job's default budget is a quarter of the figure.
+#[tokio::test]
+async fn a_conversation_has_no_limit_and_its_jobs_keep_theirs() {
+    for mode in [SpendLimitMode::Notify, SpendLimitMode::Ask] {
+        let mut script: Vec<Scripted> = (0..3).map(diffing).collect();
+        script.push(Scripted::text("Done."));
+        let r = one_turn(script, |c| {
+            c.kernel.spend_limit_usd = 0.02;
+            c.kernel.spend_limit_mode = mode;
+        })
+        .await;
+        assert_eq!(r.fake.requests().len(), 4, "the turn went to its end");
+        assert_eq!(r.notices(), Vec::<String>::new());
+        assert!(r.rows("budget.question").is_empty());
+        let b = r.core.budget_list().unwrap();
+        let row = &b.executions[0];
+        assert!(row.spent_usd > 0.9, "{row:?}");
+        assert_eq!((row.limit_usd, row.available_usd), (0.0, 0.0));
+        assert_eq!(row.limit_from, "none");
+        let k = &r.core.kernel;
+        let e = k.execution(&row.execution_id).unwrap().unwrap();
+        assert_eq!(crate::task::default_carve(k, &e), 5_000);
     }
 }

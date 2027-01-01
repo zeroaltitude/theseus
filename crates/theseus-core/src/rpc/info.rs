@@ -21,7 +21,7 @@ impl Core {
             actions_by_state: st.actions_by_state,
             quarantined_completions: st.quarantined_completions,
             startup: self.startup_report.clone(),
-            spend_limit_usd: self.cfg.kernel.spend_limit_usd,
+            spend_limit_usd: self.cfg.kernel.session_limit_usd.unwrap_or(0.0),
             spend_limit_mode: Some(self.cfg.kernel.spend_limit_mode.as_str().into()),
             lingering_wrappers: self.spool.lingering().len() as u64,
         }
@@ -123,7 +123,7 @@ impl Core {
                 spent_usd: usd(b.spent_micros),
                 reserved_usd: usd(b.reserved_micros),
                 held_unknown_usd: usd(b.held_unknown_micros),
-                available_usd: usd(self.kernel.room(e)),
+                available_usd: theseus_kernel::left_usd(self.kernel.room(e)).unwrap_or(0.0),
                 recent: self.kernel.recent_spend(e).map(|r| r.usd()),
                 resets: b.resets,
                 question: b.question.clone(),

@@ -874,6 +874,9 @@ fn asked_line(v: &WorkView, q: &Question, hm: &dyn Fn(u64) -> String) -> String 
     let who = asker(v, q);
     let mut line = match q.kind {
         QuestionKind::Budget => match v.cost {
+            Some(c) if c.limit_usd <= 0.0 => {
+                format!("● {who} paused: go on? ({} spent)", usd(c.spent_usd))
+            }
             Some(c) => format!(
                 "● {who} reached its {} limit: reset its spend? ({} spent)",
                 usd(c.limit_usd),

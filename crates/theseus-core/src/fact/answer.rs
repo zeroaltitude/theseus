@@ -405,11 +405,22 @@ impl Fact for LimitChanged<'_> {
         let f = self.followed;
         let then = if f.proceeds {
             "; the call that waited at the old limit proceeds"
-        } else if f.to_micros < f.from_micros {
+        } else if (1..f.from_micros).contains(&f.to_micros) {
             "; its next call that does not fit asks"
         } else {
             ""
         };
+        if f.to_micros == 0 {
+            say.line(
+                Session,
+                format!(
+                    "Session {} has no spend limit any more: {} before{then}.",
+                    narrative::short(&f.session_id),
+                    narrative::dollars(f.from_micros)
+                ),
+            );
+            return;
+        }
         say.line(
             Session,
             format!(

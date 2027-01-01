@@ -407,7 +407,7 @@ async fn a_group_over_the_sessions_budget_meets_its_question() {
     let r = rig_with(
         calls(json!({"argv": ["true"], "count": 20, "backend": "fargate",
             "vcpu": 4, "memory_mb": 8192, "ttl_secs": 3600})),
-        |c| c.kernel.spend_limit_usd = 1.40,
+        |c| c.kernel.session_limit_usd = Some(1.40),
     );
     r.state.nat.store(true, Ordering::SeqCst);
     let res = turn(&r.core, "run twenty big ones").await;
@@ -1131,7 +1131,7 @@ async fn aws_still_stops_at_its_lines_under_the_soft_money_settings() {
             "vcpu": 4, "memory_mb": 8192, "ttl_secs": 3600})),
         |c| {
             soft(c);
-            c.kernel.spend_limit_usd = 1.40;
+            c.kernel.session_limit_usd = Some(1.40);
         },
     );
     r.state.nat.store(true, Ordering::SeqCst);

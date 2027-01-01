@@ -178,7 +178,7 @@ fn a_bench_trial_still_ends_at_its_spend_limit_and_its_loop_cap() {
     let diffs = |_: &str| vec![("text_diff", json!({"a": "x\n", "b": "y\n"}))];
     let model = FakeModel::start(diffs);
     let dir = trial(&model, |t| {
-        set(t, &["kernel", "spend_limit_usd"], 0.002.into());
+        set(t, &["kernel", "session_limit_usd"], 0.002.into());
     });
     let run = ask(dir.path(), "diff these");
     assert_eq!(run.code, 5, "{}\n{}", run.turn, run.stderr);

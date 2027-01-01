@@ -48,14 +48,14 @@ export function ExecutionTable({ executions, title, now, past }: { executions: E
               <td className={cn('num px-2 py-1.5 text-right', e.outstanding ? 'text-live' : 'text-ink-faint')}>{e.outstanding}</td>
               <td className={cn('num px-2 py-1.5 text-right', e.queued_results ? 'text-live' : 'text-ink-faint')}>{e.queued_results}</td>
               <td className="px-2 py-1.5">
-                <div className="relative h-1.5 overflow-hidden rounded-full bg-black/45 shadow-[inset_0_0_0_1px_rgba(176,141,87,0.28)]"
+                {b.limit_usd > 0 && <div className="relative h-1.5 overflow-hidden rounded-full bg-black/45 shadow-[inset_0_0_0_1px_rgba(176,141,87,0.28)]"
                   title={`spent ${usd(b.spent_usd)} · reserved ${usd(b.reserved_usd)} · held unknown ${usd(b.held_unknown_usd)} · available ${usd(b.available_usd)} · limit ${usd(b.limit_usd)}${before}`}>
                   <div className="absolute inset-y-0 left-0 bg-gold" style={{ width: pct(b.spent_usd) }} />
                   <div className="absolute inset-y-0 bg-wait/70" style={{ left: pct(b.spent_usd), width: pct(b.reserved_usd) }} />
                   <div className="absolute inset-y-0 bg-fault/70" style={{ left: pct(b.spent_usd + b.reserved_usd), width: pct(b.held_unknown_usd) }} />
-                </div>
+                </div>}
                 <div className="num mt-0.5 text-[10.5px] text-ink-faint">
-                  {usd(b.spent_usd)}{b.reserved_usd > 0 && <> +{usd(b.reserved_usd)} rsv</>}{b.held_unknown_usd > 0 && <span className="text-wait"> +{usd(b.held_unknown_usd)} held</span>} / {usd(b.limit_usd)}{b.resets > 0 && <> · ↺{b.resets}</>}
+                  {usd(b.spent_usd)}{b.reserved_usd > 0 && <> +{usd(b.reserved_usd)} rsv</>}{b.held_unknown_usd > 0 && <span className="text-wait"> +{usd(b.held_unknown_usd)} held</span>}{b.limit_usd > 0 && <> / {usd(b.limit_usd)}</>}{b.resets > 0 && <> · ↺{b.resets}</>}
                   {b.question && <Pill tone="wait" className="ml-1" title={`the session reached its limit and asks you: ${b.question}`}>at its limit</Pill>}
                 </div>
               </td>

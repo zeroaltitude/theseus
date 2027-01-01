@@ -507,7 +507,7 @@ fn level_and_label(view: &ExecutionView, hm: &dyn Fn(u64) -> String) -> (Level, 
     if view.pending.iter().any(|p| p.budget) {
         return (
             Level::NeedsYou,
-            format!("budget: {} of {}", usd(view.spent_usd), usd(view.limit_usd)),
+            format!("budget: {}", spent_of(view.spent_usd, view.limit_usd)),
         );
     }
     if let Some(first) = view.pending.first() {
@@ -637,6 +637,14 @@ pub(crate) fn asks_words(q: &str) -> String {
     let cut: String = first.chars().take(140).collect();
     let more = if cut.len() < first.len() { "…" } else { "" };
     format!("waits on you: {cut}{more}")
+}
+
+/// A spend against its limit, `$3 of $10`; with no limit (0), the spend alone.
+pub fn spent_of(spent: f64, limit: f64) -> String {
+    match limit > 0.0 {
+        true => format!("{} of {}", usd(spent), usd(limit)),
+        false => usd(spent),
+    }
 }
 
 /// Dollars as a label says them: `$10`, `$10.02`, and a fraction of a cent

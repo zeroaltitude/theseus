@@ -359,7 +359,7 @@ async fn a_cut_with_no_cache_read_prices_as_before() {
 async fn a_notifying_session_stops_at_ten_times_its_limit() {
     let script: Vec<Scripted> = (1..=40).map(|n| diffing(n, plain())).collect();
     let fake = Arc::new(FakeProvider::scripted(script));
-    let r = rig(fake.clone(), |c| c.kernel.spend_limit_usd = 0.50);
+    let r = rig(fake.clone(), |c| c.kernel.session_limit_usd = Some(0.50));
     let err = turn(r.core.clone(), r.sid.clone()).await.unwrap_err();
     let failed = err.downcast_ref::<crate::turn::TurnError>().unwrap();
     assert_eq!(failed.class, "spend_hard_stop");
@@ -423,7 +423,7 @@ async fn a_notifying_session_stops_at_ten_times_its_limit() {
 async fn the_hard_stop_tells_the_owner_with_the_rule_and_the_figure() {
     let script: Vec<Scripted> = (1..=40).map(|n| diffing(n, plain())).collect();
     let fake = Arc::new(FakeProvider::scripted(script));
-    let r = rig(fake, |c| c.kernel.spend_limit_usd = 0.50);
+    let r = rig(fake, |c| c.kernel.session_limit_usd = Some(0.50));
     let err = turn(r.core.clone(), r.sid.clone()).await.unwrap_err();
     assert_eq!(
         err.downcast_ref::<crate::turn::TurnError>().unwrap().class,
@@ -459,7 +459,7 @@ async fn the_hard_stop_tells_the_owner_with_the_rule_and_the_figure() {
 #[tokio::test]
 async fn a_multiple_crossed_by_a_cut_calls_settle_is_noticed_then() {
     let (r, cut) = cut_at(0, vec![], |c| {
-        c.kernel.spend_limit_usd = 0.000_1;
+        c.kernel.session_limit_usd = Some(0.000_1);
         c.kernel.spend_limit_hard_multiple = 0;
     })
     .await;

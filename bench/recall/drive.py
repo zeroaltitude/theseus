@@ -194,6 +194,7 @@ def theseus_config(
         # the one level the run names.
         t["profiles"]["bench"]["effort"] = effort
     t.setdefault("kernel", {})["spend_limit_usd"] = float(spend_limit)
+    t["kernel"]["session_limit_usd"] = float(spend_limit)
     ceiling = DAY_CEILING_PER_LIMIT * float(spend_limit) if day_ceiling is None else float(day_ceiling)
     if not ceiling > 0:
         raise ValueError(f"the day ceiling must be a dollar amount above zero, not {ceiling}")

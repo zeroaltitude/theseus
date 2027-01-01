@@ -278,7 +278,7 @@ async fn a_fault_on_the_budget_question_books_the_loop_that_fit() {
         ),
     );
     let r = rig_with(vec![first], |c| {
-        c.kernel.spend_limit_usd = 1.50;
+        c.kernel.session_limit_usd = Some(1.50);
         c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     });
     let sid = session(&r.core);

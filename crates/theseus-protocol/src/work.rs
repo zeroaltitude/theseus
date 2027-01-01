@@ -709,7 +709,7 @@ fn work_level_and_label(v: &WorkView) -> (Level, String) {
             let (spent, limit) = v.cost.map_or((0.0, 0.0), |c| (c.spent_usd, c.limit_usd));
             return (
                 Level::NeedsYou,
-                format!("budget: {} of {}", usd(spent), usd(limit)),
+                format!("budget: {}", crate::spent_of(spent, limit)),
             );
         }
         let mut label = format!("confirm {}", question_words(q));

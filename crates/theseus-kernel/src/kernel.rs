@@ -52,6 +52,10 @@ pub struct KernelConfig {
     /// execution whose limit is the config's follows it at startup
     /// (theseus-3pj; startup's step 2).
     pub spend_limit_micros: Micros,
+    /// What a job's default budget is a share of under a conversation that
+    /// has no limit (`Kernel::carve_pool`).
+    #[serde(default = "crate::overdraw::default_job_pool")]
+    pub job_pool_micros: Micros,
     /// A provider call past the limit goes on (`Kernel::overdraws`, theseus-usei).
     #[serde(default)]
     pub spend_limit_notify: bool,
@@ -131,6 +135,7 @@ impl Default for KernelConfig {
             admission_ceiling: 8,
             default_deadline_ms: 10 * 60 * 1000,
             spend_limit_micros: 100 * MICROS_PER_USD,
+            job_pool_micros: crate::overdraw::default_job_pool(),
             spend_limit_notify: false,
             confirm_ttl_ms: 15 * 60 * 1000,
             heartbeat_ms: 60_000,
@@ -1761,21 +1766,25 @@ impl Kernel {
         let mut withdrew = None;
         let mut proceeds = false;
         // The question open, or the one a budget wait names (answered no).
-        // A lower limit leaves it as it is.
+        // A lower limit leaves it as it is; no limit at all is a raise.
+        let raised = e.budget.unlimited() || (from > 0 && to > from);
         let asked = e.budget.question.clone().or_else(|| match &e.wake {
             Some(Wake::Budget { correlation_id }) => Some(correlation_id.clone()),
             _ => None,
         });
-        if let Some(qid) = asked.filter(|_| to > from) {
+        if let Some(qid) = asked.filter(|_| raised) {
             if let Some(mut q) = self.action(&qid)? {
                 if q.state == ActionState::Planned {
                     q.state = ActionState::Cancelled;
                     q.settled_at_ms = Some(now);
-                    q.resolution = Some(format!(
-                        "withdrawn: the spend limit was raised from {} to {}",
-                        usd(from),
-                        usd(to)
-                    ));
+                    q.resolution = Some(match e.budget.unlimited() {
+                        true => "withdrawn: a conversation has no spend limit".into(),
+                        false => format!(
+                            "withdrawn: the spend limit was raised from {} to {}",
+                            usd(from),
+                            usd(to)
+                        ),
+                    });
                     records.push(action_record(&q)?);
                     withdrew = Some(qid.clone());
                 }
@@ -1803,7 +1812,7 @@ impl Kernel {
             "spent_usd": micros_to_usd(b.spent_micros),
             "reserved_usd": micros_to_usd(b.reserved_micros),
             "held_unknown_usd": micros_to_usd(b.held_unknown_micros),
-            "available_usd": micros_to_usd(b.available()),
+            "available_usd": left_usd(b.available()),
             "state": e.state,
             "withdrew": withdrew,
             "proceeds": proceeds,

@@ -88,6 +88,7 @@ export function summarize(r: LedgerEntry): string {
       return `unit budget read in dollars · ${s('state')} · spent ${usd(Number(d.spent_usd))} of ${usd(Number(d.limit_usd))}`
     // theseus-3pj: an open session took the config's changed spend limit.
     case 'budget.limit_changed':
+      if (d.to_usd === 0) return `no limit any more, it was ${usd(Number(d.from_usd))} · spent ${usd(Number(d.spent_usd))}${d.proceeds ? ' · the waiting call proceeds' : ''}${d.withdrew ? ' · its question withdrawn' : ''}`
       return `limit ${usd(Number(d.from_usd))} → ${usd(Number(d.to_usd))} (the config's) · spent ${usd(Number(d.spent_usd))}, ${usd(Number(d.available_usd))} left${d.proceeds ? ' · the waiting call proceeds' : ''}${d.withdrew ? ' · its question withdrawn' : ''}`
     case 'discord.confirm':
       return `Discord press: ${d.approve === false ? 'decline' : 'approve'}${d.by ? ` by ${d.by}` : ''}${d.ok === false ? ` (failed${d.error ? `: ${String(d.error).slice(0, 60)}` : ''})` : ''}`

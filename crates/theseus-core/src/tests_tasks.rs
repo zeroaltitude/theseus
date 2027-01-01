@@ -575,7 +575,7 @@ async fn a_request_for_more_than_the_parent_has_left_is_capped() {
             start("CHILD: anything", Some(1_000_000.0))
         },
         |c| {
-            c.kernel.spend_limit_usd = 20.0;
+            c.kernel.session_limit_usd = Some(20.0);
             c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
         },
     );
@@ -901,7 +901,7 @@ async fn a_report_that_starts_a_turn_at_the_parents_limit_asks() {
         },
         |c| {
             // Keep the original spending limit; the explicit bill above reaches it.
-            c.kernel.spend_limit_usd = 2.80;
+            c.kernel.session_limit_usd = Some(2.80);
             c.cap_profile_output("sonnet", 96_000);
             c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
         },

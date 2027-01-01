@@ -541,7 +541,8 @@ fn an_otlp_endpoint_loads_quietly_now_that_every_build_exports() {
 }
 
 /// The owner's vault config (its [kernel] keys checked 2026-09-29, by name
-/// only) loads with no warning; the session limit is the $100 default; and
+/// only) loads with no warning; a job's default is from the $100 default and a
+/// conversation has no limit (329); and
 /// `theseusd config` shows `spend_limit_usd`.
 #[test]
 fn the_vault_config_loads_with_the_default_spend_limit() {
@@ -551,10 +552,8 @@ fn the_vault_config_loads_with_the_default_spend_limit() {
     let (cfg, warnings) = Config::parse(text).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(cfg.kernel.spend_limit_usd, 100.0);
-    assert_eq!(
-        cfg.kernel.to_kernel_config().spend_limit_micros,
-        100_000_000
-    );
+    let k = cfg.kernel.to_kernel_config();
+    assert_eq!((k.job_pool_micros, k.spend_limit_micros), (100_000_000, 0));
     let shown = toml::to_string(&cfg.kernel).unwrap();
     assert!(shown.contains("spend_limit_usd = 100.0"), "{shown}");
     let (t, w) = Config::parse(Config::EXAMPLE_TOML).unwrap();
@@ -564,6 +563,8 @@ fn the_vault_config_loads_with_the_default_spend_limit() {
         let doc = format!(
             "[secrets]\nanthropic_api_key = \"op://v/i/f\"\n\n[kernel]\nspend_limit_usd = {bad}\n"
         );
+        assert!(Config::parse(&doc).is_err(), "{bad}");
+        let doc = doc.replace("spend_limit_usd", "session_limit_usd");
         assert!(Config::parse(&doc).is_err(), "{bad}");
     }
 }

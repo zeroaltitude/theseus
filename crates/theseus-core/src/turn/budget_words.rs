@@ -122,7 +122,7 @@ pub(crate) fn budget_question(
         return format!(
             "{who} is waiting on {model}, which reserves {}. Of its {} limit, {}, and a reset \
              leaves it held, so resetting its spend to $0 cannot make the call fit. Raise \
-             `[kernel] spend_limit_usd` above {}, or {lower}. Approving resets the spend and \
+             `[kernel] session_limit_usd` above {}, or {lower}. Approving resets the spend and \
              tries the call once more; if it still does not fit, the turn ends and does not \
              ask again.",
             narrative::dollars(needed),
@@ -133,7 +133,7 @@ pub(crate) fn budget_question(
     }
     format!(
         "{who} is waiting on {model}, which alone reserves {}: more than its whole {} limit, \
-         so resetting its spend to $0 cannot make it fit. Raise `[kernel] spend_limit_usd` above \
+         so resetting its spend to $0 cannot make it fit. Raise `[kernel] session_limit_usd` above \
          {}, or {lower}. Approving resets the spend and tries the call once more; if it still \
          does not fit, the turn ends and does not ask again.",
         narrative::dollars(needed),

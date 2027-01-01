@@ -111,7 +111,7 @@ fn as_principal(r: &Rig, principal: &str) -> String {
 /// call needs, by the same floor `task.fan_out` keeps; no task is opened and no model is asked.
 #[tokio::test]
 async fn a_carve_too_small_for_the_asked_model_is_refused_before_a_task_opens() {
-    let r = rig_with(|cfg, _| cfg.kernel.spend_limit_usd = 0.2);
+    let r = rig_with(|cfg, _| cfg.kernel.session_limit_usd = Some(0.2));
     r.agents_report(REPORT, None);
     let sid = r.session_at(PLACE);
     r.steps(&sid, vec![("profile_run", work("opus"))]).await;

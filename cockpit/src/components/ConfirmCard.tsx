@@ -11,7 +11,7 @@ import type { ConfigWholeResult, ConfirmPreview, ConfirmRequest } from '@protoco
 import { call } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { decisionWords, diffLines, mailLines, previewFor } from '@/lib/toolwords'
-import { ago, cn, ms, short, usd } from '@/lib/format'
+import { ago, cn, ms, short, spentOf, usd } from '@/lib/format'
 import { changeQuestion } from '@/lib/taskgraph'
 import { answerParams, buttonsOf, goesThrough, hasWholeText, isKeep, keepNeedsCode, keepParams, needsCode, proofLine } from '@/lib/answers'
 import { deadlineOf, floorWords, waitedLabel } from '@/lib/heldquestion'
@@ -139,7 +139,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
   const what = budget?.go_on_usd != null
     ? `it may spend up to ${dollars(budget.go_on_usd)}`
     : budget
-    ? `spent ${dollars(budget.spent_usd)} of its ${dollars(budget.limit_usd)} limit; the waiting call needs ${dollars(budget.needed_usd)} more`
+    ? `spent ${dollars(budget.spent_usd)}${budget.limit_usd > 0 ? ` of its ${dollars(budget.limit_usd)} limit` : ''}; the waiting call needs ${dollars(budget.needed_usd)} more`
     : detail ? c.plain!.what : c.change ? lowerFirst(changeQuestion(c.change).split('? ')[0]) : d!.what
   return (
     <motion.div layout initial={{ opacity: 0, y: -8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: 40 }}
@@ -173,7 +173,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
           {c.resource && <div className="num mt-0.5 text-[11.5px] text-ink-faint">{c.resource}</div>}
           {budget && (
             <div className="mt-1 text-[12px]">
-              <div className="num text-money">spent {dollars(budget.spent_usd)} of {dollars(budget.limit_usd)}; needs {dollars(budget.needed_usd)} more · lifetime {dollars(budget.lifetime_usd)}</div>
+              <div className="num text-money">spent {spentOf(budget.spent_usd, budget.limit_usd, ' of ', dollars)}; needs {dollars(budget.needed_usd)} more · lifetime {dollars(budget.lifetime_usd)}</div>
               {budget.go_on_usd == null && <div className="mt-0.5 text-[11.5px] text-ink-faint">
                 Approve resets its spend to $0, and the waiting call goes on (it reserves {usd(budget.needed_usd)}). The session&rsquo;s lifetime cost,
                 {' '}{usd(budget.lifetime_usd)}, keeps counting. Decline, or send a new message, and it keeps waiting.

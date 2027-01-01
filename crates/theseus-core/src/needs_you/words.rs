@@ -113,11 +113,14 @@ pub fn words(asked: Option<String>, req: &ConfirmRequest, who: &str) -> (Questio
             let d = |x: f64| dollars(usd_to_micros(x));
             Words::of(
                 format!("spend {} more on {who}", d(b.needed_usd)),
-                format!(
-                    "it has used {} of its {} limit",
-                    d(b.spent_usd),
-                    d(b.limit_usd)
-                ),
+                match b.limit_usd > 0.0 {
+                    true => format!(
+                        "it has used {} of its {} limit",
+                        d(b.spent_usd),
+                        d(b.limit_usd)
+                    ),
+                    false => format!("it has used {}", d(b.spent_usd)),
+                },
                 match (b.go_on_usd, req.task.is_some()) {
                     (None, _) => "Yes resets its spend to $0 and the call runs.".into(),
                     (Some(to), true) => {

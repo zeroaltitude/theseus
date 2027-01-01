@@ -700,13 +700,10 @@ impl Core {
         home_session: &str,
     ) -> Result<theseus_kernel::Micros, RpcFailure> {
         let left = self.kernel.room(parent);
-        let pool = match self.kernel.overdraws(parent) {
-            true => left.max(parent.budget.limit_micros),
-            false => left,
-        };
+        let pool = self.kernel.carve_pool(parent);
         match p.budget_usd {
             // Under a limit that notifies the figure is what he asked, past the limit too (issue 90).
-            Some(b) if usd_to_micros(b) > pool && !self.kernel.overdraws(parent) => {
+            Some(b) if usd_to_micros(b) > left && !self.kernel.overdraws(parent) => {
                 Err(refused(format!(
                     "Not started: a budget of {} is more than conversation {} has left: {} \
                  (its limit is {}, and {} is spent or carved). Ask for less, or start it \

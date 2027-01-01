@@ -3127,7 +3127,7 @@ fn over_budget_rig(then: Vec<Scripted>) -> Rig {
         // Keep this a resettable call under cautious cache-write pricing by tightening its
         // output cap. The spending limit is unchanged; the call fits only after a reset.
         c.cap_profile_output("sonnet", 110_000);
-        c.kernel.spend_limit_usd = 1.60;
+        c.kernel.session_limit_usd = Some(1.60);
         c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     })
 }
@@ -3378,7 +3378,7 @@ async fn a_declined_reset_keeps_waiting_and_the_next_message_asks_again() {
 /// under a $1 limit its very first call cannot fit, whatever the spend.
 fn over_limit_rig() -> Rig {
     rig_with(vec![Scripted::text("never sent")], |c| {
-        c.kernel.spend_limit_usd = 1.0;
+        c.kernel.session_limit_usd = Some(1.0);
         c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     })
 }
@@ -3466,7 +3466,7 @@ async fn an_approved_reset_of_a_call_over_the_whole_limit_does_not_ask_again() {
     assert_eq!(te.class, "over_limit");
     let why = format!("{:#}", te.source);
     assert!(
-        why.contains("spend_limit_usd") && why.contains("max_output_tokens"),
+        why.contains("session_limit_usd") && why.contains("max_output_tokens"),
         "{why}"
     );
     assert!(r.fake.requests().is_empty(), "nothing ran over the limit");
@@ -3555,7 +3555,7 @@ async fn a_reset_that_cannot_free_what_is_held_unknown_asks_once_and_does_not_lo
             Scripted::text("never sent"),
         ],
         |c| {
-            c.kernel.spend_limit_usd = 2.0;
+            c.kernel.session_limit_usd = Some(2.0);
             c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
             // The cut call fails its turn: no retry inside it.
             c.model.retries.transient = 0;
@@ -5529,7 +5529,7 @@ async fn the_budget_question_follows_the_same_rule() {
         Scripted::text("The diff is one line."),
     ];
     let r = rig_with(script, |c| {
-        c.kernel.spend_limit_usd = 1.40;
+        c.kernel.session_limit_usd = Some(1.40);
         c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     });
     bind_places(&r, false);
@@ -7067,7 +7067,7 @@ async fn a_lowered_limit_makes_the_next_turn_over_it_ask() {
     std::fs::create_dir_all(&root).unwrap();
     let mut cfg = config(&root.canonicalize().unwrap(), dir.path());
     cfg.cap_profile_output("sonnet", 110_000);
-    cfg.kernel.spend_limit_usd = 5.0;
+    cfg.kernel.session_limit_usd = Some(5.0);
     cfg.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
     let (sid, exec, spent, lifetime) = {
         let store = Store::open(&dir.path().join("store")).unwrap();
@@ -7088,7 +7088,7 @@ async fn a_lowered_limit_makes_the_next_turn_over_it_ask() {
     };
     assert!(spent > 250_000, "30,000 words out: {spent}");
 
-    cfg.kernel.spend_limit_usd = 1.50;
+    cfg.kernel.session_limit_usd = Some(1.50);
     let store = Store::open(&dir.path().join("store")).unwrap();
     let fake = Arc::new(FakeProvider::scripted(vec![Scripted::text("never asked")]));
     let core = Core::build(crate::rpc::Parts::for_tests(cfg, fake.clone(), store)).unwrap();

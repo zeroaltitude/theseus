@@ -12,7 +12,7 @@ import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { providerCalls } from '@/lib/derive'
 import { BURN_WINDOW_MS, burnPerHour, dayCeilingView, fanOutHeaders, flatten, groupLine, handsLines, limitWords, questionsWaiting, recentResets, sessionsOf, sums, waitingOn, waitingWords } from '@/lib/budgets'
-import { ago, cn, short, stamp, usd } from '@/lib/format'
+import { ago, cn, short, spentOf, stamp, usd } from '@/lib/format'
 import { Empty, Panel, Pill } from '@/components/ui'
 import { ConfirmCard } from '@/components/ConfirmCard'
 
@@ -161,24 +161,24 @@ function BudgetLine({ r, depth, burn, withTasks, open, onOpen, onSession, now, w
         <span className="num text-[10.5px] text-ink-faint">{r.state}</span>
         {r.question && <Pill tone="wait">asks to reset</Pill>}
         {waiting && <Pill tone="wait" title="its turn waits here for its tasks' reports, and goes on when they are in">{waiting}</Pill>}
-        {r.mode === 'notify' && r.spent_usd >= r.limit_usd && (
+        {r.mode === 'notify' && r.limit_usd > 0 && r.spent_usd >= r.limit_usd && (
           <Pill tone="wait" title="past its limit, it goes on: the limit notifies (theseus-usei); Stop on its deck ends the work">past its limit · goes on</Pill>
         )}
-        <button type="button" onClick={onOpen} className="num ml-auto text-[11.5px] text-ink-dim hover:text-live" title="the figures">{usd(r.spent_usd)} of {usd(r.limit_usd)}</button>
+        <button type="button" onClick={onOpen} className="num ml-auto text-[11.5px] text-ink-dim hover:text-live" title="the figures">{spentOf(r.spent_usd, r.limit_usd)}</button>
       </div>
-      <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-black/45 shadow-[inset_0_0_0_1px_rgba(176,141,87,0.28)]" role="img"
+      {r.limit_usd > 0 && <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-black/45 shadow-[inset_0_0_0_1px_rgba(176,141,87,0.28)]" role="img"
         aria-label={`spent ${usd(r.spent_usd)}, held ${usd(r.reserved_usd)}, limit ${usd(r.limit_usd)}`}>
         <div className="absolute inset-y-0 left-0 rounded-l-full" style={{ width: `${spentF * 100}%`, background: 'linear-gradient(90deg,#9c6f23,#d6a548)' }} />
         {heldF > 0 && <div className="absolute inset-y-0" style={{ left: `${spentF * 100}%`, width: `${Math.max(heldF * 100, 1.5)}%`, background: 'repeating-linear-gradient(135deg, rgba(251,191,36,0.85) 0 3px, rgba(251,191,36,0.35) 3px 6px)' }} />}
-      </div>
+      </div>}
       <div className="num mt-0.5 flex flex-wrap gap-x-4 text-[10.5px] text-ink-faint">
-        <span>{usd(r.available_usd)} available</span>
+        {r.limit_usd > 0 && <span>{usd(r.available_usd)} available</span>}
         {r.reserved_usd > 0 && <span className="text-wait">{usd(r.reserved_usd)} held</span>}
         {r.held_unknown_usd > 0 && <span className="text-wait" title="calls whose outcome is unknown still hold their reservation">{usd(r.held_unknown_usd)} held unknown</span>}
         <span title="the session's lifetime cost, which no reset lowers">lifetime {usd(r.lifetime_usd)}</span>
         <span className="text-live" title={withTasks ? 'its own and its tasks’ calls over the last hour, scaled to an hour' : 'the last hour’s calls, scaled to an hour'}>{usd(burn)}/h</span>
         <span>limit: {limitWords(r)}</span>
-        {r.mode && <span title="what reaching the limit does: a notice at it and each multiple, or the budget question">at the limit: {r.mode === 'ask' ? 'asks' : 'notifies'}</span>}
+        {r.mode && r.limit_usd > 0 && <span title="what reaching the limit does: a notice at it and each multiple, or the budget question">at the limit: {r.mode === 'ask' ? 'asks' : 'notifies'}</span>}
         {r.parent && r.carve_held_usd !== undefined && <span>its parent holds {usd(r.carve_held_usd)} for it</span>}
         {r.resets > 0 && <span>{r.resets} reset{r.resets === 1 ? '' : 's'}</span>}
       </div>
@@ -221,7 +221,7 @@ export function BudgetQuestions({ past }: { past: number | null }) {
             : (
               <div key={q.correlation_id} className="flex items-center gap-2 rounded-lg bg-wait/[0.05] px-3 py-2 text-[12.5px] ring-1 ring-wait/30">
                 <AlertTriangle size={14} className="text-wait" />
-                <span className="text-ink">{row.title || short(row.session_id)} waits at its limit: {usd(row.spent_usd)} of {usd(row.limit_usd)}, needs {usd(q.needs_usd)} more</span>
+                <span className="text-ink">{row.title || short(row.session_id)} waits: {spentOf(row.spent_usd, row.limit_usd)}, needs {usd(q.needs_usd)} more</span>
                 <span className="num ml-auto text-[11px] text-ink-faint">{past !== null ? 'answer it from the present' : 'its card is on its way'}</span>
               </div>
             )

@@ -22,7 +22,7 @@ const PIER: u64 = 141_421_356_237_309_504;
 fn core_at(dir: &Path, limit_usd: f64) -> Arc<Core> {
     let mut cfg = Config::example();
     cfg.server.state_dir = dir.to_string_lossy().into_owned();
-    cfg.kernel.spend_limit_usd = limit_usd;
+    cfg.kernel.session_limit_usd = Some(limit_usd);
     let store = Store::open(&dir.join("store")).unwrap();
     Core::build(Parts::for_tests(
         cfg,

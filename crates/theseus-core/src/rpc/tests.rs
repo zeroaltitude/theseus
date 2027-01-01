@@ -1313,7 +1313,7 @@ async fn a_store_with_unit_budgets_serves_and_its_sessions_list_and_read() {
         .find(|e| e.execution_id == "exe_old_exhausted")
         .unwrap();
     assert_eq!(x.state, "waiting", "reopened under its dollar limit");
-    assert_eq!(x.budget.limit_usd, 100.0);
+    assert_eq!(x.budget.limit_usd, 0.0, "a conversation has none");
     assert_eq!(x.budget.units_before["spent"], 877_683);
     let y = execs
         .executions
@@ -1945,7 +1945,7 @@ async fn narrative_watch_streams_a_turn_and_refuses_when_off() {
     };
     for (part, needle) in [
         (NarrativePart::Session, "opened (conversation)"),
-        (NarrativePart::Session, "has a spend limit of $100."),
+        (NarrativePart::Session, "has no spend limit."),
         (NarrativePart::Turn, "started by discord:zeroaltitude"),
         (NarrativePart::Turn, "2 characters of input"),
         (NarrativePart::Turn, "ended after 1 loop"),

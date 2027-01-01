@@ -298,6 +298,14 @@ pub fn money(cost: Option<f64>) -> String {
     }
 }
 
+/// A new session's spend limit as its line says it; 0 is none.
+pub fn spend_limit(m: theseus_kernel::Micros) -> String {
+    match m {
+        0 => "no spend limit".into(),
+        m => format!("a spend limit of {}", dollars(m)),
+    }
+}
+
 /// Micro-dollars as a sentence says them (theseus-0sg): to the cent from a
 /// dollar up (`$100`, `$99.48`, `$12.30`), to four decimals below it
 /// (`$0.45`, `$0.0045`, `$0.002`), and exactly below a hundredth of a cent.

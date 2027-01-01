@@ -50,7 +50,7 @@ fn rig(turns: usize, hours: u64) -> Rig {
     let mut c = Config::example();
     c.server.state_dir = dir.path().to_string_lossy().into_owned();
     c.tools.roots = vec![];
-    c.kernel.spend_limit_usd = 0.50;
+    c.kernel.session_limit_usd = Some(0.50);
     c.kernel.spend_window_hours = hours;
     let store = Store::open(&dir.path().join("store")).unwrap();
     let fake = Arc::new(FakeProvider::scripted((0..turns).map(billed).collect()));

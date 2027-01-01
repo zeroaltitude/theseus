@@ -1626,8 +1626,14 @@ pub fn task_line(t: &theseus_protocol::TaskInfo, now_ms: u64) -> Line {
 /// what is reserved and held, and what came before dollar budgets.
 pub fn budget_line(b: &theseus_protocol::BudgetInfo) -> String {
     let mut s = format!(
-        "budget ${:.4} of ${:.2} (reserved ${:.4}, held ${:.4})",
-        b.spent_usd, b.limit_usd, b.reserved_usd, b.held_unknown_usd
+        "budget ${:.4}{} (reserved ${:.4}, held ${:.4})",
+        b.spent_usd,
+        match b.limit_usd > 0.0 {
+            true => format!(" of ${:.2}", b.limit_usd),
+            false => String::new(),
+        },
+        b.reserved_usd,
+        b.held_unknown_usd
     );
     if b.resets > 0 {
         s.push_str(&format!(
@@ -1865,6 +1871,9 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
         lingering_note(k.lingering_wrappers),
         // What a session's spend limit does when reached (theseus-usei).
         k.spend_limit_mode.as_ref().map_or_else(String::new, |m| {
+            if k.spend_limit_usd <= 0.0 {
+                return " · no spend limit a conversation".to_string();
+            }
             format!(" · spend limit ${:.2} a session, {m}", k.spend_limit_usd)
         })
     ));

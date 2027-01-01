@@ -16,7 +16,7 @@ import { deckRows, wholeHistory } from '@/lib/sessionrows'
 import { admitted, dropDraft, useDrafts } from '@/lib/drafts'
 import { summarize } from '@/lib/summary'
 import { noticesOf, scoresOf } from '@/lib/scores'
-import { ago, cn, ms, pct, short, stamp, tokens, us, usd, clock, windowWords } from '@/lib/format'
+import { ago, cn, ms, pct, short, spentOf, stamp, tokens, us, usd, clock, windowWords } from '@/lib/format'
 import { contextHref } from '@/lib/explorer'
 import { cacheBy, pricing } from '@/lib/money'
 import { ledgerKind, toneHex } from '@/lib/taxonomy'
@@ -308,10 +308,10 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
         <div className="w-56">
           <div className="mb-1 flex justify-between text-[11px]">
             <span className="text-ink-faint">{b.recent ? `budget · ${windowWords(b.recent.window_hours)}` : 'budget'}</span>
-            <span className="num text-ink">{usd(b.recent ? b.recent.window_usd : b.spent_usd)} / {usd(b.limit_usd)}</span>
+            <span className="num text-ink">{spentOf(b.recent ? b.recent.window_usd : b.spent_usd, b.limit_usd, ' / ')}</span>
           </div>
-          <Meter value={(b.recent ? b.recent.window_usd : b.spent_usd) + b.reserved_usd} max={b.limit_usd} tone={b.available_usd > b.limit_usd * 0.2 ? 'ok' : b.available_usd > 0 ? 'wait' : 'fault'} />
-          <div className="num mt-1 text-[10px] text-ink-faint">reserved {usd(b.reserved_usd)} · held {usd(b.held_unknown_usd)} · {usd(b.available_usd)} left</div>
+          {b.limit_usd > 0 && <Meter value={(b.recent ? b.recent.window_usd : b.spent_usd) + b.reserved_usd} max={b.limit_usd} tone={b.available_usd > b.limit_usd * 0.2 ? 'ok' : b.available_usd > 0 ? 'wait' : 'fault'} />}
+          <div className="num mt-1 text-[10px] text-ink-faint">reserved {usd(b.reserved_usd)} · held {usd(b.held_unknown_usd)}{b.limit_usd > 0 && <> · {usd(b.available_usd)} left</>}</div>
         </div>
       )}
       <div className="ml-auto flex items-center gap-2">

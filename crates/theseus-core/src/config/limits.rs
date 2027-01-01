@@ -125,6 +125,7 @@ pub(super) fn default_runaway_per_10min_usd() -> f64 {
 pub(super) fn check_dollars(k: &super::KernelSection) -> anyhow::Result<()> {
     for (key, v) in [
         ("spend_limit_usd", k.spend_limit_usd),
+        ("session_limit_usd", k.session_limit_usd.unwrap_or(1.0)),
         ("daily_spend_ceiling_usd", k.daily_spend_ceiling_usd),
     ] {
         if !v.is_finite() || v <= 0.0 {

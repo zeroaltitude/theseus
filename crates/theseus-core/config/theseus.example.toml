@@ -496,8 +496,11 @@ max_connections = 0
 
 # ---------------------------------------------------------------- kernel
 # The durable kernel (M2): one execution per session, actions with correlation
-# ids, completions through the spool at <state_dir>/spool, and a spend limit in
-# dollars per session, priced from the catalog. What reaching the limit does is
+# ids, completions through the spool at <state_dir>/spool, and spend in dollars,
+# priced from the catalog. A conversation has no spend limit: nothing tells, asks
+# or stops at one, and its replies say what it costs. session_limit_usd gives each
+# conversation one; spend_limit_usd is what a job's default budget is a quarter of.
+# What reaching a limit (a job's, or session_limit_usd) does is
 # spend_limit_mode (theseus-usei; the owner's decision, 2026-10-07: for tasks
 # and tokens, notify, not restrict; AWS budgets still restrict). "notify": the
 # session's place hears one notice at the limit, and one at each multiple of it
@@ -509,9 +512,9 @@ max_connections = 0
 # does an AWS hands group. The session's lifetime cost keeps counting either way.
 # spend_limit_hard_multiple bounds a limit that notifies (theseus-jse4): at that
 # many times the limit a session's model call is not made (its reservation would
-# pass it) and the turn ends, saying why; a higher spend_limit_usd or multiple
+# pass it) and the turn ends, saying why; a higher limit or multiple
 # lets it go on from the next start. 0 never stops.
-# spend_window_hours (issue 75; the owner, 2026-12-04): a conversation's limit
+# spend_window_hours (issue 75; the owner, 2026-12-04): a conversation's limit, where it has one,
 # counts what it spent in that many trailing hours, a week by default, not in
 # its whole life. Its notices, its hard stop, its question under "ask", and
 # what a task's carve reads as left all count the window; spend leaves it a
@@ -538,7 +541,8 @@ max_connections = 0
 admission_ceiling = 8                   # executions that may hold a turn at once (§3.2a)
 admission_stuck_secs = 600              # a waiting turn is told when no turn was admitted for this long and goes on waiting; a wake or task is cut only after 24 such windows with the queue still, a person never
 reconsider_every_secs = 300             # how often one kind of delay is reconsidered in one execution; 0 restores the clock each delay had before (theseus-5x8ry)
-spend_limit_usd = 100.0                 # each session's spend limit in US dollars (theseus-0sg)
+spend_limit_usd = 100.0                 # a job that names no budget gets a quarter of this (theseus-0sg)
+# session_limit_usd = 100.0             # a spend limit for each conversation; unset, it has none
 spend_limit_mode = "notify"             # notify | ask: what reaching it does
 spend_limit_hard_multiple = 10          # under notify, calls stop at this many times the limit (0: never)
 spend_window_hours = 168                # a conversation's limit counts its spend in this many trailing hours (0: its whole spend)

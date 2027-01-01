@@ -409,7 +409,7 @@ impl TurnRunner {
         // `spent` is what the limit judged: a conversation's in its window (issue 75); the
         // question's words are the owner-locked card's, as they were.
         let question = budget_question(&who, spent, limit, needed, kept, &call);
-        let mut input = json!({"spent_usd": micros_to_usd(spent), "limit_usd": micros_to_usd(limit), "needed_usd": micros_to_usd(needed), "available_usd": micros_to_usd(available), "model": t.target.model});
+        let mut input = json!({"spent_usd": micros_to_usd(spent), "limit_usd": micros_to_usd(limit), "needed_usd": micros_to_usd(needed), "available_usd": theseus_kernel::left_usd(available), "model": t.target.model});
         if let Some(r) = &raise {
             input["call"] = json!({"raise": r});
         }
@@ -462,7 +462,7 @@ impl TurnRunner {
             format!(
                 "the call to {} alone reserves {}, more than the whole {} spend limit, so a \
                  reset cannot make it fit and the turn ends here. Raise `[kernel] \
-                 spend_limit_usd` above {}, or {lower}, then send a message to try again",
+                 session_limit_usd` above {}, or {lower}, then send a message to try again",
                 t.target.model,
                 narrative::dollars(needed),
                 narrative::dollars(limit),
@@ -474,7 +474,7 @@ impl TurnRunner {
             format!(
                 "the call to {} reserves {}, and a reset cannot make it fit: of the whole {} \
                  spend limit, {}, and a reset leaves it held, so the turn ends here. Raise \
-                 `[kernel] spend_limit_usd` above {}, or {lower}, then send a message to try \
+                 `[kernel] session_limit_usd` above {}, or {lower}, then send a message to try \
                  again",
                 t.target.model,
                 narrative::dollars(needed),
@@ -485,7 +485,7 @@ impl TurnRunner {
         } else {
             format!(
                 "the call to {} reserves {}, and it still does not fit under the {} spend limit \
-                 after the reset, so the turn ends here. Raise `[kernel] spend_limit_usd`, or \
+                 after the reset, so the turn ends here. Raise `[kernel] session_limit_usd`, or \
                  {lower}, then send a message to try again",
                 t.target.model,
                 narrative::dollars(needed),

@@ -101,6 +101,9 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   as `wrapper_gone_at_start`, all in one frame; one with neither (an in-process tool, a hand, a job whose daemon
   died before writing its pid) is left to its deadline. The core records `job.wrapper_gone` for each, and the
   probe's cost as the `jobs_at_start` startup phase.
+- **No limit** (build 329, `Budget::unlimited`): `spend_limit_micros` 0, the core's default, on a limit nobody pinned. Its
+  room is `Micros::MAX`, so nothing is told, asked or refused for it, and a start that finds an older limit follows it as a
+  raise. A job's default budget is then a share of `job_pool_micros` (`carve_pool`). On the wire the limit is 0.
 - `overdraw.rs` (theseus-usei): a spend limit that notifies (`KernelConfig::spend_limit_notify`): a provider
   call's reservation past an unpinned limit (or a task's whose parent's is unpinned) is made, never refused
   (`OverBudget`); every other tool's still is, and so is any call under a pinned limit. `open_task` then carves what

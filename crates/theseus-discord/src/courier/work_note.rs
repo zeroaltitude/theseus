@@ -10,7 +10,6 @@
 
 use serde_json::Value;
 use theseus_core::outbox;
-use theseus_protocol::usd;
 use theseus_protocol::work::{WorkKind, WorkView};
 
 use super::{Lane, Write};
@@ -21,8 +20,12 @@ const DEEPEST: usize = 16;
 
 /// The line of how the whole stands.
 fn head(top: &WorkView) -> String {
-    let cost =
-        (top.cost.as_ref()).map(|c| format!(" · {} of {}", usd(c.spent_usd), usd(c.limit_usd)));
+    let cost = (top.cost.as_ref()).map(|c| {
+        format!(
+            " · {}",
+            theseus_protocol::spent_of(c.spent_usd, c.limit_usd)
+        )
+    });
     format!(
         "**{}** · {}{}",
         clip(&top.title, 80),

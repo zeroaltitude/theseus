@@ -144,7 +144,7 @@ async fn the_runaway_line_stops_a_turn_with_its_own_words_and_class() {
 async fn a_burning_session_is_paused_and_asks_to_resume() {
     let r = rig(vec![billed("one"), billed("two")], |c| {
         notify(c);
-        c.kernel.spend_limit_usd = 1_000.0;
+        c.kernel.session_limit_usd = Some(1_000.0);
         c.kernel.runaway_usd_per_10min = 0.001;
     });
     let (sid, res) = turn(&r.core, "hello").await;

@@ -94,7 +94,7 @@ pub fn record(all: &Looks) -> Result<NewRecord> {
 
 /// The budget of a look.
 pub fn budget(kernel: &theseus_kernel::Kernel) -> Micros {
-    BUDGET.min(kernel.config().spend_limit_micros / 4)
+    BUDGET.min(kernel.config().job_pool_micros / 4)
 }
 
 /// Whether the run in `session` is a look that `spent` (with what its next call could cost) takes past its budget. Where that

@@ -14,6 +14,8 @@ test('a budget question, a reset, and a changed limit read in dollars', () => {
     'spend reset to $0 by cli · it was $0.990 of $1.00 · reset 2')
   assert.match(summarize(row('budget.limit_changed', { from_usd: 1, to_usd: 2, spent_usd: 0.5, available_usd: 1.5, proceeds: true })),
     /limit \$1\.00 → \$2\.00 \(the config's\) · spent \$0\.500, \$1\.50 left · the waiting call proceeds/)
+  assert.equal(summarize(row('budget.limit_changed', { from_usd: 400, to_usd: 0, spent_usd: 0.5, available_usd: null })),
+    'no limit any more, it was $400.00 · spent $0.500')
 })
 
 test('the gate and its undo: approvals refused, tightenings, notices', () => {

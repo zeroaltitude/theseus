@@ -15,8 +15,8 @@ pub struct BudgetListResult {
     /// first, each with its tasks.
     pub executions: Vec<BudgetRow>,
     pub totals: BudgetTotals,
-    /// `[kernel] spend_limit_usd`: an execution whose limit is `config`'s
-    /// follows it.
+    /// `[kernel] session_limit_usd`: an execution whose limit is `config`'s
+    /// follows it. 0: none is set, and a conversation has no limit.
     pub config_limit_usd: f64,
     /// The judge's budget for the local day (`[judge]`), a budget of
     /// its own that no session's spends from.
@@ -42,8 +42,9 @@ pub struct BudgetRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub title: Option<String>,
+    /// 0: it has none (`limit_from` is `none`), and nothing is left of one.
     pub limit_usd: f64,
-    /// Where the limit comes from: `config` (`[kernel] spend_limit_usd`,
+    /// Where the limit comes from: `none`, `config` (`[kernel] session_limit_usd`,
     /// followed when it changes), `place` (a place's ceiling, the lower of
     /// its own and the config's), `carve` (a task's, carved from its
     /// parent), or `pinned` (its own, named when it opened).

@@ -851,13 +851,13 @@ impl Fact for TaskStarted<'_> {
             theseus_protocol::NarrativePart::Session,
             format!(
                 "Task {} {verb} (\"{}\", {}): its session {} {runs} with {} carved \
-                 from the {} this session had left, and reports {}.",
+                 from {}, and reports {}.",
                 self.short,
                 self.title,
                 crate::arrangement::clip(self.pieces),
                 narrative::short(self.session_id),
                 narrative::dollars(self.limit),
-                narrative::dollars(self.available_before),
+                super::task_start::carved_from(self.available_before, "this session"),
                 match self.target {
                     Some(t) => format!("to {t}"),
                     None => "in this session".to_string(),

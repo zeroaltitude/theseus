@@ -5,6 +5,7 @@
 // the clock in, one string out. test/progressLine.test.ts runs the Rust golden
 // (`crates/theseus-protocol/src/work/golden/progress_line.json`) and the Rust function's edges.
 import type { WorkView } from '@protocol'
+import { spentOf } from './figures.ts'
 
 /** Dollars as `theseus_protocol::push::usd` says them: `$10`, `$10.02`, and a fraction of a cent to four places. */
 export function lineUsd(x: number): string {
@@ -40,7 +41,7 @@ function costPart(v: WorkView): string | undefined {
   const c = v.cost
   if (!c) return undefined
   const f = v.forecast
-  if (!f || f.n === 0) return `${lineUsd(c.spent_usd)} of ${lineUsd(c.limit_usd)}`
+  if (!f || f.n === 0) return spentOf(c.spent_usd, c.limit_usd, ' of ', lineUsd)
   const spent = c.spent_usd > f.usd_p50 ? `${lineUsd(c.spent_usd)}, past its usual` : `${lineUsd(c.spent_usd)} of`
   return `${spent} ~${lineUsd(f.usd_p50)} (limit ${lineUsd(c.limit_usd)})`
 }
