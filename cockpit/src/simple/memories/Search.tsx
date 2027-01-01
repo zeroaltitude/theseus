@@ -107,7 +107,7 @@ function Holdings() {
   return (
     <Panel help="simple.memories.holdings" title="What Theseus holds">
       <div className="sf-figures p-3">
-        <Stat n={count(h?.sessions ?? 0)} label="conversations with Theseus" title={`${count(h?.turns ?? 0)} turns in all`} />
+        <Stat n={count(h?.turns ?? 0)} label="turns with Theseus" title="every time he was asked something or went on, in every place and task" />
         <Stat n={count(episodes)} label="imported conversations" />
         <Stat n={count(people)} label="people" onClick={people ? () => nav(listAll('person', '')) : undefined} />
         <Stat n={count(topics)} label="topics" onClick={topics ? () => nav(listAll('topic', '')) : undefined} />

@@ -98,8 +98,8 @@ pub fn table(r: &LedgerSpendResult) -> String {
         out.push_str("no turns\n");
     } else {
         out.push_str(&format!(
-            "{:<44} {:>10} {:>7} {:>9}\n",
-            "", "spent", "turns", "sessions"
+            "{:<44} {:>10} {:>7} {:>13}\n",
+            "", "spent", "turns", "conversations"
         ));
     }
     for g in &r.groups {
@@ -112,7 +112,7 @@ pub fn table(r: &LedgerSpendResult) -> String {
             format!("  holds {h} in all (imported: no cost recorded)")
         });
         out.push_str(&format!(
-            "{:<44} {:>10} {:>7} {:>9}{held}\n",
+            "{:<44} {:>10} {:>7} {:>13}{held}\n",
             clip(&name, 44),
             format!("${:.4}", g.usd),
             g.turns,

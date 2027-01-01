@@ -331,7 +331,7 @@ fn a_turn_that_did_not_end_well_says_how() {
     );
     assert_eq!(
         end(result("", "budget")),
-        bytes("state=blocked:kind=permission:app=theseus:msg=dGhlIHNlc3Npb24gcmVhY2hlZCBpdHMgc3BlbmQgbGltaXQ=")
+        bytes("state=blocked:kind=permission:app=theseus:msg=dGhlIHNwZW5kIGxpbWl0IGlzIHJlYWNoZWQ=")
     );
 }
 

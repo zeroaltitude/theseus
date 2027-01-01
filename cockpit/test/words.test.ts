@@ -54,11 +54,11 @@ test('a message says who wrote it', () => {
   assert.equal(authorWord('operator (sock#19)'), 'you')
   assert.equal(authorWord('discord:pilot'), '@pilot')
   assert.equal(authorWord('task 1c8fbe'), 'a task')
-  assert.equal(authorWord('sock#4'), 'you, from the CLI')
+  assert.equal(authorWord('sock#4'), 'you, from the terminal')
   assert.equal(authorWord('web#2'), 'you, from the web')
   // A task's report names its task; a task's brief comes from the session that started it.
   assert.equal(authorWord('task:e19294'), 'task e19294')
-  assert.equal(authorWord('session:ses_01a1'), 'the session that started it')
+  assert.equal(authorWord('session:ses_01a1'), 'what started it')
   assert.equal(authorWord('harness'), 'the harness')
 })
 
@@ -114,7 +114,7 @@ test("a ship's keel says an author or a model only where it changes", () => {
     { vessel: 1, kind: 'user', author: 'sock#4' }, { vessel: 1, kind: 'model', model: 'claude-opus-5-5' },
   ]
   assert.deepEqual([...keelTags(L)], [
-    [0, 'you, from the CLI'], [1, 'sonnet-5-5'], [5, 'task e19294'], [6, 'opus-5-5'], [7, 'you, from the CLI'], [8, 'opus-5-5'],
+    [0, 'you, from the terminal'], [1, 'sonnet-5-5'], [5, 'task e19294'], [6, 'opus-5-5'], [7, 'you, from the terminal'], [8, 'opus-5-5'],
   ])
 })
 

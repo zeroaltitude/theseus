@@ -110,7 +110,7 @@ test('since you last looked: sessions and tasks started and finished, what went 
   assert.ok(Math.abs(s.usd - 0.35) < 1e-9)
   assert.equal(s.calls, 3)
   assert.equal(s.tone, 'fault')
-  assert.equal(s.caption, 'while you were away: 1 session started, 1 task started, 2 tasks finished, 1 failure, 2 questions came and went and $0.350 spent')
+  assert.equal(s.caption, 'while you were away: 1 talk started, 1 task started, 2 tasks finished, 1 failure, 2 questions came and went and $0.350 spent')
   // A line of each kind, the newest of each: what went wrong, a question you never saw, a task that ended; then the
   // next of each, and what started (the plate shows three).
   assert.deepEqual(s.lines.map((l) => [l.tag, l.text, l.detail, l.flag, l.figure]), [
@@ -123,7 +123,7 @@ test('since you last looked: sessions and tasks started and finished, what went 
   // Four more: the older question, the task that reported back, and the session and the task that started.
   assert.equal(s.more, 4)
   assert.deepEqual(s.tally.map((t) => [t.part, t.value, t.word, t.sub, t.tone]), [
-    ['sessions', '2', 'sessions', '1 new', 'live'],
+    ['sessions', '2', 'talks', '1 new', 'live'],
     ['tasks', '2', 'finished', '1 started', 'fault'],
     ['wrong', '1', 'failed', 'went wrong', 'fault'],
     ['questions', '2', 'missed', '1 still waits', 'wait'],

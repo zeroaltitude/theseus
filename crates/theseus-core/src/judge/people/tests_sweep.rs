@@ -167,7 +167,7 @@ async fn a_cap_that_cannot_hold_a_session_passes_none() {
     assert!(row[0].data["stopped"]
         .as_str()
         .unwrap()
-        .contains("sessions left"));
+        .contains("conversations left"));
 }
 
 #[test]

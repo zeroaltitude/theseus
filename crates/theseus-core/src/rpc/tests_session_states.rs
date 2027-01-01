@@ -403,14 +403,14 @@ fn an_imported_session_is_neither_retired_nor_reopened() {
             let s: SessionRecord = r.decode().unwrap();
             s.imported.is_some().then_some(s.session_id)
         })
-        .expect("the import's session");
+        .expect("the import's conversation");
     let owner = Answerer::from("cli");
     let refusals = [
         c.retire_session(&id, &owner).unwrap_err(),
         c.reopen_session(&id, &owner).unwrap_err(),
     ];
     for e in refusals {
-        assert!(format!("{e:#}").contains("imported session"), "{e:#}");
+        assert!(format!("{e:#}").contains("imported conversation"), "{e:#}");
     }
     let r = rec(&c, &id);
     assert!(

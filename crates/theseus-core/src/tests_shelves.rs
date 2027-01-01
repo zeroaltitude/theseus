@@ -802,7 +802,7 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         session: "ses_other1".into(),
         until_ms: u64::MAX,
     });
-    assert_eq!(held.stands(Shelf::InFlight), "held by session other1");
+    assert_eq!(held.stands(Shelf::InFlight), "held by other1");
     assert_eq!(left.stands(Shelf::Open), "started, nobody on it");
     assert_eq!(
         at("tsk_x", TaskState::Accepted, "operator").stands(Shelf::Open),

@@ -76,8 +76,8 @@ export function Outline({ rank, led, show, book, projects, records, c, now, sel,
         {p.acceptance.length > 0 && <details className="wk-accept"><summary>What done means</summary><ul>{p.acceptance.map((a, i) => <li key={i}>{a}</li>)}</ul></details>}
       </header>
       {starters.length > 1 && (
-        <div className="wk-tools" role="group" aria-label="Show only runs started by">
-          <span className="simple-eyebrow">Runs started by</span>
+        <div className="wk-tools" role="group" aria-label="Show only what was asked for by">
+          <span className="simple-eyebrow">Asked for by</span>
           {starters.map(([s, n]) => <button key={s} type="button" className="wk-chip" aria-pressed={by.has(s)} title={s === 'theseus' ? 'marked as started by Theseus' : s === 'unknown' ? 'older records carry no mark, so this can include Theseus’s own' : undefined}
             onClick={() => setBy((b) => { const x = new Set(b); if (!x.delete(s)) x.add(s); return x })}>{STARTER_WORDS[s]} <span className="num">{n}</span></button>)}
         </div>

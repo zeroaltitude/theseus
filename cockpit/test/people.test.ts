@@ -51,12 +51,12 @@ const row = (o: Partial<OntologyPersonProposals>): OntologyPersonProposals => ({
 
 test('a person’s row says its sessions, proposals, range and bands, and the first names it holds', () => {
   const wren = row({ first_names: ['Wren'] })
-  assert.equal(rowMeta(wren), 'person · new · 2 sessions · 3 proposals · 0.62–0.95 act/confirm')
+  assert.equal(rowMeta(wren), 'person · new · 2 conversations · 3 proposals · 0.62–0.95 act/confirm')
   // What was judged, by code, and the real-person score (issue 117).
-  assert.equal(rowMeta({ ...wren, kind: 'person', real_min: 0.88, real_max: 0.97 }), 'person · new · 2 sessions · 3 proposals · 0.62–0.95 act/confirm · real 0.88–0.97')
+  assert.equal(rowMeta({ ...wren, kind: 'person', real_min: 0.88, real_max: 0.97 }), 'person · new · 2 conversations · 3 proposals · 0.62–0.95 act/confirm · real 0.88–0.97')
   assert.equal(rowAsk(wren), 'with “Wren” as Wren Halloway?')
   const held = row({ key: 'person:orrin-vale', name: 'Orrin Vale', new: false, as_person: 'person:orrin-vale', judgments: ['jdg_9'], sessions: 1, confidence_min: 0.9, confidence_max: 0.9, bands: ['act'] })
-  assert.equal(rowMeta(held), 'person · matched person:orrin-vale · 1 session · 1 proposal · 0.90 act')
+  assert.equal(rowMeta(held), 'person · matched person:orrin-vale · 1 conversation · 1 proposal · 0.90 act')
   assert.equal(rowAsk(held), '')
 })
 

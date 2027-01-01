@@ -1139,7 +1139,7 @@ pub async fn sessions(
 /// `theseus sessions explain ID` (theseus-in3): one execution in full,
 /// from four reads.
 async fn explain(conn: &mut Conn, json: bool, id: &str) -> Result<()> {
-    resolve::long_enough(id, "session")?;
+    resolve::long_enough(id, "conversation")?;
     let e = explain_target(&resolve::executions(conn).await?, id)?;
     let confirms: ConfirmListResult =
         serde_json::from_value(conn.request(method::CONFIRM_LIST, Value::Null).await?)?;
@@ -1223,7 +1223,7 @@ pub async fn wait(
     after: Option<u64>,
     timeout: Option<String>,
 ) -> Result<()> {
-    resolve::long_enough(&session, "session")?;
+    resolve::long_enough(&session, "conversation")?;
     let execs = resolve::executions(conn).await?;
     let session_id = resolve::session_of(&session, &execs)?[0].session_id.clone();
     let timeout_ms = timeout.as_deref().map(parse_duration_ms).transpose()?;
@@ -1288,7 +1288,7 @@ pub async fn stop(conn: &mut Conn, json: bool, session: String, all: bool) -> Re
         )?;
     }
     // The session's open execution: one per session (W1).
-    resolve::long_enough(&session, "session")?;
+    resolve::long_enough(&session, "conversation")?;
     let execution_id = stop_target(&resolve::executions(conn).await?, &session)?;
     let v = conn
         .request(
@@ -1754,12 +1754,20 @@ fn let_go_effect(c: &PinnedSession) -> String {
     }
 }
 
+/// What the daemon calls a `session` is a conversation to whoever reads it.
+fn kind_word(kind: &str) -> &str {
+    match kind {
+        "session" => "conversation",
+        k => k,
+    }
+}
+
 /// `theseus profile pins`: what is held, one line each, then the count.
 fn print_pins(p: &ProfilePinsResult) {
     for pin in &p.pins {
         println!(
             "{} {} held to {}{}",
-            pin.kind,
+            kind_word(&pin.kind),
             render::short_id(&pin.session_id),
             pin.profile,
             if pin.configured {
@@ -1805,7 +1813,7 @@ async fn unpin(conn: &mut Conn, json: bool, all: bool) -> Result<()> {
                 ),
                 _ => println!(
                     "let go: {} {} (was held to {})",
-                    c.kind,
+                    kind_word(&c.kind),
                     render::short_id(&c.session_id),
                     c.profile
                 ),
@@ -2155,7 +2163,7 @@ mod tests {
         assert_eq!(stop_target(&execs, "a1b2c3").unwrap(), "exe_a1b2c3");
         assert_eq!(stop_target(&execs, "ses_99e5f6").unwrap(), "exe_99e5f6");
         let many = stop_target(&execs, "e5f6").unwrap_err().to_string();
-        assert!(many.contains("names 2 sessions"), "{many}");
+        assert!(many.contains("names 2 conversations"), "{many}");
         assert!(stop_target(&execs, "zzzz").is_err());
         assert!(stop_target(&execs, "c3").is_err(), "too short");
         let r = theseus_protocol::ExecutionStopResult {
@@ -2174,7 +2182,7 @@ mod tests {
         };
         assert_eq!(
             stop_line(&r),
-            "stopped session ses_a1b2c3's work · 1 action(s) told to stop · 0 declined · the \
+            "stopped the work of ses_a1b2c3 · 1 action(s) told to stop · 0 declined · the \
              conversation goes on · 1 task(s) and 0 wake(s) go on (theseus cancel <id>)"
         );
         // A task the stopped turn handed to a profile is said to be an agent still working, with its cancel.

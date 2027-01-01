@@ -192,7 +192,7 @@ mod tests {
         });
         assert_eq!(
             tree_line_at(&t, 60_000),
-            "tsk_reef \"the tsk_reef part\" [accepted] v2 · claimed by session arbour, in 29m"
+            "tsk_reef \"the tsk_reef part\" [accepted] v2 · claimed by arbour, in 29m"
         );
         assert_eq!(
             tree_line_at(&t, 1_800_000),

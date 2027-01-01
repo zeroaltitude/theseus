@@ -734,7 +734,10 @@ async fn a_wide_screen_puts_the_sidebar_beside_the_detail_pane() {
         screen[1].starts_with(" ● ❝ confirm proc.run  spec review"),
         "{screen:?}"
     );
-    assert!(screen[1].contains("$1.20 │ no session open"), "{screen:?}");
+    assert!(
+        screen[1].contains("$1.20 │ no conversation open"),
+        "{screen:?}"
+    );
 }
 
 /// A daemon restart closes the socket: the header says so, the TUI tries
@@ -788,7 +791,10 @@ async fn a_reconnect_takes_the_new_daemons_board_whole() {
             .any(|l| l.contains("spec review") || l.contains("DM")),
         "{screen:?}"
     );
-    assert!(screen[0].starts_with(" theseus · 1 session "), "{screen:?}");
+    assert!(
+        screen[0].starts_with(" theseus · 1 conversation "),
+        "{screen:?}"
+    );
 }
 
 /// `events.lost` (design §2.5): the TUI reads the board again, and the
@@ -1145,7 +1151,7 @@ async fn the_input_line_sends_a_turn_to_the_focused_session() {
     rig.shows("check the tide tables").await;
     rig.press(&[KeyCode::Char('i')]).await;
     assert!(
-        rig.screen()[23].contains("open a session first"),
+        rig.screen()[23].contains("open a conversation first"),
         "{:?}",
         rig.screen()
     );
@@ -1245,7 +1251,7 @@ async fn stop_and_cancel_each_ask_for_a_second_key() {
         d.asked("execution.stop"),
         [json!({"execution_id": "exe_ses_dm0001", "author": "the TUI"})]
     );
-    rig.shows("stopped session ses_dm0001's work").await;
+    rig.shows("stopped the work of ses_dm0001").await;
     // A task: `s` says how it ends; `c c` cancels it.
     rig.press(&[KeyCode::Char('j'), KeyCode::Enter]).await;
     rig.shows("task tide01 of DM").await;

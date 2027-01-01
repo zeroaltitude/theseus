@@ -464,7 +464,7 @@ fn sync_makes_mends_and_then_sends_only_reads() {
         "swept     w1:p2    ses_done04  idle · complete (its watch had stopped: its state is cleared)",
         "busy      w1:p4    ses_busy06  needs you · blocked: the reef (vim runs there: nothing \
          typed; sync starts the watch there once its shell is back at a prompt)",
-        "1 pane(s) watch sessions this daemon does not know (another daemon's?): left alone",
+        "1 pane(s) watch conversations this daemon does not know (another daemon's?): left alone",
     ] {
         assert!(out.contains(line), "missing `{line}` in:\n{out}");
     }

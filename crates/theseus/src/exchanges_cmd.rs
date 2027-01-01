@@ -687,7 +687,7 @@ mod tests {
             "  the previous exchange here, of his 9 measured turns: shown 5 (56%), missed 2 (22%; held by \
              a seal or a gate, or a real miss), held after a /new 1 (11%), first here 1 (11%); not \
              measured 1",
-            "    missed, where the previous ran: this session 1, another session 1",
+            "    missed, where the previous ran: this conversation 1, another conversation 1",
             "  he named something the index knows: 3 of 9 turns (33%); not known (index late) 1",
             "    turns naming each kind: commit 1, path 3",
             "  the context sent, mean a turn (est., 10 turns measured): 300 tokens: header 120 (40%), \

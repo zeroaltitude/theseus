@@ -233,7 +233,7 @@ fn summary(o: &mut String, r: &Report) {
         } else {
             format!(" (narrowed to {})", r.scope.join(", "))
         },
-        plural(s.sessions.len(), "session", "sessions"),
+        plural(s.sessions.len(), "conversation", "conversations"),
         plural(s.tasks.len(), "task", "tasks"),
     ));
     o.push_str(&format!(

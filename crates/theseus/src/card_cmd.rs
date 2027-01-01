@@ -541,7 +541,7 @@ mod tests {
         assert!(
             lines.contains(
                 &"Not read: 2 records under the import's tags' prefix could not be read as a tag's \
-                  counts; their sessions were not read, and the records are left as they are."
+                  counts; their conversations were not read, and the records are left as they are."
                     .to_string()
             ),
             "{lines:?}"

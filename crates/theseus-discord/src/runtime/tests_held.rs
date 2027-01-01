@@ -50,7 +50,10 @@ async fn a_turns_start_and_a_rebind_tell_the_lane_the_held_turns() {
     // `/new` drops them all once the next message opens the fresh session
     // (theseus-emqx).
     let answer = place.control(Control::New, "discord:zeroaltitude").await;
-    assert!(answer.starts_with("🆕 A fresh session starts"), "{answer}");
+    assert!(
+        answer.starts_with("🆕 A fresh conversation starts"),
+        "{answer}"
+    );
     assert!(place.ready().await);
     assert_ne!(place.session_id, sid);
     assert_eq!(helds(&mut lane), [Vec::<String>::new()], "the rebind");

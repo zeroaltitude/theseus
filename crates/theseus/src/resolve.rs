@@ -96,7 +96,7 @@ pub fn pick<'a, T>(
 pub fn session_of<'a>(given: &str, execs: &'a [ExecutionInfo]) -> Result<Vec<&'a ExecutionInfo>> {
     pick(
         given,
-        "session",
+        "conversation",
         execs,
         |e| vec![e.session_id.as_str(), e.execution_id.as_str()],
         |e| e.session_id.as_str(),
@@ -136,7 +136,7 @@ pub async fn session(conn: &mut Conn, given: &str) -> Result<String> {
     if let Some(s) = whole_session(given) {
         return Ok(s.to_string());
     }
-    long_enough(given, "session")?;
+    long_enough(given, "conversation")?;
     let execs = executions(conn).await?;
     Ok(session_of(given, &execs)?[0].session_id.clone())
 }
@@ -157,7 +157,7 @@ pub async fn existing_session(conn: &mut Conn, given: &str) -> Result<String> {
             .map(|i| i.session_id)
             .ok_or_else(|| anyhow!("nothing is named `{given}`"));
     }
-    long_enough(given, "session")?;
+    long_enough(given, "conversation")?;
     let execs = executions(conn).await?;
     Ok(session_of(given, &execs)?[0].session_id.clone())
 }
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(names("exe_11aa99e5f6", &execs).unwrap(), "ses_22bb99e5f6");
         // Ambiguous: refused, naming both.
         let many = names("e5f6", &execs).unwrap_err().to_string();
-        assert!(many.contains("names 2 sessions"), "{many}");
+        assert!(many.contains("names 2 conversations"), "{many}");
         assert!(
             many.contains("ses_22bb99e5f6") && many.contains("ses_44dd4d4e5f6"),
             "{many}"

@@ -92,7 +92,7 @@ pub async fn sessions(conn: &mut Conn, json: bool, page: &PageArgs) -> Result<()
         }
         print::lines(
             &mut std::io::stdout().lock(),
-            &render::sessions::page_footer("sessions", &command, l.older),
+            &render::sessions::page_footer("conversations", &command, l.older),
         )?;
         Ok(())
     })

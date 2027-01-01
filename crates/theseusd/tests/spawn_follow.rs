@@ -406,7 +406,7 @@ fn a_signal_during_the_follow_stops_it_with_the_spend() {
         .unwrap_or_else(|e| panic!("not one JSON object ({e}):\n{stdout}"));
     assert_eq!(status.code(), Some(9), "{v}\n{}", stderr());
     assert!(
-        stderr().contains("SIGTERM: stopping the session's later work"),
+        stderr().contains("SIGTERM: stopping the conversation's later work"),
         "{}",
         stderr()
     );

@@ -239,7 +239,7 @@ impl App {
         format!(
             "clear {}, {} idle over N days? enter clears, esc keeps · N: ",
             plural(b.tasks.len(), "done task", "done tasks"),
-            plural(b.sessions.len(), "session", "sessions"),
+            plural(b.sessions.len(), "conversation", "conversations"),
         )
     }
 

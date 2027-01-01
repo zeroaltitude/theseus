@@ -343,7 +343,7 @@ mod tests {
             b,
             format!(
                 "📋 **Task board** · 1 open, 1 closed\n\
-                 • `…00reef` the tsk_000000reef part — accepted · agent · 🔒 session lagoon until {hm}\n  \
+                 • `…00reef` the tsk_000000reef part — accepted · agent · 🔒 held by lagoon until {hm}\n  \
                  • `…0north` the tsk_00000north part — done · agent\n\
                  -# Edited in place as the tasks change."
             )
@@ -361,7 +361,7 @@ mod tests {
             "{t}"
         );
         assert!(
-            t.contains(&format!("🔒 session lagoon until {hm} · v1")),
+            t.contains(&format!("🔒 held by lagoon until {hm} · v1")),
             "{t}"
         );
         assert!(!t.contains("other part"), "{t}");

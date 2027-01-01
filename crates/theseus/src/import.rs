@@ -184,12 +184,12 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ImportCmd) -> Result<()> {
                     "erased {}: {} and {} tombstoned in {} ({:.0} ms); index: {}; topics: the \
                      memberships of {} emptied, {} taken away; {} taken away",
                     r.tag,
-                    count(r.sessions, "session"),
+                    count(r.sessions, "conversation"),
                     count(r.nodes, "node"),
                     count(r.frames, "frame"),
                     r.ms,
                     r.index,
-                    count(r.memberships, "session"),
+                    count(r.memberships, "conversation"),
                     count(r.topics, "topic"),
                     people_count(r.people),
                 );
@@ -505,7 +505,7 @@ pub fn people(r: &ImportPeopleResult) -> String {
         } else {
             ""
         },
-        count(r.sessions, "session"),
+        count(r.sessions, "conversation"),
         people_count(r.people),
         r.held,
         r.made,
@@ -514,12 +514,12 @@ pub fn people(r: &ImportPeopleResult) -> String {
             0 => String::new(),
             n => format!(", {n} excluded (the owner, agents, bots)"),
         },
-        count(r.joined, "session"),
+        count(r.joined, "conversation"),
         if r.dry_run { "to join" } else { "joined" },
         r.memberships,
         match r.capped {
             0 => String::new(),
-            n => format!(", {} capped at {}", count(n, "session"), 12),
+            n => format!(", {} capped at {}", count(n, "conversation"), 12),
         },
         count(r.frames, "frame"),
         r.ms
@@ -539,7 +539,7 @@ pub fn propose(
              with no human-facing text), about {} tokens to {} ({}); projected ${:.4} with Jev's \
              (cap ${})\n",
             p.read,
-            count(p.sessions, "session"),
+            count(p.sessions, "conversation"),
             p.done_before,
             p.no_text,
             p.tokens,
@@ -553,7 +553,7 @@ pub fn propose(
              text), {} candidates ({} excluded), {} judged by Jev, {} failed; spent ${:.4} of \
              ${} ({:.0} ms)\n",
             p.read,
-            count(p.sessions, "session"),
+            count(p.sessions, "conversation"),
             p.done_before,
             p.no_text,
             p.candidates,
@@ -579,11 +579,11 @@ pub fn topics(r: &ImportTopicsResult) -> String {
         "topics of {}: {} read, {} labels as {} ({} declared now); {} joined now, {} held \
          from the import; {} capped, {} unplaced; {} ({:.0} ms)\n",
         r.tag,
-        count(r.sessions, "session"),
+        count(r.sessions, "conversation"),
         r.labels,
         count(r.topics, "topic"),
         r.made,
-        count(r.joined, "session"),
+        count(r.joined, "conversation"),
         count(r.memberships, "membership"),
         r.capped,
         r.unplaced,
@@ -610,7 +610,7 @@ pub fn list(r: &ImportListResult) -> String {
         out.push_str(&format!(
             "{}: {}, {}, {} erased; {}\n",
             t.tag,
-            count(t.sessions, "session"),
+            count(t.sessions, "conversation"),
             count(t.nodes, "node"),
             t.erased,
             sources.join(", ")

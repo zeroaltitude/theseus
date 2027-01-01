@@ -752,11 +752,11 @@ mod tests {
         );
         let err = |p: &[&str]| pins(p).unwrap_err().to_string();
         assert!(err(&["k2"]).contains("at least its last four"));
-        assert!(err(&["ses_q7f3k2", "zzzz"]).contains("--pin zzzz: no session"));
+        assert!(err(&["ses_q7f3k2", "zzzz"]).contains("--pin zzzz: nothing has that id"));
         assert!(err(&["_k2"]).contains("at least its last four"));
         let shared = [session("ses_1aa3k2", None), session("ses_2aa3k2", None)];
         let e = resolve_pins(&["aa3k2".into()], &shared).unwrap_err();
-        assert!(e.to_string().contains("2 sessions end with it"), "{e}");
+        assert!(e.to_string().contains("2 ids end with it"), "{e}");
     }
 
     /// Needs you and working get a pane, as does a pin; ready and idle do

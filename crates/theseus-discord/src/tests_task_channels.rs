@@ -1126,7 +1126,7 @@ async fn close_this_closes_the_channel_of_a_task_whose_end_nobody_told() {
     let c = its_channel(&r).await;
     r.say((ANA, "ana"), None, "/new");
     until(&r, "a fresh conversation", || {
-        said(&r, ANA_DM).contains("A fresh session starts here")
+        said(&r, ANA_DM).contains("A fresh conversation starts here")
     })
     .await;
     r.say((ANA, "ana"), None, "Good morning");

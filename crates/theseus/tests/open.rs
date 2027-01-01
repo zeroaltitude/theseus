@@ -168,9 +168,6 @@ fn a_name_no_turn_carries_is_refused_with_the_count() {
         ],
     );
     assert!(out.is_empty(), "{out}");
-    assert!(
-        err.contains("no turn of this session is named `zzzz`"),
-        "{err}"
-    );
+    assert!(err.contains("no turn of it is named `zzzz`"), "{err}");
     assert!(err.contains("newest 2 turns"), "{err}");
 }

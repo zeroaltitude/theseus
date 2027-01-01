@@ -1501,7 +1501,7 @@ pub fn reach_lines(r: &theseus_protocol::NodeReachResult) -> Vec<Line> {
             "{}: seen by {} in {}{}",
             r.node_id,
             plural(r.totals.contexts, "context", "contexts"),
-            plural(r.totals.sessions.into(), "session", "sessions"),
+            plural(r.totals.sessions.into(), "conversation", "conversations"),
             exposed(first, last)
         ),
     )];

@@ -173,7 +173,7 @@ mod tests {
         };
         assert_eq!(
             wake_line(&w, 1_000_000),
-            "3f9a1c\t2026-09-30 13:15:00 -07:00 (in 9m)\tonce (paused)\tsession ses_1 (waiting) → \
+            "3f9a1c\t2026-09-30 13:15:00 -07:00 (in 9m)\tonce (paused)\tin ses_1 (waiting) → \
              discord:dm:42\tremind: check the build"
         );
         let n = theseus_protocol::WakeNoticed {
@@ -213,7 +213,7 @@ mod tests {
         let w = base();
         assert_eq!(
             wake_line(&w, 1_000_000),
-            "3f9a1c\t2026-09-30 13:15:00 -07:00 (in 9m)\tonce\tsession ses_1 (waiting) → \
+            "3f9a1c\t2026-09-30 13:15:00 -07:00 (in 9m)\tonce\tin ses_1 (waiting) → \
              discord:dm:42\tcheck the build"
         );
         let daily = WakeInfo {
@@ -224,7 +224,7 @@ mod tests {
         };
         assert_eq!(
             wake_line(&daily, 1_000_000),
-            "3f9a1c\t2026-09-30 13:15:00 -07:00 (in 9m)\tevery 1d #4\tsession ses_1 (waiting) → \
+            "3f9a1c\t2026-09-30 13:15:00 -07:00 (in 9m)\tevery 1d #4\tin ses_1 (waiting) → \
              discord:dm:42\tcheck the build"
         );
         // A task's wake names the task (37b).
@@ -267,7 +267,7 @@ mod tests {
         assert_eq!(
             wake_line(&w, 1_000_000),
             "3f9a1c\t2026-09-30 13:15:00 -07:00 (in 9m)\tevery 1d on mon,fri until 2026-10-30 18:00 #2\t\
-             session ses_1 (waiting) → discord:dm:42\tevening haiku"
+             conversation ses_1 (waiting) → discord:dm:42\tevening haiku"
         );
         assert!(wakes_line(&[w], 1_000_000)
             .unwrap()

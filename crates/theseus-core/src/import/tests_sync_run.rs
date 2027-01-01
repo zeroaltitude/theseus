@@ -250,7 +250,7 @@ fn the_thread_is_told_it_started_and_then_what_it_imported() {
     };
     assert_eq!(
         finished_line(&ok, &before, &after),
-        "The OpenClaw sync finished: 9 new sessions, 3 sessions that grew, 134 messages. \
+        "The OpenClaw sync finished: 9 new conversations, 3 conversations that grew, 134 messages. \
          The people step waits for tonight's full run."
     );
 

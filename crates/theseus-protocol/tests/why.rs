@@ -277,9 +277,7 @@ fn a_session_with_no_turn_says_so() {
         tools: &[],
         hide_sources: false,
     });
-    assert!(got
-        .iter()
-        .any(|l| l.contains("no turn of this session has compiled")));
+    assert!(got.iter().any(|l| l.contains("no turn here has compiled")));
 }
 
 #[test]
@@ -340,10 +338,7 @@ fn a_detoured_turn_says_it_detoured_and_what_it_left_out() {
     })
     .join("\n")
         + "\n";
-    assert!(
-        !got.contains("no turn of this session has compiled"),
-        "{got}"
-    );
+    assert!(!got.contains("no turn here has compiled"), "{got}");
     golden("detour", &got);
     // The context's short form is the same parts against the window.
     let short = theseus_protocol::fill::context_short(&x).join("\n") + "\n";

@@ -138,7 +138,7 @@ async fn a_paste_in_the_list_waits_in_the_input_line() {
     assert_eq!(rig.runner.app.mode, Mode::Normal);
     assert_eq!(rig.runner.app.input, "");
     assert!(
-        rig.screen()[23].contains("paste dropped: no session is open"),
+        rig.screen()[23].contains("paste dropped: nothing is open"),
         "{:?}",
         rig.screen()
     );

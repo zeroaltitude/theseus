@@ -12,6 +12,8 @@ import { useTick } from '@/lib/hooks'
 import { useWorld } from '@/lib/world'
 import { verdictWords } from '@/lib/verdict'
 import { checkLine } from '@/lib/check'
+import { usePlaces } from '@/ops/usePlaces'
+import { wayBack } from '@/lib/taskpage'
 import { ago, cn, ms, short, spentOf, stamp, until, usd, clock } from '@/lib/format'
 import { stateTone, toneHex } from '@/lib/taxonomy'
 import { Btn, Empty, Panel, Pill, StatePill } from '@/components/ui'
@@ -83,6 +85,7 @@ export default function Actions() {
 /** Task sessions: what each works on, its state and what it waits on, its spend under its carved limit, and a
  *  cancel for any still alive. The newest first; ended ones fold away. */
 function Tasks({ past }: { past?: { t: number; tasks: TaskInfo[] } }) {
+  const places = usePlaces().data?.places
   const nav = useNavigate()
   const tick = useTick(5000)
   const now = past?.t ?? tick
@@ -112,7 +115,7 @@ function Tasks({ past }: { past?: { t: number; tasks: TaskInfo[] } }) {
           </div>
           <div className="num mt-1 flex flex-wrap gap-x-3 text-[10.5px] text-ink-faint">
             <span>{t.short}</span>
-            <button onClick={() => nav(`/session/${t.parent_session_id}`)} className="hover:text-live">from {short(t.parent_session_id)}</button>
+            <button onClick={() => nav(`/session/${t.parent_session_id}`)} className="hover:text-live">{wayBack(t, places?.find((p) => p.session === t.parent_session_id)?.name, short(t.parent_session_id))}</button>
             <span className="text-money">{spentOf(t.spent_usd, t.limit_usd, ' / ')}</span>
             <span>{t.turns} turns</span>
             {t.target && <span title={t.target}>reports to {placeName(t.target)}{t.wake_parent ? ' · wakes its parent' : ''}</span>}

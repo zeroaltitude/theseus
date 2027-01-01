@@ -373,7 +373,7 @@ export function sinceOf(input: SinceInput, walk: StretchWalk = new StretchWalk()
     const v = look.vessel(sid)
     const n = worked.get(sid) ?? 0
     openedLines.push({
-      id: `opened:${sid}`, tag: task ? 'task' : 'session', text: v?.title ?? look.title(sid), detail: `started · ${count(n, 'turn', 'turns')} since`,
+      id: `opened:${sid}`, tag: task ? 'task' : 'talk', text: v?.title ?? look.title(sid), detail: `started · ${count(n, 'turn', 'turns')} since`,
       figure: span(now - o.at), tone: 'live',
       title: `${task ? 'A task' : 'A talk'} started ${span(now - o.at)} ago: "${v?.title ?? look.title(sid)}", with ${count(n, 'turn', 'turns')} since.`,
       to: { session: sid },

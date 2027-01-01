@@ -214,5 +214,5 @@ async fn an_unknown_session_is_refused() {
             true,
         )
         .unwrap_err();
-    assert!(e.to_string().contains("no session"), "{e}");
+    assert!(e.to_string().contains("nothing has the id"), "{e}");
 }

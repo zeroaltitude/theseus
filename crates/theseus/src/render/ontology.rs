@@ -117,9 +117,9 @@ pub fn person_row_lines(g: &OntologyPersonProposals) -> Vec<String> {
         },
         g.sessions,
         if g.sessions == 1 {
-            "session"
+            "conversation"
         } else {
-            "sessions"
+            "conversations"
         },
         n,
         if n == 1 { "proposal" } else { "proposals" },

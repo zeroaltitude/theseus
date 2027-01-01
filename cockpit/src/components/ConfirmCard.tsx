@@ -194,7 +194,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
                 {b.tone === 'fault' ? <OctagonX size={13} /> : <CircleCheck size={13} />} {b.label}
               </Btn>
             ))}
-            {buttons.length === 0 && <span className="text-[11.5px] text-wait">this connection may not answer it: answer from the CLI (theseus answer {short(c.correlation_id)}), or a private place</span>}
+            {buttons.length === 0 && <span className="text-[11.5px] text-wait">this connection may not answer it: answer from the terminal (theseus answer {short(c.correlation_id)}), or a private place</span>}
             {keep && <input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="the secret's value (it goes to the daemon alone)" autoComplete="new-password" spellCheck={false} aria-label="the secret's value"
               className="num w-72 rounded-md bg-white/5 px-2.5 py-1.5 text-[12px] text-ink outline-none ring-1 ring-line placeholder:text-ink-faint focus:ring-live/40" />}
             {keep && <Btn tone="ok" busy={busy === 'keep'} title="Keep it in the vault: the daemon writes it with its own account and reads it back" onClick={keepIt}><CircleCheck size={13} /> Keep it</Btn>}

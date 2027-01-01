@@ -112,12 +112,12 @@ fn a_runs_end_is_worded_with_its_refusals_and_its_people() {
         why: "message 7 changed".into(),
     }];
     let out = lines(&r, &rec, &rejected);
-    assert!(out.starts_with("sync: 6 sessions read (40 messages): 2 new, 3 appended to, 1 already held, 1 refused; next run "), "{out}");
+    assert!(out.starts_with("sync: 6 conversations read (40 messages): 2 new, 3 appended to, 1 already held, 1 refused; next run "), "{out}");
     assert!(
         out.contains("  refused ep_ab: message 7 changed\n"),
         "{out}"
     );
-    assert!(out.contains("people: 1 tags' handles (2 declared, 5 sessions joined); 4 sessions read for people, 6 candidates, 3 judged, $0.1234 spent; stopped: at the day's cap (2 left for the next run)\n"), "{out}");
+    assert!(out.contains("people: 1 tags' handles (2 declared, 5 conversations joined); 4 conversations read for people, 6 candidates, 3 judged, $0.1234 spent; stopped: at the day's cap (2 left for the next run)\n"), "{out}");
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn a_dry_run_says_it_wrote_nothing() {
         "agents": {"main": {"sessions": 2, "messages": 9, "archives": 1}}});
     assert_eq!(
         dry_lines(&v),
-        "dry run: 2 sessions with 9 messages would be taken; nothing was written or recorded\n  main: 2 sessions, 9 messages, 1 from the archive\n"
+        "dry run: 2 conversations with 9 messages would be taken; nothing was written or recorded\n  main: 2 conversations, 9 messages, 1 from the archive\n"
     );
 }
 

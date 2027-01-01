@@ -135,16 +135,16 @@ async fn bulk_clear_shows_the_count_takes_the_days_and_asks_once() {
     rig.shows("DM").await;
     NOW.with(|n| n.set(T0 + 8 * DAY));
     rig.press(&[KeyCode::Char('X')]).await;
-    rig.shows("clear 1 done task, 1 session idle over N days? enter clears, esc keeps · N: 7")
+    rig.shows("clear 1 done task, 1 conversation idle over N days? enter clears, esc keeps · N: 7")
         .await;
     rig.press(&[KeyCode::Esc]).await;
     rig.shows("nothing cleared").await;
     rig.press(&[KeyCode::Char('X'), KeyCode::Backspace, KeyCode::Char('9')])
         .await;
-    rig.shows("clear 1 done task, 0 sessions idle over N days")
+    rig.shows("clear 1 done task, 0 conversations idle over N days")
         .await;
     rig.press(&[KeyCode::Backspace, KeyCode::Char('7')]).await;
-    rig.shows("clear 1 done task, 1 session idle over N days")
+    rig.shows("clear 1 done task, 1 conversation idle over N days")
         .await;
     rig.settle().await;
     assert!(rig.daemon().asked("list.clear").is_empty(), "nothing yet");
@@ -154,7 +154,7 @@ async fn bulk_clear_shows_the_count_takes_the_days_and_asks_once() {
         rig.daemon().asked("list.clear"),
         [json!({"sessions": ["ses_old001"], "executions": ["exe_ses_sum001"]})]
     );
-    rig.shows("✓ cleared 1 done task and 1 session from the list")
+    rig.shows("✓ cleared 1 done task and 1 conversation from the list")
         .await;
     NOW.with(|n| n.set(T0));
 }

@@ -57,7 +57,11 @@ function web(file: string): Said[] {
   const src = ts.createSourceFile(file, readFileSync(ROOT + file, 'utf8'), ts.ScriptTarget.Latest, true)
   const out: Said[] = []
   const visit = (n: ts.Node) => {
-    const jsx = ts.isJsxText(n) || (ts.isStringLiteral(n) && ts.isJsxAttribute(n.parent) && /^(title|label|heading|placeholder|aria-label)$/.test(n.parent.name.getText()))
+    if (ts.isSourceFile(n)) return ts.forEachChild(n, visit)
+    // A word alone is shown where it is a tag's text, or the value of a field that is drawn.
+    let of: ts.Node = n.parent
+    while (ts.isConditionalExpression(of) || ts.isJsxExpression(of) || ts.isParenthesizedExpression(of)) of = of.parent
+    const jsx = ts.isJsxText(n) || (ts.isStringLiteral(n) && (ts.isJsxAttribute(of) || ts.isPropertyAssignment(of)) && /^(title|label|heading|placeholder|aria-label|tag|word|unit)$/.test(of.name.getText()))
     const part = n.kind === ts.SyntaxKind.TemplateHead || n.kind === ts.SyntaxKind.TemplateMiddle || n.kind === ts.SyntaxKind.TemplateTail
     if (jsx || part || ts.isStringLiteralLike(n)) {
       const raw = (n as ts.StringLiteralLike).text
@@ -80,6 +84,8 @@ function rust(file: string): Said[] {
     const text = m[2] ?? m[3]
     if (text !== undefined && !/^sessions?$/.test(text)) say(m.index, text)
   }
+  // A word alone that is counted or named to him: `plural(n, "session", "sessions")`.
+  for (const m of s.matchAll(/\b(?:plural|count|long_enough|page_footer)\((?:[^()"]|\([^()]*\))*"(sessions?)"/g)) say(m.index, `${m[1]}, counted or named`)
   for (const m of s.matchAll(/#\[derive\([^)]*\b(?:Parser|Args|Subcommand|ValueEnum)\b[^)]*\)\][^{]*\{([\s\S]*?)\n\}/g))
     for (const d of m[1].matchAll(/^\s*\/\/\/ ?(.*)$/gm)) say(m.index + m[0].indexOf(m[1]) + d.index + 1, d[1])
   return out

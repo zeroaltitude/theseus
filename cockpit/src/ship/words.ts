@@ -137,7 +137,7 @@ export function oarTag(tool: string | undefined, o: { word: string }): string {
 }
 
 /** The tags along a ship's keel: a message says who wrote it, and a model call its model, only where that changes along
- *  its vessel (its first, then a new author or a new model). Eight "you, from the CLI" and fifteen "sonnet-5-5" in a row
+ *  its vessel (its first, then a new author or a new model). Eight "you, from the terminal" and fifteen "sonnet-5-5" in a row
  *  said nothing the first did not; the hover card says each one's. Each light's tag by its index, for those that say. */
 export function keelTags(lights: readonly { vessel: number; kind: string; author?: string; model?: string }[]): Map<number, string> {
   const out = new Map<number, string>()
@@ -198,7 +198,7 @@ export function plateLine(v: VesselLike & { turns: number; cost: number }): stri
 export function authorWord(author: string | undefined): string {
   if (!author) return 'you'
   // A local protocol client is the operator: its connection's label (`sock#4` for the CLI's socket, `web#2`).
-  if (/^sock#/.test(author)) return 'you, from the CLI'
+  if (/^sock#/.test(author)) return 'you, from the terminal'
   if (/^(web|ws)#/.test(author)) return 'you, from the web'
   if (/^operator\b/.test(author) || author.startsWith('cli') || author.startsWith('web')) return 'you'
   if (author.startsWith('discord:')) return `@${author.slice(8)}`
