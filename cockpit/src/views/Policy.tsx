@@ -68,7 +68,7 @@ export default function Policy() {
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-[11px] text-ink-faint" htmlFor="policy-session">for</label>
           <Where id="policy-session" value={session ?? ''} all="every place" onPick={(v) => put('session', v)}
-            className="max-w-72 rounded-md bg-white/5 px-2 py-1 text-[12px] text-ink outline-none ring-1 ring-line focus:ring-live/40" />
+            className="w-52 rounded-md sm:w-72 bg-white/5 px-2 py-1 text-[12px] text-ink outline-none ring-1 ring-line focus:ring-live/40" />
           <div className="flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1 ring-1 ring-line focus-within:ring-live/40">
             <Search size={13} className="text-ink-faint" />
             <input value={q} onChange={(e) => put('q', e.target.value || null)} placeholder="a tool, or a setting…" aria-label="search the tools" className="w-44 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-faint" />
