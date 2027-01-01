@@ -319,8 +319,14 @@ fn report_nodes(core: &Core, sid: &str) -> Vec<Node> {
 #[tokio::test]
 async fn a_tasks_conversation_is_cached_as_long_as_its_profile_says() {
     for (ttl, marker) in [
-        (crate::config::CacheTtl::OneHour, json!({"type": "ephemeral", "ttl": "1h"})),
-        (crate::config::CacheTtl::FiveMinutes, json!({"type": "ephemeral"})),
+        (
+            crate::config::CacheTtl::OneHour,
+            json!({"type": "ephemeral", "ttl": "1h"}),
+        ),
+        (
+            crate::config::CacheTtl::FiveMinutes,
+            json!({"type": "ephemeral"}),
+        ),
     ] {
         let r = rig(
             |req| match (first_user(req), answers_a_call(req)) {
@@ -329,8 +335,11 @@ async fn a_tasks_conversation_is_cached_as_long_as_its_profile_says() {
                 _ => start("CHILD: count to three", Some(1.5)),
             },
             |c| {
-                c.cache.ttl = ttl;
-                c.profiles.values_mut().for_each(|p| p.cache_ttl = None);
+                let said = format!("\n[cache]\nttl = \"{}\"\n", ttl.as_str());
+                let text = Config::EXAMPLE_TOML.replace("\n[cache]\n", &said);
+                let (read, _) = Config::parse(&text).unwrap();
+                let was = std::mem::replace(c, read);
+                (c.server, c.tools, c.policy) = (was.server, was.tools, was.policy);
             },
         );
         let parent = parent_session(&r.core);
@@ -346,7 +355,11 @@ async fn a_tasks_conversation_is_cached_as_long_as_its_profile_says() {
                 .find(|q| first_user(q).contains("CHILD: count") == child)
                 .unwrap()
         };
-        assert_eq!(of(false).cache_control, Some(marker.clone()), "the parent's");
+        assert_eq!(
+            of(false).cache_control,
+            Some(marker.clone()),
+            "the parent's"
+        );
         assert_eq!(of(true).cache_control, Some(marker), "the task's");
     }
 }
