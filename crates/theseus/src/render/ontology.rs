@@ -51,8 +51,8 @@ pub fn ontology_categories_lines(categories: &[OntologyCategory]) -> Vec<String>
         };
         let held = match c.members {
             0 => String::new(),
-            1 => "  1 session".into(),
-            n => format!("  {n} sessions"),
+            1 => "  1 conversation".into(),
+            n => format!("  {n} conversations"),
         };
         out.push(format!("{pad}{} ({}){held}{guide}", c.name, c.id));
         if !c.handles.is_empty() {

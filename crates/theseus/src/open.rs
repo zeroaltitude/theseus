@@ -13,9 +13,9 @@ use theseus_protocol::method;
 pub enum What {
     /// A turn in the inspector.
     Turn {
-        /// A turn's id, or a unique start or end of one; default the session's last.
+        /// A turn's id, or a unique start or end of one; default the conversation's last.
         turn: Option<String>,
-        /// The session; defaults to the most recently active, as `history` does.
+        /// The conversation; defaults to the most recently active, as `history` does.
         #[arg(long, value_name = "SESSION")]
         session: Option<String>,
         /// Print the link and open nothing.

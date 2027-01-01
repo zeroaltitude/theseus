@@ -137,7 +137,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
   const d = budget || c.change || detail ? null : decisionWords(c.tool, c.input, c.reason)
   const verb = budget ? (budget.go_on_usd != null || paused(c) ? 'Go on' : 'Reset to $0 and continue') : c.change ? 'Accept' : c.options?.some((o) => o.id.startsWith('choice:')) ? 'Choose' : 'Approve'
   const what = paused(c)
-    ? 'the session resumes after the burn-rate pause'
+    ? 'the work goes on after the burn-rate pause'
     : budget?.go_on_usd != null
     ? `it may spend up to ${dollars(budget.go_on_usd)}`
     : budget
@@ -159,7 +159,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <span className="num text-[12px] font-semibold text-tool">{budget ? 'budget' : detail ? 'settings' : c.tool}</span>
-            {budget && <span className="text-[12px] text-ink-dim">{paused(c) ? 'this session was paused for spending too fast' : 'this session reached its spend limit'}</span>}
+            {budget && <span className="text-[12px] text-ink-dim">{paused(c) ? 'paused here for spending too fast' : 'the spend limit is reached here'}</span>}
             {c.floor && <Pill tone="fault" title="the call touches Theseus's own state or secrets; it always asks">floor</Pill>}
             {c.task && <Pill tone="tool">task</Pill>}
             {!here && <button onClick={() => nav(`/session/${c.session_id}`)} className="num text-[11px] text-ink-faint hover:text-live">{short(c.session_id)}</button>}
@@ -180,7 +180,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
                 Approve resumes it; its spend and limit stay as they are. Decline, or send a new message, and it stays paused.
               </div>}
               {!paused(c) && budget.go_on_usd == null && <div className="mt-0.5 text-[11.5px] text-ink-faint">
-                Approve resets its spend to $0, and the waiting call goes on (it reserves {usd(budget.needed_usd)}). The session&rsquo;s lifetime cost,
+                Approve resets its spend to $0, and the waiting call goes on (it reserves {usd(budget.needed_usd)}). The lifetime cost,
                 {' '}{usd(budget.lifetime_usd)}, keeps counting. Decline, or send a new message, and it keeps waiting.
               </div>}
             </div>

@@ -209,13 +209,13 @@ impl Core {
     /// stopping, or `deadline` has passed.
     fn pass_ends(&self, deadline: Option<std::time::Instant>, left: u64) -> Option<String> {
         if self.outbox.stopping() {
-            return Some(format!("the daemon is stopping, {left} sessions left"));
+            return Some(format!("the daemon is stopping, {left} conversations left"));
         }
         // `std`'s instant, not `tokio`'s `Instant` above: this is real wall
         // clock, which a test's paused timer must not move.
         deadline
             .is_some_and(|d| std::time::Instant::now() >= d)
-            .then(|| format!("the run passed its wall-clock deadline, {left} sessions left"))
+            .then(|| format!("the run passed its wall-clock deadline, {left} conversations left"))
     }
 
     /// The due sessions, each passed under the day's money, in order: the
@@ -278,8 +278,8 @@ impl Core {
         if worst > cap {
             self.people_stopped(line, money.spent(), worst, left);
             return Ok(Some(format!(
-                "at the day's cap: the next session's worst case ({}) would pass what is left \
-                 ({}), {left} sessions left for tomorrow's",
+                "at the day's cap: the next conversation's worst case ({}) would pass what is left \
+                 ({}), {left} conversations left for tomorrow's",
                 crate::narrative::dollars(worst),
                 crate::narrative::dollars(cap),
             )));
@@ -311,7 +311,7 @@ impl Core {
         deciding.lock().unwrap().remove(&d.sid);
         let p = match pass {
             Ok(p) => p,
-            Err(why) => return Ok(Some(format!("{why}, {left} sessions left"))),
+            Err(why) => return Ok(Some(format!("{why}, {left} conversations left"))),
         };
         out.swept += 1;
         out.candidates += p.candidates;

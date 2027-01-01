@@ -113,7 +113,7 @@ export function CallInspector({ sessionId }: { sessionId: string }) {
       {rd.duration_ms != null && <span className="num text-[12px] text-ink-dim">{ms(rd.duration_ms)}</span>}
     </>}>
       {!call && !result ? (
-        <div className="p-6 text-[12.5px] text-ink-faint">{hist ? `Tool call ${key} is not among the messages shown. Show earlier ones on this page.` : 'reading the session…'}</div>
+        <div className="p-6 text-[12.5px] text-ink-faint">{hist ? `Tool call ${key} is not among the messages shown. Show earlier ones on this page.` : 'reading…'}</div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
           <div className="mb-3 text-[12.5px] text-ink">{cd.plan?.summary ?? ''}</div>

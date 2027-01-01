@@ -91,7 +91,7 @@ impl Core {
             .map_err(|e| {
                 RpcFailure::new(
                     error_code::REFUSED,
-                    format!("its session can take no more turns: {e:#}"),
+                    format!("its conversation can take no more turns: {e:#}"),
                 )
             })?;
         self.outbox.prompted.add(&a.session_id);

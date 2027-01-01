@@ -71,7 +71,7 @@ impl Chat {
                     self.opened(&info.session_id)
                 }
                 Err(e) => self.fatal(&format!(
-                    "the daemon opened a session this build cannot read: {e}"
+                    "the daemon opened a conversation this build cannot read: {e}"
                 )),
             },
             Purpose::ListLast => {

@@ -16,8 +16,8 @@ use crate::cmd::output;
 /// The flags of `theseus budgets` that read spend instead of the open executions.
 #[derive(Args, Debug, Default)]
 pub struct SpendArgs {
-    /// Group what the sessions' turns cost: day, place, session, model, person, topic or part (live spend; imported
-    /// sessions have no cost recorded). `--since` or `--until` alone groups by day.
+    /// Group what the conversations' turns cost: day, place, `session` (one conversation or task), model, person, topic or part (live spend; imported
+    /// conversations have no cost recorded). `--since` or `--until` alone groups by day.
     #[arg(long, value_name = "AXIS")]
     pub by: Option<String>,
     /// The window's start: an age (`2h`, `30m`, `1d`), a time of day (`22:00`), `yesterday 22:00`, or an RFC 3339
@@ -27,7 +27,7 @@ pub struct SpendArgs {
     /// The window's end, as --since. Default: now.
     #[arg(long, value_name = "T")]
     pub until: Option<String>,
-    /// Only this session's turns (its id).
+    /// Only this conversation's turns (its id).
     #[arg(long, value_name = "S")]
     pub session: Option<String>,
     /// At most this many groups, the costliest first (default 20; `day` keeps the newest days).
@@ -80,7 +80,7 @@ pub fn table(r: &LedgerSpendResult) -> String {
         return "the ledger's index is being rebuilt: ask again in a minute\n".into();
     }
     if r.no_cost_recorded {
-        return "that session is imported: it has no cost recorded (it was never run here), which is not zero\n".into();
+        return "that conversation is imported: it has no cost recorded (it was never run here), which is not zero\n".into();
     }
     let span = match (r.since_ms, r.until_ms) {
         (Some(s), Some(u)) => format!("from {} to {}", render::fmt_time(s), render::fmt_time(u)),
@@ -91,7 +91,7 @@ pub fn table(r: &LedgerSpendResult) -> String {
     let part = r.by == "part";
     let what = match part {
         true => "what it was for: places, work and upkeep",
-        false => "the sessions' own turns: imported sessions have no cost recorded (never zero); Jev's judgments are on Jev's day budget",
+        false => "the conversations' own turns: imported conversations have no cost recorded (never zero); Jev's judgments are on Jev's day budget",
     };
     let mut out = format!("spend by {} {span} · {what}\n", r.by);
     if r.groups.is_empty() {
@@ -123,7 +123,7 @@ pub fn table(r: &LedgerSpendResult) -> String {
         out.push_str(&format!("… and {} more, ${:.4}\n", r.more, r.more_usd));
     }
     out.push_str(&format!(
-        "total: ${:.4} over {} turn{} in {} session{}{}\n",
+        "total: ${:.4} over {} turn{} in {} conversation{}{}\n",
         r.total_usd,
         r.turns,
         if r.turns == 1 { "" } else { "s" },
@@ -139,11 +139,11 @@ pub fn table(r: &LedgerSpendResult) -> String {
             "beside the turns, upkeep and speech: ${b:.4}; everything: ${:.4}\n",
             r.total_usd + b
         )),
-        None if part => out.push_str("upkeep and speech are not in it: they are still being counted, or one session was asked for\n"),
+        None if part => out.push_str("upkeep and speech are not in it: they are still being counted, or one conversation or task was asked for\n"),
         None => {}
     }
     if r.overlaps {
-        out.push_str("a session counts under each topic it holds, so the groups can add to more than the total\n");
+        out.push_str("a conversation counts under each topic it holds, so the groups can add to more than the total\n");
     }
     out
 }

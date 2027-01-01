@@ -109,7 +109,7 @@ export function verbEntries(targets: readonly OpsTarget[], cx: Ctx): Entry[] {
     const takes: Array<{ t: OpsTarget; plan: Plan }> = []
     const skipped: Array<{ t: OpsTarget; why: string }> = []
     for (const t of targets) {
-      if (!t.sessionId || (t.kind !== 'conversation' && t.kind !== 'task')) skipped.push({ t, why: 'not a session' })
+      if (!t.sessionId || (t.kind !== 'conversation' && t.kind !== 'task')) skipped.push({ t, why: 'nobody talks there' })
       else if (t.profile === p.name) skipped.push({ t, why: 'already on it' })
       else takes.push({ t, plan: { verb: 'model_sticky', key: `${t.sessionId}:model`, method: 'session.profile', params: { session_id: t.sessionId, profile: p.name } } })
     }

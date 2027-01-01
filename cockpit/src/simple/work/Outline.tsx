@@ -101,7 +101,7 @@ export function Outline({ rank, led, show, book, projects, records, c, now, sel,
   )
 }
 
-const COST_WHOLE = 'The recorded session cost of the runs listed here: each run’s own session, counted once, resets included. It is not a bill for the whole project.'
+const COST_WHOLE = 'What the runs listed here cost, as recorded: each run counted once, resets included. It is not a bill for the whole project.'
 
 /** How many open tasks there are to choose from. */
 const g0 = (groups: readonly Group[]): number => groups.flatMap((g) => g.rows).filter((r) => r.kind === 'entry' && r.entry.record && !r.entry.task && !isOver(r.entry.stand)).length

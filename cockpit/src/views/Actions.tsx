@@ -190,7 +190,7 @@ const LifecycleRow = memo(function LifecycleRow({ a, now, nav }: { a: ActionInfo
   const overdue = !a.settled_at_ms && !['succeeded', 'failed', 'cancelled'].includes(a.state) && a.deadline_at_ms < (now || Date.now())
   // Every id and time the row stands for, as the Observatory's tooltip gave them.
   const ids = [
-    a.correlation_id, `execution ${a.execution_id}`, `session ${a.session_id}`,
+    a.correlation_id, `execution ${a.execution_id}`, a.session_id,
     ...(['planned', 'authorized', 'dispatched', 'settled'] as const).flatMap((s, i) => (times[i] ? [`${s} ${clock(times[i] as number)}`] : [])),
     `deadline ${clock(a.deadline_at_ms)}`, ...(a.external_op_id ? [`external ${a.external_op_id}`] : []), ...(a.result_ref ? [`result ${a.result_ref}`] : []),
   ].join('\n')
@@ -260,7 +260,7 @@ function Postures({ tl, tightenings, past }: { tl?: ToolList; tightenings: Tight
                 {tight && <span className="ml-1 text-[10.5px] text-wait" title={tight.digest ? `proposal digest ${tight.digest}` : 'pressed without naming a call'}>
                   tightened by {tight.by}{tight.via ? ` via ${tight.via}` : ''} · {ago(tight.at_ms)}{tight.correlation_id ? ` · call ${short(tight.correlation_id)}` : ''}
                   {tight.session_id && <> · in <button onClick={() => nav(`/session/${tight.session_id}${tight.correlation_id ? `?call=${tight.correlation_id}` : ''}`)}
-                    title={`open the session it was pressed in (${tight.session_id})`} className="text-wait underline decoration-dotted underline-offset-2 hover:text-live">{titleOf.get(tight.session_id) ?? short(tight.session_id)}</button></>}
+                    title={`open where it was pressed (${tight.session_id})`} className="text-wait underline decoration-dotted underline-offset-2 hover:text-live">{titleOf.get(tight.session_id) ?? short(tight.session_id)}</button></>}
                 </span>}
               </td>
               <td className="num px-2 py-1 text-right text-ink-dim">{t.calls}</td>

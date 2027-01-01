@@ -31,7 +31,7 @@ fn task_line(t: &TaskRecord, now_ms: u64, version: bool) -> String {
     s.push_str(&format!(" · {}", t.owner));
     if let Some(c) = t.claim_at(now_ms) {
         s.push_str(&format!(
-            " · 🔒 session {} until {}",
+            " · 🔒 held by {} until {}",
             c.session_short(),
             theseus_core::push::hm(c.until_ms)
         ));
@@ -233,7 +233,7 @@ pub fn tasks_here(
     if mine.is_empty() || !of_today.is_empty() {
         out.push(super::tasks(&of_today, now_ms));
     } else {
-        out.push("-# No task sessions here today.".into());
+        out.push("-# No tasks here today.".into());
     }
     out.join("\n")
 }
@@ -365,7 +365,7 @@ mod tests {
             "{t}"
         );
         assert!(!t.contains("other part"), "{t}");
-        assert!(t.ends_with("-# No task sessions here today."), "{t}");
+        assert!(t.ends_with("-# No tasks here today."), "{t}");
     }
 
     /// A lagoon task made at `at_ms`.

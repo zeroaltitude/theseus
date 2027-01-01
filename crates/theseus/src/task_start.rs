@@ -295,7 +295,7 @@ pub fn lines(r: &TaskStartResult) -> Vec<String> {
     };
     vec![
         format!(
-            "task {} started ({when}), ${:.2} carved from session {}: no model turn was spent",
+            "task {} started ({when}), ${:.2} carved from {}: no model turn was spent",
             r.short,
             r.limit_usd,
             theseus_client::render::short_id(&r.home_session)

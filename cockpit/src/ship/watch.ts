@@ -266,7 +266,7 @@ function lookOfModel(model: ShipModel | null): Look {
     const i = model.byId.get(id)
     return i === undefined ? undefined : model.vessels[i]
   }
-  return { vessel, call, result, title: (id) => (id && model?.names?.get(id)) ?? vessel(id)?.title ?? (id ? short(id) : 'no session') }
+  return { vessel, call, result, title: (id) => (id && model?.names?.get(id)) ?? vessel(id)?.title ?? (id ? short(id) : 'Theseus himself') }
 }
 
 /** The lights of some turns, oldest first. */
@@ -1336,7 +1336,7 @@ function spent(input: WatchInput, look: Look, sc: Scan): Spent {
     const title = look.title(top.session)
     lines.push({
       id: `top:${top.session}`, tag: 'top', text: title, figure: dollars(top.usd), tone: 'idle',
-      title: `The session that spent the most today: "${title}", ${dollars(top.usd)} of ${dollars(sc.spent)}.`, to: { session: top.session },
+      title: `What spent the most today: "${title}", ${dollars(top.usd)} of ${dollars(sc.spent)}.`, to: { session: top.session },
     })
   }
   // The model calls' lights, those the model draws (it reads the newest nodes first).

@@ -155,7 +155,7 @@ pub async fn existing_session(conn: &mut Conn, given: &str) -> Result<String> {
             .into_iter()
             .find(|i| i.session_id == s)
             .map(|i| i.session_id)
-            .ok_or_else(|| anyhow!("no session is named `{given}`"));
+            .ok_or_else(|| anyhow!("nothing is named `{given}`"));
     }
     long_enough(given, "session")?;
     let execs = executions(conn).await?;
@@ -186,7 +186,7 @@ pub fn pick_turn(ids: &[&str], s: &str, listed: &str) -> Result<String> {
         .collect();
     match found.as_slice() {
         [] => Err(anyhow!(
-            "no turn of this session is named `{s}` ({})",
+            "no turn of it is named `{s}` ({})",
             listed.replace("{n}", &ids.len().to_string())
         )),
         [one] => Ok((*one).to_string()),
@@ -241,7 +241,7 @@ mod tests {
         let short = names("5f6", &execs).unwrap_err().to_string();
         assert!(short.contains("too short"), "{short}");
         let none = names("zzzz99", &execs).unwrap_err().to_string();
-        assert_eq!(none, "no session is named `zzzz99`");
+        assert_eq!(none, "nothing is named `zzzz99`");
         assert!(long_enough("abc", "task").is_err());
         assert!(long_enough("…abcd", "task").is_ok());
         assert!(whole("ses_x") && !whole("e527d2"));
@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(pick_turn(&ids, "trn_bb11", listed).unwrap(), "trn_bb11");
         assert_eq!(
             pick_turn(&ids, "zzzz", listed).unwrap_err().to_string(),
-            "no turn of this session is named `zzzz` (the newest 3 turns)"
+            "no turn of it is named `zzzz` (the newest 3 turns)"
         );
     }
 }

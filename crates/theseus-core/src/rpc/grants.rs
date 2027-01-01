@@ -81,7 +81,7 @@ impl Core {
         let rec = self
             .store
             .get_session::<SessionRecord>(&a.session_id)?
-            .ok_or_else(|| anyhow!("no session {}", a.session_id))?;
+            .ok_or_else(|| anyhow!("nothing has the id {}", a.session_id))?;
         let nodes = self.store.session_nodes(&a.session_id)?;
         let Some((tool, input, gate)) = call_of(&nodes, correlation_id) else {
             bail!("{correlation_id} is no tool call's question: it offers no grant");

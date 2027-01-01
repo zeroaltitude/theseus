@@ -22,11 +22,11 @@ pub(super) fn commands() -> Vec<twilight_model::application::command::Command> {
         ),
         (
             "new",
-            "Start a fresh session here; the old one stays in the web UI",
+            "Start a fresh conversation here; the old one stays in the web UI",
         ),
         (
             "status",
-            "How the work stands: what runs, waits for you, landed and cost today; and this place's session",
+            "How the work stands: what runs, waits for you, landed and cost today; and this place itself",
         ),
         (
             "needs",

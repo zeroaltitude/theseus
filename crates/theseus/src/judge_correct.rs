@@ -15,10 +15,10 @@ pub struct CorrectArgs {
     /// Where it should have run: a profile (`fable`), a task class of the route pack (`deep_coding`),
     /// `stronger`, or `cheaper`; or who should have answered: `persona:<name>`.
     to: String,
-    /// The session whose turn it was.
+    /// The conversation whose turn it was.
     #[arg(long, short, value_name = "SESSION")]
     session: String,
-    /// The turn (`turn_…`); none: the session's last turn routing decided.
+    /// The turn (`turn_…`); none: the conversation's last turn routing decided.
     #[arg(long, value_name = "TURN")]
     turn: Option<String>,
 }

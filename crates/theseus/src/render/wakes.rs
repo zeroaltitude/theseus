@@ -110,7 +110,7 @@ fn span_of(ms: u64) -> String {
 pub fn wake_line(w: &WakeInfo, now_ms: u64) -> String {
     let whose = match &w.task {
         Some(t) => format!("task {t}"),
-        None => format!("session {}", w.session_id),
+        None => format!("in {}", w.session_id),
     };
     format!(
         "{}\t{} ({})\t{}\t{whose} ({}){}\t{}",

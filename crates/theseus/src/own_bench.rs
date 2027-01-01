@@ -18,7 +18,7 @@ pub enum ModelCmd {
     /// run, and show its reply beside the original's. Writes one `turn.replayed` row and nothing
     /// else. Refused when the request cannot be rebuilt, naming the part.
     Replay {
-        /// The turn's session.
+        /// The turn's conversation.
         session: String,
         /// The turn.
         turn: String,

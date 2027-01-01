@@ -103,7 +103,7 @@ impl Shared {
             }
         };
         let rec = self.core.store.get_session::<SessionRecord>(&session)?;
-        let rec = rec.ok_or_else(|| anyhow::anyhow!("no session {session}"))?;
+        let rec = rec.ok_or_else(|| anyhow::anyhow!("nothing has the id {session}"))?;
         let title = rec.title.unwrap_or_default();
         let above = rec.task.map(|t| t.parent_session).unwrap_or_default();
         Ok(Some(Moved {

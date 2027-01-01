@@ -165,7 +165,7 @@ impl Core {
             .get_session::<crate::session::SessionRecord>(sid)?
             .is_none()
         {
-            bail!("the session {sid} is gone");
+            bail!("nothing has the id {sid} any more");
         }
         let (who_s, via) = (who.who(), who.via());
         let (id, made) = person_of(o, pr, p, who)?;

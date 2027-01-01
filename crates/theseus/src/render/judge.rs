@@ -332,7 +332,7 @@ pub fn judge_show_lines(r: &JudgeGetResult) -> Vec<String> {
             fmt_time(e.at_unix_ms)
         ),
         format!(
-            "session {} · turn {} · class {} · baseline {}",
+            "in {} · turn {} · class {} · baseline {}",
             e.session_id.as_deref().unwrap_or("-"),
             e.turn_id.as_deref().unwrap_or("-"),
             s(&d["context"]["class"]),

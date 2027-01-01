@@ -155,7 +155,7 @@ pub fn lines(
         Question::Brief(p) if p.budget => {
             out.push((
                 Tag::Ask,
-                "$ budget: the session waits on its spending".to_string(),
+                "$ budget: the work waits on its spending".to_string(),
             ));
             out.push((Tag::Dim, "  reading the whole question…".to_string()));
             push_refusal(&mut out, refused);

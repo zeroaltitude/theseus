@@ -94,7 +94,7 @@ fn pct(tokens: u64, window: u64) -> String {
 /// rest is. The parts and their tokens are the full `why`'s own.
 pub fn context_short(x: &ContextExplainResult) -> Vec<String> {
     if x.turn_id.is_none() {
-        return vec!["no turn of this session has compiled a context yet".into()];
+        return vec!["no turn here has compiled a context yet".into()];
     }
     if let Some(u) = &x.unbuilt {
         return vec![format!("the parts could not be built: {u}")];

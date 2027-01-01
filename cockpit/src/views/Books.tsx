@@ -47,7 +47,7 @@ export default function Books() {
         <span>{FIRST_CUT}</span>
       </div>
       {past && <div className="num px-1 text-[11.5px] text-wait">the ship’s log shows a past moment; the shelves keep no past, so this is the present</div>}
-      {list && !list.indexed && <div className="num px-1 text-[11.5px] text-wait">the daemon is still indexing the shelves after an upgrade: this answer read every imported session, and is slow until the index is whole</div>}
+      {list && !list.indexed && <div className="num px-1 text-[11.5px] text-wait">the daemon is still indexing the shelves after an upgrade: this answer read every imported conversation, and is slow until the index is whole</div>}
       <Shelf list={list} error={error as Error | null} book={f.book} onPick={pick} />
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <BookPages f={f} q={q} episodes={episodes} selected={episode} onFilter={(k, v) => set({ [k]: v, episode: null })} onOpen={(sid) => set({ episode: sid })} />
@@ -206,7 +206,7 @@ function EpisodePanel({ sessionId, e, onClose }: { sessionId: string | null; e?:
               <dt className="text-ink-faint">labels</dt><dd className="text-ink-dim">{labelWords(e).join(' · ')}</dd>
               <dt className="text-ink-faint">topics</dt><dd className="text-ink-dim">{e.topics?.join(', ') || '—'}</dd>
               <dt className="text-ink-faint">import</dt><dd className="num text-ink-dim">{e.tag} · {e.episode_id.slice(0, 15)}…</dd>
-              <dt className="text-ink-faint">session</dt><dd className="num truncate text-ink-dim">{e.session_id}</dd>
+              <dt className="text-ink-faint">id</dt><dd className="num truncate text-ink-dim">{e.session_id}</dd>
             </dl>
           </>
         )}

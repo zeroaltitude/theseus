@@ -59,13 +59,13 @@ pub struct SyncArgs {
     #[arg(long = "from")]
     pub from: Option<PathBuf>,
     /// The first run's start (an age, a time of day or an RFC 3339 time); with no cursor, the
-    /// default is the newest end of the 2026-10-06 import's sessions. Not with a cursor.
+    /// default is the newest end of the 2026-10-06 import's conversations. Not with a cursor.
     #[arg(long)]
     pub since: Option<String>,
     /// The agents to read, comma separated; default `[import.openclaw] agents`, else every agent.
     #[arg(long)]
     pub agents: Option<String>,
-    /// The import tag of a new session; default openclaw-sync-<year>-<month> of the run.
+    /// The import tag of a new conversation; default openclaw-sync-<year>-<month> of the run.
     #[arg(long)]
     pub tag: Option<String>,
     /// Read the stores and print what a run would take; write and record nothing.
@@ -439,13 +439,13 @@ pub async fn run(conn: &mut Conn, json: bool, a: SyncArgs) -> Result<()> {
 
 fn dry_lines(v: &Value) -> String {
     let mut out = format!(
-        "dry run: {} sessions with {} messages would be taken; nothing was written or recorded\n",
+        "dry run: {} conversations with {} messages would be taken; nothing was written or recorded\n",
         v["episodes"], v["messages"]
     );
     if let Some(a) = v["agents"].as_object() {
         for (k, x) in a {
             out.push_str(&format!(
-                "  {k}: {} sessions, {} messages, {} from the archive\n",
+                "  {k}: {} conversations, {} messages, {} from the archive\n",
                 x["sessions"], x["messages"], x["archives"]
             ));
         }
@@ -457,7 +457,7 @@ fn dry_lines(v: &Value) -> String {
 pub fn lines(r: &ImportSyncResult, rec: &ImportSyncRecord, rejected: &[ImportRejected]) -> String {
     let s = &r.sync;
     let mut out = format!(
-        "sync: {} sessions read ({} messages): {} new, {} appended to, {} already held, {} refused; \
+        "sync: {} conversations read ({} messages): {} new, {} appended to, {} already held, {} refused; \
          next run {}\n",
         rec.episodes,
         rec.messages,
@@ -487,7 +487,7 @@ pub fn lines(r: &ImportSyncResult, rec: &ImportSyncRecord, rejected: &[ImportRej
 
 fn people_line(p: &SyncPeople) -> String {
     format!(
-        "people: {} tags' handles ({} declared, {} sessions joined); {} sessions read for people, {} \
+        "people: {} tags' handles ({} declared, {} conversations joined); {} conversations read for people, {} \
          candidates, {} judged, ${:.4} spent{}\n",
         p.tags.len(),
         p.declared,

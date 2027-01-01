@@ -55,7 +55,7 @@ export function useTimelineKeys({ a, day, report, mark, set, pick, flash, open }
       case 'mark_pause': horizon('p', verb); return
       case 'mark_run': horizon('r', verb); return
       case 'mark_cancel': horizon('x', verb); return
-      case 'mark_open': { const s = mark?.run_session ?? mark?.session_id; if (s) open(s); else flash('this mark has no session to open'); return }
+      case 'mark_open': { const s = mark?.run_session ?? mark?.session_id; if (s) open(s); else flash('this mark has no page to open'); return }
     }
   }
   // Today in one change of the address: the week, and in Day zoom today's day (the first of the week shown).

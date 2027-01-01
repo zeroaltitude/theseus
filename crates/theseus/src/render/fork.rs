@@ -85,7 +85,7 @@ pub fn history_marks(session: &str, nodes: &[NodeInfo]) -> Vec<(usize, Line)> {
                 from = None;
                 out.push((
                     i,
-                    Line::new(Tag::Dim, "── this session's own turns".to_string()),
+                    Line::new(Tag::Dim, "── this conversation's own turns".to_string()),
                 ));
             }
             _ => {}

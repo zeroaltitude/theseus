@@ -272,7 +272,7 @@ impl Core {
             Some(_) => Ok(()),
             None => Err(RpcFailure::new(
                 error_code::NOT_FOUND,
-                format!("no session {sid}"),
+                format!("nothing has the id {sid}"),
             )),
         }
     }

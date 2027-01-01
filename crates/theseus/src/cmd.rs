@@ -500,7 +500,7 @@ pub async fn watch_all(conn: &mut Conn, json: bool) -> Result<()> {
         println!("{}", serde_json::json!({"result": v}));
     } else {
         eprintln!(
-            "watching every session's executions: {} of {} at position {}, {} question(s) waiting (Ctrl-C to stop)",
+            "watching every conversation's and task's executions: {} of {} at position {}, {} question(s) waiting (Ctrl-C to stop)",
             snap.executions.len(),
             snap.total,
             snap.position,
@@ -1197,7 +1197,7 @@ async fn explain(conn: &mut Conn, json: bool, id: &str) -> Result<()> {
             print::lines(&mut out, &render::confirm_lines(c))?;
         }
     }
-    writeln!(out, "last rows of its session:")?;
+    writeln!(out, "its last rows:")?;
     for r in &rows.rows {
         writeln!(out, "  {}", ledger_row(r)?)?;
     }
@@ -1430,7 +1430,7 @@ pub async fn publish(
         .await?;
     output(json, v, |r: theseus_protocol::PublishResult| {
         println!(
-            "Published {} into {} ({}): node {} in session {}, {} bytes, digest {}.",
+            "Published {} into {} ({}): node {} in {}, {} bytes, digest {}.",
             r.what,
             r.name,
             r.class.as_str(),
@@ -1695,7 +1695,7 @@ fn pinned_line(what: &str, p: &ProfilePinsResult) -> String {
     tasks.extend(p.task_pins.iter().map(|t| t.session_id.as_str()));
     let unknown = task_pins_of(p, "task-unknown");
     format!(
-        "{what}: {} of {} tasks, {} of {} sessions ({} held to a profile, {} started by you on a profile, {} on a fixed model Theseus chose{})",
+        "{what}: {} of {} tasks, {} of {} conversations ({} held to a profile, {} started by you on a profile, {} on a fixed model Theseus chose{})",
         tasks.len(),
         p.tasks,
         p.pinned_sessions,
@@ -2021,7 +2021,7 @@ pub fn tui(socket: &str, spawn: bool, args: &[String]) -> Result<()> {
     const TUI: &str = "theseus-tui";
     if spawn {
         eprintln!(
-            "theseus: tui shows a running theseusd's sessions over its socket: it has no --spawn"
+            "theseus: tui shows a running theseusd's conversations over its socket: it has no --spawn"
         );
         std::process::exit(2);
     }
@@ -2065,7 +2065,7 @@ pub(crate) async fn latest_session(conn: &mut Conn) -> Result<String> {
     l.sessions
         .first()
         .map(|s| s.session_id.clone())
-        .ok_or_else(|| anyhow!("there are no sessions yet"))
+        .ok_or_else(|| anyhow!("there is nothing yet"))
 }
 
 /// The daemon said no such thing (`NOT_FOUND`).

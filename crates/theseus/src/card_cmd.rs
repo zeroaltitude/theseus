@@ -259,7 +259,7 @@ pub fn propose_lines(r: &CardProposeResult, dry_run: bool) -> Vec<String> {
     if let Some(n) = r.tags_unread {
         out.push(format!(
             "Not read: {n} records under the import's tags' prefix could not be read as a tag's counts; \
-             their sessions were not read, and the records are left as they are."
+             their conversations were not read, and the records are left as they are."
         ));
     }
     for c in &r.conflicts {

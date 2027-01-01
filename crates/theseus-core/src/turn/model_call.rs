@@ -802,12 +802,12 @@ impl TurnRunner {
     pub(super) fn window_failure(t: &mut Turn<'_>, o: &Overflowing, retried: bool) -> Failure {
         let message = format!(
             "{}'s request is past its window{}: {}; Theseus estimated {} tokens against {}. Send \
-             something smaller, or start a new session.",
+             something smaller, or start a new conversation.",
             t.target.model,
             if retried {
                 " again, after room was made for it"
             } else {
-                ", and nothing earlier in the session can be dropped to fit it"
+                ", and nothing earlier in it can be dropped to fit it"
             },
             o.said(),
             narrative::thousands(o.hint.estimated),

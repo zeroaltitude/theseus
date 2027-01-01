@@ -84,8 +84,8 @@ export const KEYS: readonly KeyDef[] = [
   { verb: 'fold_inspector', keys: [']'], ctx: 'page', words: 'fold or unfold the inspector' },
   { verb: 'fold_dock', keys: ['\\'], ctx: 'page', words: 'fold or unfold the dock' },
   { verb: 'keys', keys: ['?'], ctx: 'page', words: 'these keys' },
-  { verb: 'palette', keys: ['meta+k'], ctx: 'page', words: '⌘K: the palette, with every session, task and verb (the shell opens it; ⇥ cycles its scope)' },
-  { verb: 'scroll_up', keys: ['PageUp'], ctx: 'page', words: 'scroll the open session’s transcript up' },
+  { verb: 'palette', keys: ['meta+k'], ctx: 'page', words: '⌘K: the palette, with every place, task and verb (the shell opens it; ⇥ cycles its scope)' },
+  { verb: 'scroll_up', keys: ['PageUp'], ctx: 'page', words: 'scroll the open transcript up' },
   { verb: 'scroll_down', keys: ['PageDown'], ctx: 'page', words: 'scroll it down' },
   { verb: 'scroll_end', keys: ['End'], ctx: 'page', words: 'scroll it to the end' },
   { verb: 'learned', keys: ['L'], ctx: 'page', words: 'what Theseus learned' },
@@ -106,7 +106,7 @@ export const KEYS: readonly KeyDef[] = [
   { verb: 'mark_pause', keys: ['p'], ctx: 'mark', words: 'pause or resume it', act: true },
   { verb: 'mark_run', keys: ['r'], ctx: 'mark', words: 'run the routine now (asks; on a mark, r beats the paused filter)', act: true },
   { verb: 'mark_cancel', keys: ['x'], ctx: 'mark', words: 'cancel it (asks)', act: true },
-  { verb: 'mark_open', keys: ['Enter'], ctx: 'mark', words: 'open its session' },
+  { verb: 'mark_open', keys: ['Enter'], ctx: 'mark', words: 'open its page' },
   // ops-graph (theseus-jid7t.4): the selection, on the Graph and the Board. The bulk verbs are buttons (BUTTON_ACTS).
   { verb: 'select', keys: [' '], ctx: 'card', words: 'pick the focused card or node for a bulk act, or put it back' },
   { verb: 'full_window', keys: ['f'], ctx: 'page', words: 'on the Graph and the Timeline: fill the window, or go back to the page (esc leaves, and does nothing else)' },
@@ -119,7 +119,7 @@ export const PRIORITY: readonly Ctx[] = ['dock', 'answer', 'choice', 'grant', 'f
 /** Words for each context, for the overlay's headings. */
 export const CTX_WORDS: Readonly<Record<Ctx, string>> = {
   dock: 'In the dock', answer: 'On a question', choice: 'On a question with choices', grant: 'On a card that offers a grant', failure: 'On a failure',
-  task: 'On a task', running: 'On something running', job: 'On a job', mark: 'On a mark of the Timeline', wake: 'On a wake', session: 'On a session or a task', card: 'On anything selected',
+  task: 'On a task', running: 'On something running', job: 'On a job', mark: 'On a mark of the Timeline', wake: 'On a wake', session: 'On a place or a task', card: 'On anything selected',
   timeline: 'In the Timeline lens',
   page: 'Anywhere', filter: 'Counters (where no card claims the key)',
 }

@@ -36,8 +36,8 @@ function SessionPicker({ pick }: { pick: (s: string) => void }) {
   const { data } = useRpc<SessionListResult>('session.list', { n: 40 }, 10_000)
   const list = data?.sessions ?? []
   return (
-    <Panel help="context.pick" title="pick a session" icon={<MessagesSquare size={13} />}>
-      {!list.length ? <Empty>no sessions yet</Empty> : (
+    <Panel help="context.pick" title="pick a place or a task" icon={<MessagesSquare size={13} />}>
+      {!list.length ? <Empty>nothing yet</Empty> : (
         <ul className="divide-y divide-line/50">
           {list.map((s) => (
             <li key={s.session_id}>
@@ -62,8 +62,8 @@ function Explained({ session, turn, set }: { session: string; turn: string | nul
     <div className={cn('flex flex-col gap-3', isFetching && 'opacity-80')}>
       <Panel help="context.turn" title={<>{x.title ?? short(x.session_id)}</>} icon={<Layers size={13} />}
         actions={<>
-          <Link to={`/session/${x.session_id}`} className="text-[11px] text-ink-faint hover:text-ink">session deck</Link>
-          <button type="button" onClick={() => set({ session: null, turn: null })} className="text-[11px] text-ink-faint hover:text-ink">another session</button>
+          <Link to={`/session/${x.session_id}`} className="text-[11px] text-ink-faint hover:text-ink">its page</Link>
+          <button type="button" onClick={() => set({ session: null, turn: null })} className="text-[11px] text-ink-faint hover:text-ink">another place or task</button>
         </>}>
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 p-3 text-[12px] md:grid-cols-4">
           <Field label="where it speaks">{x.place} <span className="text-ink-faint">({x.class})</span></Field>
@@ -74,7 +74,7 @@ function Explained({ session, turn, set }: { session: string; turn: string | nul
         {x.withheld && <div className="px-3 pb-2 text-[11.5px] text-wait">{x.withheld}</div>}
         {x.imported && (
           <div className="flex flex-col gap-1 px-3 pb-3 text-[12px] text-ink-dim">
-            <div>An imported session: the owner’s own history. It takes no turn, so it has no context of its own; it reaches a model only as recall’s testimony, from a private place.</div>
+            <div>An imported conversation: the owner’s own history. It takes no turn, so it has no context of its own; it reaches a model only as recall’s testimony, from a private place.</div>
             <Link to={episodeHref(x.session_id)} className="text-live hover:underline">open it among the episodes</Link>
           </div>
         )}
@@ -104,7 +104,7 @@ function Explained({ session, turn, set }: { session: string; turn: string | nul
 
 /** Whether the parts below are the bytes the turn saw: the system blocks' digest now against its compilation's. */
 function Unchanged({ x }: { x: ContextExplainResult }) {
-  if (x.unchanged == null) return <div className="px-1 text-[11.5px] text-ink-faint">no turn of this session compiled yet: the parts are what its first turn would carry now</div>
+  if (x.unchanged == null) return <div className="px-1 text-[11.5px] text-ink-faint">no turn compiled here yet: the parts are what the first turn would carry now</div>
   return x.unchanged
     ? <div className="flex items-center gap-1.5 px-1 text-[11.5px] text-ink-dim"><CheckCircle2 size={13} className="text-ok" /> the system blocks below are the bytes this turn saw: their digest <span className="num text-ink">{x.digest_now}</span> is its compilation’s</div>
     : <div className="flex items-center gap-1.5 px-1 text-[11.5px] text-wait"><AlertTriangle size={13} /> the system blocks changed since this turn (its compilation’s digest <span className="num">{x.digest_then}</span>, now <span className="num">{x.digest_now}</span>): the parts are today’s, and each says whether it is as the turn saw it</div>

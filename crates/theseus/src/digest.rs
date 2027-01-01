@@ -37,7 +37,7 @@ pub struct DigestArgs {
     /// default. With nothing seen yet, the last 24 hours.
     #[arg(long)]
     since_seen: bool,
-    /// Only this conversation or task (a session id): its own timeline.
+    /// Only this conversation or task (its id): its own timeline.
     #[arg(long, value_name = "SESSION")]
     session: Option<String>,
 }

@@ -60,7 +60,7 @@ pub struct UpArgs {
     /// workspace (no `kind` token), then lay out and follow.
     #[arg(long)]
     pub boot: bool,
-    /// Keep a tab for this session whatever its state (repeatable); remembered by a token
+    /// Keep a tab for this one whatever its state (repeatable); remembered by a token
     /// on its pane. SESSION is its id, or at least its last four characters.
     #[arg(long = "pin", value_name = "SESSION")]
     pub pin: Vec<String>,

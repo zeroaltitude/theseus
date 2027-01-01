@@ -618,7 +618,7 @@ pub fn answer_options(q: &Question) -> Vec<AnswerOption> {
                 false,
                 "it resumes, its spend and limit as they are",
             ),
-            decline("the session stays paused"),
+            decline("it stays paused"),
         ],
         QuestionKind::Budget => vec![
             option(
@@ -628,7 +628,7 @@ pub fn answer_options(q: &Question) -> Vec<AnswerOption> {
                 false,
                 "spend goes back to $0 and the call runs",
             ),
-            decline("the session keeps waiting"),
+            decline("it keeps waiting"),
         ],
         QuestionKind::Change => vec![
             option(

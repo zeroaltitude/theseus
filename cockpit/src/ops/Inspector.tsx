@@ -229,7 +229,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
             {projects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
           </select>
         )}
-        {r.sessionId && <ActBtn verb="model_menu" on={on} tone="model" onClick={() => cx.onMenu('model', r.sessionId!)} title="m: the model for this session"><Box size={11} /> m · Model</ActBtn>}
+        {r.sessionId && <ActBtn verb="model_menu" on={on} tone="model" onClick={() => cx.onMenu('model', r.sessionId!)} title="m: the model here"><Box size={11} /> m · Model</ActBtn>}
         {(r.kind === 'conversation' || r.kind === 'task') && r.sessionId && <ActBtn verb="mode_menu" on={on} tone="idle" onClick={() => cx.onMenu('mode', r.sessionId!)} title="M: Ask, Edits, Plan, Auto (a task has a mode of its own)">M · Mode</ActBtn>}
         {r.task?.info?.parent_session_id && <ActBtn verb="inspect" on={on} tone="idle" onClick={() => cx.onParent(r.task!.info!.parent_session_id)} title="p: its parent">p · Parent</ActBtn>}
         {r.kind === 'wake' && <ActBtn verb="cancel_wake" on={on} tone="fault" busy={busy === `${r.id}:x`} onClick={() => act('cancel_wake', `${r.id}:x`, 'wake.cancel', { wake: r.id }, `Cancel the wake “${f.title}”?`)}><OctagonX size={11} /> x · Cancel</ActBtn>}
@@ -337,7 +337,7 @@ function JobWhole({ r, now, need }: { r: OpsRow; now: number; need?: NeedsReason
       {jobStoppable(r) && <div className="flex flex-wrap gap-1.5"><ActBtn verb="job_stop" on={on} tone="wait" busy={busy} onClick={stop} title="press twice to stop the job and its tree"><CircleStop size={11} /> {armed ? 'Press again to stop' : 'Stop'}</ActBtn></div>}
       {dismiss && need?.press?.act !== 'dismiss' && <div className="flex flex-wrap gap-1.5"><ActBtn verb="dismiss" on={on} tone="fault" busy={acting === `${r.id}:dismiss`} onClick={() => act('dismiss', `${r.id}:dismiss`, dismiss.method, dismiss.params)} title="you have seen it: it stops asking for you here, and its record stays">d · Dismiss</ActBtn></div>}
       <Section title="Output"><Live sessionId={r.sessionId} jobId={r.id} /></Section>
-      {r.sessionId && <Link to={`/session/${r.sessionId}`} className="text-[11.5px] text-live hover:underline">its session’s deck</Link>}
+      {r.sessionId && <Link to={`/session/${r.sessionId}`} className="text-[11.5px] text-live hover:underline">its own page</Link>}
     </div>
   )
 }

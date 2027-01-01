@@ -78,7 +78,7 @@ impl Core {
                 return Err(RpcFailure::new(
                     error_code::REFUSED,
                     format!(
-                        "an MCP prompt runs only in a private place (the {} place this session \
+                        "an MCP prompt runs only in a private place (the {} place this conversation \
                          speaks in is shared), since a server's words would reach a shared \
                          place's model; run it from the CLI, the cockpit, or a DM with an owner",
                         PlaceClass::Shared.as_str()
@@ -133,7 +133,7 @@ impl Core {
         let Some(id) = params.get("session_id").and_then(Value::as_str) else {
             return Err(RpcFailure::new(
                 error_code::REFUSED,
-                "a turn from the MCP server names a session it opened",
+                "a turn from the MCP server names a conversation it opened",
             ));
         };
         let exec = self.session_execution(id)?;

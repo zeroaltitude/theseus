@@ -212,7 +212,7 @@ fn answer_lines(a: &ExchangeAnswers, out: &mut Vec<String>) {
             get(&a.missed_by_session, "other"),
         );
         out.push(format!(
-            "    missed, where the previous ran: this session {same}, another session {other}"
+            "    missed, where the previous ran: this conversation {same}, another conversation {other}"
         ));
     }
     let (some, unknown) = (get(&a.named, "some"), get(&a.named, "unknown"));
@@ -294,7 +294,7 @@ pub fn report_lines(r: &ExchangeReportResult) -> String {
 pub fn rebuild_lines(r: &ExchangeRebuildResult) -> String {
     let verb = if r.dry_run { "would write" } else { "wrote" };
     let mut s = format!(
-        "{} sessions, {} turns: {} already had an exchange; {verb} {} exchanges ({} with a proven \
+        "{} conversations, {} turns: {} already had an exchange; {verb} {} exchanges ({} with a proven \
          place, {} with a proven person) and {} touches",
         r.sessions, r.turns, r.kept, r.exchanges, r.place_proven, r.person_proven, r.touches
     );

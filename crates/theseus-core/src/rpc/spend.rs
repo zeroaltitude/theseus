@@ -104,7 +104,7 @@ impl Core {
         let session = p.session_id.as_deref().map(super::window::session_of);
         if let Some(sid) = &session {
             let rec: SessionRecord = self.store.get_session(sid)?.ok_or_else(|| {
-                RpcFailure::new(error_code::NOT_FOUND, format!("no session {sid}"))
+                RpcFailure::new(error_code::NOT_FOUND, format!("nothing has the id {sid}"))
             })?;
             if rec.imported.is_some() {
                 out.no_cost_recorded = true;

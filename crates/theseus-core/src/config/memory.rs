@@ -351,12 +351,12 @@ impl MemoryConfig {
             said.push(match self.arm {
                 MemoryArm::None => format!(
                     "memory.mode = \"{RETIRED_MODE}\" is retired: canary sampling is removed, and \
-                     every session now runs mode = \"live\" on arm = \"none\", which recalls \
+                     every conversation now runs mode = \"live\" on arm = \"none\", which recalls \
                      nothing"
                 ),
                 _ => format!(
                     "memory.mode = \"{RETIRED_MODE}\" is retired: canary sampling is removed, and \
-                     every session now gets live recall on arm = \"{arm}\", the sessions that were \
+                     every conversation now gets live recall on arm = \"{arm}\", the conversations that were \
                      the canary's controls included (they had none in front of the model before)"
                 ),
             });
@@ -364,7 +364,7 @@ impl MemoryConfig {
         if self.retired_shadow {
             said.push(format!(
                 "memory.mode = \"{RETIRED_SHADOW}\" is retired: recall no longer runs without \
-                 reaching the model, and every session now gets live recall on arm = \"{arm}\""
+                 reaching the model, and every conversation now gets live recall on arm = \"{arm}\""
             ));
         }
         if self.canary_fraction.is_some() {

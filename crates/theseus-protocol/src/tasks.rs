@@ -318,7 +318,7 @@ impl TaskRecord {
                 "started, nobody on it".into()
             }
             (Shelf::InFlight, _) => match &self.claim {
-                Some(c) => format!("held by session {}", c.session_short()),
+                Some(c) => format!("held by {}", c.session_short()),
                 None => "in flight".into(),
             },
             (Shelf::Paused, TaskState::Blocked) => "blocked".into(),

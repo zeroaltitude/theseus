@@ -357,7 +357,7 @@ impl Core {
         let done = self
             .store
             .with_session(id, |mut r| self.attach_held(&mut r, (was, to), who))?
-            .ok_or_else(|| RpcFailure::new(error_code::NOT_FOUND, "no such session"))??;
+            .ok_or_else(|| RpcFailure::new(error_code::NOT_FOUND, "no such conversation"))??;
         Ok(done)
     }
 

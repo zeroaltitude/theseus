@@ -267,11 +267,7 @@ pub(crate) async fn find_started_turn(
 ) -> Result<String> {
     let ids = started_turns(conn, session_id).await?;
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-    resolve::pick_turn(
-        &ids,
-        resolve::trimmed(given),
-        "the newest {n} turns of the session",
-    )
+    resolve::pick_turn(&ids, resolve::trimmed(given), "the newest {n} turns there")
 }
 
 /// The session a command means when it names none: the most recently active
@@ -282,5 +278,5 @@ pub(crate) async fn latest_session(conn: &mut Conn) -> Result<String> {
     l.sessions
         .first()
         .map(|s| s.session_id.clone())
-        .ok_or_else(|| anyhow!("there are no sessions yet"))
+        .ok_or_else(|| anyhow!("there is nothing yet"))
 }

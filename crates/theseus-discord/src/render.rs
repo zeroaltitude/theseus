@@ -1041,7 +1041,7 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
         return CardText {
             content: format!(
                 "{BUDGET_ASK}{}\n-# {asked_for}Approve resets its spend to $0 and the waiting \
-                 call goes on; the session's lifetime cost ({}) keeps counting. Decline, or send \
+                 call goes on; the lifetime cost ({}) keeps counting. Decline, or send \
                  a new message, and it keeps waiting.{also}",
                 clip(&req.reason, 300),
                 dollars(b.lifetime_usd)
@@ -1106,7 +1106,7 @@ pub fn settled(closed: &Closed, line: &str, budget: bool) -> String {
         ),
         "superseded" => format!("⏭️ **Not run**: a new message replaced this request. {line}"),
         "declined" if budget => format!(
-            "❎ **Declined** by {by} · {line}; the session keeps waiting, and a new message asks \
+            "❎ **Declined** by {by} · {line}; it keeps waiting, and a new message asks \
              again"
         ),
         "declined" => format!("❎ **Declined** by {by} · {line}"),
@@ -1117,9 +1117,9 @@ pub fn settled(closed: &Closed, line: &str, budget: bool) -> String {
         // The task it belongs to works elsewhere now, and its card went with it.
         "moved" => format!("↪️ **Moved**: answer it in {note} · {line}"),
         "withdrawn" => format!("↩️ **Withdrawn**: {note} · {line}"),
-        "ended" => format!("⏹️ **Closed**: the session's work ended · {line}"),
+        "ended" => format!("⏹️ **Closed**: the work here ended · {line}"),
         // `/stop` (W1): the question closed, and the conversation goes on.
-        "stopped" => format!("⏹️ **Not run**: {by} stopped this session's work · {line}"),
+        "stopped" => format!("⏹️ **Not run**: {by} stopped the work here · {line}"),
         // Nobody answered by the time the card gave (theseus-830).
         "expired" => {
             format!("⌛ **Expired**: nobody answered within {note}, so it did not run · {line}")
@@ -1316,7 +1316,7 @@ pub fn glide(body: &Value) -> Vec<String> {
     let text = body["text"].as_str().unwrap_or("").trim_end();
     let session = body["session"].as_str().unwrap_or("?");
     split_text(
-        &format!("{text}\n-# ↪ posted from Theseus session `{session}`"),
+        &format!("{text}\n-# ↪ posted from another conversation, `{session}`"),
         PART_LIMIT,
     )
 }

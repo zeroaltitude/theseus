@@ -118,13 +118,9 @@ pub async fn model(
 fn model_lines(r: &SessionProfileResult) -> Vec<String> {
     let sid = short_id(&r.session_id);
     let mut out = match (&r.refused, &r.profile) {
-        (Some(_), _) => vec![format!("session {sid}: nothing changed")],
-        (None, Some(p)) => vec![format!(
-            "session {sid}: its turns run on {p} from the next one"
-        )],
-        (None, None) => vec![format!(
-            "session {sid}: held to no profile; the default routes"
-        )],
+        (Some(_), _) => vec![format!("{sid}: nothing changed")],
+        (None, Some(p)) => vec![format!("{sid}: its turns run on {p} from the next one")],
+        (None, None) => vec![format!("{sid}: held to no profile; the default routes")],
     };
     if let Some(prev) = &r.previous {
         out.push(format!("was {prev}"));

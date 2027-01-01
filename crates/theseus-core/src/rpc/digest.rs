@@ -139,7 +139,7 @@ impl Core {
         if named.is_empty() {
             return Err(RpcFailure::new(
                 error_code::NOT_FOUND,
-                "none of those sessions is a conversation or task",
+                "none of those is a conversation or a task",
             ));
         }
         Ok((scope, named))

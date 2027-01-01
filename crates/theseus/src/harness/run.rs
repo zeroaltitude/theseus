@@ -254,7 +254,7 @@ pub(super) async fn resolve(
             if let Some(key) = listed.unread.first() {
                 bail!(
                     "the record under {key} could not be read as an import tag's counts, so the tag \
-                     this source's sessions are in is not known: no import tag was chosen. Name one \
+                     this source's conversations are in is not known: no import tag was chosen. Name one \
                      with --tag."
                 );
             }
@@ -441,7 +441,7 @@ pub fn summary(r: &Report) -> String {
     }
     if r.sidechain_files > 0 {
         out.push_str(&format!(
-            "  {} subagent files left out (the session's own lines hold what a subagent returned)\n",
+            "  {} subagent files left out (the conversation's own lines hold what a subagent returned)\n",
             r.sidechain_files
         ));
     }

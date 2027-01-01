@@ -26,7 +26,7 @@ pub fn mcp_server_line(m: &McpServerHealth) -> String {
     if m.state != "listening" {
         return s;
     }
-    s.push_str(&format!(" · {} session(s)", m.sessions));
+    s.push_str(&format!(" · {} conversation(s)", m.sessions));
     if !m.clients.is_empty() {
         s.push_str(&format!(" ({})", m.clients.join(", ")));
     }

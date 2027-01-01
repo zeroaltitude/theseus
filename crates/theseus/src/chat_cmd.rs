@@ -107,7 +107,9 @@ fn line_mode_wanted(plain: bool) -> bool {
 /// this directory, followed by `watch --interactive`'s loop.
 pub async fn line_mode(cli: crate::Cli) -> Result<()> {
     if matches!(&cli.cmd, crate::Cmd::Chat { resume: true, .. }) {
-        anyhow::bail!("chat -r needs a terminal picker; name a session or use -c in plain mode");
+        anyhow::bail!(
+            "chat -r needs a terminal picker; name a conversation or use -c in plain mode"
+        );
     }
     let mut conn = crate::connect(&cli).await?;
     let conn = &mut conn;

@@ -375,7 +375,10 @@ fn cost(o: &mut String, r: &Report) {
     let c = &r.cost;
     o.push_str("## Cost\n\n");
     o.push_str(&format!("Total {}.\n\n", usd(c.total_usd)));
-    for (title, rows) in [("By session", &c.by_session), ("By model", &c.by_model)] {
+    for (title, rows) in [
+        ("By conversation", &c.by_session),
+        ("By model", &c.by_model),
+    ] {
         if rows.is_empty() {
             continue;
         }

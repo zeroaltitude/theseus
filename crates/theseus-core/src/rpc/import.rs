@@ -305,7 +305,7 @@ impl Core {
                 if e.stopped {
                     return Err(stopped(
                         format!(
-                            "the daemon stopped the erase of {} between two frames: {} sessions \
+                            "the daemon stopped the erase of {} between two frames: {} conversations \
                              ({} nodes) were erased and counted ({} frames written); run the erase \
                              again to finish the tag (what was erased is skipped)",
                             r.tag, r.sessions, r.nodes, r.frames

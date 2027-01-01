@@ -53,7 +53,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
   'simple.telemetry.hours': e(
     'Show what each of the last 24 hours cost, so a costly stretch is seen for when it happened.',
     'One bar is one hour, from the left the oldest to the right the hour running now; those two are lighter because each is only part of an hour. The height is what the model calls of that hour cost; the line above says the whole and the dearest hour. Hold the pointer over a bar for its figure. The table view adds the calls and the turns.',
-    'A tall bar at an hour you were not working is work Theseus did on its own. Open the Spend tab to see which model and which session it was.'),
+    'A tall bar at an hour you were not working is work Theseus did on its own. Open the Spend tab to see which model it was and what it was for.'),
   'simple.telemetry.turns': e(
     'Show when Theseus worked over the last 24 hours.',
     'One bar is one hour and its height is how many turns ended in it; the lighter bars at the ends are parts of an hour. The table view has the figures.',
@@ -215,8 +215,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
 
   // ---- the simple pages (src/simple): Work
   'simple.session.around': k(
-    'Show what this session sits among: the panel it is a role of, and the runs it started.',
-    'A panel is one box: its name, how it stands, then its roles in the order they run, each with what it does or came to. Below are the runs started from this session, the last touched first. A shape and colour say the state, and the amount is what that session cost. Press one to open its own page.',
+    'Show what stands around it: the panel it is a role of, and the tasks that came from here.',
+    'A panel is one box: its name, how it stands, then its roles in the order they run, each with what it does or came to. Below are the tasks from here, the last touched first. A shape and colour say the state, and the amount is what it cost. Press one to open its own page.',
     'A run\u2019s report makes most sense beside the work around it. This column saves going back and forth to see it.'),
   'simple.work.projects': k(
     'Find any work Theseus holds, and choose the project to look at.',
@@ -224,15 +224,15 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'It is the way in. An amber date is a promise that has slipped: move the date or the work. Looking around changes nothing; what you press says at once what it did, and most of it has an Undo.'),
   'simple.work.project': k(
     'Show one project whole: what it is for, when its next date is, how far it has come and what hangs in it.',
-    'The line down the left is the project\u2019s course: a station for each milestone by date, filled when done, gold when next, an amber diamond when late, and a mark for today. Under a station is its work. The tile that leads a row says what kind of thing it is (the table below); its pill says how it stands. A part of a task hangs from it by a line. The cost counts only the runs listed, each session once, and says when some are left out: it is not a bill for the project.',
+    'The line down the left is the project\u2019s course: a station for each milestone by date, filled when done, gold when next, an amber diamond when late, and a mark for today. Under a station is its work. The tile that leads a row says what kind of thing it is (the table below); its pill says how it stands. A part of a task hangs from it by a line. The cost counts only the runs listed, each once, and says when some are left out: it is not a bill for the project.',
     'It answers what is late, what is next and what is stuck in one look. A task that waits says what it comes after; one that needs you has its answers on its line, or is answered on Ops when a run of Theseus asks. Hover a task for its Done; choose it to rename it, date it, move it or mark it ' + DROP.state + '.'),
   'simple.work.item': p(
     'Open one piece of work, read it whole, and say what becomes of it.',
     'First it says what it is, then how it stands and what ends the wait. Under that are your answers: have Theseus do it, do it yourself, Done, Pause, ' + DROP.act + '; then a reminder, Move, Edit and a part under it. The first shows what Theseus is told and the budget before anything starts. Each says what it did and offers Undo. A run has none of these: its buttons are on Ops. Then comes what a run came to, what done means, and the evidence.',
-    'It should be enough to judge the work without reading its conversation, and to settle it where you read it. What is Theseus’s it carries to an end by itself, and tells you. To read every word of a run, open its session.'),
+    'It should be enough to judge the work without reading its conversation, and to settle it where you read it. What is Theseus’s it carries to an end by itself, and tells you. To read every word of a run, open its transcript.'),
   'simple.work.list': p(
     'Look across every project at once: what waits for you, what works, what is finished, what Theseus changed since you looked, or what a search found.',
-    'A finished card gives the answers in the order you would ask them, with the project, when it ended and what its session cost under a line. Cards are grouped by day; one with no end time stands at its last update, and says so. What has been marked reviewed is left out until you ask for it, and nothing is claimed about the rest. What Theseus changed while you were not there is a line for each time, with an Undo for all of it.',
+    'A finished card gives the answers in the order you would ask them, with the project, when it ended and what it cost under a line. Cards are grouped by day; one with no end time stands at its last update, and says so. What has been marked reviewed is left out until you ask for it, and nothing is claimed about the rest. What Theseus changed while you were not there is a line for each time, with an Undo for all of it.',
     'It is the quick way to catch up. A card with an amber line has something left for you to do.'),
   'simple.work.inbox': p(
     'Hold the tasks written down for later that are in no project: yours, and what Theseus noted.',
@@ -256,7 +256,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
   'ship.watch': e(
     'Answer the six questions an operator asks first: what is working, what waits for me, what is slow, what has it cost today, what went wrong, and what happened while I was away.',
     'Each plate is one question with its number. “Show” (or the keys 1 to 6) lights just those ships on the chart; “since you last looked” counts what happened while this browser was away, and can replay it on the time machine. Minimize slides the whole panel away; the tab on the right edge brings it back.',
-    'It is the quickest way to see that something needs you. A waiting approval, a slow job or a spend beyond the day’s usual is a reason to click through to that session before it costs more.'),
+    'It is the quickest way to see that something needs you. A waiting approval, a slow job or a spend beyond the day’s usual is a reason to click through to it before it costs more.'),
   'ship.depth': e(
     'Say how close the camera is to the work, and move between the four depths.',
     'Fleet is the ship, every boat and every port; Ship is one of them with its turns and tool calls; Turn is one turn’s model calls; Call is one call’s data. The lit dot is where you are. Scrolling the chart moves it too.',
@@ -281,8 +281,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'An overdue milestone is the first sign a project is slipping. The next date tells you what to look at before it does.'),
   'agenda.wakes': e(
     'Show the wake-ups Theseus has set for itself and for you, with a way to pause or cancel each.',
-    'One row per wake: the note it will act on, its short id, the session or task it belongs to, its state, when it is due and how long from now, and a series when it repeats. Pause holds it; Cancel removes it.',
-    'A wake that never fires, or one that fires too often, explains a session that is silent when it should work, or busy when it should rest.'),
+    'One row per wake: the note it will act on, its short id, the place or task it belongs to, its state, when it is due and how long from now, and a series when it repeats. Pause holds it; Cancel removes it.',
+    'A wake that never fires, or one that fires too often, explains a place or a task that is silent when it should work, or busy when it should rest.'),
 
   // ---- the Bridge
   'bridge.latency': e(
@@ -290,25 +290,25 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Across is time; up is milliseconds on a log scale (each gridline is ten times the one below). A ring is a call’s first token (how soon it began to answer) and a dot its total time; the colour is the model. The two hairlines are the range’s medians.',
     'A cluster that drifts up, or a model far above its usual line, means the provider is slow or the prompts have grown. Slow first tokens with ordinary totals point at the provider; long totals at long answers.'),
   'bridge.flow': e(
-    'Show where the money went, by provider, model and session.',
-    'A flow from left to right: each provider splits into its models, each model into the sessions that spent on it. A band’s width is its dollars in the chosen range. Click a session to open it.',
-    'A wide band into one session is where to look first when the bill is higher than expected: open it to see which turns spent, and whether the model was the one you meant.'),
+    'Show where the money went, by provider, by model and by what it was for.',
+    'A flow from left to right: each provider splits into its models, each model into the places and tasks that spent on it. A band’s width is its dollars in the chosen range. Click one to open it.',
+    'A wide band into one of them is where to look first when the bill is higher than expected: open it to see which turns spent, and whether the model was the one you meant.'),
   'bridge.start': e(
     'Show how long the daemon’s last start took, phase by phase.',
     'Each bar is a start phase, measured from the process starting, on a log axis of milliseconds. Phases before serving are in the accent; later ones are grey. The lines mark the budget and the moment the daemon began answering.',
     'The daemon promises to answer within a fixed budget after it starts. A phase that grew is where startup work crept in front of serving.'),
   'bridge.turns': e(
     'Show every finished turn: when it ran, how long it took, and what it cost.',
-    'Across is time; up is the turn’s duration on a log axis; a dot’s area is its cost. A triangle is a turn that failed. Click a dot to open its session.',
+    'Across is time; up is the turn’s duration on a log axis; a dot’s area is its cost. A triangle is a turn that failed. Click a dot to open its turn.',
     'Big dots high up are the slow, expensive turns. A run of triangles means a failing tool or provider; open them to read the error.'),
   'bridge.tools': e(
     'Show how each tool is doing: how often it is called, how often it works, and how long it takes.',
     'One row per tool: its calls, the share that succeeded, its median and 95th-percentile time, and a bar of its total time on one shared scale. A failure or denial is named in words with a mark.',
     'A tool with a falling success share or a long 95th percentile is slowing every turn that uses it. A denial means the gate refused it: check Policy before assuming a bug.'),
   'bridge.context': e(
-    'Show which sessions carry the biggest prompts.',
-    'One bar per session: its latest estimated prompt size in tokens, on one scale, largest first. The small line beside it is its size at each compile; a drop is a recompile that shrank it. Click to open the session’s context.',
-    'A big prompt costs more on every call and leaves less room for the work. A session near its window needs compacting or a fresh start.'),
+    'Show which places and tasks carry the biggest prompts.',
+    'One bar each: its latest estimated prompt size in tokens, on one scale, largest first. The small line beside it is its size at each compile; a drop is a recompile that shrank it. Click one to open its context.',
+    'A big prompt costs more on every call and leaves less room for the work. One near its window needs compacting or a fresh start.'),
   'bridge.mix': e(
     'Show what kinds of tokens the newest model calls used.',
     'Each column is one of the newest 48 calls, oldest to newest. Its height is its tokens, stacked by kind: input, cache reads, cache writes and output, in the same colours as the money river.',
@@ -318,8 +318,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'One row per family of ledger event, all on the same time axis. Each column is a time slice and its height is the number of rows, scaled for that row alone so a quiet family’s rhythm still shows. The cursor reads every family at once.',
     'A flat row where there was activity, or a burst in the fault family, tells you when something started or stopped. Use the time to choose a range or open the Ledger.'),
   'bridge.fleet': e(
-    'Give the state of every execution and the sessions active most recently.',
-    'The bar is the executions by state, each segment’s width its share, with the words and counts below. The list is the six most recently active sessions with their state. Click one to open it.',
+    'Give the state of every execution, and the places and tasks active most recently.',
+    'The bar is the executions by state, each segment’s width its share, with the words and counts below. The list is the six most recently active, with their state. Click one to open it.',
     'Executions waiting or failed are the ones that need a person. If the count of running turns is at the ceiling, new turns queue.'),
   'bridge.fuel': e(
     'Show how much room each provider’s rate limits leave.',
@@ -343,16 +343,16 @@ export const EXPLAINERS: Record<string, Explainer> = {
   // ---- Actions
   'actions.approvals': e(
     'Collect every tool call waiting for your decision.',
-    'One card per call: the session, the tool, what it would do and why it asked. Approve or decline.',
-    'The session is paused until you answer. A long list means work is blocked on you.'),
+    'One card per call: the place or task, the tool, what it would do and why it asked. Approve or decline.',
+    'It waits there until you answer. A long list means work is blocked on you.'),
   'actions.calls': e(
     'Follow each tool call through its life.',
-    'One row per call, newest first: planned, then authorized, dispatched and settled, with its tool, its session and its outcome. Pick an execution to narrow the list to its calls.',
+    'One row per call, newest first: planned, then authorized, dispatched and settled, with its tool, its place or task and its outcome. Pick an execution to narrow the list to its calls.',
     'A call stuck before “settled” may have been lost in a crash or may still be running. A denied or failed call explains why a turn went the way it did.'),
   'actions.wakes': e(
     'Point to the wake-ups Theseus has set, which moved to the Agenda page.',
     'One line: how many wakes are set and when the next is due. Click it to open the Agenda, where each wake keeps every field it had here and its Cancel.',
-    'A wake that never fires, or one that fires too often, explains a session that is silent when it should work, or busy when it should rest.'),
+    'A wake that never fires, or one that fires too often, explains a place or a task that is silent when it should work, or busy when it should rest.'),
   'actions.postures': e(
     'Show how each tool is treated by the gate, and tighten it.',
     'One row per tool with its posture: open (runs), notify (runs and tells you) or approve (asks first). Tighten makes it ask more; untighten undoes your tightening.',
@@ -465,8 +465,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'A budget near its limit makes that place or task ask or stop. Raise it here before it blocks work you want done.'),
   'money.questions': e(
     'Collect the budget questions waiting for you.',
-    'One card per question: which session or task reached its limit and how much more it needs. Answer with the card’s buttons.',
-    'The session holds at its limit until you answer, so each is work waiting on you.'),
+    'One card per question: which place or task reached its limit and how much more it needs. Answer with the card’s buttons.',
+    'It holds at its limit until you answer, so each is work waiting on you.'),
   'economics.spend': e(
     'Show spend over time, model by model.',
     'Two small charts on one time axis, each on its own scale: dollars, and tokens, with a column per time slice stacked by model in each model’s colour.',
@@ -476,13 +476,13 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'The total, then one bar split by token kind: input, cache reads, cache writes, output. Each kind’s share is its width.',
     'Output and fresh input are the expensive kinds. A large cache-write share means prompts are rewritten rather than reused.'),
   'economics.tree': e(
-    'Show spend by provider, then model, then session.',
-    'Horizontal bars on one scale: each provider’s total, its models’ bars in their colours, and under each model its sessions.',
-    'It answers “who spent it?” down to a session. Start at the longest bar.'),
+    'Show spend by provider, then model, then what it was for.',
+    'Horizontal bars on one scale: each provider’s total, its models’ bars in their colours, and under each model the places and tasks.',
+    'It answers “who spent it?” down to a place or a task. Start at the longest bar.'),
   'economics.sessions': e(
-    'Show what each session cost.',
-    'One horizontal bar per session on one scale, stacked by model. The title says when only the top sessions are drawn; the table lists them all.',
-    'The long bars are the sessions to review. A session that cost a lot for little is a candidate to retire or cap.'),
+    'Show what each place and task cost.',
+    'One horizontal bar each on one scale, stacked by model. The title says when only the top ones are drawn; the table lists them all.',
+    'The long bars are the ones to review. A task that cost a lot for little is a candidate for a limit.'),
   'economics.latency': e(
     'Show how fast each model answers.',
     'A strip per model on one log axis of time: a ring above the line is each call’s first token, a dot its total.',
@@ -567,7 +567,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'It is where to review the loop’s work before it changes how a check judges.'),
   'judgment.notices': e(
     'Show the notices Jev sent after a call it was sure was risky.',
-    'One row per notice: when, the tool, and the reasons with Jev’s probability; the session is a link. The pill says whether notices are on, paused or off.',
+    'One row per notice: when, the tool, and the reasons with Jev’s probability; where it was is a link. The pill says whether notices are on, paused or off.',
     'A notice is Jev saying an open call looked risky, and you can label it. Too many, or too few, say the judgment needs tuning.'),
 
   // ---- Systems
@@ -608,8 +608,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'The rule: an answer counts only from a private place. Then the recent approval rows, and any tool tightened at run time with who did it and when.',
     'An approval asked where nobody private can answer waits for ever. Refused rows mean someone answered from a place that does not count.'),
   'systems.contextfiles': e(
-    'Show the files that make up what every session is told first.',
-    'The system-level files every session gets, and the persona in play with its files, or the personas defined when none is in play.',
+    'Show the files that make up what Theseus is told first, everywhere.',
+    'The system-level files every place and task gets, and the persona in play with its files, or the personas defined when none is in play.',
     'They are put in front of the model on every turn, so a large one costs tokens every time and a wrong one changes every answer.'),
   'systems.profiles': e(
     'Show the model profiles, and which is live.',
@@ -662,21 +662,21 @@ export const EXPLAINERS: Record<string, Explainer> = {
 
   // ---- Ontology and People
   'ontology.kinds': e(
-    'Say what kinds of classification Theseus keeps about its sessions.',
-    'One row per kind: its name, its basis (given, or worked out), who assigns it, how many a session can have, its parent, its precedence, its rule and version, who added it, and a description. The table scrolls sideways when it is wide.',
-    'Kinds are the dimensions the ontology sorts sessions by. A kind’s rule and precedence decide which category wins when more than one fits.'),
+    'Say what kinds of classification Theseus keeps about his conversations and tasks.',
+    'One row per kind: its name, its basis (given, or worked out), who assigns it, how many one conversation can have, its parent, its precedence, its rule and version, who added it, and a description. The table scrolls sideways when it is wide.',
+    'Kinds are the dimensions the ontology sorts conversations by. A kind’s rule and precedence decide which category wins when more than one fits.'),
   'ontology.categories': e(
-    'Show the category tree, and how many sessions are in each category.',
-    'A tree: each category with its count of sessions, the origin that made it and, for a category a machine made, its confidence; at a large import’s size it starts folded at the roots. The origin buttons keep what one origin made, with the rows above it dimmed so a match shows where it hangs; unknown is the categories the ledger has no row for. Click one to read or edit its guidance beside it. The selected category and the origins picked are kept in the address.',
-    'A session’s next compile takes guidance from the categories it is in. An overgrown tree, or a session in the wrong category, changes what it is told.'),
+    'Show the category tree, and how many conversations and tasks each category holds.',
+    'A tree: each category with how many it holds, the origin that made it and, for a category a machine made, its confidence; at a large import’s size it starts folded at the roots. The origin buttons keep what one origin made, with the rows above it dimmed so a match shows where it hangs; unknown is the categories the ledger has no row for. Click one to read or edit its guidance beside it. The selected category and the origins picked are kept in the address.',
+    'A turn takes guidance from the categories its conversation is in. An overgrown tree, or a conversation in the wrong category, changes what it is told.'),
   'ontology.guidance': e(
-    'Read, and change, the guidance a category gives to the sessions in it.',
+    'Read, and change, the guidance a category gives to what it holds.',
     'The category’s guidance text. Saving shows exactly what will be sent and asks you first; the write is judged by the core like any other.',
-    'Guidance is put in front of the model for sessions in this category. Changing it changes how all of them behave, from their next compile.'),
+    'Guidance is put in front of the model in what this category holds. Changing it changes how all of them behave, from their next compile.'),
   'ontology.topicadd': e(
     'Add a new topic to the ontology.',
     'Give a name and where in the tree it goes. It shows what it will send and asks first.',
-    'A topic is a place for sessions and notes to be filed. Add one when the existing topics keep fitting badly.'),
+    'A topic is where conversations and notes are filed. Add one when the existing topics keep fitting badly.'),
   'ontology.personas': e(
     'List the personas: who can answer a message, and the state of each one’s soul.',
     'One row per persona: its name, emoji and card, the default mark, and its soul as live, awaiting its soul, or over its cap with its tokens. Edit its soul opens a box that replaces the file (the old one is kept beside it); make default sets the one Jev’s “none” engages; retire takes it away. Each asks first.',
@@ -687,28 +687,28 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Jev picks a persona per message from the cards of those with a soul. A key may not be none or prior: they are the question’s own options.'),
   'ontology.kindadd': e(
     'Add a new kind of classification to the ontology, such as expertise or culture.',
-    'Give a name (a lowercase letter, then letters, digits, _ or -), and say who may assign it, how many a session holds, where it nests, its precedence and rule, and up to five examples. A fault shows under its field, in the words the daemon would refuse it in. The confirm shows the exact params it will send.',
-    'A kind is a dimension the ontology sorts sessions by, and Jev can only file under the kinds the table lists. A new one is interpreted, so it needs no code; it cannot be deleted, only retired once nothing holds it.'),
+    'Give a name (a lowercase letter, then letters, digits, _ or -), and say who may assign it, how many a conversation holds, where it nests, its precedence and rule, and up to five examples. A fault shows under its field, in the words the daemon would refuse it in. The confirm shows the exact params it will send.',
+    'A kind is a dimension the ontology sorts conversations by, and Jev can only file under the kinds the table lists. A new one is interpreted, so it needs no code; it cannot be deleted, only retired once nothing holds it.'),
   'ontology.growth': e(
     'Show how fast the ontology grows, and who is growing it.',
     'A column a day for 90 days, stacked by the origin that made the categories (you, the import, Jev, the sweep, the dream), a line for kinds added, and a ring on a day when a write made then was later taken back. The tip gives each day’s counts.',
     'Jev, the sweep and the dream write here on their own. A chart that climbs with rings on it says the machines are making categories you then undo.'),
   'ontology.minted': e(
     'List what Jev, the sweep and the dream made, with a way to take each back.',
-    'One row per category a machine made, newest first: its origin, its confidence, the session it filed, when, and the judgment that made it (a link). Undo sends ontology.undo for that write after showing you its words; a taken-back category is struck through. A write that made several categories is undone whole.',
+    'One row per category a machine made, newest first: its origin, its confidence, the conversation it filed, when, and the judgment that made it (a link). Undo sends ontology.undo for that write after showing you its words; a taken-back category is struck through. A write that made several categories is undone whole.',
     'An undo restores the earlier member lists and retires the category, and is labelled wrong in the learning ledger, which is how the check learns what you did not want.'),
   'ontology.people': e(
     'List the people Theseus knows, so a message can be traced to a person.',
     'One row per person with their handles (the names they use in each place). Search by handle; click a person for their page.',
     'Who a message is from decides whose guidance and history apply. Two rows for one person split what Theseus knows about them.'),
   'ontology.person': e(
-    'Read one person’s page: their handles, their sessions, and what they do.',
-    'Their handles, the sessions they are in, and a role description of what they do and own. Merge folds another person’s entry into this one.',
-    'Merge duplicates here, so their sessions and handles are one person’s. The description holds role facts, never opinions.'),
+    'Read one person’s page: their handles, the conversations they are in, and what they do.',
+    'Their handles, the conversations they are in, and a role description of what they do and own. Merge folds another person’s entry into this one.',
+    'Merge duplicates here, so their conversations and handles are one person’s. The description holds role facts, never opinions.'),
   'ontology.personadd': e(
     'Add a person to Theseus’s list of people.',
     'A name and a handle. It shows what it will send and asks first.',
-    'A person needs an entry before their sessions can be grouped under them.'),
+    'A person needs an entry before conversations can be grouped under them.'),
   'ontology.proposals': e(
     'Review the people Jev proposes from the text it has read.',
     'One row per proposed person with one accept and one reject; select-all accepts everything shown. A note says how many are hidden by your exclusions.',
@@ -748,8 +748,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'One bar per shelf, its width the number of episodes; the table says what each shelf holds. Click a bar to list its episodes.',
     'The shelf is the import’s guess, not a written book. A large “unsorted” share means the import could not place them.'),
   'context.pick': e(
-    'Pick a session whose turn you want to look into.',
-    'A list of sessions; choosing one opens its turns.',
+    'Pick the place or task whose turn you want to look into.',
+    'A list of places and tasks; choosing one opens its turns.',
     'It is where to start when you ask why a turn answered as it did.'),
   'context.turn': e(
     'Show what one turn put in front of the model, and why.',
@@ -786,13 +786,13 @@ export const EXPLAINERS: Record<string, Explainer> = {
 
   // ---- the session deck
   'deck.transcript': e(
-    'Show the session’s conversation as it happens, turn by turn.',
+    'Show what is said and done here as it happens, turn by turn.',
     'Each turn with its messages, tool calls and results, in order; the transcript streams live and a turn opens in the inspector. A ⚑ beside an item is a label the content check put on that item alone: ⚑ injection says it seems to try to steer Theseus, which reads it as text; nothing is held or refused for it. The same labels stand together at the top, where one is cleared when the check was wrong.',
-    'It is the first place to look when a session did something you did not expect.'),
+    'It is the first place to look when Theseus did something you did not expect.'),
   'deck.draft': e(
-    'Write the first message of a new session.',
-    'Type the message and send it; the session opens with it.',
-    'A new session has its own history and budget, so a fresh task starts clean.'),
+    'Write the first message of a new talk.',
+    'Type the message and send it; the talk opens with it.',
+    'A new talk has its own history and budget, so a fresh task starts clean.'),
 }
 
 export const explainerOf = (id: string): Explainer | undefined => EXPLAINERS[id]

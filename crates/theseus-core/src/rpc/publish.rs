@@ -51,7 +51,7 @@ impl Core {
             .ok_or_else(|| anyhow!("{} is not a Discord place", place.target))?;
         let sid = self.outbox.place_session(key)?.ok_or_else(|| {
             anyhow!(
-                "{} has no session yet: it gets one when the binding starts",
+                "{} has no conversation yet: it gets one when the binding starts",
                 place.name
             )
         })?;
@@ -201,9 +201,9 @@ impl Core {
         let rec = self
             .store
             .get_session::<SessionRecord>(sid)?
-            .ok_or_else(|| anyhow!("no session is named {sid}"))?;
+            .ok_or_else(|| anyhow!("nothing has the id {sid}"))?;
         let exec = rec.execution_id.ok_or_else(|| {
-            anyhow!("session {sid} has never run a turn: say something there first")
+            anyhow!("conversation {sid} has never run a turn: say something there first")
         })?;
         let row = fact::row(f, Some(sid), None)?;
         let (excerpt, cut) = crate::scrub::safe::head(&item.text, NOTICE_CHARS);
@@ -220,13 +220,13 @@ impl Core {
         self.kernel.frame(&[&exec], |k| {
             let e = k
                 .execution(&exec)?
-                .ok_or_else(|| anyhow!("session {sid}'s execution is not in the store"))?;
+                .ok_or_else(|| anyhow!("conversation {sid}'s execution is not in the store"))?;
             if k.holds_turn(&exec) {
                 bail!("a turn is running in {sid}: publish once it ends (`theseus wait {sid}`)");
             }
             if e.state.is_terminal() {
                 bail!(
-                    "session {sid} has ended ({}): nothing compiles it again",
+                    "conversation {sid} has ended ({}): nothing compiles it again",
                     e.state.as_str()
                 );
             }

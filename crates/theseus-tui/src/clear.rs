@@ -281,7 +281,7 @@ impl App {
                     return Vec::new();
                 }
                 let what = format!(
-                    "{} done task{} and {} session{}",
+                    "{} done task{} and {} conversation{}",
                     b.tasks.len(),
                     if b.tasks.len() == 1 { "" } else { "s" },
                     b.sessions.len(),

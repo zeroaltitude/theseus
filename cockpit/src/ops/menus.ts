@@ -84,5 +84,5 @@ export const MODES: ReadonlyArray<{ id: SessionMode; label: string; words: strin
 ]
 
 /** Auto asks first: it widens what the session may do without a question. */
-export const modeAsk = (m: SessionMode): string | undefined => (m === 'auto' ? 'Set this session to Auto? It then acts without asking (the floor still asks).' : undefined)
+export const modeAsk = (m: SessionMode): string | undefined => (m === 'auto' ? 'Set this to Auto? It then acts without asking (the floor still asks).' : undefined)
 

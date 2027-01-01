@@ -76,7 +76,7 @@ impl Core {
         let rec = self
             .store
             .get_session::<SessionRecord>(session_id)?
-            .ok_or_else(|| anyhow!("no session is named {session_id}"))?;
+            .ok_or_else(|| anyhow!("nothing has the id {session_id}"))?;
         let body = json!({"kind": "notice", "text": text});
         let post =
             self.outbox

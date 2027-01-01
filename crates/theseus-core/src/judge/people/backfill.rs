@@ -64,8 +64,8 @@ fn tally(r: &mut PeopleProposeReport, pass: &super::run::Pass) {
 /// The words of a stop at the cap, and how to go on.
 fn at_cap(worst: Micros, spent: Micros, cap_usd: f64, left: u64, tag: &str) -> String {
     format!(
-        "stopped at the cap: the next session's worst case ({}) would pass ${cap_usd} with {} \
-         spent; {left} sessions left. Go on from the tag's mark: theseus import people {tag} \
+        "stopped at the cap: the next conversation's worst case ({}) would pass ${cap_usd} with {} \
+         spent; {left} conversations left. Go on from the tag's mark: theseus import people {tag} \
          --propose --cap <dollars>",
         crate::narrative::dollars(worst),
         crate::narrative::dollars(spent),
@@ -166,7 +166,7 @@ impl Core {
             let left = (todo.len() - i) as u64;
             let stop = match self.outbox.stopping() {
                 true => Some(format!(
-                    "the daemon is stopping: {left} sessions left; run the same command again to \
+                    "the daemon is stopping: {left} conversations left; run the same command again to \
                      go on from the tag's mark"
                 )),
                 false => self.propose_one(p, sid, title, left, &mut run).await?,
@@ -279,7 +279,7 @@ impl Core {
             Err(why) => {
                 run.spent += why.spent;
                 Ok(Some(format!(
-                    "stopped: {why}; {left} sessions left, from the tag's mark"
+                    "stopped: {why}; {left} conversations left, from the tag's mark"
                 )))
             }
         }

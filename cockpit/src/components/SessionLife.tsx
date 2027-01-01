@@ -49,8 +49,8 @@ export function RetireButton({ sessionId, state, retired, disabled }: { sessionI
   const reopen = state === 'retired' || (!!retired && retired.reason !== 'empty')
   const act = async () => {
     const ask = reopen
-      ? `Reopen ${sessionId}? It shows as live or quiet again. A replaced session keeps its links, and its place stays on the newer one.`
-      : `Retire ${sessionId}? It leaves the Ship's default view, and its place's next message starts a fresh session. Nothing is deleted; Reopen brings it back.`
+      ? `Reopen ${sessionId}? It shows as live or quiet again. One that was replaced keeps its links, and its place stays on the newer one.`
+      : `Retire ${sessionId}? It leaves the lists, and the next message in its place starts a fresh conversation. Nothing is deleted; Reopen brings it back.`
     if (!window.confirm(ask)) return
     setBusy(true)
     try {

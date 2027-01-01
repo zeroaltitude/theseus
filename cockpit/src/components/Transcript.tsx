@@ -345,7 +345,7 @@ function PublishControl({ nodeId }: { nodeId: string }) {
 function InspectMark({ away, press, title, tone }: { away: string | null; press: () => void; title: string; tone: string }) {
   const cls = cn('absolute -right-2 -top-2 z-10 rounded-md bg-deck p-1 ring-1 transition-opacity', tone)
   return away
-    ? <Link to={away} title={`${title} (on its session's deck)`} className={cls}><ScanSearch size={13} /></Link>
+    ? <Link to={away} title={`${title} (on its own page)`} className={cls}><ScanSearch size={13} /></Link>
     : <button onClick={press} title={title} className={cls}><ScanSearch size={13} /></button>
 }
 

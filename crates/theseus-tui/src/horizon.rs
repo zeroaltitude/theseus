@@ -181,7 +181,7 @@ impl Section {
                         json!({"id": id, "author": author}),
                         if r.paused { "resumed" } else { "paused" }.into(),
                     ),
-                    None => Act::Say(Tag::Warn, "this routine has no session yet".into()),
+                    None => Act::Say(Tag::Warn, "this routine has not run yet".into()),
                 }
             }
             ('p', _) if reminder => {
@@ -203,7 +203,7 @@ impl Section {
                     json!({"id": id, "author": author}),
                     "running it now".into(),
                 ),
-                None => Act::Say(Tag::Warn, "this routine has no session yet".into()),
+                None => Act::Say(Tag::Warn, "this routine has not run yet".into()),
             },
             ('r', _) => Act::Say(Tag::Dim, "only a routine runs now".into()),
             ('x', WorkKind::Wake | WorkKind::Watch) => Act::Call(

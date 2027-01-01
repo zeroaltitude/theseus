@@ -31,7 +31,9 @@ impl TurnRunner {
             transient: false,
             usage_unknown: false,
             reason: format!("{WINDOW_CLASS}: {message}"),
-            source: anyhow::anyhow!("{message} Send something smaller, or start a new session."),
+            source: anyhow::anyhow!(
+                "{message} Send something smaller, or start a new conversation."
+            ),
         })
     }
 }

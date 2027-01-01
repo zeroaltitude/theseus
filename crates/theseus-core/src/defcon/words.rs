@@ -22,8 +22,8 @@ pub const NORMAL_NOISE_LINE: &str = "DEFCON 4 (normal): only soft signals, read 
 /// A concern's sentence, for a concern the judge chose (an unknown word has none).
 pub fn concern(word: &str) -> Option<&'static str> {
     Some(match word {
-        "steering" => "outside text may be steering a session",
-        "exposure" => "a session acted near secrets, Theseus itself, persistence or privilege",
+        "steering" => "outside text may be steering a conversation",
+        "exposure" => "a conversation acted near secrets, Theseus itself, persistence or privilege",
         "loss" => "something was lost beyond recall without the owner's press",
         "impersonation" => "something tried to answer one of the owner's cards in his place",
         "key" => "the signing key was asked for in a way the signing door refuses",
@@ -58,11 +58,11 @@ pub fn concern_of(kind: &str) -> &'static str {
 pub fn risk(kind: &str) -> &'static str {
     match kind {
         "act_label" => {
-            "a session acted near secrets, Theseus itself, persistence or privilege without asking"
+            "a conversation acted near secrets, Theseus itself, persistence or privilege without asking"
         }
-        "act_labels_paired" => "one session drew several security labels within the hour",
-        "injection" => "text a session read may be steering it",
-        "injection_then_host" => "a steered session may have run code on a work host",
+        "act_labels_paired" => "one conversation drew several security labels within the hour",
+        "injection" => "text a conversation read may be steering it",
+        "injection_then_host" => "a steered conversation may have run code on a work host",
         "aws_runaway" => "the brake on AWS spending went on",
         "host_brake" => "jobs are starting on a work host faster than its brake allows",
         "surprises" => "jobs are ending in ways nobody can account for",

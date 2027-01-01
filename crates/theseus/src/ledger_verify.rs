@@ -86,7 +86,7 @@ pub enum LedgerCmd {
     },
     /// File your exchanges from before topics were filed per exchange: each one's opening message
     /// is asked of the ontology's judge once, and touches its topics. No topic is made and no
-    /// session is filed. Yours to run, in person, at your own terminal. Run `--dry-run` first.
+    /// conversation is filed. Yours to run, in person, at your own terminal. Run `--dry-run` first.
     ///
     /// A touch this writes means the old exchange fits that topic as judged today, with today's
     /// topics; it is placed at the exchange's own date.

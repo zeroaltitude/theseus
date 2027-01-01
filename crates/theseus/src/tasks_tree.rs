@@ -32,7 +32,7 @@ const LIMIT: u32 = 20;
 
 #[derive(Args, Debug, Default)]
 pub struct TasksArgs {
-    /// Only this session's tasks (the tasks it started).
+    /// Only the tasks this conversation or task started.
     #[arg(long, short)]
     pub session: Option<String>,
     /// Every plan and step as a tree, and each task's pieces, as `tasks` printed
@@ -199,7 +199,7 @@ fn planned_lines(
         let stage = r.stages.get(&t.id).map(|s| s.line.clone());
         let stands = match left.filter(|_| stage.is_none()) {
             Some((session, _)) => format!(
-                "{} (session {} had it)",
+                "{} ({} had it)",
                 t.stands(s),
                 theseus_protocol::tasks::short_session(session)
             ),

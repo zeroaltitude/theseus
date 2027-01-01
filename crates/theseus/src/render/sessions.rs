@@ -57,7 +57,7 @@ pub fn nudge_line(r: &theseus_protocol::nudge::SessionNudgeResult) -> String {
     };
     let on = if r.on { "on" } else { "off" };
     format!(
-        "{}: the stop nudge is {on} for this session{daemon}",
+        "{}: the stop nudge is {on} for this conversation{daemon}",
         r.session_id
     )
 }

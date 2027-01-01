@@ -205,7 +205,7 @@ export function authorWord(author: string | undefined): string {
   // A task's report to the session that started it, and that session's brief to its task.
   if (author.startsWith('task:')) return `task ${author.slice(5)}`
   if (author.startsWith('task')) return 'a task'
-  if (author.startsWith('session:')) return 'the session that started it'
+  if (author.startsWith('session:')) return 'what started it'
   if (author.startsWith('wake') || author.startsWith('harness')) return 'the harness'
   return author
 }

@@ -70,7 +70,7 @@ export function buildKindAdd(f: KindForm, taken: readonly string[]): KindBuilt {
 
   const per = f.perSession.trim()
   if (per !== '' && per !== 'many' && !(/^[1-9][0-9]*$/.test(per) && Number(per) <= U32_MAX)) {
-    errors.perSession = `per session is a whole number of 1 or more, or "many", not ${JSON.stringify(per)}`
+    errors.perSession = `how many in one conversation is a whole number of 1 or more, or "many", not ${JSON.stringify(per)}`
   }
 
   const parent = f.parent.trim()

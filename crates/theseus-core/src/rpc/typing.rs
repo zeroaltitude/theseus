@@ -35,7 +35,7 @@ impl Core {
         if !self.warmth.admit(&key, tokio::time::Instant::now()) {
             return SessionTypingResult {
                 started: false,
-                why: Some("this session was warmed within its idle spell".into()),
+                why: Some("this conversation was warmed within its idle spell".into()),
             };
         }
         // Only the daemon's own runtime runs it (a test's current-thread

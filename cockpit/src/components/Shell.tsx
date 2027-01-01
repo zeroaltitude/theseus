@@ -442,7 +442,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
       overlayClassName="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm"
     >
       <Command.Input
-        placeholder="Jump to a view, fly to a session or a call, act…"
+        placeholder="Jump to a view, go to a place, a task or a call, act…"
         value={typed} onValueChange={setTyped}
         className="w-full border-b border-line bg-transparent px-4 py-3.5 text-[15px] text-ink outline-none placeholder:text-ink-faint"
       />
@@ -494,7 +494,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
         )}
         {/* Every session, whatever the Ship's filter (theseus-emqx), the retired ones after the others, each with its
             badge; a hidden one flies in as a visitor. Its old titles match too. */}
-        <Command.Group heading="Fly to a session" className={group}>
+        <Command.Group heading="Go to a place or a task" className={group}>
           {sessions.map((s) => (
             <Command.Item key={`f-${s.session_id}`} value={`fly ${searchText(s)}`} keywords={[stateOf(s)]} onSelect={() => go(`/ship?fly=${s.session_id}`)} className={item}>
               <Navigation size={14} className="shrink-0 text-gold" />
@@ -520,7 +520,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
             })}
           </Command.Group>
         )}
-        <Command.Group heading="Sessions" className="text-[11px] text-ink-faint [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5">
+        <Command.Group heading="Places and tasks" className="text-[11px] text-ink-faint [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5">
           {sessions.map((s) => (
             <Command.Item
               key={s.session_id}
