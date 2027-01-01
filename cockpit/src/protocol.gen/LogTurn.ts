@@ -15,9 +15,21 @@ key: string, name: string,
  */
 on?: boolean, runs?: boolean, 
 /**
+ * A restart of the daemon cut it off: it has no end, and a later turn goes on from it.
+ */
+cut?: boolean, 
+/**
+ * Of one that goes on since a result came late: when that call was made, in an earlier turn of the session.
+ */
+since_ms?: number, 
+/**
+ * How many more messages reached him while it ran.
+ */
+more?: number, 
+/**
  * What woke him, where nobody spoke: `A reminder`, `A report came back`.
  */
-cut?: boolean, since_ms?: number, more?: number, woke?: string, 
+woke?: string, 
 /**
  * Who spoke: `You`, a person's name, a program's; none where no record says.
  */
