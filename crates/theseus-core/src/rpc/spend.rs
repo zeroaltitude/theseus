@@ -65,10 +65,11 @@ pub(crate) fn whole_micros(usd: f64) -> i64 {
 pub(super) struct Booked {
     pub(super) session: String,
     pub(super) turn: Option<String>,
-    at_ms: u64,
+    pub(super) at_ms: u64,
     pub(super) usd: Option<f64>,
     pub(super) model: Option<String>,
     pub(super) usage: Usage,
+    pub(super) tools: u64,
 }
 
 /// A group while it fills.
@@ -199,7 +200,7 @@ impl Core {
     }
 
     /// The turns the window books, each once, oldest first: `Ok(None)` while the ledger's index is being rebuilt.
-    fn booked_turns(
+    pub(super) fn booked_turns(
         &self,
         p: &LedgerSpendParams,
         session: Option<&str>,
@@ -267,6 +268,7 @@ impl Core {
                     at_ms: row.at_unix_ms,
                     usd: row.data["cost_usd"].as_f64(),
                     model: row.data["model"].as_str().map(str::to_string),
+                    tools: row.data["tool_calls"].as_u64().unwrap_or(0),
                 });
             }
             if !got.more {

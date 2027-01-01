@@ -327,13 +327,17 @@ export const EXPLAINERS: Record<string, Explainer> = {
 
   // ---- the Fleet
   'fleet.list': e(
-    'List every session or execution, so you can find one and open it.',
-    'One row per session (or per execution, with the switch above): its state, title, place (where it came from: the CLI, a direct message, a channel), cost and last activity. Sort or filter at the top; click a row to open its deck. Executions show their queue, budget and a cancel.',
-    'This is where to find the session that is stuck, silent or spending. Cancelling an execution here stops a turn at once.'),
+    'Show what sails and what it cost: the ship, the boats that are out, the ones that came back, and the ports.',
+    'The ship is Theseus: everything he said and did in the places where somebody talks with him. A boat is a task, or a routine; its helpers and its checks are counted in it. A port is one of those places, with the last line said there. Before holds what has no place on record, and the old loop, one line each. The dollars are the Money river\u2019s own. Press a row to open it on the right; "inner records" lists every execution, with its budget and a cancel.',
+    'A boat that asks you waits until you answer. One that has been out for hours with nothing new, or spends more than you expected, is one to open.'),
   'fleet.graph': e(
-    'Show who started whom, and who reports to whom.',
-    'Each node is a conversation or a task (an agent Theseus started); an arrow runs from the one that started the other. Click a node to open its conversation.',
-    'It shows why something is running: a task nobody remembers starting has a parent here. Follow the arrows up to the conversation that owns it.'),
+    'Show who launched whom, from the ship to the last helper.',
+    'The ship stands on the left, each boat on the page to her right, and a boat\u2019s helpers and checks to the right of it. A rope moves while the boat works. Press one to open it here.',
+    'It shows why something is running, and who is at work for whom.'),
+  'fleet.open': e(
+    'Read what was said in this boat or port, and go on with it.',
+    'At the top is how it stands, what it cost, and who helps it; press a helper to open it. Under that is what was said, and the box to write in. Close it to see who launched whom again.',
+    'Write here to guide a task while it works, or to answer what it asks.'),
 
   // ---- Actions
   'actions.approvals': e(

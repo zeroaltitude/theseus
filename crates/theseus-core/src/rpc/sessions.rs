@@ -18,11 +18,12 @@ use super::Core;
 use crate::approval::Refusal;
 use crate::session::SessionRecord;
 
-/// The methods routed here: the list, the owner's two acts, a person's
+/// The methods routed here: the list and the fleet, the owner's two acts, a person's
 /// first keystroke (theseus-tnky), the stop nudge's switch (theseus-fh0u),
 /// a fork (theseus-2qzx), a rewind's two (theseus-23rk), and a conversation's mode (theseus-lyxy).
-pub(super) const OWN: [&str; 11] = [
+pub(super) const OWN: [&str; 12] = [
     method::SESSION_LIST,
+    method::FLEET_LIST,
     method::SESSION_RETIRE,
     method::SESSION_REOPEN,
     method::SESSION_TYPING,
@@ -45,6 +46,7 @@ impl Core {
         match m {
             // Its filter is optional: no params lists every session.
             method::SESSION_LIST => route(or_empty(params), |p| self.session_list_of(p)),
+            method::FLEET_LIST => route(or_empty(params), |p| self.fleet_list(p)),
             method::SESSION_RETIRE => route(params, |p| self.rpc_session_retire(p, conn)),
             method::SESSION_TYPING => route(params, |p| Ok(self.session_typing(p, conn))),
             method::SESSION_NUDGE => route(params, |p| self.session_nudge(p)),

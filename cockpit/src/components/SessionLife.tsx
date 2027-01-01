@@ -1,6 +1,6 @@
 // A session's state on screen (theseus-emqx): its badge (live, quiet, retired and why), its links ("Replaced by …",
 // "Replaces …"), and Retire and Reopen, each confirmed first and judged by the core as the owner's act
-// (`session.retire`, `session.reopen`). Shared by the Ship's cards, the session deck and the Fleet.
+// (`session.retire`, `session.reopen`). Shared by the Ship's cards and the session deck.
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'

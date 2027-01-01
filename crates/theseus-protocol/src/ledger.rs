@@ -617,6 +617,14 @@ pub struct SpendGroup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub open: Option<String>,
+    /// `by=part`: the tool calls of its turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub tools: Option<u64>,
+    /// `by=part`: when its newest turn was booked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub last_ms: Option<u64>,
     /// `by=part`: this many names past `limit`, as one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional, type = "number"))]

@@ -1,0 +1,173 @@
+//! `fleet.list` (343) over the made-up world of `tests_spend_part.rs`: every row once, on its deck, and the sums the Money
+//! river's own. Every name is invented.
+
+use theseus_kernel::{ExecState, Execution};
+use theseus_protocol::fleet::*;
+use theseus_protocol::tasks::{TaskKind, TaskRecord};
+use theseus_protocol::work::card::{Started, StartedBy};
+use theseus_protocol::{LedgerSpendParams, SessionKind};
+use theseus_store::kinds;
+
+use super::tests_spend_part::{world, Rig};
+
+fn fleet(r: &Rig, p: FleetListParams) -> FleetListResult {
+    r.core.fleet_list(p).unwrap()
+}
+
+/// `e` ended so, `days` ago.
+fn end(r: &Rig, e: &Execution, state: ExecState, days: u64) {
+    let e = Execution {
+        state,
+        ended_reason: Some("the chart has no scale".into()),
+        updated_at_ms: r.now - days * 24 * 3_600_000,
+        ..e.clone()
+    };
+    r.put(&e.id, kinds::EXECUTION, &e);
+}
+
+fn of<'a>(l: &'a FleetListResult, name: &str) -> &'a FleetRow {
+    let found = l.rows.iter().find(|r| r.name == name);
+    found.unwrap_or_else(|| panic!("no {name}: {l:#?}"))
+}
+
+fn micros(usd: f64) -> i64 {
+    (usd * 1e6).round() as i64
+}
+
+#[test]
+fn every_place_and_task_has_one_row_and_the_sums_are_the_rivers() {
+    let (r, by) = world();
+    while r.core.beside.read_on(&r.core.store).unwrap() == Some(false) {}
+    let new = r.open(
+        SessionKind::Task,
+        "operator",
+        "Not begun",
+        Some(&by["talk"]),
+    );
+    end(&r, &by["check"], ExecState::Complete, 0);
+    // The DM's model started it, for a project.
+    let its = &by["task"].session_id;
+    let record = |id: String, title: &str, kind, parent| TaskRecord {
+        id,
+        title: title.into(),
+        kind,
+        parent,
+        ..Default::default()
+    };
+    let own = crate::task_graph::of_session(its);
+    let project = record("tsk_p".into(), "The harbour", TaskKind::Project, None);
+    let under = Some(project.id.clone());
+    for t in [&project, &record(own, "Chart", TaskKind::Item, under)] {
+        r.put(&t.id, kinds::TASK, t);
+    }
+    let started = Started::new(StartedBy::Conversation, None);
+    let started = crate::started::record(its, &started).unwrap();
+    r.core.store.append(&[started]).unwrap();
+    let l = fleet(&r, FleetListParams::default());
+
+    let names = |deck| -> Vec<&str> {
+        let on = l.rows.iter().filter(|r| r.deck == deck);
+        let mut names: Vec<&str> = on.map(|r| r.name.as_str()).collect();
+        names.sort_unstable();
+        names
+    };
+    assert_eq!(names(FleetDeck::Ship), ["Theseus"]);
+    assert_eq!(
+        names(FleetDeck::Out),
+        ["Chart the harbour", "Not begun", "Weekly review"]
+    );
+    assert_eq!(
+        names(FleetDeck::Port),
+        ["DM @ada", "Other programs", "The terminal", "The web"]
+    );
+    assert_eq!(
+        names(FleetDeck::Before),
+        [
+            "Before places were kept",
+            "Improving himself, before 1 January"
+        ]
+    );
+    assert!(l.rows.is_sorted_by_key(|r| r.deck));
+
+    // To the micro-dollar, each row is its name in the river, and the ship is the places together.
+    let river = r.spend(LedgerSpendParams::default());
+    for g in river
+        .groups
+        .iter()
+        .filter(|g| g.part.as_deref() != Some("upkeep"))
+    {
+        let row = l.rows.iter().find(|r| r.key == g.key).unwrap();
+        assert_eq!(
+            (micros(row.usd), row.turns),
+            (micros(g.usd), g.turns),
+            "{g:#?}"
+        );
+    }
+    for part in ["place", "work", "upkeep"] {
+        let its = river
+            .groups
+            .iter()
+            .filter(|g| g.part.as_deref() == Some(part));
+        let sum: i64 = its.map(|g| micros(g.usd)).sum();
+        assert_eq!(micros(l.parts[part]), sum, "{part}");
+    }
+    assert_eq!(micros(of(&l, "Theseus").usd), micros(l.parts["place"]));
+
+    let task = of(&l, "Chart the harbour");
+    assert_eq!(task.line, "The harbour · asked at the terminal · 1 helper");
+    assert_eq!(task.open.as_deref(), Some(by["task"].session_id.as_str()));
+    assert_eq!((task.tokens_in, task.tokens_out), (30, 3));
+    let hand = &task.hands[0];
+    assert_eq!(hand.session, by["check"].session_id);
+    assert_eq!((&hand.under, hand.state), (its, FleetState::Reported));
+    let none = of(&l, "Not begun");
+    assert_eq!((none.turns, none.open.as_ref()), (0, Some(&new.session_id)));
+    assert_eq!(of(&l, "Weekly review").line, "a routine · 1 run");
+    for row in &l.rows {
+        let said = format!("{} {}", row.name, row.line).to_lowercase();
+        assert!(!said.contains("session"), "{said}");
+    }
+}
+
+#[test]
+fn a_boat_comes_back_grows_old_and_was_out_before() {
+    let mut r = Rig::new();
+    let talk = r.open(SessionKind::Conversation, "operator", "talk", None);
+    let (back, lost) = (
+        r.open(SessionKind::Task, "operator", "Back", Some(&talk)),
+        r.open(SessionKind::Task, "operator", "Lost", Some(&talk)),
+    );
+    let old = r.open(SessionKind::Task, "operator", "Old", Some(&talk));
+    r.turn(&back, "discord:dm:7", None, 1.0);
+    end(&r, &back, ExecState::Complete, 0);
+    end(&r, &lost, ExecState::Failed, 2);
+    end(&r, &old, ExecState::Cancelled, 9);
+
+    let l = fleet(&r, FleetListParams::default());
+    let at = |l: &FleetListResult, name: &str| (of(l, name).deck, of(l, name).state);
+    assert_eq!(at(&l, "Back"), (FleetDeck::Back, FleetState::Reported));
+    assert_eq!(at(&l, "Lost"), (FleetDeck::Back, FleetState::Failed));
+    assert!(of(&l, "Lost").line.ends_with("the chart has no scale"));
+    assert_eq!(
+        (l.older, l.rows.iter().any(|r| r.name == "Old")),
+        (1, false)
+    );
+    let older = FleetListParams {
+        older: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        at(&fleet(&r, older), "Old"),
+        (FleetDeck::Older, FleetState::Stopped)
+    );
+
+    // Then it had not ended, and its turn was not booked.
+    end(&r, &back, ExecState::Complete, 0);
+    r.turn(&back, "discord:dm:7", None, 1.0);
+    let then = FleetListParams {
+        at_ms: Some(r.now - 1),
+        ..Default::default()
+    };
+    let l = fleet(&r, then);
+    assert!(l.rows.iter().all(|r| r.usd == 0.0), "{l:#?}");
+}

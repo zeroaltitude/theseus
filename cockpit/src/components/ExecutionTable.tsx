@@ -11,7 +11,7 @@ import { useAct } from '@/components/ConfirmCard'
 /** The kernel's terminal states (ExecState::is_terminal): nothing more to cancel. */
 export const ENDED = ['cancelled', 'failed', 'budget_exhausted', 'complete']
 
-export function ExecutionTable({ executions, title, now, past }: { executions: ExecutionInfo[]; title: (sid: string) => string; now: number; past?: boolean }) {
+export function ExecutionTable({ executions, title, now, past, onOpen }: { executions: ExecutionInfo[]; title: (sid: string) => string; now: number; past?: boolean; onOpen: (sid: string) => void }) {
   const nav = useNavigate()
   const { busy, run } = useAct()
   if (!executions.length) return <Empty>none yet: the first prompt opens a session and its execution</Empty>
@@ -36,7 +36,7 @@ export function ExecutionTable({ executions, title, now, past }: { executions: E
             <tr key={e.execution_id} className="border-t border-line/60 hover:bg-white/[0.02]"
               title={`${e.execution_id}\nsession ${e.session_id}${e.ended_reason ? `\n${e.ended_reason}` : ''}\ncreated ${stamp(e.created_at_ms)}`}>
               <td className="px-2 py-1.5">
-                <button onClick={() => nav(`/session/${e.session_id}`)} className="block max-w-[220px] truncate text-left text-ink hover:text-live">{title(e.session_id)}</button>
+                <button onClick={() => onOpen(e.session_id)} className="block max-w-[220px] truncate text-left text-ink hover:text-live">{title(e.session_id)}</button>
                 <div className="num text-[10.5px] text-ink-faint">{short(e.execution_id)}</div>
               </td>
               <td className="px-2 py-1.5 text-ink-faint">{e.kind}</td>

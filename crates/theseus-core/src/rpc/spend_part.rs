@@ -14,7 +14,7 @@ use crate::part::{belongs, Belongs, Sorter, PARTS};
 const OPEN_END: u64 = u64::MAX / 4;
 
 #[derive(Default)]
-struct Names(HashMap<String, SpendGroup>);
+pub(super) struct Names(pub(super) HashMap<String, SpendGroup>);
 
 impl Names {
     fn add(
@@ -70,6 +70,8 @@ impl Names {
             if let Some(rest) = self.0.get_mut(&format!("{part}:rest")) {
                 rest.turns += g.turns;
                 rest.sessions += g.sessions;
+                rest.tools = Some(rest.tools.unwrap_or(0) + g.tools.unwrap_or(0));
+                rest.last_ms = rest.last_ms.max(g.last_ms);
                 let n = rest.folded.unwrap_or(0) + 1;
                 rest.folded = Some(n);
                 rest.label = format!("{n} smaller");
@@ -89,7 +91,19 @@ impl Core {
         turns: &[Booked],
         out: &mut LedgerSpendResult,
     ) -> Result<(), RpcFailure> {
-        let mut sorter = Sorter::new(self);
+        let (names, beside) = self.by_part(&mut Sorter::new(self), p, turns)?;
+        let shown = p.limit.unwrap_or(DEFAULT_GROUPS).clamp(1, MAX_GROUPS);
+        (out.beside_usd, out.groups) = (beside, names.shown(shown));
+        Ok(())
+    }
+
+    /// Every name of the window's turns with what was for it, and what stands beside the turns.
+    pub(super) fn by_part(
+        &self,
+        sorter: &mut Sorter<'_>,
+        p: &LedgerSpendParams,
+        turns: &[Booked],
+    ) -> Result<(Names, Option<f64>), RpcFailure> {
         let mut names = Names::default();
         let mut so_far: HashMap<&str, f64> = HashMap::new();
         let mut seen = HashSet::new();
@@ -105,16 +119,19 @@ impl Core {
             let g = names.add(of, model, usd, 1, &t.usage);
             g.turns += 1;
             g.sessions += u64::from(first);
+            g.tools = Some(g.tools.unwrap_or(0) + t.tools);
+            g.last_ms = g.last_ms.max(Some(t.at_ms));
             if g.key.starts_with("place:") {
                 g.open = Some(t.session.clone());
             }
         }
         // One session's turns are asked for: what stands beside the turns is not among them.
+        let mut beside = None;
         if p.session_id.is_none() {
             let (since, until) = (p.since_ms.unwrap_or(0), p.until_ms.unwrap_or(OPEN_END));
             let paid = self.beside.window(&self.store, since, until)?;
             let all = |c: &crate::beside::Costs| c.values().map(|c| c.micros).sum::<u64>();
-            out.beside_usd = paid.as_ref().map(|c| all(c) as f64 / 1e6);
+            beside = paid.as_ref().map(|c| all(c) as f64 / 1e6);
             for (whose, c) in paid.unwrap_or_default() {
                 let (whose, model) = whose.split_once('|').unwrap_or((&whose, ""));
                 let of = match whose {
@@ -126,8 +143,6 @@ impl Core {
                 names.add(of, model, c.micros as f64 / 1e6, c.calls, &c.usage);
             }
         }
-        let shown = p.limit.unwrap_or(DEFAULT_GROUPS).clamp(1, MAX_GROUPS);
-        out.groups = names.shown(shown);
-        Ok(())
+        Ok((names, beside))
     }
 }

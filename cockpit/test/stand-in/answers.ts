@@ -8,6 +8,7 @@ import { todayOf } from './today.ts'
 import type { Made } from './data.ts'
 import type { NeedsReason, Shelf } from '../../src/protocol.gen/index.ts'
 import { DRAWERS } from '../../src/protocol.gen/Shelves.ts'
+import { fleetOf } from './fleet.ts'
 import { healthOf, ledgerOf, ontology, talkOf } from './record.ts'
 
 /** The daemon's one list of what waits for him: every question that is open, every run that ended badly and every task of his that
@@ -89,6 +90,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       case 'executions.watch': return { ...zero, executions }
       case 'execution.list': return { executions }
       // What it was for (342): each conversation a place, each task work, and what judging cost.
+      case 'fleet.list': return fleetOf(w, now, p ?? {})
       case 'ledger.spend': {
         const of = (key: string, label: string, usd: number, turns: number, model: string, open?: string) => ({
           key, label, usd, turns, sessions: 1, part: key.split(':')[0], open,

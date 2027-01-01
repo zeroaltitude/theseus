@@ -1,4 +1,4 @@
-// The checkbox group that brings retired nodes back (theseus-99l9z), for the Fleet, the Graph lens and the Actions
+// The checkbox group that brings retired nodes back (theseus-99l9z), for the Graph lens and the Actions
 // page's task graph: `useRetire(view)` holds the choice (the address first, then this browser, `ops/retire.ts`), and
 // `RetireBar` draws the five checkboxes, the cutoff and the "+N older" chip.
 import { useCallback, useMemo } from 'react'
