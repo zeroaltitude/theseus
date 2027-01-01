@@ -54,7 +54,7 @@ fn rig_of(call: (&'static str, Value), budget: f64, say: usize) -> Rig {
             }
             Scripted::text("Fine.")
         },
-        |_| {},
+        |c| c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act,
     );
     *r.model.hold.lock().unwrap() = Some("CHILD".into());
     r
