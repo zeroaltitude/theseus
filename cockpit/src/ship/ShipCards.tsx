@@ -160,6 +160,7 @@ function TurnPanel({ turn: t, h, head, onClose }: { turn: ShipDeckResult['turns'
         {t.failed && <span className="text-fault">it failed</span>}
         <Link className="text-live" to={`/session/${t.session_id}?turn=${encodeURIComponent(t.turn_id)}`}>Its page</Link>
         <Link className="text-live" to={contextHref(t.session_id, t.turn_id)}>Its context</Link>
+        {t.place !== undefined && <Link className="text-live" to={`/ship/log?turn=${encodeURIComponent(t.turn_id)}&at=${t.at_ms - t.ms}`}>Read it in the log</Link>}
       </div>
       <TurnSaid turn={t} h={h} />
     </Drawer>

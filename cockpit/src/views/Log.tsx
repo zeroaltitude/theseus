@@ -1,24 +1,38 @@
 // The Log (352), "The Ship's Log" in the brass frame: everything he heard, said and did, every place in one line of time. It
 // opens at now, at the foot, as a chat does. What a talk is and what is drawn of a day is `lib/log.ts`'s; each number is
 // counted from what is shown, and the dollars of a day are the Money river's.
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Anchor, ArrowUp, ChevronRight, HeartPulse, X } from 'lucide-react'
-import type { Health, LedgerSpendResult, PlaceListResult } from '@protocol'
+import type { ConfirmRequest, Health, LedgerSpendResult, PlaceListResult } from '@protocol'
 import { Page, Stat } from '@/simple/kit'
+import { ConfirmCard } from '@/components/ConfirmCard'
 import { Panel } from '@/components/ui'
 import { usd } from '@/lib/format'
 import { useTick } from '@/lib/hooks'
-import { daysOf, many, midnightOf, moreWords, took, wentOn, type Block, type Day, type Line, type Rail, type Show, type Talk } from '@/lib/log'
+import { daysOf, many, midnightOf, type Ask, moreWords, took, wentOn, type Block, type Day, type Line, type Rail, type Show, type Talk } from '@/lib/log'
 import { pennants } from '@/lib/pennants'
-import { useRpc } from '@/lib/rpc'
+import { client, useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
 import { upkeepLine } from '@/lib/upkeep'
 import { useAtWork, useParts, useWaiting } from '@/lib/useAtWork'
 import { useLog } from '@/lib/useLog'
 import { hm } from '@/ops/calendar'
+import { BENCHES_N } from '@/ship/benches'
 import { LogTalk } from './LogTalk'
 import './log.css'
+
+/** The questions that were answered while the page was open: the daemon lists one no more once it is. */
+function useAnswered(asks: readonly Ask[]): readonly Ask[] {
+  const [done, set] = useState<readonly Ask[]>([])
+  const seen = useRef(asks)
+  useEffect(() => { seen.current = asks }, [asks])
+  useEffect(() => client.onNotify((method, p) => {
+    const a = method === 'confirm.resolved' && seen.current.find((x) => x.id === (p as { correlation_id?: string }).correlation_id)
+    if (a) set((was) => [...was.filter((x) => x.id !== a.id), { ...a, answered: Date.now() }])
+  }), [])
+  return done
+}
 
 const WORDS = {
   simple: { task: 'task', out: 'started', on: 'went on', ok: 'done', off: 'stopped' },
@@ -41,9 +55,9 @@ function Gutter({ rails, colour }: { rails: readonly Rail[]; colour?: string }) 
 
 const answerOf = (t: Talk) => t.answer ?? (t.runs ? 'He is at it.' : t.cut ? 'A restart came before he answered.' : t.failed ? 'It failed before he answered.' : !t.said && t.turns[0].from === undefined ? 'Its words are not on record.' : 'He said nothing to it.')
 
-const TalkRow = memo(function TalkRow({ t, rails, colour, open, press }: { t: Talk; rails: readonly Rail[]; colour: string; open: boolean; press: (t: Talk | null) => void }) {
+const TalkRow = memo(function TalkRow({ t, rails, colour, open, press }: { t: Talk; rails: readonly Rail[]; colour: string; /** what it needs when it is open */ open?: Omit<Parameters<typeof LogTalk>[0], 'talk' | 'colour'>; press: (t: Talk | null) => void }) {
   const row = (
-    <button type="button" id={open ? 'log-open' : undefined} data-at={t.at} className="lg-row" aria-expanded={open} data-quiet={(t.key === 'place:cli' || t.key === 'place:mcp') && t.who !== 'You' || undefined} onClick={() => press(open ? null : t)}>
+    <button type="button" id={open ? 'log-open' : undefined} data-at={t.at} className="lg-row" aria-expanded={!!open} data-quiet={(t.key === 'place:cli' || t.key === 'place:mcp') && t.who !== 'You' || undefined} onClick={() => press(open ? null : t)}>
       {!open && <Gutter rails={rails} colour={colour} />}
       <span className="lg-at">{hm(t.at)}</span>
       <span className="lg-place" style={{ color: `color-mix(in srgb, ${colour} 48%, var(--color-ink))` }}>{t.name}</span>
@@ -55,24 +69,25 @@ const TalkRow = memo(function TalkRow({ t, rails, colour, open, press }: { t: Ta
       <ChevronRight size={14} className="lg-chev" />
     </button>
   )
-  return open ? <div className="lg-open"><Gutter rails={rails} colour={colour} />{row}<LogTalk talk={t} /></div> : row
+  return open ? <div className="lg-open"><Gutter rails={rails} colour={colour} />{row}<LogTalk talk={t} colour={colour} {...open} /></div> : row
 })
 
 const SIGN = { out: '↗', on: '→', ok: '↙', off: '–', fault: '✕', wait: '?' } as const
 
-function LineOf({ l, w, pick }: { l: Line; w: Words; pick: (task: string) => void }) {
-  const text = l.tone === 'wait' ? `asks you: ${l.text}` : l.tone === 'fault' || l.tone === 'off' ? l.text || 'failed' : l.tone === 'ok' ? `${w.ok}. ${l.text ?? ''}` : w[l.tone]
+function LineOf({ l, w, pick, answer }: { l: Line; w: Words; pick: (task: string) => void; answer?: () => void }) {
+  const text = l.answered ? `asked you: ${l.text} Answered ${hm(l.answered)}.` : l.tone === 'wait' ? `asks you: ${l.text}` : l.tone === 'fault' || l.tone === 'off' ? l.text || 'failed' : l.tone === 'ok' ? `${w.ok}. ${l.text ?? ''}` : w[l.tone]
   return (
     <span className="lg-boat" data-tone={l.tone}>
       <i aria-hidden>{SIGN[l.tone]}</i>
       {l.session ? <button type="button" className="lg-name" title={`Only “${l.name}”`} onClick={() => pick(l.session!)}>{l.name}</button> : <b className="lg-name">{l.name}</b>}
       <span title={l.text}>{text}</span>
+      {answer && <button type="button" className="lg-answer" onClick={answer}>Answer</button>}
       {l.ms !== undefined && <em>{took(l.ms)} · {usd(l.usd, 2)}</em>}
     </span>
   )
 }
 
-function WorkRow({ b, rails, w, pick, whole }: { b: Block; rails: readonly Rail[]; w: Words; pick: (task: string) => void; /** nothing is only counted */ whole: boolean }) {
+function WorkRow({ b, rails, w, pick, whole, ask, open, answer }: { /** the question it is, its card open or not */ ask?: ConfirmRequest; open?: boolean; answer: (id: string | null) => void; b: Block; rails: readonly Rail[]; w: Words; pick: (task: string) => void; /** nothing is only counted */ whole: boolean }) {
   const lines = whole ? [...b.lines, ...b.more].sort((x, y) => x.at - y.at) : b.lines
   const n = b.lines.length + b.more.length
   return (
@@ -81,7 +96,8 @@ function WorkRow({ b, rails, w, pick, whole }: { b: Block; rails: readonly Rail[
       <span className="lg-at">{hm(b.at)}</span>
       <span className="lg-place">{w.task[0].toUpperCase() + w.task.slice(1)}{n > 1 && 's'}</span>
       <span className="lg-words">
-        {lines.map((l) => <LineOf key={`${l.session}${l.tone}${l.at}`} l={l} w={w} pick={pick} />)}
+        {lines.map((l) => <LineOf key={`${l.session}${l.tone}${l.at}`} l={l} w={w} pick={pick} answer={ask && ask.may_answer !== false ? () => answer(open ? null : ask.correlation_id) : undefined} />)}
+        {ask && open && <span className="lg-card"><ConfirmCard c={ask} here /></span>}
         {!whole && b.more.length > 0 && (
           <details className="lg-more">
             <summary><i aria-hidden>+</i>{moreWords(b.more, w)}</summary>
@@ -132,7 +148,9 @@ function useFoot(mark: string, go: string | null) {
     w.mark = mark
   })
   const leave = useCallback(() => { was.current.near = false }, [])
-  return { box, leave, onScroll: () => { const el = box.current; if (el) was.current.near = el.scrollHeight - el.scrollTop - el.clientHeight < 40 } }
+  // What he sent comes at the foot.
+  const foot = useCallback(() => { was.current.near = true; if (box.current) box.current.scrollTop = box.current.scrollHeight }, [])
+  return { box, leave, foot, onScroll: () => { const el = box.current; if (el) was.current.near = el.scrollHeight - el.scrollTop - el.clientHeight < 40 } }
 }
 
 function Body({ brass, then }: { brass: boolean; then?: number }) {
@@ -148,14 +166,16 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const { data: pl } = useRpc<PlaceListResult>('place.list', undefined, 0)
   const colour = useMemo(() => pennants((pl?.places ?? []).map((p) => p.place)), [pl])
   const show = useMemo<Show>(() => ({ only: params.get('show'), place: params.get('place'), task: params.get('task'), said: params.get('said') === '1' }), [params])
+  const waiting = useMemo(() => confirms.map((c) => ({ id: c.correlation_id, session: c.session_id, at: c.requested_at_ms, what: needs?.[c.correlation_id]?.what ?? c.plain?.what ?? 'a question', who: c.plain?.who })), [confirms, needs])
+  const answered = useAnswered(waiting)
   const read = useMemo(() => {
     if (!log.read) return
     const late = (x?: number) => x !== undefined && then !== undefined && x > then
     // At the time machine's moment what came back later is still out, and nobody knows what was asked.
     const boats = log.read.boats.map((b) => (late(b.end_ms) ? { ...b, end_ms: undefined, line: undefined, state: 'out' as const } : b))
-    const asks = then ? [] : confirms.map((c) => ({ id: c.correlation_id, session: c.session_id, at: c.requested_at_ms, what: needs?.[c.correlation_id]?.what ?? c.plain?.what ?? 'a question', who: c.plain?.who }))
+    const asks = then ? [] : [...waiting, ...answered.filter((a) => !waiting.some((x) => x.id === a.id))]
     return { since: log.since, turns: log.read.turns, boats, asks }
-  }, [log.read, log.since, confirms, needs, then])
+  }, [log.read, log.since, waiting, answered, then])
   const all = useMemo(() => (read ? daysOf(read, {}, now) : []), [read, now])
   const days = useMemo(() => (read ? daysOf(read, show, now) : []), [read, show, now])
   const next = useMemo(() => log.day && daysOf({ since: log.day.since, turns: log.day.read.turns, boats: log.day.read.boats, asks: [] }, {}, log.day.since).find((d) => d.at === midnightOf(log.day!.since)), [log.day])
@@ -168,10 +188,17 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const near = at && !asked ? days.flatMap((d) => d.rows).map((r) => (r.k === 'work' ? r.block.at : r.at)).find((x) => x >= at) : undefined
   // A link goes where it points, once; a press on a talk leaves the page where it is.
   const [link] = useState(!!asked)
-  const { box, leave, onScroll } = useFoot(String(log.since), link ? '#log-open' : near ? `[data-at="${near}"]` : null)
+  const { box, leave, foot, onScroll } = useFoot(String(log.since), link ? '#log-open' : near ? `[data-at="${near}"]` : null)
   // What he opens stays where it is.
+  const openTalk = talks.find((t) => t.id === open)
+  const benches = (log.read?.turns ?? []).filter((t) => t.key.startsWith('place:') && !t.runs && !t.cut).sort((x, y) => x.turn.position - y.turn.position).slice(-BENCHES_N)
+  const opened = openTalk && {
+    past: !!then, later: talks.filter((t) => t.key === openTalk.key && t.at > openTalk.at), onSent: foot,
+    bench: then ? undefined : benches.findLast((b) => openTalk.turns.some((t) => t.turn.turn_id === b.turn.turn_id))?.turn.turn_id,
+  }
   const press = useMemo(() => (t: Talk | null) => { leave(); put({ turn: t?.id ?? null, at: t ? String(t.at) : null }) }, [leave, put])
   const today = useParts(midnightOf(now))
+  const answer = useMemo(() => (ask: string | null) => { leave(); put({ ask }) }, [leave, put])
   const atWork = useAtWork()
   const working = atWork.filter((a) => a.key.startsWith('work:')).length
   const talking = atWork.filter((a) => a.key.startsWith('place:')).map((a) => a.name.replace(/^The /, 'the '))
@@ -199,15 +226,15 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
             <section key={d.at}>
               <DayHead d={d} w={w} now={now} then={then} />
               {d.rows.map((r) => r.k === 'talk'
-                ? <TalkRow key={r.talk.id} t={r.talk} rails={r.rails} colour={colour(r.talk.key.slice(6))} open={r.talk.id === open} press={press} />
-                : <WorkRow key={`w${r.at}${r.block.lines[0]?.session}`} b={r.block} rails={r.rails} w={w} pick={pick} whole={show.only === 'work' || !!show.task} />)}
+                ? <TalkRow key={r.talk.id} t={r.talk} rails={r.rails} colour={colour(r.talk.key.slice(6))} open={r.talk.id === open ? opened : undefined} press={press} />
+                : <WorkRow key={`w${r.at}${r.block.lines[0]?.session}`} b={r.block} rails={r.rails} w={w} pick={pick} ask={confirms.find((c) => r.block.lines.some((l) => l.ask === c.correlation_id))} open={r.block.lines.some((l) => l.ask && l.ask === params.get('ask'))} answer={answer} whole={show.only === 'work' || !!show.task} />)}
             </section>
           ))}
           {read && !then && (
             <div className="lg-row lg-work lg-now">
               <Gutter rails={out} />
               <span className="lg-at">now</span><span className="lg-place">{talking.length ? 'He talks' : working ? 'He works' : 'At rest'}</span>
-              <span className="lg-words"><span className="lg-said">{talking.length ? `In ${talking.join(' and ')}, and ` : 'Nobody talks with him now, and '}{working ? `${many(working, w.task)} ${working === 1 ? 'is' : 'are'} at work` : `no ${w.task} is at work`}.</span></span>
+              <span className="lg-words"><span className="lg-said">{talking.length ? `He is talking in ${talking.join(' and ')}` : 'Nobody is talking with him'}; {working ? many(working, w.task) : `no ${w.task}`} at work.{!then && ' Open a talk to answer in its place.'}</span></span>
             </div>
           )}
         </div>

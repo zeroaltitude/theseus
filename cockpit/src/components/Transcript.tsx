@@ -83,7 +83,7 @@ function items(nodes: NodeInfo[]): Item[] {
 /** What a session's current turn is doing that no node holds yet: the streamed text and thinking, and the tools running. */
 export interface LiveTurn { turn_id: string; text: string; thinking?: string; running?: { id: string; tool: string; startedAt: number }[] }
 
-export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, planning, deck, partial, bare }: {
+export interface TranscriptProps {
   nodes: NodeInfo[]; turns: Map<string, TurnRow>; live?: LiveTurn | null
   /** The sources the session's replies cite (`session.history`'s `cites`). */
   cites?: Citation[]
@@ -106,7 +106,9 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
   partial?: boolean
   /** What was said and done alone: whoever shows it says the turns' times and why he went on (the Log). */
   bare?: boolean
-}) {
+}
+
+export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, planning, deck, partial, bare }: TranscriptProps) {
   const { id: routeId } = useParams()
   // A page with the session in its route is the deck, and it draws the drawers beside this transcript; anywhere else
   // the press has to travel. `away` is null on the deck, and the session's id elsewhere.

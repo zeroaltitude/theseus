@@ -2,10 +2,10 @@
 // turn are one line until they are asked for. It reads the nodes of this talk alone, by where they stand in its session.
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ChevronRight, Link2, MessagesSquare, Search } from 'lucide-react'
+import { ChevronRight, Link2, MessagesSquare, Sailboat, Search } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Health, LogTurn, NodeInfo, SessionHistoryResult } from '@protocol'
-import { Transcript, type LiveTurn } from '@/components/Transcript'
+import { Transcript, type LiveTurn, type TranscriptProps } from '@/components/Transcript'
 import { cn } from '@/lib/format'
 import { many, type Talk } from '@/lib/log'
 import { usePush, useRpc } from '@/lib/rpc'
@@ -13,8 +13,8 @@ import { callSummary } from '@/lib/toolwords'
 import { hm } from '@/ops/calendar'
 import { liveOf } from '@/ops/live'
 import { useWatchedSession } from '@/ops/watch'
+import { LogBox, type BoxProps } from './LogBox'
 
-type TranscriptProps = Parameters<typeof Transcript>[0]
 const PAGE = 200
 type D = { tool?: string; tool_use_id?: string; late?: boolean; input?: unknown; plan?: { summary?: string } } | null
 const of = (n: NodeInfo) => n.detail as D
@@ -52,7 +52,7 @@ function TurnOf({ t, nodes, known, talk, data, tightened, live }: { t: LogTurn; 
   )
 }
 
-export function LogTalk({ talk }: { talk: Talk }) {
+export function LogTalk({ talk, bench, ...box }: { talk: Talk; /** its newest turn that is still a bench on the Ship */ bench?: string } & Omit<BoxProps, 'talk' | 'tightened'>) {
   const qc = useQueryClient()
   const [n, more] = useState(PAGE)
   const [copied, copy] = useState(false)
@@ -78,9 +78,11 @@ export function LogTalk({ talk }: { talk: Talk }) {
       {data?.next && <button type="button" className="lg-did text-live" onClick={() => more(n + PAGE)}>This talk is longer: read on</button>}
       <div className="lg-doors">
         <Link to={`/session/${talk.session}/turn/${first.turn.turn_id}`}><Search size={13} /> Inspect</Link>
+        {bench && <Link to={`/ship?b=${encodeURIComponent(bench)}`}><Sailboat size={13} /> On the Ship</Link>}
         <Link to={`/session/${talk.session}`}><MessagesSquare size={13} /> All of {talk.name}</Link>
         <button type="button" onClick={() => { void navigator.clipboard?.writeText(location.href); copy(true) }}><Link2 size={13} /> {copied ? 'Copied' : 'Link'}</button>
       </div>
+      <LogBox key={talk.id} talk={talk} tightened={tightened} {...box} />
     </div>
   )
 }
