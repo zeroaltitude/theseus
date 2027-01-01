@@ -2,7 +2,7 @@ $ theseus policy explain --session ses_q7f3k2 --tool proc.run
 --- requests
 policy.explain
 --- stdout
-#lab (private, session ses_q7f3k2) · ceiling: floor approve
+#lab (private, in ses_q7f3k2) · ceiling: floor approve
   proc.run (run) → approve
     place       offered  a private place: every tool is offered
     ceiling     offered  #lab's ceiling narrows no tools

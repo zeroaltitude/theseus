@@ -79,7 +79,7 @@ async fn outside_text_draws_cell_for_cell() {
         "a variation selector reached the screen: {meant:#?}"
     );
     assert!(
-        meant.iter().any(|l| l.contains("no conversation open")),
+        meant.iter().any(|l| l.contains("nothing open")),
         "{meant:#?}"
     );
     let area = Rect::new(0, 0, 180, 50);

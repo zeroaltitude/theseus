@@ -20,5 +20,5 @@ $ theseus history --before 1794312000000:turn_a1
 
 --- stdout
 --- stderr
-theseus: --before "1794312000000:turn_a1": a session's page takes a position (a number); a search's cursor goes with its search's flags (--when, --label, …)
+theseus: --before "1794312000000:turn_a1": a conversation's page takes a position (a number); a search's cursor goes with its search's flags (--when, --label, …)
 --- exit 1

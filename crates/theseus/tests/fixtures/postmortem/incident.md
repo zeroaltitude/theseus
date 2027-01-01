@@ -2,7 +2,7 @@
 
 ## Summary
 
-- Window 2026-10-11 12:54:54 to 2026-10-11 12:55:32: 10 sessions, 1 task.
+- Window 2026-10-11 12:54:54 to 2026-10-11 12:55:32: 10 conversations, 1 task.
 - 17 turns run, 0 failed; spent $0.0045 (top: ses_01a12c88664870f5b2511fa9c7109687 $0.0007, ses_01a12c886679726ba0f63d06c431537e $0.0007, ses_01a12c8866df765ea662896cd82adbe1 $0.0007).
 - 1 daemon restart; questions to the owner: 2 asked, 1 answered, 1 expired.
 - First failure: 12:54:54 · ses_01a12c8855b0729ea92e6e929fa16164 · #141 — tool call `fs.read` failed (inproc:fs.read) after 1 ms.
@@ -59,7 +59,7 @@
 
 Total $0.0045.
 
-By session:
+By conversation:
 
 - ses_01a12c88664870f5b2511fa9c7109687 — $0.0007 (3 calls)
 - ses_01a12c886679726ba0f63d06c431537e — $0.0007 (3 calls)

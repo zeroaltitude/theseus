@@ -32,7 +32,7 @@ fn asked(tool: &str, input: Value) -> ConfirmRequest {
             held: HELD.into(),
             risk: "writes".into(),
             yes: "runs this one call.".into(),
-            no: "refuses it; the session is told and carries on without it.".into(),
+            no: "refuses it; the conversation is told and carries on without it.".into(),
             detail: String::new(),
         }),
         ..ConfirmRequest::default()
@@ -361,7 +361,7 @@ fn the_defcon_ack_card_shows_every_signal_whole() {
             held: "the owner's acknowledgement of DEFCON, his own press".into(),
             risk: "writes".into(),
             yes: "runs this one call.".into(),
-            no: "refuses it; the session is told and carries on without it.".into(),
+            no: "refuses it; the conversation is told and carries on without it.".into(),
             detail: String::new(),
         }),
         ..ConfirmRequest::default()

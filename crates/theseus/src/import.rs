@@ -725,7 +725,7 @@ mod tests {
         };
         assert_eq!(
             propose("tern-2026-05", true, &p, 1.0),
-            "people proposed from tern-2026-05 (dry run: no call): 2 of 4 sessions to read (1 done \
+            "people proposed from tern-2026-05 (dry run: no call): 2 of 4 conversations to read (1 done \
              before, 1 with no human-facing text), about 1633 tokens to haiku (claude-haiku-5-5); \
              projected $0.0014 with Jev's (cap $5)\n"
         );

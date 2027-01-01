@@ -734,10 +734,7 @@ async fn a_wide_screen_puts_the_sidebar_beside_the_detail_pane() {
         screen[1].starts_with(" ● ❝ confirm proc.run  spec review"),
         "{screen:?}"
     );
-    assert!(
-        screen[1].contains("$1.20 │ no conversation open"),
-        "{screen:?}"
-    );
+    assert!(screen[1].contains("$1.20 │ nothing open"), "{screen:?}");
 }
 
 /// A daemon restart closes the socket: the header says so, the TUI tries
@@ -1151,7 +1148,7 @@ async fn the_input_line_sends_a_turn_to_the_focused_session() {
     rig.shows("check the tide tables").await;
     rig.press(&[KeyCode::Char('i')]).await;
     assert!(
-        rig.screen()[23].contains("open a conversation first"),
+        rig.screen()[23].contains("open one first"),
         "{:?}",
         rig.screen()
     );

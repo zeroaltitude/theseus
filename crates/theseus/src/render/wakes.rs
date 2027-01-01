@@ -267,7 +267,7 @@ mod tests {
         assert_eq!(
             wake_line(&w, 1_000_000),
             "3f9a1c\t2026-09-30 13:15:00 -07:00 (in 9m)\tevery 1d on mon,fri until 2026-10-30 18:00 #2\t\
-             conversation ses_1 (waiting) → discord:dm:42\tevening haiku"
+             in ses_1 (waiting) → discord:dm:42\tevening haiku"
         );
         assert!(wakes_line(&[w], 1_000_000)
             .unwrap()

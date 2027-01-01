@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(lines[0], "People: 2 people, 6 proposals.");
         assert_eq!(
             lines[1],
-            "Marlo Quill (person, new)  2 sessions, 3 proposals  0.62-0.95 act/confirm  real 0.91  with \"Marlo\" \
+            "Marlo Quill (person, new)  2 conversations, 3 proposals  0.62-0.95 act/confirm  real 0.91  with \"Marlo\" \
              as Marlo Quill?"
         );
         assert_eq!(lines[2], "    Keeps the tide tables.; in \"Moorings\"");

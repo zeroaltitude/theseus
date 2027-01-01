@@ -183,7 +183,7 @@ fn why_reads_the_last_turn_and_an_older_one_by_its_id_and_writes_nothing() {
     // The last turn: its context, and that it called no tool.
     let (out, err, code) = cli(dir, &["why"]);
     assert_eq!(code, 0, "{err}");
-    assert!(out.starts_with(&format!("turn {t2} · run {sid}")), "{out}");
+    assert!(out.starts_with(&format!("turn {t2} · in {sid}")), "{out}");
     assert!(out.contains("context: "), "{out}");
     assert!(out.contains("tools: the turn called none"), "{out}");
 

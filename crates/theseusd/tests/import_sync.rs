@@ -242,7 +242,7 @@ fn a_sync_brings_in_the_notes_of_the_folders_the_settings_name() {
     assert!(health.contains(said), "{health}");
     let (_, listed, _) = cli(&s, &["import", "list"]);
     assert!(
-        listed.contains("notes-sync-wren: 3 sessions, 3 nodes, 1 erased; agent-notes 3"),
+        listed.contains("notes-sync-wren: 3 conversations, 3 nodes, 1 erased; agent-notes 3"),
         "{listed}"
     );
 }

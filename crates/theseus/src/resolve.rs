@@ -241,7 +241,7 @@ mod tests {
         let short = names("5f6", &execs).unwrap_err().to_string();
         assert!(short.contains("too short"), "{short}");
         let none = names("zzzz99", &execs).unwrap_err().to_string();
-        assert_eq!(none, "nothing is named `zzzz99`");
+        assert_eq!(none, "no conversation is named `zzzz99`");
         assert!(long_enough("abc", "task").is_err());
         assert!(long_enough("…abcd", "task").is_ok());
         assert!(whole("ses_x") && !whole("e527d2"));

@@ -3,5 +3,5 @@ $ theseus history
 session.list
 --- stdout
 --- stderr
-theseus: there are no sessions yet
+theseus: there is nothing yet
 --- exit 1

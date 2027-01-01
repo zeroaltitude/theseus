@@ -3,7 +3,7 @@ $ theseus sessions explain q7f3k2
 execution.list confirm.list wake.list ledger.tail
 --- stdout
 exe_q7f3k2	conversation	waiting	● confirm fs.write: write outside the roots (/w)
-session: ses_q7f3k2
+conversation: ses_q7f3k2
 waits on: your answer to act_k4
 turns 3 · interrupted 0 · calls running 1 · results queued 0
 budget $0.2500 of $100.00 (reserved $0.0100, held $0.0000)
@@ -12,7 +12,7 @@ questions:
       input: {"path":"/srv/motd","text":"hello"}
       approve: theseus answer act_k4 approve
       decline: theseus answer act_k4 decline
-last rows of its session:
+its last rows:
     2040  23:26:40.123  execution.waiting                                      {"execution_id":"exe_q7f3k2","wake":{"on":"confirm"}}
 --- stderr
 --- exit 0
