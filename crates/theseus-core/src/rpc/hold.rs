@@ -214,6 +214,7 @@ impl Core {
                 return Ok(None);
             }
         }
+        self.pursuits_in_line();
         let goes = match go.is_empty() {
             true => "nothing was running".into(),
             false => self.names_of(&go),

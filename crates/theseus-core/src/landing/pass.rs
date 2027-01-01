@@ -6,15 +6,17 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde_json::json;
-use theseus_kernel::{wake_id, ExecState};
+use theseus_kernel::{wake_id, ExecState, SessionKind};
 
 use super::book::{self, Landing, Step};
 use super::gate::{self, Judged};
 use super::install::Stage;
 use super::public::Found;
 use super::{blocking, git, lock, public, remote_of, short, signers, Place, LAND};
+use crate::node::{Node, Origin};
 use crate::owner_proof::door::{self, Guarded};
 use crate::owner_proof::press::Pressed;
+use crate::places::PlaceClass;
 use crate::rpc::Core;
 
 /// How long the pass rests before it looks again at what it waits for: the lock, Jev, the new daemon's word.
@@ -452,47 +454,76 @@ impl Core {
 
     /// `l` ends as `step`: written, and told. He hears of what is on main; what was not merged is its caller's to mend.
     fn landing_ends(&self, l: &Landing, step: Step) -> Result<()> {
+        // No hash in what he reads: whoever called has it.
         let merge = l.merge.as_deref().map_or("", short);
+        let review = l.review.trim_end_matches('.');
+        let review = match review.to_lowercase().starts_with("no review") {
+            true => review.to_string(),
+            false => format!("Review: {review}"),
+        };
         let guarded = match l.guarded.is_empty() {
             true => String::new(),
             false => format!(" Guarded: {}.", l.guarded.join(", ")),
         };
         let unsure = public::told(&l.unsure);
         let (line, his) = match &step {
-            Step::Live => (format!("✅ Live: {} ({merge}). Review: {}.{guarded}{unsure}", l.title, l.review.trim_end_matches('.')), true),
-            Step::NotLive(why) => (format!("⚠️ On main, not live: {} ({merge}). Why: {why}.{guarded}{unsure}", l.title), true),
+            Step::Live => (format!("✅ Live: {}. {review}.{guarded}{unsure}", l.title), true),
+            Step::NotLive(why) => (format!("⚠️ On main, not live: {}. Why: {why}.{guarded}{unsure}", l.title), true),
             Step::Stopped(why) => (
                 format!("\"{}\" is not landed, and main is as it was: {why}. Land it again once that is mended.", l.title),
                 false,
             ),
             Step::Waits | Step::Merged => return Ok(()),
         };
-        let words = match his {
-            true => format!("{line} He has been told."),
-            false => line.clone(),
+        // In his own DM the line and the caller's turn would be the same said twice. Live, the line is enough, and no model is
+        // asked; not live, there is more to say than the line, so the turn says it.
+        let (here, live) = (his && self.landing_in_his_dm(l), step == Step::Live);
+        let wake = wake_id(&l.call);
+        let words = match (his, here) {
+            (true, false) => format!("{line} Main holds it as {merge}. He has been told."),
+            (true, true) => format!("{line} Main holds it as {merge}. He has not been told: your message is the one he reads. Say it in plain words, with what comes next."),
+            _ => line.clone(),
         };
-        let heard = self
-            .kernel
-            .word_wake(&l.execution, &wake_id(&l.call), &words, LAND)
-            .unwrap_or(false);
+        let heard = match here && live {
+            true => false,
+            false => (self.kernel.word_wake(&l.execution, &wake, &words, LAND)).unwrap_or(false),
+        };
         let mut told = None;
         book::with(&self.store, &l.call, |l| {
             (l.step, l.waits) = (step, None);
             l.ended_ms = self.kernel.now_ms();
             // A landing that failed after its task had ended is told to him: nobody else is there to hear it.
-            if !his && heard {
+            if heard && (!his || here) {
                 return Ok(vec![]);
             }
-            let (post, records) = self
+            let (post, mut records) = self
                 .outbox
                 .stage_to_operator(Some(&l.session), json!({"kind": "landed", "text": line}))?;
             told = Some(post);
+            if here && live {
+                let text = format!("{line} Main holds it as {merge}. He read this line here.");
+                let by = format!("landing:{}", l.call);
+                let note = Node::relayed(&l.session, None, Origin::Harness, &by, &text);
+                records.push(note.record()?);
+            }
             Ok(records)
         })?;
         if let Some(post) = told {
             self.outbox.posted(&post);
         }
+        if here && live {
+            self.kernel.cancel_wake(&l.execution, &wake, LAND)?;
+        }
         Ok(())
+    }
+
+    /// Whether `l` was called for in the conversation of his own DM, where what he is told is read beside the caller's words.
+    pub(super) fn landing_in_his_dm(&self, l: &Landing) -> bool {
+        let e = self.kernel.execution(&l.execution).ok().flatten();
+        let place = self.outbox.target(&l.session);
+        e.is_some_and(|e| e.kind == SessionKind::Conversation)
+            && crate::owner_words::owner_alone(PlaceClass::Private, place.as_deref())
+            && place.is_some()
     }
 
     /// Whether `l` was called off: whoever called for it was cancelled or stopped, or goes on without the wake that the call set.

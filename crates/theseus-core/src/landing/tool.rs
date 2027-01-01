@@ -270,9 +270,13 @@ impl Core {
             Some(_) => "All work is paused, so it begins when he lets it go on. ",
             None => "",
         };
+        let end = match self.landing_in_his_dm(&l) {
+            true => "He reads here in one line when it serves, and you get no turn for that; you get one where it does not. \
+                     If something is left to do once it serves, set a wake for it.",
+            false => "He is told in one line when it serves, and its end comes to you by itself.",
+        };
         let said = format!(
-            "Landing \"{}\" ({}): merge, whole suite, push, install, health. {waits}He is told in one line when it serves, and its end \
-             comes to you by itself: end your turn, or go on with other work.",
+            "Landing \"{}\" ({}): merge, whole suite, push, install, health. {waits}{end} End your turn, or go on with other work.",
             l.title,
             short(&l.commit)
         );
