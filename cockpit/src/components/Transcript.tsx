@@ -83,7 +83,7 @@ function items(nodes: NodeInfo[]): Item[] {
 /** What a session's current turn is doing that no node holds yet: the streamed text and thinking, and the tools running. */
 export interface LiveTurn { turn_id: string; text: string; thinking?: string; running?: { id: string; tool: string; startedAt: number }[] }
 
-export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, planning, deck }: {
+export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, planning, deck, partial }: {
   nodes: NodeInfo[]; turns: Map<string, TurnRow>; live?: LiveTurn | null
   /** The sources the session's replies cite (`session.history`'s `cites`). */
   cites?: Citation[]
@@ -102,6 +102,8 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
    *  and tool drawers, so an inspect press that only set `?msg=` or `?call=` went nowhere at all. Given it, the
    *  inspect marks become links to the deck, which does draw them. */
   deck?: string
+  /** Older messages are not here: a turn's place in what is shown is not its number, so none is said. */
+  partial?: boolean
 }) {
   const { id: routeId } = useParams()
   // A page with the session in its route is the deck, and it draws the drawers beside this transcript; anywhere else
@@ -147,7 +149,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
         return (
           <section key={`${g.turn_id}-${gi}`} className="relative" data-turn={g.turn_id ?? undefined}>
             <div className="sticky top-0 z-10 -mx-4 mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-nowrap border-y border-line bg-hull px-4 py-1 shadow-[0_6px_12px_-8px_rgba(0,0,0,0.8)]">
-              <span className="panel-title">turn {gi + 1}</span>
+              <span className="panel-title">{partial ? 'turn' : `turn ${gi + 1}`}</span>
               {g.turn_id && sessionId && <Link to={`/session/${sessionId}/turn/${g.turn_id}`} className="rounded px-1.5 py-0.5 text-[11px] text-live ring-1 ring-inset ring-live/30 hover:bg-live/10">Inspect</Link>}
               {t && <>
                 <span className="num text-[11px] text-ink-faint">{stamp(t.start)}</span>

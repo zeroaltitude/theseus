@@ -3,7 +3,7 @@
 // (`lib/viz.ts`, theseus-hnof), each with its table view behind a chart and table toggle.
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence } from 'motion/react'
 import { Tabs } from 'radix-ui'
 import { ArrowDown, ArrowLeft, Brain, Coins, Copy, Gavel, GitBranch, Layers, OctagonX, Pause, Play, ScrollText, ShieldCheck, Timer, X } from 'lucide-react'
@@ -12,6 +12,7 @@ import { call, useRpc, usePush, useSessionWatch } from '@/lib/rpc'
 import { useLedger, providerCalls, turnRows, type ProviderCall, type TurnRow } from '@/lib/derive'
 import { planningNow } from '@/lib/turns'
 import { useHistoryRows } from '@/lib/history'
+import { deckReads, readsMore } from '@/lib/deckread'
 import { deckRows, wholeHistory } from '@/lib/sessionrows'
 import { admitted, dropDraft, useDrafts } from '@/lib/drafts'
 import { summarize } from '@/lib/summary'
@@ -95,7 +96,12 @@ function SessionDeck({ id }: { id: string }) {
   const nav = useNavigate()
   const qc = useQueryClient()
   useSessionWatch(id)
-  const { data: hist, isLoading } = useRpc<SessionHistory>('session.history', { session_id: id }, 3000)
+  const [deckParams, setDeckParams] = useSearchParams()
+  const reads = deckReads(deckParams, useAsOf((x) => x.t) !== null)
+  // The pushes below read it again at each change; the poll is for a change that was not pushed.
+  const { data: hist, isLoading } = useRpc<SessionHistory>('session.history', { session_id: id, n: reads }, 10_000, { placeholderData: keepPreviousData })
+  const more = readsMore(reads, hist?.nodes.length ?? 0)
+  const partial = (hist?.nodes.length ?? 0) >= reads
   const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 3000)
   const { data: comps } = useRpc<{ compilations: CompilationInfo[] }>('compilation.list', { session_id: id, n: 50 }, 10_000)
   // The session's rows, every one, from the page's one copy of the ledger (theseus-kuzw); a tail read of its newest
@@ -114,7 +120,6 @@ function SessionDeck({ id }: { id: string }) {
   const turns = useMemo(() => turnRows(rows), [rows])
   const turnMap = useMemo(() => new Map(turns.map((t) => [t.turn_id, t])), [turns])
   // `?turn=` (from the Ship's bench, theseus-hnof): the transcript opens at that turn, outlined once.
-  const [deckParams] = useSearchParams()
   const turnLink = deckParams.get('turn')
   const turnShown = useRef<string | null>(null)
   useEffect(() => {
@@ -195,13 +200,14 @@ function SessionDeck({ id }: { id: string }) {
       <Columns page="session" level={around || step !== 'side' ? step : 'talk'} className={around ? 'has-side' : undefined}>
         {around && <Col id="side" name="What is around it" grip={arr === 'wide' || arr === 'extra'}><SessionSide id={id} around={around} /></Col>}
         <Col id="talk" name="The conversation" grip={arr === 'wide' || arr === 'extra' || arr === 'compact'}>
-          <Panel help="deck.transcript" title={<>transcript · {nodes.length}{asOf !== null && nodes.length !== hist.nodes.length ? ` of ${hist.nodes.length}` : ''} nodes</>} icon={<ScrollText size={13} />} className="sf-fill sf-talk"
+          <Panel help="deck.transcript" title={<>transcript · {partial && asOf === null ? 'the newest ' : ''}{nodes.length}{asOf !== null && nodes.length !== hist.nodes.length ? ` of ${hist.nodes.length}` : ''} nodes</>} icon={<ScrollText size={13} />} className="sf-fill sf-talk"
             bodyClassName="min-h-0"
             actions={<>{live && <span className="flex items-center gap-1.5 text-[11px] text-live"><LiveDot size={5} /> {live.text ? 'streaming' : live.thinking ? 'thinking' : 'turn running'}</span>}<FullWidth id="talk" /></>}>
             <div className="flex h-full min-h-0 flex-col">
               <div className="relative min-h-0 flex-1">
                 <Follow deps={[nodes.length, live?.text, drafts.length]}>
-                  <Transcript nodes={nodes} cites={hist.cites} planning={planningNow(hist.planning, asOf)} turns={turnMap} live={live} asking={asking} tightened={tightened} scores={scores} noticed={noticed} drafts={asOf === null ? drafts : undefined} />
+                  {more && <div className="pb-2 text-center"><button type="button" className="text-[11.5px] text-live hover:underline" onClick={() => setDeckParams((q) => { q.set('n', String(more)); return q }, { replace: true })}>Show earlier messages</button></div>}
+                  <Transcript partial={partial} nodes={nodes} cites={hist.cites} planning={planningNow(hist.planning, asOf)} turns={turnMap} live={live} asking={asking} tightened={tightened} scores={scores} noticed={noticed} drafts={asOf === null ? drafts : undefined} />
                   {!nodes.length && !live && !drafts.length && <Empty>{s.turns > 0 ? `This session's ${s.turns} turn${s.turns === 1 ? '' : 's'} ran before Theseus kept what was said (conversation content is stored from M3 on). Only their numbers survive: timings, tokens, and any error are in its ledger rows.` : 'This session has no messages yet.'}</Empty>}
                 </Follow>
               </div>
