@@ -50,7 +50,7 @@ fn desk_with(install: SelfInstall, listed: bool) -> Desk {
     desk_of(|c| c.self_improve.install = install, listed)
 }
 
-fn desk_of(edit: impl FnOnce(&mut crate::config::Config), listed: bool) -> Desk {
+pub(super) fn desk_of(edit: impl FnOnce(&mut crate::config::Config), listed: bool) -> Desk {
     let r = rig_with(SelfMode::Act, edit);
     let root = r.f.place.state.parent().unwrap().to_path_buf();
     let (at, key) = (root.join("builder"), root.join("signer"));
@@ -777,10 +777,10 @@ async fn a_branch_that_moved_is_asked_again() {
     assert_eq!(git(&d.r.f.upstream, &["rev-parse", "main^2"]), c);
 }
 
-/// Main moves in the same guarded file after his yes: nobody has read what the two make, so nothing is merged. That goes for a
-/// file only the join's classes hold as well, where the guard has nothing to say.
+/// Main moved in the same guarded file, and the two fit: main is merged in by itself, and one new card asks about what the two
+/// make together, since his press named the commit before.
 #[tokio::test]
-async fn a_guarded_file_that_main_changed_after_the_yes_is_not_merged() {
+async fn a_guarded_file_that_main_changed_after_the_yes_is_asked_about_as_the_two_make_it() {
     for (path, his, theirs) in [
         (
             LIMITS,
@@ -795,23 +795,29 @@ async fn a_guarded_file_that_main_changed_after_the_yes_is_not_merged() {
         let c = d.builds("reef", &[(path, his)]);
         let worded: &[&str] = if path == LIMITS { &[LIMITS] } else { &[] };
         d.hands_in(d.file("reef", &c, worded)).await.unwrap();
-        owner_presses(&d.r.core, &d.card().correlation_id).unwrap();
+        let first = d.card().correlation_id;
+        owner_presses(&d.r.core, &first).unwrap();
         let main = d.main_has(&[(path, theirs)]);
-        d.pass().await;
-        assert_eq!(d.main(), main, "{path}");
-        let Step::Refused(why) = d.step() else {
-            panic!("{path}: {:?}", d.step())
-        };
-        // The guard names the first as a file the tests read too, and says that of it.
-        let same = ["the same tests", "the same guarded files"][usize::from(path == PLACES)];
-        assert!(why.contains(same) && why.contains(path), "{why}");
-        let posts = d.r.posts();
+        for _ in 0..3 {
+            d.pass().await;
+        }
+        assert_eq!(d.main(), main, "{path}: his press named the commit before");
+        let card = d.card();
+        assert_ne!(card.correlation_id, first);
+        let told = card.preview.clone().unwrap().body;
         assert!(
-            posts
-                .iter()
-                .any(|p| p.contains("Not merged: Trim the sails")),
-            "{posts:?}"
+            told.contains("merged in cleanly, with no new review"),
+            "{told}"
         );
+        owner_presses(&d.r.core, &card.correlation_id).unwrap();
+        d.pass().await;
+        assert!(
+            matches!(d.step(), Step::Merged(_)),
+            "{path}: {:?}",
+            d.step()
+        );
+        let up = |rev: &str| git(&d.r.f.upstream, &["rev-parse", rev]);
+        assert_eq!((up("main^2^1"), up("main^2^2")), (c, main), "{path}");
     }
 }
 

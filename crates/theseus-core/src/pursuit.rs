@@ -644,8 +644,9 @@ pub fn header(p: &Pursuit) -> String {
     format!(
         concat!(
             "[The harness: this task pursues work the owner said yes to ({} {}, \"{}\"). Budget: {}.{}{} \
-             Don't ask whether to start or continue. Ask only about what the yes did not cover \
-             (merging, installing and restarting stay the owner's), a choice that changes what is \
+             Don't ask whether to start or continue: his yes covers the work to its end, merging, installing and \
+             restarting too (work on Theseus himself lands with `self.land`). Review a branch once and its mends once. \
+             Ask only about what the yes did not cover, a choice that changes what is \
              built{} with `owner_ask`, as one named question. When \
              the work is done, close your own task with `task_close` and its evidence; if it cannot \
              be done, close it `abandoned` and say why. ",

@@ -20,10 +20,13 @@ use super::short;
 use crate::rpc::Core;
 use crate::store::Store;
 
+pub mod asked;
 pub mod intake;
 mod land;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod tests_asked;
 
 pub(super) use land::Landing;
 
@@ -51,6 +54,9 @@ pub struct Offered {
     pub installs: Installs,
     /// His signature is on it for everything protected.
     pub signed: bool,
+    /// His own request led to it (`asked`): no card was asked, and who called for it hears how it goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_his_request: Option<asked::Asker>,
 }
 
 /// How far a branch came.
@@ -93,6 +99,9 @@ pub struct Handed {
     /// It is merged, and its install is still to be handed on.
     #[serde(default)]
     pub installs: bool,
+    /// What he asked for: the program that serves holds it, or he was told why not.
+    #[serde(default)]
+    pub live: bool,
 }
 
 /// Every branch handed in, oldest first.

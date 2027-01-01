@@ -108,8 +108,6 @@ mod tests_moved;
 #[cfg(test)]
 pub(crate) mod tests_notify;
 #[cfg(test)]
-mod tests_owner_asked;
-#[cfg(test)]
 mod tests_planted;
 #[cfg(test)]
 mod tests_planted_killed;
@@ -262,8 +260,6 @@ struct Built {
     /// What its card opens with, when its builder wrote it (`what_why`).
     lines: Option<super::what_why::Lines>,
     session: Option<String>,
-    /// The model that built it, where its row says so (a session outside the loop may change model since).
-    model: Option<String>,
     at_ms: u64,
     /// This head is a fix's, made at review and approved (issue 36): what the fresh review is
     /// told of it. A second `fix` at it is a reject.
@@ -459,7 +455,6 @@ pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen
                     why: s(d, "why"),
                     lines: super::what_why::Lines::of(d),
                     session: r.session_id.clone(),
-                    model: d["numbers"]["builder_model"].as_str().map(str::to_string),
                     at_ms: r.at_unix_ms,
                     fixed: None,
                     choice: Choice::of_row(d),
@@ -659,13 +654,18 @@ impl<'a> Run<'a> {
 impl Run<'_> {
     /// Before a phase: the test's hook, then the gate. A refusal writes the
     /// stop's row and says so.
+    /// It is work he asked for, which neither the loop's mode nor its halt stops.
+    fn his(&self) -> bool {
+        (self.handed.as_ref()).is_some_and(|l| l.offered.by_his_request.is_some())
+    }
+
     fn phase(&mut self, name: &str) -> bool {
         // The phase before this one closed what it opened (`guard`).
         guard::assert_closed(&self.place, &format!("before the {name} phase"), false);
         if let Some(f) = &self.seams.on_phase {
             f(name);
         }
-        match refused(self.core) {
+        match refused(self.core).filter(|_| !self.his()) {
             None => true,
             Some(why) => {
                 self.stop(name, &why, Value::Null);
