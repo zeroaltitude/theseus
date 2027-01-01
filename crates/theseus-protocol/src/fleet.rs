@@ -121,3 +121,61 @@ pub struct FleetListResult {
     /// The ledger's index is being rebuilt: nothing was read, ask again.
     pub building: bool,
 }
+
+/// `fleet.now` (348): what goes on now, for a bar or a board that wants no more, and the names of what it shows.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FleetNowParams {
+    /// What to name: a session by its last turn, or the turn that is named.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<(String, Option<String>)>>", optional))]
+    pub of: Vec<(String, Option<String>)>,
+    /// How many of the newest turns to tell of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub turns: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FleetNowResult {
+    /// Each place he talks in now and each task at work, once. One that waits for the owner is not at work.
+    pub at_work: Vec<FleetAtWork>,
+    /// What each of `of` was for, in its order: its key and its name.
+    pub names: Vec<(String, String)>,
+    /// The newest turns of every place and task, the newest first, those that go on among them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<FleetTurn>>", optional))]
+    pub turns: Vec<FleetTurn>,
+}
+
+/// One turn, where it was, and what came of it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FleetTurn {
+    /// As its row books it; of one that goes on, when it began.
+    pub turn: crate::ship::DeckTurn,
+    /// As in `FleetRow`.
+    pub key: String,
+    pub name: String,
+    /// `place`, `task`, `routine`, or `own`: work that Theseus gave himself.
+    pub what: String,
+    /// The first line of the last thing he said in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub said: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub runs: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FleetAtWork {
+    /// As in `FleetRow`.
+    pub key: String,
+    pub name: String,
+    /// What a click opens: the talk, or the task's own session.
+    pub open: String,
+    pub since_ms: u64,
+}

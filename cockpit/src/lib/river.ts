@@ -11,6 +11,10 @@ export type PartKey = (typeof PARTS)[number]
 export const PART_WORD: Record<PartKey, string> = { place: 'Places', work: 'Work', upkeep: 'Upkeep' }
 export const PART_TIP: Record<PartKey, string> = { place: 'where somebody talks with him', work: 'his tasks and routines', upkeep: 'what he does to stay himself' }
 
+export const WHAT: Record<PartKey, string> = { place: 'a place', work: 'work', upkeep: 'his upkeep' }
+/** A group's name where no heading says its part: of the small ones together, whose they are. */
+export const nameIn = (groups: ReadonlyMap<string, SpendGroup>, key: string) => { const g = groups.get(key); return g?.folded ? `${g.label}, ${WHAT[g.part as PartKey]}` : g?.label ?? key }
+
 /** The token kinds, and the dollars whose record has no tokens: speech, and some of upkeep. */
 export const KINDS = [...TOKEN_KINDS, { key: 'uncounted', word: 'no token count', color: OTHER }] as const
 export type Kind = (typeof KINDS)[number]['key']

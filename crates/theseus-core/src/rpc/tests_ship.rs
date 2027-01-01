@@ -2,6 +2,7 @@
 
 use serde_json::json;
 use theseus_kernel::ExecState;
+use theseus_protocol::fleet::FleetNowParams;
 use theseus_protocol::ship::ShipDeckParams;
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::SessionKind::{Conversation, Task};
@@ -135,4 +136,105 @@ fn the_boats_past_twenty_are_told_as_sails_and_add_up_to_the_counts() {
         .far
         .iter()
         .all(|s| d.sessions.iter().all(|x| x.session_id != s.session_id)));
+}
+
+/// `fleet.now` (348): a place once, a task once with who helps it, and nothing that rests or waits for him.
+#[tokio::test(flavor = "multi_thread")]
+async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
+    let mut r = Rig::new();
+    let dm = r.open(Conversation, "operator", "How is it going?", None);
+    let web = r.open(Conversation, "operator", "A look at the tides", None);
+    let task = r.open(Task, "operator", "Chart the harbour", Some(&dm));
+    let check = r.open(Task, "operator", "Check the chart", Some(&task));
+    let back = r.open(Task, "operator", "Count the gulls", Some(&dm));
+    for (e, state) in [
+        (&web, ExecState::Running),
+        (&check, ExecState::Running),
+        (&back, ExecState::Complete),
+    ] {
+        let e = theseus_kernel::Execution { state, ..e.clone() };
+        r.put(&e.id, kinds::EXECUTION, &e);
+    }
+    // The web's talk answers a word that came from the DM.
+    r.turn(&web, "discord:dm:7", Some("discord"), 0.5);
+    let turn = format!("trn_{}", r.n);
+    let web_id = Some(web.session_id.as_str());
+    r.row(r.now, "turn.started", web_id, Some(&turn), json!({}));
+    // With no turn named, a session is where its last one was.
+    let mut rec: crate::session::SessionRecord =
+        r.core.store.get_session(&web.session_id).unwrap().unwrap();
+    rec.last_turn_id = Some(turn.clone());
+    r.put(&web.session_id, kinds::SESSION, &rec);
+    // The gulls were counted, and it said so; the check has begun and is at it.
+    r.turn(&back, "local", None, 0.1);
+    let (told, own) = (format!("trn_{}", r.n), Some(back.session_id.as_str()));
+    let words = "\nForty-one gulls on the quay.\nTwo more at sea.";
+    let node = crate::node::Node::user(&back.session_id, Some(&told), "theseus", words);
+    r.core.store.append(&[node.record().unwrap()]).unwrap();
+    let mut x = crate::exchange::exchange(&r.core.store, &told)
+        .unwrap()
+        .unwrap();
+    x.reply = Some(node.id.clone());
+    let x = crate::exchange::exchange_record(&x).unwrap();
+    r.core.store.append(&[x]).unwrap();
+    let check_id = Some(check.session_id.as_str());
+    r.row(
+        r.now,
+        "turn.started",
+        check_id,
+        Some("trn_check"),
+        json!({}),
+    );
+    r.row(r.now, "turn.started", own, Some("trn_cut"), json!({}));
+    r.core.push.ensure(&r.core).await.unwrap();
+    let of = vec![
+        (check.session_id.clone(), None),
+        (web.session_id.clone(), Some(turn.clone())),
+        (web.session_id.clone(), None),
+    ];
+    let now = r
+        .core
+        .fleet_now(&FleetNowParams { of, turns: Some(9) })
+        .unwrap();
+
+    let boat = format!("work:{}", task.session_id);
+    let mut at: Vec<_> = (now.at_work.iter())
+        .map(|w| (w.key.as_str(), w.name.as_str(), &w.open))
+        .collect();
+    at.sort();
+    let want = [
+        ("place:discord:dm:7", "DM @ada", &web.session_id),
+        (&boat, "Chart the harbour", &task.session_id),
+    ];
+    assert_eq!(at, want, "the check is its task's, and what ended is over");
+    let names: Vec<_> = now.names.iter().map(|(k, n)| (&k[..], &n[..])).collect();
+    assert_eq!(
+        names,
+        [
+            (&boat[..], "Chart the harbour"),
+            ("place:discord:dm:7", "DM @ada"),
+            ("place:discord:dm:7", "DM @ada"),
+        ]
+    );
+    let turns: Vec<_> = (now.turns.iter())
+        .map(|t| {
+            (
+                t.turn.turn_id.as_str(),
+                &t.name[..],
+                &t.what[..],
+                t.said.as_deref(),
+                t.runs,
+            )
+        })
+        .collect();
+    let gulls = Some("Forty-one gulls on the quay.");
+    assert_eq!(
+        turns,
+        [
+            ("trn_check", "Chart the harbour", "task", None, true),
+            (&told, "Count the gulls", "task", gulls, false),
+            (&turn, "DM @ada", "place", None, true),
+        ],
+        "each turn once, with what came of it; not the one a stop cut off"
+    );
 }

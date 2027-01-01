@@ -60,7 +60,7 @@ for (const [id, path] of Object.entries(PAGES)) {
 }
 
 /** What the Work page may ask for: its reads, and the frame's own. */
-const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'place.list', 'session.history', 'session.mode', 'session.watch', 'session.list', 'ledger.tail', 'content.list', 'session.unwatch', 'project.changes', 'project.habits', 'project.today', 'project.takers', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
+const READS = new Set(['health', 'fleet.now', 'ledger.spend', 'project.list', 'project.show', 'project.attachments', 'place.list', 'session.history', 'session.mode', 'session.watch', 'session.list', 'ledger.tail', 'content.list', 'session.unwatch', 'project.changes', 'project.habits', 'project.today', 'project.takers', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
 
 test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
   await b.size(2560, 1440)
@@ -251,7 +251,7 @@ test('every number on Telemetry and Benchmarks that opens something opens as man
   const behind = () => b.eval<{ said: number; rows: number } | null>('(() => { const e = document.querySelector(".sf-behind"); return e && { said: Number(e.querySelector("[data-count]").dataset.count), rows: e.querySelector(".sf-newest").children.length } })()')
   for (const by of ['pointer', 'keyboard']) {
     const figures = await b.eval<Array<{ i: number; n: number }>>('[...document.querySelectorAll(".sf-figures > *")].flatMap((e, i) => e.tagName === "BUTTON" ? [{ i: i + 1, n: Number(e.querySelector(".simple-stat-n").textContent) }] : [])')
-    assert.ok(figures.length >= 3, 'what works, what is due and everything there is')
+    assert.ok(figures.length >= 2, 'what works, and what is due')
     for (const f of figures) {
       await press(`.sf-figures > :nth-child(${f.i})`, by)
       assert.deepEqual(await behind(), { said: f.n, rows: f.n })

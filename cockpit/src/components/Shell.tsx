@@ -29,6 +29,8 @@ import { useMode, type ModeChoice } from '@/lib/mode'
 import { CHOICES, nextChoice } from '@/lib/daylight'
 import { foldKey, foldRepeats, STRIP_KEY, stripOpen, type Fold, type StripLine } from '@/lib/activity'
 import { TimeMachine } from './TimeMachine'
+import { partWords } from '@/lib/atwork'
+import { useNames } from '@/lib/useAtWork'
 import { StateBadge } from './SessionLife'
 import { entered, groupOf, isOpen, NAV_GROUPS, parseChoices, pressed } from '@/lib/navgroups'
 import { SHELF_NAME, isDrawer } from '@/lib/shelf'
@@ -278,6 +280,8 @@ function ActivityRiver({ open, onToggle }: { open: boolean; onToggle: () => void
     const shown = out.filter((l) => !(onlyHere && here) || l.session === here).sort((a, b) => b.at - a.at)
     return foldRepeats(shown).slice(0, 120)
   }, [narrative, ledger, onlyHere, here, open])
+  const shown = useMemo(() => folds.slice(0, open ? 120 : 1).flatMap((f) => f.sessions.map((session_id) => ({ session_id }))), [folds, open])
+  const names = useNames(shown)
   // The fold laid out, by its key: a click on a folded line shows every line it holds.
   const [laid, setLaid] = useState<string | null>(null)
   const rate = flow[flow.length - 1] ?? 0
@@ -288,20 +292,20 @@ function ActivityRiver({ open, onToggle }: { open: boolean; onToggle: () => void
           className="flex h-8 min-w-0 flex-1 items-center gap-3 text-left">
           <span className="flex shrink-0 items-center gap-2"><Activity size={13} className="text-live" /><span className="panel-title">Activity</span></span>
           {/* Folded, the bar still says the newest thing that happened, folded as the list folds it. */}
-          <span className="min-w-0 flex-1 truncate">{!open && folds[0] && <FoldText f={folds[0]} />}</span>
-          <span className="flex shrink-0 items-center gap-1.5" title="flow: ledger rows a second, the last two minutes">
+          <span className="min-w-0 flex-1 truncate">{!open && folds[0] && <FoldText f={folds[0]} names={names} />}</span>
+          <span className="flex shrink-0 items-center gap-1.5 max-sm:hidden" title="flow: ledger rows a second, the last two minutes">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-faint">flow</span>
             <span className="block w-16"><Spark data={flow.length > 1 ? flow : [0, 0]} tone="live" height={18} /></span>
             <span className="num w-10 text-[11px] text-ink">{rate.toFixed(1)}/s</span>
           </span>
-          <span className="num shrink-0 text-[11px] text-ink-faint" title="the narrative's lines in this page, and the ledger's rows">
+          <span className="num shrink-0 text-[11px] text-ink-faint max-sm:hidden" title="the narrative's lines in this page, and the ledger's rows">
             {on === false ? 'ledger only (the narrative is off in this daemon’s config)' : `narrative ${narrative.length}`} · ledger {total ?? ledger?.total ?? 0}
           </span>
           <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-ink-faint">{open ? <>hide <ChevronDown size={12} /></> : <>show <ChevronUp size={12} /></>}</span>
         </button>
         {here && (
-          <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-ink-faint hover:text-ink" title="only the session open here">
-            <input type="checkbox" checked={onlyHere} onChange={(e) => setOnlyHere(e.target.checked)} /> this session
+          <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-ink-faint hover:text-ink" title="only what is open here">
+            <input type="checkbox" checked={onlyHere} onChange={(e) => setOnlyHere(e.target.checked)} /> only here
           </label>
         )}
       </div>
@@ -323,14 +327,14 @@ function ActivityRiver({ open, onToggle }: { open: boolean; onToggle: () => void
                   onClick={f.count > 1 ? () => setLaid(isLaid ? null : fk) : undefined}
                   title={f.count > 1 ? (isLaid ? 'fold these lines again' : `${f.count} lines say this; show each`) : undefined}
                 >
-                  <FoldText f={f} wide onSession={(sid) => nav(`/session/${sid}`)} />
+                  <FoldText f={f} names={names} wide onSession={(sid) => nav(`/session/${sid}`)} />
                 </motion.div>
                 {isLaid && (
                   <div className="mb-1 ml-6 border-l border-line pl-2">
                     {f.members.slice(0, 200).map((m) => (
                       <div key={m.key} className="flex items-baseline gap-2 py-[1px] text-[11.5px]">
                         <span className="num shrink-0 text-[11px] text-ink-faint">{stamp(m.at)}</span>
-                        {m.session && <button onClick={() => nav(`/session/${m.session}`)} title={`open session ${m.session}`} className="num shrink-0 text-[11px] text-ink-faint hover:text-live">{short(m.session)}</button>}
+                        {m.session && <button onClick={() => nav(`/session/${m.session}`)} title="open what was said" className="max-w-44 shrink-0 truncate text-[11px] text-ink-faint hover:text-live">{names.name(m.session)}</button>}
                         <span className="min-w-0 truncate text-ink-dim">{m.text}</span>
                       </div>
                     ))}
@@ -346,19 +350,20 @@ function ActivityRiver({ open, onToggle }: { open: boolean; onToggle: () => void
   )
 }
 
-/** A fold as one line: its newest line's time, kind, session and words, and, when it folds more than one, how many,
- *  since when, and from how many sessions. */
-function FoldText({ f, wide, onSession }: { f: Fold; wide?: boolean; onSession?: (sid: string) => void }) {
+/** A fold as one line: its newest line's time and kind, the place or the task it was for (or how many of each), its words,
+ *  and, when it folds more than one, how many and since when. */
+function FoldText({ f, names, wide, onSession }: { f: Fold; names: ReturnType<typeof useNames>; wide?: boolean; onSession?: (sid: string) => void }) {
   const l = f.line
-  const one = f.sessions.length === 1 ? f.sessions[0] : null
+  const keys = f.sessions.map((s) => names.keyOf(s))
+  const one = new Set(keys).size === 1 ? f.sessions[0] : null
   return (
     <span className="flex min-w-0 items-baseline gap-2 text-[12px]">
       <span className="num shrink-0 text-[11px] text-ink-faint">{stamp(l.at)}</span>
       <span className={cn('num shrink-0 truncate text-[10.5px] font-medium', wide ? 'w-44' : 'max-w-44')} style={{ color: toneHex[l.tone as keyof typeof toneHex] ?? toneHex.idle }}>{l.part}</span>
       {one && (onSession
-        ? <button onClick={(e) => { e.stopPropagation(); onSession(one) }} title={`open session ${one}`} className="num shrink-0 text-[11px] text-ink-faint hover:text-live">{short(one)}</button>
-        : <span className="num shrink-0 text-[11px] text-ink-faint">{short(one)}</span>)}
-      {f.sessions.length > 1 && <span className="num shrink-0 text-[11px] text-ink-faint">{f.sessions.length} sessions</span>}
+        ? <button onClick={(e) => { e.stopPropagation(); onSession(one) }} title="open what was said" className="max-w-44 shrink-0 truncate text-[11px] text-ink-faint hover:text-live">{names.name(one)}</button>
+        : <span className="max-w-44 shrink-0 truncate text-[11px] text-ink-faint">{names.name(one)}</span>)}
+      {!one && f.sessions.length > 0 && <span className="num shrink-0 text-[11px] text-ink-faint">{partWords(keys, ['work', 'place'], ' · ')}</span>}
       <span className="min-w-0 truncate text-ink-dim">{l.text}</span>
       {f.count > 1 && (
         <span className="num shrink-0 rounded px-1 text-[10.5px] font-semibold text-gold ring-1 ring-gold/40" title={`${f.count} lines say this, the first at ${stamp(f.first)}`}>

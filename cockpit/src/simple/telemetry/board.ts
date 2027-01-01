@@ -1,8 +1,9 @@
 // The telemetry board's numbers (issue 17): what each pane of the one board says, worked out from what the Ship's own
-// reads already return (`health`, `session.list`, `execution.list`, `confirm.list`) and the ledger's `provider.call`
+// reads already return (`health`, `fleet.now`, `ledger.spend` by part, `confirm.list`) and the ledger's `provider.call`
 // rows, which `lib/calls.ts` already reads. Pure, so `npm test` runs it; the panes draw these and their table views
 // list the same rows.
-import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry, MachineStatus } from '@protocol'
+import type { ConfirmRequest, FleetAtWork, FleetTurn, Health, LedgerEntry, MachineStatus } from '@protocol'
+import { partWords } from '../../lib/atwork.ts'
 import type { Kind } from '../../lib/kinds.ts'
 import type { ProviderCall } from '../../lib/calls.ts'
 import { totalIn } from '../../lib/calls.ts'
@@ -39,21 +40,17 @@ export interface RunningFact { key: string; label: string; n: number; note: stri
 
 const SETTLED = ['succeeded', 'failed', 'cancelled', 'denied', 'settled']
 
-/** What is running now, from the kernel's counts: the same numbers the Bridge's tiles show. */
-export function runningOf(h: Health | undefined, executions: ExecutionInfo[], approvals: number): RunningFact[] {
+/** What is running now: who is at work, as the bars count it, and the kernel's counts that the Bridge's tiles show. */
+export function runningOf(h: Health | undefined, atWork: readonly FleetAtWork[], approvals: number): RunningFact[] {
   const k = h?.kernel
-  const states = k?.executions_by_state ?? {}
-  const running = states.running ?? 0
-  const others = Object.entries(states).filter(([s, n]) => s !== 'running' && n > 0).map(([s, n]) => `${n} ${s}`).join(' · ')
   const flight = Object.entries(k?.actions_by_state ?? {}).filter(([s]) => !SETTLED.includes(s)).reduce((a, [, n]) => a + n, 0)
   const wakes = h?.wakes?.length ?? 0
   return [
-    { key: 'running', label: 'Working now', n: running, note: others || 'nothing else', tone: running ? 'live' : undefined },
+    { key: 'running', label: 'Working now', n: atWork.length, note: partWords(atWork.map((w) => w.key)) || 'nothing at work', tone: atWork.length ? 'live' : undefined },
     { key: 'tools', label: 'Tool calls in flight', n: flight, note: `${k?.actions_by_state?.succeeded ?? 0} done · ${k?.actions_by_state?.failed ?? 0} failed` },
     { key: 'approvals', label: 'Approvals waiting', n: approvals, note: approvals ? 'something is stopped until you answer' : 'nothing waits', tone: approvals ? 'wait' : 'ok' },
     { key: 'held', label: 'Turns held', n: k?.turns_held ?? 0, note: `of ${k?.admission_ceiling ?? '?'} Theseus will run at once` },
     { key: 'wakes', label: 'Wakes due', n: wakes, note: h?.wakes?.[0] ? `next ${h.wakes[0].due_local}` : 'none set', tone: wakes ? 'live' : undefined },
-    { key: 'executions', label: 'Executions in all', n: executions.length, note: 'every conversation or task with a run, working or not' },
   ]
 }
 
@@ -62,13 +59,11 @@ export interface Counted { id: string; kind: Kind; title: string; sub: string; t
 
 /** The things behind the figures of "What is running now", for each that Theseus lists. A figure opens its list only when
  *  the list holds as many as the figure says: the kernel's own counts of tool calls and held turns have none. */
-export function countedOf(h: Health | undefined, executions: readonly ExecutionInfo[], confirms: readonly ConfirmRequest[], title: (sid: string | null | undefined) => string): Record<string, Counted[]> {
-  const run = (e: ExecutionInfo): Counted => ({ id: e.execution_id, kind: e.kind === 'task' ? 'run' : 'conversation', title: title(e.session_id), sub: [e.state, `${e.turns} ${e.turns === 1 ? 'turn' : 'turns'}`].join(' · '), to: `/session/${e.session_id}` })
+export function countedOf(h: Health | undefined, atWork: readonly FleetAtWork[], confirms: readonly ConfirmRequest[], title: (sid: string | null | undefined) => string): Record<string, Counted[]> {
   return {
-    running: executions.filter((e) => e.state === 'running').map(run),
+    running: atWork.map((w) => ({ id: w.key, kind: w.key.startsWith('work:') ? 'run' : 'conversation', title: w.name, sub: w.key.startsWith('work:') ? 'a task at work' : 'he talks here now', to: `/session/${w.open}` })),
     approvals: confirms.map((c) => ({ id: c.correlation_id, kind: 'run', title: c.tool, sub: `asked in ${title(c.session_id)}`, to: `/?sel=${encodeURIComponent(`q:${c.correlation_id}`)}` })),
     wakes: (h?.wakes ?? []).map((w) => ({ id: w.wake_id, kind: 'reminder', title: w.note || 'A wake with no note', sub: w.due_local, to: '/ops?lens=timeline' })),
-    executions: [...executions].sort((a, b) => b.updated_at_ms - a.updated_at_ms).map(run),
   }
 }
 
@@ -111,11 +106,10 @@ export function headroomOf(calls: ProviderCall[]): HeadroomRow[] {
 // ---------------------------------------------------------------- spend
 
 export interface SpendRow { model: string; calls: number; tokens: number; cost: number }
-export interface Spend { total: number; hour: number; today: number; byModel: SpendRow[] }
+export interface Spend { total: number; hour: number; byModel: SpendRow[] }
 
-/** Spend: the range's by model, and the running windows (the last hour, since local midnight) over every call given. */
+/** Spend: the range's by model, and the last hour's over every call given. Today's is the river's own sum (`useParts`). */
 export function spendOf(all: ProviderCall[], inRange: ProviderCall[], now: number): Spend {
-  const midnight = new Date(now); midnight.setHours(0, 0, 0, 0)
   const sum = (cs: ProviderCall[]) => cs.reduce((a, c) => a + c.cost, 0)
   const by = new Map<string, SpendRow>()
   for (const c of inRange) {
@@ -124,7 +118,7 @@ export function spendOf(all: ProviderCall[], inRange: ProviderCall[], now: numbe
     by.set(c.model, r)
   }
   return {
-    total: sum(inRange), hour: sum(all.filter((c) => c.at > now - 3600_000)), today: sum(all.filter((c) => c.at >= midnight.getTime())),
+    total: sum(inRange), hour: sum(all.filter((c) => c.at > now - 3600_000)),
     byModel: [...by.values()].sort((a, b) => b.cost - a.cost || a.model.localeCompare(b.model)),
   }
 }
@@ -151,16 +145,22 @@ export function hoursOf(calls: readonly Pick<ProviderCall, 'at' | 'cost'>[], row
 
 // ---------------------------------------------------------------- the newest turns
 
-export interface NewestTurn { id: string; session: string | null; at: number; took?: number; cost?: number; model?: string; failed: boolean }
+/** What came of a turn: the first line of what he said in it, or what he did where he said nothing. */
+export function cameOf({ said, runs, turn }: FleetTurn): string {
+  const did = turn.calls > 0 ? `${turn.calls} tool call${turn.calls === 1 ? '' : 's'}` : ''
+  if (runs) return 'Still working'
+  return said ?? (turn.failed ? `It failed${did && ` after ${did}`}` : did ? `Made ${did} and said nothing` : 'Said nothing')
+}
 
-/** The last `n` turns that ended or failed, the newest first. */
-export function newestTurns(rows: readonly LedgerEntry[], n = 12): NewestTurn[] {
-  const out: NewestTurn[] = []
-  for (let i = rows.length - 1; i >= 0 && out.length < n; i--) {
-    const r = rows[i]
-    if ((r.kind !== 'turn.ended' && r.kind !== 'turn.failed') || !r.turn_id) continue
-    const d = (r.data ?? {}) as { elapsed_ms?: number; cost_usd?: number; model?: string }
-    out.push({ id: r.turn_id, session: r.session_id, at: r.at_unix_ms, took: d.elapsed_ms, cost: d.cost_usd, model: d.model, failed: r.kind === 'turn.failed' })
+export const WHAT_WORD: Record<string, string> = { place: 'place', task: 'task', routine: 'routine', own: 'his own work' }
+
+/** The turns as rows: several of one task in a row are one, the newest of them first. Each word in a place is its own. */
+export function foldTurns(turns: readonly FleetTurn[]): FleetTurn[][] {
+  const out: FleetTurn[][] = []
+  for (const t of turns) {
+    const last = out[out.length - 1]
+    if (t.what !== 'place' && last?.[0].key === t.key) last.push(t)
+    else out.push([t])
   }
   return out
 }

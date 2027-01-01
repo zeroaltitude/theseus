@@ -7,18 +7,20 @@
 import { useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AlertTriangle, Bot, Brain, CalendarClock, Coins, PiggyBank, Receipt, Timer, TrendingUp } from 'lucide-react'
-import type { CatalogList, Health, SessionInfo } from '@protocol'
+import type { CatalogList, Health, SessionInfo, SpendGroup } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { CALL_ROWS, providerCalls, totalIn, type ProviderCall } from '@/lib/derive'
 import { useKindRows } from '@/lib/history'
-import { cacheBy, pricing, split } from '@/lib/money'
-import { ms, pct, short, tokens, usd } from '@/lib/format'
+import { cacheBy, pricing, providersOf, split } from '@/lib/money'
+import { PARTS, PART_WORD, WHAT, nameIn, partOf } from '@/lib/river'
+import { useParts } from '@/lib/useAtWork'
+import { ms, pct, tokens, usd } from '@/lib/format'
 import type { EChartsOption } from '@/lib/chart'
 import {
   BUCKETS, CHROME, FONTS, MARK, OTHER, TIME_LABELS, TIP_FRAME, TOKEN_KINDS, barRadius, baseAxis, bucketFor, jitter, kindTokens, latencyByModel,
-  msLogTick, niceScale, shares, slotColor, slots, spendByBucket, spendBySession, spendTree, stackTop, usdTick, valueAxis,
-  type Bucket, type Latency, type SessionSpend, type SpendNode, type SpendSeries, type TokenKind,
+  msLogTick, niceScale, shares, slotColor, slots, spendByBucket, spendByName, spendTree, stackTop, usdTick, valueAxis,
+  type Bucket, type Latency, type NameSpend, type SpendNode, type SpendSeries, type TokenKind,
 } from '@/lib/viz'
 import { tip, type TipRow } from '@/lib/viztip'
 import { Echart } from '@/components/Echart'
@@ -28,8 +30,8 @@ import { Empty, Panel, Segmented } from '@/components/ui'
 /** What the models past the eighth slot fold into. */
 const OTHER_KEY = 'other models'
 const C = CHROME.dark
-/** The sessions the cost chart draws; its table lists them all. */
-const TOP_SESSIONS = 14
+/** The names the cost chart draws; its table lists them all. */
+const TOP = 14
 
 interface Palette { keyOf: (model: string) => string; colorOf: (key: string) => string; keys: string[] }
 
@@ -50,9 +52,10 @@ export default function Economics() {
   const prices = useMemo(() => pricing(cat), [cat])
   // A session's profile, as the session list says it now: every call of a session counts under it.
   const profileOf = useMemo(() => new Map((sl?.sessions ?? []).map((s) => [s.session_id, s.profile ?? '—'])), [sl])
-  const title = useMemo(() => new Map((sl?.sessions ?? []).map((s) => [s.session_id, s.title || s.label || short(s.session_id)])), [sl])
-  const nameOf = useCallback((sid: string) => (sid === '—' ? 'no session' : title.get(sid) ?? short(sid)), [title])
-  const pick = useCallback((sid: string) => { if (sid !== '—') nav(`/session/${sid}`) }, [nav])
+  // What it was for, over the whole record: the river's own sums, by the daemon's one rule.
+  const { groups, of: parts, ready } = useParts(undefined)
+  const named = useMemo(() => new Map(groups.map((g) => [g.key, g])), [groups])
+  const pick = useCallback((key: string) => { const sid = named.get(key)?.open; if (sid) nav(`/session/${sid}`) }, [nav, named])
 
   // A model's colour is its slot, in the order the record first names it: the same in every chart here, and the same
   // as the record grows. Past eight models, the eighth slot on folds into "other models", in the de-emphasis gray.
@@ -94,8 +97,8 @@ export default function Economics() {
   const spend = useMemo(() => spendByBucket(calls, bucket, palette.keyOf), [calls, bucket, palette])
   // Every model on its own, unfolded: the colours stop at eight, but the tip and the table name each model past them.
   const spendAll = useMemo(() => spendByBucket(calls, bucket), [calls, bucket])
-  const tree = useMemo(() => spendTree(calls), [calls])
-  const sessions = useMemo(() => spendBySession(calls, palette.keys), [calls, palette])
+  const tree = useMemo(() => spendTree(groups, providersOf(cat)), [groups, cat])
+  const names = useMemo(() => spendByName(groups, palette.keys), [groups, palette])
   const latency = useMemo(() => latencyByModel(calls, [...new Set(calls.map((c) => c.model))]), [calls])
   const modelLegend: LegendItem[] = spend.series.map((s) => ({ key: s.key, label: s.key, color: palette.colorOf(s.key), mark: 'rect' }))
   const partsTotal = TOKEN_KINDS.reduce((a, k) => a + totals.parts[k.key], 0)
@@ -105,7 +108,7 @@ export default function Economics() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
         <StatTile label="Spent · billed model calls" icon={<Coins size={12} />} value={totals.cost} format={(n) => usd(n)}
           hint={h?.cost_usd_total !== undefined && Math.abs(h.cost_usd_total - totals.cost) > 0.0005
-            ? `sessions' totals ${usd(h.cost_usd_total)}: the calls are the record. Builds before theseus-hco (2026-09-28) missed a failed turn's cost.`
+            ? `his turns' own sum is ${usd(h.cost_usd_total)}: the calls are the record. Builds before theseus-hco (2026-09-28) missed a failed turn's cost.`
             : `${calls.length} model calls`} />
         <StatTile label="Saved by caching" icon={<PiggyBank size={12} />} value={totals.saved} format={(n) => usd(n)} hint={totals.cost ? `${pct(totals.saved / (totals.cost + totals.saved))} of the uncached price` : undefined} />
         <StatTile label="Cache hit" icon={<Brain size={12} />} value={totals.inTok ? totals.cached / totals.inTok : 0} format={(n) => pct(n, 1)} hint={`${tokens(totals.cached)} of ${tokens(totals.inTok)} input tokens`} />
@@ -131,14 +134,14 @@ export default function Economics() {
       </div>
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
-        <ChartPanel id="tree" help="economics.tree" title="Provider → model → session" icon={<Bot size={13} />} height={340}
-          empty={calls.some((c) => c.cost > 0) ? undefined : 'no spend yet'} table={treeTable(tree, nameOf)}>
-          <SpendTreeBars tree={tree} palette={palette} nameOf={nameOf} onPick={pick} />
+        <ChartPanel id="tree" help="economics.tree" title="Provider → model → what for" icon={<Bot size={13} />} height={340}
+          empty={tree.length ? undefined : ready ? 'no spend yet' : 'reading…'} table={treeTable(tree, named)}>
+          <SpendTreeBars tree={tree} palette={palette} named={named} onPick={pick} />
         </ChartPanel>
-        <ChartPanel id="sessions" help="economics.sessions" title={sessions.length > TOP_SESSIONS ? `Cost per session · the top ${TOP_SESSIONS} of ${sessions.length}` : 'Cost per session'}
+        <ChartPanel id="sessions" help="economics.sessions" title={names.length > TOP ? `What it was for · the top ${TOP}` : 'What it was for'}
           icon={<Receipt size={13} />} height={340} legend={modelLegend}
-          empty={sessions.length ? undefined : 'no spend yet'} table={sessionsTable(sessions, nameOf)}>
-          <SessionBars rows={sessions.slice(0, TOP_SESSIONS)} palette={palette} nameOf={nameOf} onPick={pick} />
+          empty={names.length ? undefined : ready ? 'no spend yet' : 'reading…'} table={namesTable(names, named)}>
+          <NameBars rows={names.slice(0, TOP)} parts={parts} palette={palette} onPick={pick} />
         </ChartPanel>
         <ChartPanel id="latency" help="economics.latency" title="Latency per model · first token and total" icon={<Timer size={13} />} height={340}
           legend={[{ key: 'first', label: 'first token', color: C.secondary, mark: 'ring' }, { key: 'total', label: 'total', color: C.secondary, mark: 'dot' }]}
@@ -299,11 +302,11 @@ function kindsTable(parts: Record<TokenKind, number>, tok: Record<TokenKind, num
   }
 }
 
-// ---------------------------------------------------------------- provider → model → session
+// ---------------------------------------------------------------- provider → model → what for
 
 /** The hierarchy as bars on one scale: each provider's total, its models' bars in their colours, and under each model
- *  its three costliest sessions as thinner bars of the same hue (the rest folded, all of them in the table). */
-function SpendTreeBars({ tree, palette, nameOf, onPick }: { tree: SpendNode[]; palette: Palette; nameOf: (sid: string) => string; onPick: (sid: string) => void }) {
+ *  its three costliest names as thinner bars of the same hue (the rest folded, all of them in the table). */
+function SpendTreeBars({ tree, palette, named, onPick }: { tree: SpendNode[]; palette: Palette; named: ReadonlyMap<string, SpendGroup>; onPick: (key: string) => void }) {
   const max = Math.max(0, ...tree.flatMap((p) => p.children.map((m) => m.cost)))
   const w = (v: number) => `${max > 0 ? (v / max) * 100 : 0}%`
   return (
@@ -312,7 +315,7 @@ function SpendTreeBars({ tree, palette, nameOf, onPick }: { tree: SpendNode[]; p
         <section key={p.key} className="mb-2.5">
           <div className="flex items-baseline justify-between border-b border-line px-1 pb-0.5 text-[11px]">
             <span className="font-semibold uppercase tracking-wider text-ink-dim">{p.key}</span>
-            <span className="num text-ink-dim">{usd(p.cost)} · {p.calls} calls</span>
+            <span className="num text-ink-dim">{usd(p.cost)}</span>
           </div>
           {p.children.map((m) => {
             const color = palette.colorOf(palette.keyOf(m.key))
@@ -321,23 +324,23 @@ function SpendTreeBars({ tree, palette, nameOf, onPick }: { tree: SpendNode[]; p
               <div key={m.key} className="mt-1">
                 <TipTarget className="viz-row grid w-full grid-cols-[minmax(0,38%)_1fr_auto] items-center gap-x-2 px-1 py-1"
                   label={`${m.key}: ${usd(m.cost)}`}
-                  tip={<TipBody head={p.key} rows={[{ value: usd(m.cost), label: m.key, color, mark: 'rect' }]} foot={`${m.calls} model calls · ${m.children.length} session${m.children.length === 1 ? '' : 's'}`} />}>
+                  tip={<TipBody head={p.key} rows={[{ value: usd(m.cost), label: m.key, color, mark: 'rect' }]} foot={`for ${m.children.length} name${m.children.length === 1 ? '' : 's'}`} />}>
                   <span className="truncate text-left text-[12px] text-ink">{m.key}</span>
                   <span className="h-3"><span className="block h-full" style={{ width: w(m.cost), minWidth: 2, background: color, borderRadius: '0 4px 4px 0' }} /></span>
                   <span className="num w-[8ch] text-right text-[11px] text-ink">{usd(m.cost)}</span>
                 </TipTarget>
                 {m.children.slice(0, 3).map((s) => (
-                  <TipTarget key={s.key} onClick={s.key === '—' ? undefined : () => onPick(s.key)} label={`${nameOf(s.key)}: ${usd(s.cost)}`}
+                  <TipTarget key={s.key} onClick={named.get(s.key)?.open ? () => onPick(s.key) : undefined} label={`${nameIn(named, s.key)}: ${usd(s.cost)}`}
                     className="viz-row grid w-full grid-cols-[minmax(0,38%)_1fr_auto] items-center gap-x-2 py-1 pl-4 pr-1"
-                    tip={<TipBody head={`${m.key} · a session`} rows={[{ value: usd(s.cost), label: nameOf(s.key), color, mark: 'rect' }]} foot={`${s.calls} model calls${s.key === '—' ? '' : ' · open it with a click'}`} />}>
-                    <span className="truncate text-left text-[11px] text-ink-dim">{nameOf(s.key)}</span>
+                    tip={<TipBody head={`${m.key} · ${WHAT[partOf(s.key)]}`} rows={[{ value: usd(s.cost), label: nameIn(named, s.key), color, mark: 'rect' }]} foot={`${times(s)}${named.get(s.key)?.open ? ' · open it with a click' : ''}`} />}>
+                    <span className="truncate text-left text-[11px] text-ink-dim">{nameIn(named, s.key)}</span>
                     <span className="h-1.5"><span className="block h-full" style={{ width: w(s.cost), minWidth: 2, background: color, borderRadius: '0 3px 3px 0' }} /></span>
                     <span className="num w-[8ch] text-right text-[11px] text-ink-dim">{usd(s.cost)}</span>
                   </TipTarget>
                 ))}
                 {rest.length > 0 && (
                   <div className="py-[2px] pl-4 text-[10.5px] text-ink-faint">
-                    and {rest.length} more session{rest.length === 1 ? '' : 's'}, {usd(rest.reduce((a, s) => a + s.cost, 0))} (the table lists them)
+                    and {rest.length} more, {usd(rest.reduce((a, s) => a + s.cost, 0))} (the table lists them)
                   </div>
                 )}
               </div>
@@ -349,62 +352,75 @@ function SpendTreeBars({ tree, palette, nameOf, onPick }: { tree: SpendNode[]; p
   )
 }
 
-function treeTable(tree: SpendNode[], nameOf: (sid: string) => string) {
-  type R = { key: string; provider: string; model: string; session: string; calls: number; cost: number }
+/** How often a model was used for a name: its turns, or of his upkeep the calls. */
+const times = (s: SpendNode) => `${s.calls.toLocaleString('en-US')} ${partOf(s.key) === 'upkeep' ? 'call' : 'turn'}${s.calls === 1 ? '' : 's'}`
+
+function treeTable(tree: SpendNode[], named: ReadonlyMap<string, SpendGroup>) {
+  type R = { key: string; provider: string; model: string; session: string; times: string; cost: number }
   const rows: R[] = tree.flatMap((p) => p.children.flatMap((m) => m.children.map((s) => ({
-    key: `${p.key}/${m.key}/${s.key}`, provider: p.key, model: m.key, session: nameOf(s.key), calls: s.calls, cost: s.cost,
+    key: `${p.key}/${m.key}/${s.key}`, provider: p.key, model: m.key, session: nameIn(named, s.key), times: times(s), cost: s.cost,
   }))))
   return {
-    caption: 'spend by provider, model, and session', rows, rowKey: (r: R) => r.key,
+    caption: 'spend by provider, model, and what it was for', rows, rowKey: (r: R) => r.key,
     columns: [
       { key: 'provider', label: 'provider', cell: (r: R) => r.provider },
       { key: 'model', label: 'model', cell: (r: R) => r.model },
-      { key: 'session', label: 'session', cell: (r: R) => r.session, title: (r: R) => r.session },
-      { key: 'calls', label: 'calls', num: true, cell: (r: R) => r.calls },
+      { key: 'session', label: 'what for', cell: (r: R) => r.session, title: (r: R) => r.session },
+      { key: 'calls', label: 'how often', num: true, cell: (r: R) => r.times },
       { key: 'cost', label: 'spent', num: true, cell: (r: R) => usd(r.cost) },
     ],
   }
 }
 
-// ---------------------------------------------------------------- cost per session
+// ---------------------------------------------------------------- what it was for
 
-/** Each session's cost as a horizontal bar on one scale, stacked by model in the models' colours (a 2 px gap between
- *  models), its title beside it and its dollars at the end; a click opens the session. */
-function SessionBars({ rows, palette, nameOf, onPick }: { rows: SessionSpend[]; palette: Palette; nameOf: (sid: string) => string; onPick: (sid: string) => void }) {
+/** The costliest names under the three parts, each part's own sum beside its heading: a bar each on one scale, stacked by
+ *  model in the models' colours (a 2 px gap between models); a click opens what was said there. */
+function NameBars({ rows, parts, palette, onPick }: { rows: NameSpend[]; parts: ReturnType<typeof useParts>['of']; palette: Palette; onPick: (key: string) => void }) {
   const max = rows[0]?.cost ?? 0
   return (
     <TipArea className="h-full overflow-y-auto overflow-x-hidden px-1">
-      {rows.map((r) => {
-        // Models folded into "other" are one segment.
-        const segs = new Map<string, number>()
-        for (const b of r.byModel) segs.set(palette.keyOf(b.model), (segs.get(palette.keyOf(b.model)) ?? 0) + b.cost)
-        const parts = [...segs].filter(([, v]) => v > 0)
-        return (
-          <TipTarget key={r.session} onClick={() => onPick(r.session)} label={`${nameOf(r.session)}: ${usd(r.cost)}`}
-            className="viz-row grid w-full grid-cols-[minmax(0,40%)_1fr_auto] items-center gap-x-2 px-1 py-[5px]"
-            tip={<TipBody head={nameOf(r.session)} rows={parts.map(([k, v]) => ({ value: usd(v), label: k, color: palette.colorOf(k), mark: 'rect' }))} foot={`${r.calls} model calls · open it with a click`} />}>
-            <span className="truncate text-left text-[12px] text-ink-dim">{nameOf(r.session)}</span>
-            <span className="flex h-3 gap-[2px]" style={{ width: `${max > 0 ? (r.cost / max) * 100 : 0}%`, minWidth: 2 }}>
-              {parts.map(([k, v], i) => (
-                <span key={k} className="h-full min-w-[2px]" style={{ flex: `${(v / r.cost) * 1000} 1 0`, background: palette.colorOf(k), borderRadius: i === parts.length - 1 ? '0 4px 4px 0' : 0 }} />
-              ))}
-            </span>
-            <span className="num w-[8ch] text-right text-[11px] text-ink">{usd(r.cost)}</span>
-          </TipTarget>
-        )
-      })}
+      {PARTS.filter((p) => parts[p] > 0).map((p) => (
+        <section key={p} className="mb-2">
+          <div className="flex items-baseline justify-between border-b border-line px-1 pb-0.5 text-[11px]">
+            <span className="font-semibold uppercase tracking-wider text-ink-dim">{PART_WORD[p]}</span>
+            <span className="num text-ink-dim">{usd(parts[p])}</span>
+          </div>
+          {rows.filter((r) => r.group.part === p).map(({ group: g, cost, byModel }) => {
+            // Models folded into "other" are one segment.
+            const segs = new Map<string, number>()
+            for (const b of byModel) segs.set(palette.keyOf(b.model), (segs.get(palette.keyOf(b.model)) ?? 0) + b.cost)
+            const bars = [...segs].filter(([, v]) => v > 0)
+            return (
+              <TipTarget key={g.key} onClick={g.open ? () => onPick(g.key) : undefined} label={`${g.label}: ${usd(cost)}`}
+                className="viz-row grid w-full grid-cols-[minmax(0,40%)_1fr_auto] items-center gap-x-2 px-1 py-[5px]"
+                tip={<TipBody head={g.label} rows={bars.map(([k, v]) => ({ value: usd(v), label: k, color: palette.colorOf(k), mark: 'rect' }))} foot={`${g.turns.toLocaleString('en-US')} ${p === 'upkeep' ? 'calls' : 'turns'}${g.open ? ' · open it with a click' : ''}`} />}>
+                <span className="truncate text-left text-[12px] text-ink-dim">{g.label}</span>
+                <span className="flex h-3 gap-[2px]" style={{ width: `${max > 0 ? (cost / max) * 100 : 0}%`, minWidth: 2 }}>
+                  {bars.map(([k, v], i) => (
+                    <span key={k} className="h-full min-w-[2px]" style={{ flex: `${(v / cost) * 1000} 1 0`, background: palette.colorOf(k), borderRadius: i === bars.length - 1 ? '0 4px 4px 0' : 0 }} />
+                  ))}
+                </span>
+                <span className="num w-[8ch] text-right text-[11px] text-ink">{usd(cost)}</span>
+              </TipTarget>
+            )
+          })}
+        </section>
+      ))}
     </TipArea>
   )
 }
 
-function sessionsTable(rows: SessionSpend[], nameOf: (sid: string) => string) {
+function namesTable(rows: NameSpend[], named: ReadonlyMap<string, SpendGroup>) {
+  type R = NameSpend
   return {
-    caption: 'every session\'s spend, by model', rows, rowKey: (r: SessionSpend) => r.session,
+    caption: 'what it was for, by model', rows, rowKey: (r: R) => r.group.key,
     columns: [
-      { key: 'session', label: 'session', cell: (r: SessionSpend) => nameOf(r.session), title: (r: SessionSpend) => nameOf(r.session) },
-      { key: 'models', label: 'models', cell: (r: SessionSpend) => r.byModel.map((b) => `${b.model} ${usd(b.cost)}`).join(' · ') },
-      { key: 'calls', label: 'calls', num: true, cell: (r: SessionSpend) => r.calls },
-      { key: 'cost', label: 'spent', num: true, cell: (r: SessionSpend) => usd(r.cost) },
+      { key: 'part', label: 'part', cell: (r: R) => PART_WORD[partOf(r.group.key)] },
+      { key: 'name', label: 'what for', cell: (r: R) => nameIn(named, r.group.key), title: (r: R) => r.group.label },
+      { key: 'models', label: 'models', cell: (r: R) => r.byModel.map((b) => `${b.model} ${usd(b.cost)}`).join(' · ') },
+      { key: 'turns', label: 'turns or calls', num: true, cell: (r: R) => r.group.turns },
+      { key: 'cost', label: 'spent', num: true, cell: (r: R) => usd(r.cost) },
     ],
   }
 }
@@ -497,7 +513,7 @@ function CacheByProfile({ calls, prices, profileOf }: { calls: ProviderCall[]; p
     <table className="viz-table w-full text-[12px]" title="the provider's prompt cache: of each input, the share read from cache, and the dollars that saved at the catalog's prices. A read costs the cache-read price instead of the input price; a write costs the cache-write price, and its premium over the input price counts against the saving">
       <caption className="sr-only">the prompt cache by profile</caption>
       <thead>
-        <tr><th className="text-left">profile</th><th className="text-right">sessions</th><th className="text-right">input</th><th className="text-right">read from cache</th><th className="text-right">written</th><th className="text-right">saved</th></tr>
+        <tr><th className="text-left">profile</th><th className="text-right">talks and runs</th><th className="text-right">input</th><th className="text-right">read from cache</th><th className="text-right">written</th><th className="text-right">saved</th></tr>
       </thead>
       <tbody>
         {rows.map((r) => (

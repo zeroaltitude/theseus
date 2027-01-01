@@ -331,7 +331,7 @@ fn the_cockpits_types_are_generated_from_the_rust_ones() {
         ExecutionView, ExecutionsWatchParams, ExecutionsWatchResult, ShortFailed, StatusShortResult, SessionListParams, PushStatus, ConnectionsHealth,
         WaitUntil, SessionWaitParams, SessionWaitResult, EventsLost, ToolClass, AwsPlan, AwsStatus,
         AwsAccountStatus, TenderStatus, PlaceClass, PlacesHealth, PlaceInfo, PlaceSaid, PlaceListResult, PlacePublishParams, PublishResult,
-        ship::ShipDeckParams, ship::ShipDeckResult, ship::DeckTurn, ship::DeckBoat, ship::DeckSail,
+        ship::ShipDeckParams, ship::ShipDeckResult, ship::DeckTurn, ship::DeckBoat, ship::DeckSail, fleet::FleetNowParams, fleet::FleetNowResult, fleet::FleetAtWork, fleet::FleetTurn,
         HandsListParams, HandsGroupInfo, HandsListResult,
         BudgetListResult, BudgetRow, BudgetResetInfo, BudgetQuestionInfo, BudgetTotals, JudgeDayBudget, DayCeilingBudget,
         PolicyExplainParams, PolicyExplainResult, PlaceExplain, ToolExplain, ExplainLayer, ExplainCondition,

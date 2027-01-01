@@ -46,7 +46,7 @@ pub(super) fn prefixed(name: &str) -> bool {
     name.starts_with("pack.")
         || name.starts_with("import.")
         || name.starts_with("books.")
-        || name == method::SHIP_DECK
+        || matches!(name, method::SHIP_DECK | method::FLEET_NOW)
         || super::exchanges::OWN.contains(&name)
         || super::views::OWN.contains(&name)
         || name.starts_with("google.")
@@ -100,8 +100,8 @@ impl Core {
         if super::context::prefixed(name) {
             return self.rpc_context(name, params).await;
         }
-        if name == method::SHIP_DECK {
-            return self.rpc_ship(params, conn).await;
+        if matches!(name, method::SHIP_DECK | method::FLEET_NOW) {
+            return self.rpc_ship(name, params, conn).await;
         }
         if name.starts_with("books.") || super::exchanges::OWN.contains(&name) {
             return self.rpc_books(name, params, conn).await;

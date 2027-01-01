@@ -84,7 +84,7 @@ export function Startup({ phases }: { phases: StartupPhase[] }) {
 /** Each finished turn as a dot: when it ran (across), how long it took (up, on a log axis), and what it cost (its area);
  *  a failed turn is a triangle in the fault tone. The hover target is wider than the dot; a click opens the session. */
 export function TurnsChart({ turns, title, span, onPick }: {
-  turns: TurnRow[]; title: (sid: string | null | undefined) => string; span?: readonly [number, number]; onPick?: (sid: string) => void
+  turns: TurnRow[]; title: (sid: string | null | undefined, turn?: string | null) => string; span?: readonly [number, number]; onPick?: (sid: string) => void
 }) {
   const done = useMemo(() => turns.filter((t) => t.elapsed_ms !== undefined), [turns])
   const option = useMemo<EChartsOption>(() => {
@@ -99,12 +99,12 @@ export function TurnsChart({ turns, title, span, onPick }: {
         formatter: (x: any) => {
           const t = done[x.data?.i]
           if (!t) return ''
-          return tip(title(t.session_id), [
+          return tip(title(t.session_id, t.turn_id), [
             { value: ms(t.elapsed_ms), label: t.failed ? 'the turn, which failed' : 'the turn', color: t.failed ? TONE_MARK.fault : ACCENT, mark: t.failed ? 'triangle' : 'dot' },
             { value: ms(t.first_token_ms), label: 'to the first token', strong: false },
             { value: `${t.loops ?? '?'} · ${t.tool_calls ?? 0}`, label: 'loops · tool calls', strong: false },
             { value: usd(t.cost), label: 'its cost' },
-          ], `${stamp(t.start)}${t.model ? ` · ${t.model}` : ''}${t.session_id ? ' · a click opens the session' : ''}`)
+          ], `${stamp(t.start)}${t.model ? ` · ${t.model}` : ''}${t.session_id ? ' · a click opens what was said' : ''}`)
         },
       },
       xAxis: timeAxis(span),
@@ -219,11 +219,10 @@ export function ContextGrowth({ rows, sessions }: { rows: LedgerEntry[] | undefi
   return <Echart option={option} />
 }
 
-/** The sessions' prompts, the largest first: each session's latest estimated size as a bar on one scale, its compiles as
- *  a sparkline beside it (a recompile is the drop), and its size in the ink. A click opens the session's context. */
-export function ContextRanks({ rows, sessions, onPick, top = 12 }: { rows: LedgerEntry[] | undefined; sessions: SessionInfo[]; onPick?: (sid: string) => void; top?: number }) {
+/** The prompts, the largest first: each place's or task's latest estimated size as a bar on one scale, its compiles as
+ *  a sparkline beside it (a recompile is the drop), and its size in the ink. A click opens its context. */
+export function ContextRanks({ rows, title, onPick, top = 12 }: { rows: LedgerEntry[] | undefined; title: (sid: string) => string; onPick?: (sid: string) => void; top?: number }) {
   const growth = useMemo(() => growthBySession(contextSeries(rows)), [rows])
-  const title = useMemo(() => titleOf(sessions), [sessions])
   if (!growth.length) return <Empty>no context compiles in this range</Empty>
   const max = growth[0].latest
   const shown = growth.slice(0, top)
@@ -243,7 +242,7 @@ export function ContextRanks({ rows, sessions, onPick, top = 12 }: { rows: Ledge
           <span className="num w-[6ch] text-right text-[11px] text-ink">{tokens(g.latest)}</span>
         </TipTarget>
       ))}
-      {rest.length > 0 && <div className="px-1 py-1 text-[10.5px] text-ink-faint">and {rest.length} more session{rest.length === 1 ? '' : 's'} (the table lists every compile)</div>}
+      {rest.length > 0 && <div className="px-1 py-1 text-[10.5px] text-ink-faint">and {rest.length} more (the table lists every compile)</div>}
     </TipArea>
   )
 }
@@ -252,7 +251,7 @@ export function ContextRanks({ rows, sessions, onPick, top = 12 }: { rows: Ledge
 
 /** Each recent model call's tokens as a column stacked by kind, in the token kinds' colours (the money river's and
  *  Economics'), a 2 px gap between kinds and the top one's end rounded; the newest 48 calls. */
-export function TokenMix({ calls, title }: { calls: ProviderCall[]; title?: (sid: string | null | undefined) => string }) {
+export function TokenMix({ calls, title }: { calls: ProviderCall[]; title?: (sid: string | null | undefined, turn?: string | null) => string }) {
   const last = useMemo(() => calls.slice(-48), [calls])
   const [ref, width] = useWidth<HTMLDivElement>()
   // The 2 px gap between kinds where a column is wide enough to keep its colour after it; a hairline of a column keeps none.
@@ -278,7 +277,7 @@ export function TokenMix({ calls, title }: { calls: ProviderCall[]; title?: (sid
             ...TOKEN_KINDS.filter((k) => t[k.key] > 0).map((k): TipRow => ({ value: tokens(t[k.key]), label: k.word, color: k.color, mark: 'rect' })),
             { value: tokens(total), label: 'tokens in all' },
             { value: usd(c.cost), label: 'its cost', strong: false },
-          ], title ? title(c.session_id) : undefined)
+          ], title ? title(c.session_id, c.turn_id) : undefined)
         },
       },
       xAxis: { type: 'category', data: labels, ...axis, axisLabel: { ...axis.axisLabel, interval: 'auto' as const } },

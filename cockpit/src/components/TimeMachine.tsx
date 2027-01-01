@@ -3,7 +3,7 @@
 // the ledger (`lib/timemachine.ts`). The track marks every turn, approval, cancel, and start; the gold under it is the
 // ledger's own density, so where things happened is where the log is thick.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import { ChevronLeft, ChevronRight, History, Radio } from 'lucide-react'
 import { backTo, DAY_MS, useHistoryRows } from '@/lib/history'
 import { axisOf, useAsOf } from '@/lib/timemachine'
@@ -35,6 +35,7 @@ export function TimeMachine() {
   const calm = useCalm((s) => s.calm)
   const now = useTick(5000)
   const loc = useLocation()
+  const nav = useNavigate()
   const [params, setParams] = useSearchParams()
   const [span, setSpan] = useState<Span>('1d')
   // A day of the log, and more when the picker or the moment asks for it. The first read waits for the page to land,
@@ -44,6 +45,7 @@ export function TimeMachine() {
   const track = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const dragging = useRef(false)
+  const pressed = useRef(0)
   // The same, for rendering: the hover card hides while the needle is dragged.
   const [drag, setDrag] = useState(false)
   const [width, setWidth] = useState(0)
@@ -159,6 +161,7 @@ export function TimeMachine() {
   const onDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return
     dragging.current = true
+    pressed.current = e.clientX
     setDrag(true)
     ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
     scrubTo(e.clientX)
@@ -171,12 +174,15 @@ export function TimeMachine() {
     setHover({ x: px, at: atX(px), near, quiet: quiet ? quiet.to - quiet.from : undefined })
     if (dragging.current) scrubTo(e.clientX)
   }
-  const onUp = () => {
+  const onUp = (e: React.PointerEvent) => {
     if (!dragging.current) return
     dragging.current = false
     setDrag(false)
     const v = pending.current ?? t
-    commit(v !== null && v >= now - 1500 ? null : v)
+    const live = v === null || v >= now - 1500
+    // Dragged, the needle shows this page as it was. Pressed, it goes to the turns of then: the Ship's benches.
+    if (!live && e.type === 'pointerup' && loc.pathname !== '/ship' && Math.abs(e.clientX - pressed.current) < 4) nav(`/ship?t=${Math.round(v)}`)
+    else commit(live ? null : v)
   }
 
   // Step to the mark before or after the moment (or the present's last).
@@ -204,9 +210,9 @@ export function TimeMachine() {
 
   return (
     <section className="log-bar relative flex h-[46px] shrink-0 items-center gap-3 px-3" aria-label="The ship's log: the time machine">
-      <div className="flex shrink-0 items-center gap-2" title="The ship's log: drag along it to see the cockpit as it was. Every fact is a row of the ledger, folded in order.">
+      <div className="flex shrink-0 items-center gap-2" title="The ship's log, her wake: press it for the turns of that hour, drag along it to see the cockpit as it was. Every fact is a row of the ledger, folded in order.">
         <History size={15} className="text-gold" />
-        <div className="leading-tight">
+        <div className="leading-tight max-sm:hidden">
           <div className="ship-engraved text-[10px]">Ship&rsquo;s log</div>
           <div className="num text-[10px] text-ink-faint">{h.rows.length ? `since ${stamp(first)}` : h.error ? 'not read' : 'reading…'}{h.rows.length && !h.ready ? ' · reading…' : ''}</div>
         </div>
@@ -244,13 +250,13 @@ export function TimeMachine() {
               <div key={i} className="num truncate text-[10.5px]" style={{ color: MARK[m.kind].c }}>{clock(m.at)} {m.label}</div>
             ))}
             {hover.quiet !== undefined && <div className="text-[10.5px] text-ink-dim">a quiet stretch of {ms(hover.quiet)}, folded</div>}
-            {!hover.near.length && hover.quiet === undefined && <div className="text-[10.5px] text-ink-faint">click or drag to see the cockpit then</div>}
+            {!hover.near.length && hover.quiet === undefined && <div className="text-[10.5px] text-ink-faint">press for the turns of then, drag to see this page then</div>}
           </div>
         )}
       </div>
       <button type="button" onClick={() => step(1)} title="The mark after (→)" className="rounded p-1 text-ink-faint hover:bg-gold/10 hover:text-ink"><ChevronRight size={15} /></button>
 
-      <div className="flex shrink-0 items-center rounded-md bg-black/30 p-0.5 ring-1 ring-line" title="How much of the log the track shows; all reads back to its first row">
+      <div className="flex shrink-0 items-center rounded-md bg-black/30 p-0.5 ring-1 ring-line max-sm:hidden" title="How much of the log the track shows; all reads back to its first row">
         {(Object.keys(SPANS) as Span[]).map((s) => (
           <button key={s} type="button" onClick={() => setSpan(s)}
             className={cn('num rounded px-1.5 py-0.5 text-[10px] font-medium', s === span ? 'bg-gold/15 text-gold' : 'text-ink-faint hover:text-ink')}>{s}</button>

@@ -250,6 +250,7 @@ mod tests {
         method::LEDGER_SPEND,
         method::FLEET_LIST,
         method::SHIP_DECK,
+        method::FLEET_NOW,
         method::LEDGER_VERIFY,
         method::EXCHANGE_REPORT,
         method::EXCHANGE_REBUILD,
