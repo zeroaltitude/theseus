@@ -1,15 +1,14 @@
-// The Work page's first column: the search, the ways to look across every project, the projects, and where each
-// conversation's new work goes. It lies on the
-// page's own ground, with no card round it, so that what is open is what is bright.
+// The Work page's first column: the search, the ways to look across every project, the projects, and the
+// places he and Theseus talk in. It lies on the page's own ground, with no card round it, so that what is open is what is bright.
 import { useState, type Ref } from 'react'
 import { CalendarDays, ChevronRight, CircleAlert, CircleCheck, CircleDot, GitMerge, Inbox, PencilLine, Plus, Search, X, type LucideIcon } from 'lucide-react'
-import type { ProjectInfo, TaskListResult } from '@protocol'
+import type { PlaceSaid, ProjectInfo, TaskListResult } from '@protocol'
 import { cn, monthDay } from '@/lib/format'
 import { HelpButton } from '@/components/Help'
 import { Panel } from '@/components/ui'
 import { DROP, INBOX } from '@/lib/plans'
 import { dayWords } from './model'
-import { Filings } from './Filings'
+import { Places } from './Places'
 import { Count, ProjectRing } from './parts'
 
 export type View = 'finished' | 'waiting' | 'today' | 'changed' | 'working' | 'changes' | 'inbox'
@@ -29,9 +28,10 @@ export const isClosed = (p: ProjectInfo): boolean => ['done', 'failed', 'abandon
 
 type Shelves = NonNullable<TaskListResult['shelves']>
 
-export function Rail({ projects, shelves = {}, counts, project, view, q, onQ, onProject, onView, onNew, making, now, box, reading }: {
+export function Rail({ projects, shelves = {}, counts, project, view, q, onQ, onProject, onView, onNew, making, now, box, reading, talk, onTalk }: {
   projects: readonly ProjectInfo[]; /** where each is listed: the daemon's one rule */ shelves?: Shelves; counts: Readonly<Record<View, number>>; project: string | null; view: View | null; q: string; onQ: (q: string) => void
   onProject: (id: string) => void; onView: (v: View) => void; onNew: () => void; making: boolean; now: number; box: Ref<HTMLInputElement>; reading: boolean
+  /** the place that is open */ talk: string | null; onTalk: (p: PlaceSaid) => void
 }) {
   const open = projects.filter((p) => !isClosed(p) && !atRest(p, shelves))
   const rest = projects.filter((p) => !isClosed(p) && atRest(p, shelves))
@@ -68,7 +68,10 @@ export function Rail({ projects, shelves = {}, counts, project, view, q, onQ, on
         {closed.length > 0 && <button type="button" className="wk-fold" aria-expanded={all} onClick={() => setShown(!shown)}><ChevronRight size={13} aria-hidden className="wk-chev" /> Closed <span className="num">{closed.length}</span></button>}
         {all && closed.map((p) => <ProjectRow key={p.id} p={p} now={now} current={!q && project === p.id} onPick={onProject} />)}
       </div>
-      <Filings now={now} />
+      <section aria-labelledby="wk-places" className="wk-places">
+        <div className="wk-rail-h"><h2 id="wk-places" className="simple-eyebrow">Places</h2><span><HelpButton id="simple.places" title="Places" /></span></div>
+        <Places now={now} at={(p) => p.place === talk} onPick={onTalk} />
+      </section>
     </Panel>
   )
 }

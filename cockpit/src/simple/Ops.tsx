@@ -16,7 +16,7 @@ import { DEFCON_HREF } from '@/lib/defcon'
 import { useTick } from '@/lib/hooks'
 import { keepsWords } from '@/lib/composing'
 import { useKept } from './ops/useKept'
-import { DRAWERS, SHELF_NAME, SHELF_SAYS, readDrawers, toggled, writeDrawers } from '@/lib/shelf'
+import { SHELF_NAME, SHELF_SAYS, readDrawers, toggled, writeDrawers } from '@/lib/shelf'
 import { useHistoryRows } from '@/lib/history'
 import { useWorkBoard } from '@/lib/workwatch'
 import { ago, cn, short, usd } from '@/lib/format'
@@ -49,10 +49,13 @@ import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
 import { opsHref } from './work/ops'
 import { State } from './work/parts'
+import { Places } from './work/Places'
+import { usePlaceName, usePlaces } from '@/ops/usePlaces'
+import { PLACE, placeName } from '@/lib/places'
 import './work/work.css'
 import { INBOX, isEnded, LEFT, leftBy, placeOf, placeWords } from '@/lib/plans'
 import { DragPlan, Grip, useLine, useStill } from '@/plan/Drag'
-import { workSetOf, defaultSel, orderOf, selectedOf, type Drawer, type WorkSet } from './ops/workset'
+import { DRAWERS, workSetOf, defaultSel, orderOf, selectedOf, type Drawer, type WorkSet } from './ops/workset'
 import { useOpsKeys } from './ops/useOpsKeys'
 import { KeysHelp } from './ops/KeysHelp'
 
@@ -111,14 +114,15 @@ export default function SimpleOps() {
   const records = tl?.records ?? NONE
   const sessions = sl?.sessions ?? NONE
   const confirms = cl?.confirms ?? NONE
+  const places = usePlaces().data?.places ?? NONE
 
   // The one work set (`./ops/workset.ts`): the Operations page's steps, so a number here is the number there.
-  const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, needs: tl?.needs, next: tl?.next, confirms, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.needs, tl?.next, confirms, history.rows, now])
-  const { queue, rows, waiting, next, resting } = work
+  const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, needs: tl?.needs, next: tl?.next, confirms, places, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.needs, tl?.next, confirms, places, history.rows, now])
+  const { queue, rows, waiting, next } = work
   const spend = { usd: work.spendUsd }
 
   // What is open beside the lists: the address's choice, else the first thing that waits, else the newest work in
-  // flight, else the conversation last spoken in.
+  // flight, else the place last spoken in.
   const sel = asked ?? defaultSel(work)
   const { item, row, session } = selectedOf(work, sessions, sel)
   // Where a task can be dropped: every open project, and the milestones of the one the open task is in.
@@ -135,8 +139,9 @@ export default function SimpleOps() {
   const paneAsked: PaneTab = pane === 'details' || pane === 'talk' ? pane : row?.kind === 'task' && row.bucket === 'ended' ? 'details' : 'talk'
   // What is shown now, or the drawers he opened (issue 166): in the address, so the choice holds for this visit and a link
   // reopens it. One he always wants he keeps open: it stands beside what is shown now, here and on every other surface.
-  const { pinned, pin } = useKept()
-  const open = useMemo(() => readDrawers(params.get('show')), [params])
+  const { pinned: kept_, pin } = useKept()
+  const pinned = kept_.filter((d) => DRAWERS.includes(d))
+  const open = useMemo(() => readDrawers(params.get('show')).filter((d) => DRAWERS.includes(d)), [params])
   const show = (d: readonly Shelf[]) => set({ show: writeDrawers(d) || null })
   // From the address as it is, not as it was last drawn: two quick presses open two.
   const flip = (d: Shelf) => show(toggled(readDrawers(new URLSearchParams(window.location.search).get('show')), d))
@@ -144,7 +149,7 @@ export default function SimpleOps() {
   const { liveGroups: live, flight, scheduled, paused } = work
   const { unseen } = work
   // The numbers at the top are the lines of the lists they open: a panel is one line, and an ask is one.
-  const lines = { needs: queue.filter((i) => !failedItem(tl?.needs, i)).length + waiting.filter((r) => !failedRow(tl?.needs, r)).length, flight: live.length + flight.length + work.loose.length, planned: work.planned, talk: resting.length }
+  const lines = { needs: queue.filter((i) => !failedItem(tl?.needs, i)).length + waiting.filter((r) => !failedRow(tl?.needs, r)).length, flight: live.length + flight.length + work.loose.length, planned: work.planned }
 
   // A note for each ask: two can be open at once, and each keeps its own words.
   const [notes, setNotes] = useState<Readonly<Record<string, string>>>({})
@@ -207,14 +212,15 @@ export default function SimpleOps() {
   const [presses, setPresses] = useState<Readonly<Record<string, number>>>({})
   const jump = (id: string) => { setPresses((p) => ({ ...p, [id]: (p[id] ?? 0) + 1 })); grid.current?.restore(); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))) }
 
+  const placeOf = (r?: OpsRow) => placeName(r?.session, places)
   const ofGroup = (g: (typeof work.groups)[number]) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} actions={<Reviewed r={tasksOf(g)[0].row} groups={work.groups} />} />
   const ofRow = (r: OpsRow) => <WorkRow key={r.id} r={r} all={rows} now={now} current={lit === r.id} onPick={pick} />
   const ofTalk = (x: SessionInfo) => <RowButton key={x.session_id} current={lit === x.session_id} onPick={() => pick(x.session_id)} kind="conversation" state={<State {...talkStand(x)} />} title={x.title || x.label || short(x.session_id)}
     sub={[x.started?.others && startedWords(x.started), x.profile ?? x.model, `${x.turns} ${x.turns === 1 ? 'turn' : 'turns'}`, ago(x.last_active_ms, now)].filter(Boolean).join(' · ')} />
   const talks = (
     <div id="ops-talk" className="shrink-0 scroll-mt-2">
-      <Panel help="simple.ops.conversations" icon={<MessagesSquare size={14} />} bodyClassName="p-1.5" title={counted('Conversations', resting.length)}>
-        <Rows empty={ready ? 'You have been in no conversation these last days.' : 'Reading the board…'} short>{resting.map(ofTalk)}</Rows>
+      <Panel help="simple.places" icon={<MessagesSquare size={14} />} bodyClassName="p-1.5" title="Places">
+        <Places now={now} at={(p) => p.session === lit} onPick={(p) => pick(p.session)} />
       </Panel>
     </div>
   )
@@ -256,8 +262,8 @@ export default function SimpleOps() {
           <div id="ops-needs" className="shrink-0 scroll-mt-2">
             <Panel help="simple.ops.needs" icon={<Inbox size={14} />} bodyClassName="p-1.5" title={counted('Needs you', lines.needs, lines.needs > 0)}>
               <Rows empty={ready ? 'Nothing waits for you.' : 'Reading the board…'}>
-                {queue.map((i) => <ItemRow key={i.key} i={i} kind={kindOfRow(rowFor(rows, i.sessionId ?? ''), rows)} now={now} current={lit === i.key} onPick={pick} need={needOfItem(tl?.needs ?? {}, i)} />)}
-                {waiting.map((r) => { const need = needOfRow(tl?.needs ?? {}, r); const w = waitingFacts(r, now, need); return <RowButton key={r.id} need={need} age={w.age} r={r.record} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="needs" word={tl?.stages?.[r.recordId ?? '']?.line} />} title={w.title} sub={tl?.stages?.[r.recordId ?? ''] ? w.age : `${w.why} · ${w.age}`} /> })}
+                {queue.map((i) => <ItemRow key={i.key} i={i} word={placeOf(rowFor(rows, i.sessionId ?? '')) && PLACE} kind={kindOfRow(rowFor(rows, i.sessionId ?? ''), rows)} now={now} current={lit === i.key} onPick={pick} need={needOfItem(tl?.needs ?? {}, i)} />)}
+                {waiting.map((r) => { const need = needOfRow(tl?.needs ?? {}, r); const w = waitingFacts(r, now, need); return <RowButton key={r.id} need={need} age={w.age} r={r.record} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} word={placeOf(r) && PLACE} state={<State stand="needs" word={tl?.stages?.[r.recordId ?? '']?.line} />} title={placeOf(r) ?? w.title} sub={tl?.stages?.[r.recordId ?? ''] ? w.age : `${w.why} · ${w.age}`} /> })}
                 {work.needsGroups.map((g) => <div key={g.id} data-context=""><PanelGroupView g={g} sel={lit} onPick={pick} /></div>)}
               </Rows>
             </Panel>
@@ -279,7 +285,7 @@ export default function SimpleOps() {
             {!apart && pinned.map(drawer)}
           </>}
         </div></Col>
-        {apart && <Col id="later" name="Conversations, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{!open.length && pinned.map(drawer)}</div></Col>}
+        {apart && <Col id="later" name="Places, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{!open.length && pinned.map(drawer)}</div></Col>}
         <Col id="open" name="What is open" grip={splits}>
           <Detail stages={tl?.stages} needs={tl?.needs} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
             note={noteOf(item?.key)} onNote={(n) => { if (item) putNote(item.key, n) }} onMenu={onMenu} onPick={pick} onBack={() => pick(null)} onHere={() => setAt('open')} marked={!!second && !beside} onKeep={arr === 'extra' && sel && sel !== besideId ? () => set({ beside: sel }) : undefined} />
@@ -308,7 +314,7 @@ const talkStand = (x: SessionInfo): { stand: Stand; word?: string } => (x.pendin
 function Drawers({ work, open, onNow, onFlip }: { work: Readonly<Partial<Record<Shelf, Drawer>>>; open: readonly Shelf[]; onNow: () => void; onFlip: (d: Shelf) => void }) {
   return (
     <div id="ops-drawers" className="ops-drawers" role="group" aria-label="What to show" data-testid="ops-drawers">
-      <button type="button" aria-pressed={open.length === 0} onClick={onNow} title="what matters now: what waits for you, works, is planned, and your conversations of these days">Now</button>
+      <button type="button" aria-pressed={open.length === 0} onClick={onNow} title="what matters now: what waits for you, works, is planned, and the places you talk in">Now</button>
       {DRAWERS.map((d) => { const x = work[d]; return (
         <button key={d} type="button" aria-pressed={open.includes(d)} onClick={() => onFlip(d)} title={SHELF_SAYS[d]} data-drawer={d}>
           {SHELF_NAME[d]} <span className="num">{x?.n ?? 0}</span>{!!x?.working && <em>{x.working} working</em>}
@@ -402,11 +408,11 @@ function Planned({ stages, all, next, scheduled, paused, pausedPanels, rows, now
   )
 }
 
-function RowButton({ r, current, onPick, kind, state, title, sub, badge, need, age = '' }: { /** why it waits for him: its three parts in place of its state */ need?: NeedsReason; age?: string; /** its task, where it is one: it can be taken, and dropped on */ r?: TaskRecord; current: boolean; onPick: () => void; kind: Kind; /** how it stands, or what it asks: a circle and a word */ state: ReactNode; title: string; sub: string; badge?: ReactNode }) {
+function RowButton({ r, current, onPick, kind, word, state, title, sub, badge, need, age = '' }: { /** why it waits for him: its three parts in place of its state */ need?: NeedsReason; age?: string; /** its task, where it is one: it can be taken, and dropped on */ r?: TaskRecord; current: boolean; onPick: () => void; kind: Kind; /** what it is called in place of its kind */ word?: string; /** how it stands, or what it asks: a circle and a word */ state: ReactNode; title: string; sub: string; badge?: ReactNode }) {
   const line = useLine(r)
   const body = (
     <button type="button" onClick={onPick} aria-current={current ? 'true' : undefined} className="simple-row op-row" {...kindOf(kind)}>
-      <KindTile kind={kind} />
+      <KindTile kind={kind} word={word} />
       {need ? <span className="min-w-0 flex-1"><NeedsLines need={need} title={title} age={age} /></span> : <span className="min-w-0 flex-1">
         <span className="simple-row-title op-title">{title}</span>
         <span className="simple-row-sub op-sub">{state}<span>{sub}</span></span>
@@ -425,19 +431,20 @@ function WorkRow({ r, all, now, current, onPick, aged }: { r: OpsRow; /** every 
   const f = cardFacts(r, now)
   const doing = f.told ? [f.told.outcome, f.told.left && `for you: ${f.told.left}`].filter(Boolean).join(' · ') : f.doing ?? f.waitsOn ?? f.outcome ?? f.progress
   const life = aged ? lifeWords(r, now) : undefined
+  const place = usePlaceName(r.kind === 'conversation' ? r.session : undefined)
   const by = r.started && othersRow(r) ? f.startedBy : undefined
   const sub = [doing, by, f.model && `◇ ${f.model}`, f.due ? `due ${f.due}` : life ? undefined : f.activity, life].filter(Boolean).join(' · ')
   return (
-    <RowButton r={r.record} current={current} onPick={() => onPick(r.id)} kind={kindOfRow(r, all ?? NONE)} state={<State {...standOf(r)} />} title={f.title} sub={sub}
+    <RowButton r={r.record} current={current} onPick={() => onPick(r.id)} kind={kindOfRow(r, all ?? NONE)} state={<State {...standOf(r)} />} word={place && PLACE} title={place ?? f.title} sub={sub}
       badge={r.asks > 0 ? <span className="num mt-0.5 shrink-0 rounded-full bg-wait/15 px-1.5 text-[11px] font-medium text-wait" title={`${r.asks} ${r.asks === 1 ? 'ask waits' : 'asks wait'} on you`}>{r.asks}</span> : undefined} />
   )
 }
 
 /** Something that waits on the owner: what is asked, who asks, and for how long. */
-function ItemRow({ i, kind, now, current, onPick, need }: { need?: NeedsReason; i: QueueItem; /** the kind of what asks */ kind: Kind; now: number; current: boolean; onPick: (key: string) => void }) {
+function ItemRow({ i, kind, word, now, current, onPick, need }: { need?: NeedsReason; i: QueueItem; /** the kind of what asks */ kind: Kind; word?: string; now: number; current: boolean; onPick: (key: string) => void }) {
   const f = itemFacts(i, now)
   const sub = i.kind === 'failure' ? `${f.age} · ${f.owner}` : `${f.owner} · waiting ${f.age}`
-  return <RowButton need={need} age={f.age} current={current} onPick={() => onPick(i.key)} kind={kind} state={<Asks i={i} word={i.kind === 'failure' ? 'failed' : f.kind} />} title={f.title} sub={sub} />
+  return <RowButton need={need} age={f.age} current={current} onPick={() => onPick(i.key)} kind={kind} word={word} state={<Asks i={i} word={i.kind === 'failure' ? 'failed' : f.kind} />} title={f.title} sub={sub} />
 }
 
 /** The selected piece of work, whole: an ask with its answers, or a session to talk to and its details. */
@@ -453,6 +460,8 @@ function Detail({ stages, needs, item, row, session, rows, records, confirms, no
   // An ask shows its answers over its conversation; a session shows the conversation or its details.
   const shown: PaneTab = item || session ? 'talk' : talks && tab === 'talk' ? 'talk' : 'details'
   const title = item ? itemNames(item).title : row ? fullName(row) : session ? session.title || session.label || short(session.session_id) : 'Nothing is selected'
+  // A place is told by its own name: a stream that never ends has no title.
+  const place = usePlaceName((item ? rowFor(rows, item.sessionId ?? '') : row)?.session ?? session)
   const rowNeed = !item && row ? needOfRow(needs ?? {}, row) : undefined
   const mine = sid ? confirms.filter((c) => c.session_id === sid) : NONE
   const kind: Kind | undefined = item ? kindOfRow(rowFor(rows, item.sessionId ?? ''), rows) : row ? kindOfRow(row, rows) : session ? 'conversation' : undefined
@@ -464,8 +473,8 @@ function Detail({ stages, needs, item, row, session, rows, records, confirms, no
   )
   return (
     <div className="op-pane" data-marked={marked ? '' : undefined} onPointerDownCapture={onHere} onFocusCapture={onHere}>
-    <Panel help="simple.ops.session" className="sf-fill" title={<span className="op-head">{kind && <><b>{KINDS[kind].word}</b> </>}{title}</span>}
-      icon={<>{onBack && <button type="button" className="sf-back" onClick={onBack} aria-label="Back to the lists"><ArrowLeft size={15} aria-hidden /></button>}{kind && <KindTile kind={kind} say={false} />}</>}
+    <Panel help="simple.ops.session" className="sf-fill" title={<span className="op-head">{kind && <><b>{place ? PLACE : KINDS[kind].word}</b> </>}{(!item && place) || title}</span>}
+      icon={<>{onBack && <button type="button" className="sf-back" onClick={onBack} aria-label="Back to the lists"><ArrowLeft size={15} aria-hidden /></button>}{kind && <KindTile kind={kind} say={false} word={place && PLACE} />}</>}
       actions={<>{tabs}{onKeep && <button type="button" className="sf-icon" onClick={onKeep} aria-label="Keep it beside the next one" title="Keep it beside the next one you open"><Columns2 size={14} aria-hidden /></button>}{onClose && <button type="button" className="sf-icon" onClick={onClose} aria-label="Close it" title="Close it"><X size={14} aria-hidden /></button>}<FullWidth id={onClose ? 'beside' : 'open'} /></>} bodyClassName="flex min-h-0 flex-col overflow-hidden">
       {!item && !row && !session && <Empty>Choose anything on the left to watch it and to guide it.</Empty>}
       {item && (

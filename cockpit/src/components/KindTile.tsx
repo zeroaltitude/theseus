@@ -14,20 +14,20 @@ const ICONS: Readonly<Record<Kind, LucideIcon>> = {
 /** What gives an element its kind's colour: `--kind`, by day and by night (`kinds.css`). */
 export const kindOf = (k: Kind): { 'data-kind': Kind; style: CSSProperties } => ({ 'data-kind': k, style: { '--kd': KINDS[k].day, '--kn': KINDS[k].night } as CSSProperties })
 
-export function KindTile({ kind, size = 'm', className, say = true }: { kind: Kind; size?: 's' | 'm' | 'l'; className?: string; /** the word for a reader; off where the word stands beside it */ say?: boolean }) {
+export function KindTile({ kind, size = 'm', className, say = true, word = KINDS[kind].word }: { kind: Kind; /** what it is called in place of its kind */ word?: string; size?: 's' | 'm' | 'l'; className?: string; /** the word for a reader; off where the word stands beside it */ say?: boolean }) {
   const Icon = ICONS[kind]
   const look = kindOf(kind)
   return (
-    <span {...look} className={cn('kind-tile', className)} data-size={size} title={KINDS[kind].word}>
+    <span {...look} className={cn('kind-tile', className)} data-size={size} title={word}>
       <Icon aria-hidden strokeWidth={size === 'l' ? 2 : 2.2} />
-      {say && <span className="sr-only">{KINDS[kind].word}: </span>}
+      {say && <span className="sr-only">{word}: </span>}
     </span>
   )
 }
 
 /** `Subtask`, with its tile, and what it belongs to. */
-export function KindWord({ kind, children, className }: { kind: Kind; children?: ReactNode; className?: string }) {
-  return <span className={cn('kind-word', className)}><KindTile kind={kind} say={false} /><span><b>{KINDS[kind].word}</b>{children}</span></span>
+export function KindWord({ kind, children, className, word = KINDS[kind].word }: { kind: Kind; word?: string; children?: ReactNode; className?: string }) {
+  return <span className={cn('kind-word', className)}><KindTile kind={kind} say={false} word={word} /><span><b>{word}</b>{children}</span></span>
 }
 
 export function KindLegend() {

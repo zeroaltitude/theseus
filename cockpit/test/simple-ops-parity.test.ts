@@ -91,11 +91,13 @@ test('a running job whose conversation is at rest is listed on its own: the coun
 test('the order j and k walk is every entry of every list once, top to bottom', () => {
   const w = workSetOf(store())
   assert.equal(new Set(w.order).size, w.order.length, 'no entry twice')
-  const shown = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...w.flight.map((r) => r.id), ...w.loose.map((r) => r.id), ...w.next.map((r) => r.id), ...w.scheduled.map((r) => r.id), ...w.paused.map((r) => r.id), ...w.resting.map((x) => x.session_id)]
+  const shown = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...w.flight.map((r) => r.id), ...w.loose.map((r) => r.id), ...w.next.map((r) => r.id), ...w.scheduled.map((r) => r.id), ...w.paused.map((r) => r.id)]
   assert.deepEqual(w.order, shown)
   const ended = orderOf(w, DRAWERS)
   for (const r of w.cols.done) assert.ok(ended.includes(r.id) && !w.order.includes(r.id), `${r.id} ended: it is in a drawer, not in what is shown now`)
-  assert.ok(w.resting.some((x) => x.session_id === 'ses_rest'), 'a conversation at rest is listed')
+  const said = (session: string) => ({ place: session, name: session, session, yours: true, line: 'x', at_ms: 1 })
+  const talked = workSetOf({ ...store(), places: [said('ses_rest'), said(w.order[0])] })
+  assert.deepEqual(talked.order, [...w.order, 'ses_rest'], 'the keys reach a place, and one at work once')
 })
 
 test('each page still runs the steps this test runs: the simple page one work set, the Ship’s its own pipeline', () => {
@@ -105,7 +107,7 @@ test('each page still runs the steps this test runs: the simple page one work se
   assert.match(ops, /const counts = useMemo\(\(\) => allCounters\(rows\.filter\(.*, now, spend\.usd\)/)
   assert.match(ops, /const waiting = useMemo\(\(\) => waitingOf\(unaskedCards\(rows\), rows, queue/)
   const mine = src('simple/Ops.tsx')
-  assert.match(mine, /workSetOf\(\{ views, tasks, sessions, records, shelves: tl\?\.shelves, needs: tl\?\.needs, next: tl\?\.next, confirms, history: history\.rows, now \}\)/)
+  assert.match(mine, /workSetOf\(\{ views, tasks, sessions, records, shelves: tl\?\.shelves, needs: tl\?\.needs, next: tl\?\.next, confirms, places, history: history\.rows, now \}\)/)
   const code = mine.replace(/\/\/.*$/gm, '')
   for (const own of ['boardRows(', 'queueOf(', 'columnsOf(', 'allCounters(', 'spendToday(', 'unaskedCards(']) assert.ok(!code.includes(own), `the simple page builds no work set of its own: ${own}`)
   const set = src('simple/ops/workset.ts')

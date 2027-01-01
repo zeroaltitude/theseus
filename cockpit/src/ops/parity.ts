@@ -49,7 +49,7 @@ export const PARITY: readonly ParityRow[] = [
   { id: 'A12', group: '1a', datum: 'the read discipline: work.agenda and wake.list only when the week changes or touchesFuture', home: 'here', at: [[LENS, 'useFuture(win.from_ms, win.to_ms, held)']] },
   // 1b. Tasks: the Board lens, the command bar and the queue.
   { id: 'T1', group: '1b', datum: 'New task: brief, title, budget validated, home conversation, Ctrl+Enter, the result line, a refusal in the daemon’s words', home: 'here',
-    at: [[OPS, '<NewTask'], ['src/ops/NewTask.tsx', "call<TaskStartResult>('task.start'"], ['src/ops/NewTask.tsx', 'a quarter of what’s left'], ['src/ops/NewTask.tsx', 'Ctrl+Enter'], ['src/ops/NewTask.tsx', 'Home conversation'], ['src/ops/NewTask.tsx', 'e?.message'], ['src/ops/NewTask.tsx', "ring-fault/60"]] },
+    at: [[OPS, '<NewTask'], ['src/ops/NewTask.tsx', "call<TaskStartResult>('task.start'"], ['src/ops/NewTask.tsx', 'a quarter of what’s left'], ['src/ops/NewTask.tsx', 'Ctrl+Enter'], ['src/ops/NewTask.tsx', '<option value="">Home</option>'], ['src/ops/NewTask.tsx', 'e?.message'], ['src/ops/NewTask.tsx', "ring-fault/60"]] },
   { id: 'T2', group: '1b', datum: 'search, "n of m"', home: 'here', at: [['src/ops/CommandBar.tsx', '{n} of {of}'], [OPS, 'shown(rows, a.f, a.q, cx)']] },
   { id: 'T3', group: '1b', datum: 'sections Needs you / Working / Done with counts', home: 'here', at: [[BOARD, 'COLUMN_TITLES[col]'], [BOARD, '{count}']] },
   { id: 'T4', group: '1b', datum: 'the task card, every field; its approvals inline or the question with choices', home: 'here', at: [[BOARD, 'cardFacts(r, now)'], [QUEUE, '<ConfirmCard']],

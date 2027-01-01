@@ -246,6 +246,8 @@ pub mod method {
         /// The exchanges from before topics were filed per exchange, each opening message asked of the
         /// ontology's judge once and its topics touched (issue 46), with a dry run that counts and prices, and a cap.
         EXCHANGE_TOPICS = "exchange.topics",
+        /// Where he and Theseus talk, each place with its last line (build 338, `places.rs`). A read.
+        PLACE_LIST = "place.list",
         /// One turn, whole (theseus-x9swu; `inspect::TurnInspectParams`): the cockpit's inspector at
         /// `/session/<id>/turn/<turn>`. A read; thinking and texts to a private place only.
         TURN_INSPECT = "turn.inspect",

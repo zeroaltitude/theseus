@@ -1,16 +1,19 @@
 // The simple Ops page's work set, as one pure function (GitHub issue 17): the Operations page's own steps (`queueOf`,
 // `boardRows`, `columnsOf`, `allCounters`, `spendToday`) over what the page has read, and nothing of its own but the
-// lists' order and the conversations at rest. `test/simple-ops-parity.test.ts` runs it and the Ship's pipeline over the
+// lists' order and the places. `test/simple-ops-parity.test.ts` runs it and the Ship's pipeline over the
 // same fixtures and holds that every number here is the Ship's. Pure: `npm test` runs it.
-import type { ConfirmRequest, SessionInfo, Shelf, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
+import type { ConfirmRequest, PlaceSaid, SessionInfo, Shelf, TaskInfo, TaskRecord, WorkView } from '../../protocol.gen/index.ts'
 import { allCounters, boardRows, byFamily, columnsOf, rowGroups, spendToday, toReview, unaskedCards, type AllCounters, type BoardColumns, type OpsRow, type RowGroup } from '../../ops/board.ts'
 import { families, walked } from '../../ops/family.ts'
 import { queueOf, type QueueItem } from '../../ops/queue.ts'
 import { waitingOf, type Needs } from '../../ops/needs.ts'
 import { rowFor } from '../../ops/sections.ts'
 import { folds, shelfOfPanel, tasksOf } from '../../lib/panel.ts'
-import { DRAWERS } from '../../lib/shelf.ts'
+import { DRAWERS as ALL } from '../../lib/shelf.ts'
 import { rankOf } from '../../lib/plans.ts'
+
+/** The drawers of this page: every one but his quiet conversations, which the places stand for. */
+export const DRAWERS: readonly Shelf[] = ALL.filter((d) => d !== 'quiet')
 
 export interface WorkSetInput {
   views: readonly WorkView[]
@@ -24,6 +27,8 @@ export interface WorkSetInput {
   /** What waits for him, by the daemon's one list (`task.list`'s `needs`). */
   needs?: Needs
   confirms: readonly ConfirmRequest[]
+  /** Where he and Theseus talk (`place.list`). */
+  places?: readonly PlaceSaid[]
   /** The ledger's rows, for today's spend. */
   history: ReadonlyArray<{ kind: string; at_unix_ms: number; session_id?: string | null; data?: unknown }>
   now: number
@@ -47,8 +52,8 @@ export interface WorkSet {
   /** What is on the clock, the soonest first, and what is held. */
   scheduled: OpsRow[]
   paused: OpsRow[]
-  /** A person's conversations in which something happened lately and nothing runs, the most recently active first. */
-  resting: SessionInfo[]
+  /** Where he and Theseus talk, the one spoken in last first. */
+  places: readonly PlaceSaid[]
   /** What each drawer holds (issue 166), the newest first: pieces of work, and conversations. */
   drawers: Readonly<Partial<Record<Shelf, Drawer>>>
   /** Planned: the steps not begun, what is on the clock, what is held. */
@@ -107,11 +112,8 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const alone = (r: OpsRow) => !member.has(r)
   const some = (g: RowGroup, is: (r: OpsRow) => boolean) => tasksOf(g).some((t) => is(t.row))
   const paused = on('paused').filter(alone)
-  // The conversations: `session.list`'s, less the ones a list above already shows.
-  const listed = new Set([...queue.map((q) => q.sessionId), ...waiting.map((r) => r.sessionId ?? r.id), ...flight.map((r) => r.sessionId ?? r.id)])
   const byLast = (a: SessionInfo, b: SessionInfo) => b.last_active_ms - a.last_active_ms || (a.session_id < b.session_id ? -1 : 1)
   const talks = i.sessions.filter((x) => x.kind === 'conversation')
-  const resting = talks.filter((x) => x.shelf === 'conversation' && !listed.has(x.session_id)).sort(byLast)
   const review = [...cols.done, ...cols.older].filter((r) => toReview(r, i.now) && r.shelf !== 'agents')
   const place = (g: RowGroup) => shelfOfPanel(g, (t) => t.row.shelf)
   // One that ended with a failure he has not dismissed is no work under way: it stands with its failure.
@@ -124,7 +126,7 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const fresh = new Set(review.filter(alone))
   const freshGroups = new Set(reviewGroups)
   const unseen = { n: fresh.size + freshGroups.size, drawers: DRAWERS.filter((d) => [...fresh].some((r) => r.shelf === d) || reviewGroups.some((g) => place(g) === d)), has: (r: OpsRow) => fresh.has(r), hasGroup: (g: RowGroup) => freshGroups.has(g) }
-  const w = { queue, rows, cols, counts, spendUsd, waiting, flight: flight.filter((r) => alone(r)), loose, next, scheduled, paused, resting, planned, drawers, groups, needsGroups, liveGroups, pausedGroups, reviewGroups, review, unseen }
+  const w = { queue, rows, cols, counts, spendUsd, waiting, flight: flight.filter((r) => alone(r)), loose, next, scheduled, paused, places: i.places ?? [], planned, drawers, groups, needsGroups, liveGroups, pausedGroups, reviewGroups, review, unseen }
   return { ...w, order: orderOf(w, []) }
 }
 
@@ -141,10 +143,11 @@ export function orderOf(w: Omit<WorkSet, 'order'>, open: readonly Shelf[]): stri
   const needs = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...rolesOf(w.needsGroups).map((r) => r.id)]
   const ids = (rs: readonly OpsRow[]) => rs.map((r) => r.id)
   if (open.length) return [...needs, ...open.flatMap((d) => { const x = w.drawers[d]; if (!x) return []; const first = <T>(of: readonly T[], is: (t: T) => boolean) => [of.filter(is), of.filter((t) => !is(t))]; const [ng, og] = first(x.groups, w.unseen.hasGroup); const [nr, or] = first(x.rows, w.unseen.has); return [...ids(rolesOf(ng)), ...ids(nr), ...ids(rolesOf(og)), ...ids(or), ...x.sessions.map((s) => s.session_id)] })]
-  return [...needs, ...ids([...rolesOf(w.liveGroups), ...walked(families([...w.flight, ...w.loose], w.rows)), ...w.next, ...w.scheduled, ...rolesOf(w.pausedGroups), ...w.paused]), ...w.resting.map((s) => s.session_id)]
+  // A place at work stands in a list above too: the keys meet it once.
+  return [...new Set([...needs, ...ids([...rolesOf(w.liveGroups), ...walked(families([...w.flight, ...w.loose], w.rows)), ...w.next, ...w.scheduled, ...rolesOf(w.pausedGroups), ...w.paused]), ...w.places.map((p) => p.session)])]
 }
 
-/** What an address's `sel` names: a queue item, else a row of the work set, else a conversation at rest. */
+/** What an address's `sel` names: a queue item, else a row of the work set, else a conversation. */
 export function selectedOf(w: WorkSet, sessions: readonly SessionInfo[], sel: string | null): { item?: QueueItem; row?: OpsRow; session?: SessionInfo } {
   const item = sel ? w.queue.find((q) => q.key === sel) : undefined
   if (item) return { item }
@@ -154,8 +157,8 @@ export function selectedOf(w: WorkSet, sessions: readonly SessionInfo[], sel: st
 }
 
 /** What is open when the address names nothing: the first that waits, else the newest work in flight, else the
- *  conversation last spoken in. */
-export const defaultSel = (w: WorkSet): string | null => w.queue[0]?.key ?? w.waiting[0]?.id ?? w.flight[0]?.id ?? w.loose[0]?.id ?? w.resting[0]?.session_id ?? null
+ *  place last spoken in. */
+export const defaultSel = (w: WorkSet): string | null => w.queue[0]?.key ?? w.waiting[0]?.id ?? w.flight[0]?.id ?? w.loose[0]?.id ?? w.places[0]?.session ?? null
 
 /** The entry `by` places on from `at` in the order the lists show (`j` is 1, `k` is -1), stopping at either end; from
  *  nothing, the first or the last. */

@@ -254,6 +254,7 @@ mod tests {
         method::EXCHANGE_LADDER,
         method::EXCHANGE_GISTS,
         method::EXCHANGE_TOPICS,
+        method::PLACE_LIST,
         method::CONFIG_HISTORY,
         method::CONFIG_WHOLE,
         method::PROFILE_LIST,
