@@ -28,7 +28,6 @@ pub(super) fn of(buttons: &Buttons) -> Vec<Component> {
         Buttons::PersonaSoul(key) => crate::runtime::persona_soul::buttons(key),
         Buttons::McpSignIn(server) => crate::runtime::mcp_sign_in::buttons(server),
         Buttons::Proposal(p) => crate::runtime::proposal_press::buttons(p),
-        Buttons::People(row) => crate::runtime::proposal_press::people_buttons(row),
         Buttons::Consent(kind) => consent::card_buttons(kind),
         Buttons::Defcon(ms) => crate::runtime::defcon::buttons(*ms),
         Buttons::Again(q) => crate::runtime::again_buttons(q),

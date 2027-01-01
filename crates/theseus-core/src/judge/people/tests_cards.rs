@@ -9,7 +9,7 @@ use super::tests_groups::{plant, Plant};
 use super::tests_sweep::shut_gate;
 use crate::ledger::LedgerRow;
 use crate::node::Node;
-use crate::proposal_cards::{each, members, more, post};
+use crate::proposal_cards::{each, more, post, still};
 use crate::tests_exchange_end::{session, Rig};
 
 /// A rig where Jev has judged one person, whose row the others are planted from; "Orrin Vale" is held.
@@ -100,39 +100,46 @@ async fn ten_at_a_time_the_often_named_first_and_the_rest_ten_to_a_card() {
     assert_eq!((p.cards, p.people, p.left), (10, 9 + 10, 4), "{p:?}");
     let first = cards(&r, 0);
     assert_eq!(first.len(), 11, "ten, and the button for more");
-    assert!(first[..9]
-        .iter()
-        .all(|c| c["judgments"].as_array().unwrap().len() == 2));
+    assert!(
+        (first[..9].iter()).all(|c| text(c).contains("👤 **Skerry") && text(c).contains("2 conv"))
+    );
+    assert_eq!(first[0]["row"][0][1], "Accept");
     let many = &first[9];
-    assert!(many["accept"] == false && text(many).contains("10 names that came up once"));
+    assert!(text(many).contains("10 names that came up once"));
     assert_eq!(
         text(many).matches("\n- **").count(),
         10,
         "every name listed"
     );
-    assert!(text(&first[10]).contains("4 people wait"), "{}", first[10]);
+    assert!(
+        text(&first[10]).contains("4 people beyond these wait"),
+        "{}",
+        first[10]
+    );
 
     // The next are the four left, once however often the button is pressed.
-    let was = first[10]["more"].as_str().unwrap();
+    let was = first[10]["row"][0][0].as_str().unwrap();
+    let was = was.strip_prefix("prop:M:").unwrap();
     let p = more(&r.core, was).unwrap();
     assert_eq!((p.cards, p.people, p.left), (1, 4, 0), "{p:?}");
     assert_eq!(more(&r.core, was).unwrap().cards, 0);
     assert_eq!(cards(&r, 11).len(), 1, "and no button after the last");
 
     // The card of ten stands for those who still wait as it showed them.
-    let id = many["group"].as_str().unwrap();
-    let (now, listed) = members(&r.core, id).unwrap();
-    assert_eq!((now.len(), listed), (10, 10));
+    let id = many["row"][0][0].as_str().unwrap();
+    let id = id.strip_prefix("prop:R:").unwrap();
+    let now = still(&r.core, id).unwrap().0;
+    assert_eq!(now.len(), 10);
     let no = theseus_protocol::OntologyProposalRejectAllParams {
         judgments: now[0].judgments.clone(),
         ..Default::default()
     };
     r.core.ontology_proposal_reject_all(&no, "the CLI").unwrap();
     said_of(&r, &t, &now[1].name, "Once more.", true);
-    assert_eq!(members(&r.core, id).unwrap().0.len(), 8);
+    assert_eq!(still(&r.core, id).unwrap().0.len(), 8);
     assert_eq!(each(&r.core, id).unwrap(), 8);
-    assert!(cards(&r, 12).iter().all(|c| c["judgments"].is_array()));
-    assert!(members(&r.core, "none").unwrap().0.is_empty());
+    assert!(cards(&r, 12).iter().all(|c| text(c).contains("👤")));
+    assert!(still(&r.core, "none").unwrap().0.is_empty());
 }
 
 #[tokio::test]
@@ -160,17 +167,31 @@ async fn people_he_has_are_one_card_to_accept() {
     }
     post(&r.core, theseus_protocol::now_unix_ms(), 10, 0.0).unwrap();
     let got = cards(&r, 0);
-    assert!(got[0]["accept"] == true, "{}", got[0]);
+    assert_eq!(got[0]["row"][0][1], "Accept all");
     assert!(
         text(&got[0]).contains("3 people you have already"),
         "{}",
         got[0]
     );
-    assert!(
-        text(&got[0]).contains("**Orrin Vale** · 3 conversations"),
-        "{}",
-        got[0]
-    );
+    assert!(text(&got[0]).contains("**Orrin Vale** (3): "), "{}", got[0]);
+
+    // Accepted together, each goes to the person he has: nobody is made.
+    let id = got[0]["row"][0][0].as_str().unwrap();
+    let people = still(&r.core, id.strip_prefix("prop:A:").unwrap())
+        .unwrap()
+        .0;
+    let yes = theseus_protocol::OntologyProposalAcceptAllParams {
+        judgments: people.iter().flat_map(|g| g.judgments.clone()).collect(),
+        ..Default::default()
+    };
+    let o = || r.core.runner.ontology.snapshot(&r.core.store).unwrap();
+    let before = o().categories().count();
+    let done = r
+        .core
+        .ontology_proposal_accept_all(&yes, "the CLI")
+        .unwrap();
+    assert_eq!((done.accepted.len(), done.left.len()), (5, 0), "{done:?}");
+    assert_eq!(o().categories().count(), before);
 }
 
 #[tokio::test]
@@ -210,7 +231,7 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
     );
     let (gone, _) = two("Una Skerry", "Una Skerry sang.", "No.", true);
     let never = said_of(&r, &t, "Odo Finch", "Odo Finch left.", true);
-    let odo = (r.core.people_waiting(0.0).unwrap().people.into_iter())
+    let odo = (r.core.people_waiting(0.0).unwrap().0.into_iter())
         .find(|g| g.name == "Odo Finch")
         .unwrap();
     let no = theseus_protocol::OntologyProposalNeverParams {

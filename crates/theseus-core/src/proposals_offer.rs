@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use theseus_protocol::OntologyPersonProposals;
 use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
-use crate::proposal_cards::{count, people_words, Posted, Quote, BATCH};
+use crate::proposal_cards::{count, people_count, Posted, Quote, TEN};
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
 pub const OFFER: &str = "ontology.proposals_offer";
@@ -38,7 +38,7 @@ pub fn card_text(g: &OntologyPersonProposals, quotes: &[Quote]) -> String {
     let mut out = format!(
         "👤 **{name}**{} · {} · Jev {:.2}",
         if g.new { " (new)" } else { "" },
-        count(g.sessions as usize, "conversation"),
+        count(g.sessions as usize, "conversation", "conversations"),
         g.confidence_min
     );
     if (g.confidence_max - g.confidence_min).abs() > 0.005 {
@@ -98,33 +98,17 @@ pub(crate) fn target_of(key: &str, judgments: &[String]) -> String {
 
 /// What the tool answers: how many cards, and what was left out.
 fn answer(p: &Posted) -> String {
-    let mut out = format!(
-        "Posted {} about {} to the owner's direct messages. Nothing was answered: only the owner's press does that.",
-        count(p.cards, "proposal card"),
-        people_words(p.people)
-    );
-    if p.again > 0 {
-        let _ = write!(
-            out,
-            " {} already have a card there from the last fifteen minutes.",
-            people_words(p.again)
-        );
-    }
-    if p.left > 0 {
-        let _ = write!(
-            out,
-            " {} wait beyond these; the button \"Ten more\" under the cards brings the next, so do not call this again for them.",
-            people_words(p.left)
-        );
-    }
-    if p.hidden > 0 {
-        let _ = write!(
-            out,
-            " {} more are the owner's and his agents' names, never carded.",
-            p.hidden
-        );
-    }
-    out
+    format!(
+        "Posted {} about {} to the owner's direct messages. Nothing was answered: only the owner's press does that. \
+         {} had a card there already from the last fifteen minutes. {} beyond these wait: the button \"Ten more\" \
+         under the cards brings them, so do not call this again for them. {} are the owner's and his agents' names, \
+         never carded.",
+        count(p.cards, "proposal card", "proposal cards"),
+        people_count(p.people),
+        people_count(p.again),
+        people_count(p.left),
+        count(p.hidden as usize, "proposal", "proposals")
+    )
 }
 
 /// Register the tool in a daemon started from a config, as the look family is: a default test
@@ -181,7 +165,7 @@ impl Tool for Offer {
         Ok(Plan {
             summary: format!(
                 "offer the owner up to {} proposal cards in their direct messages",
-                i.limit.map_or(BATCH, |n| n as usize).clamp(1, BATCH)
+                i.limit.map_or(TEN, |n| n as usize).clamp(1, TEN)
             ),
             ..Default::default()
         })
@@ -236,7 +220,7 @@ pub fn run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String,
         .look
         .core_handle()
         .ok_or("the core is not built, so no card can be offered")?;
-    let limit = i.limit.map_or(BATCH, |n| n as usize).clamp(1, BATCH);
+    let limit = i.limit.map_or(TEN, |n| n as usize).clamp(1, TEN);
     // A person carded in the last minutes is not carded twice.
     let window = crate::mcp::offer::ONE_CARD_PER.as_millis() as u64;
     let since = theseus_protocol::now_unix_ms().saturating_sub(window);
@@ -331,9 +315,9 @@ mod tests {
         for said in [
             "Posted 3 proposal cards about 12 people",
             "Nothing was answered",
-            "2 people already",
-            "4 people wait beyond",
-            "7 more are the owner's",
+            "2 people had a card",
+            "4 people beyond these wait",
+            "7 proposals are the owner's",
         ] {
             assert!(a.contains(said), "{said}: {a}");
         }

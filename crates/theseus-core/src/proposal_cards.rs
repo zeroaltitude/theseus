@@ -1,15 +1,13 @@
-//! The owner's cards about the people Jev proposes (issue 68): what each says, in which order they come, and ten at a
-//! time. `ontology.proposals_offer` posts the first ten, a press of **Ten more** the next; either posts to the owner's
-//! direct messages alone and answers nothing. An answer is a press, judged as the cockpit's is
-//! (`theseus-discord`'s `proposal_press`).
+//! The owner's cards about the people Jev proposes (issue 68), ten at a time: `ontology.proposals_offer` posts the
+//! first, a press of **Ten more** the next, to the owner's direct messages alone. They answer nothing: a press does,
+//! judged as the cockpit's is (`theseus-discord`'s `proposal_press`).
 //!
-//! - **The order.** First those he does not have who came up in two conversations or more, one card each, the most
-//!   conversations first. Then those he has already, and last the names that came up once: both ten to a card, every
-//!   name listed, with **Accept all** or **Reject all**, and **One by one** for a card each.
-//! - **What is quoted** ([`quotes`]): up to two sentences that name the person, from the lines Jev kept with the
-//!   proposal, else from the conversations themselves, where and when they were said. Masked first and cut by
-//!   `scrub::safe`. Never from an erased conversation or a message Jev marked `secret`, and never a sentence that
-//!   names, or is by, a person on the owner's never list. A place is told by its name or its kind, never by an id.
+//! - **The order.** Those he does not have who came up more than once, a card each; then those he has already, and
+//!   the names that came up once, ten to a card, each named, with one answer for all or **One by one**.
+//! - **What a card stands for** ([`still`]): its people while their proposals are just those it showed.
+//! - **The quotes** ([`Quoting`]): sentences that name the person, from the messages Jev kept with the proposal, else
+//!   from the conversations, masked before they are cut. Never an erased message, one Jev marked `secret`, or a
+//!   sentence by or about someone on the never list. A place is told by its name or kind, never by an id.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
@@ -19,165 +17,133 @@ use serde_json::{json, Value};
 use theseus_protocol::OntologyPersonProposals as Person;
 
 use crate::history_tool::{category, exclude};
-use crate::judge::people::{self, Line};
+use crate::judge::people;
+use crate::mcp::offer::{card_at, card_staged};
 use crate::proposals_offer::{card_text, target_of};
-use crate::rpc::PersonProposal;
 use crate::scrub::safe;
 use crate::secrets::look::clean;
 use crate::Core;
 
-/// The cards one call, or one press of "Ten more", posts at most.
-pub const BATCH: usize = 10;
-/// The people one card lists at most, and the least it is worth one for.
-const TOGETHER: usize = 10;
-const TOGETHER_MIN: usize = 3;
-/// A person's own card quotes this many sentences, each this long; a card of several one short one each.
-const QUOTES: (usize, usize) = (2, 220);
-const QUOTE_SHORT: (usize, usize) = (1, 90);
+/// The cards one posting brings, and the people one card lists, at most.
+pub const TEN: usize = 10;
 
-/// One posting at a time, so a button pressed twice posts the next ten once.
+/// One posting at a time, so a button pressed twice brings the next ten once.
 static POSTING: Mutex<()> = Mutex::new(());
 
-/// What one posting did.
+/// What one posting did: its cards, the people on them, those who had a card already and those who wait beyond.
 #[derive(Debug, Default)]
 pub struct Posted {
     pub cards: usize,
     pub people: usize,
-    /// People who have a card already, from this going-through.
     pub again: usize,
-    /// People who wait beyond these cards.
     pub left: usize,
     /// Proposals of the owner's and his agents' names, never carded.
     pub hidden: u32,
 }
 
-/// One card: a person, or several answered as one (`true`: accepted, `false`: rejected).
-enum Card<'a> {
-    One(&'a Person),
-    Many(bool, &'a [&'a Person]),
-}
+/// Each proposal's conversation and the messages Jev kept with it, by judgment.
+pub type Kept = HashMap<String, (String, Vec<String>)>;
 
 /// Post the next `limit` cards, of the people no card was posted about since `since`, and the button for more.
 pub fn post(core: &Core, since: u64, limit: usize, min: f64) -> Result<Posted> {
     let _one = POSTING.lock().unwrap_or_else(PoisonError::into_inner);
-    let w = core.people_waiting(min)?;
-    let carded = |g: &Person| {
-        let at = crate::mcp::offer::card_at(&core.store, &target_of(&g.key, &g.judgments));
-        at.is_some_and(|at| at >= since)
-    };
-    let (again, due): (Vec<&Person>, Vec<&Person>) = w.people.iter().partition(|g| carded(g));
-    let (have, new): (Vec<&Person>, Vec<&Person>) = due.iter().copied().partition(|g| !g.new);
-    let (once, often): (Vec<&Person>, Vec<&Person>) = new.into_iter().partition(|g| g.sessions < 2);
-    let mut cards: Vec<Card> = often.iter().map(|g| Card::One(g)).collect();
-    for (accept, list) in [(true, &have), (false, &once)] {
-        for some in list.chunks(TOGETHER) {
-            match some.len() < TOGETHER_MIN {
-                true => cards.extend(some.iter().map(|g| Card::One(g))),
-                false => cards.push(Card::Many(accept, some)),
-            }
-        }
-    }
+    let (people, kept, hidden) = core.people_waiting(min)?;
+    let carded = |g: &&Person| card_at(&core.store, &target(g)).is_some_and(|at| at >= since);
+    let (again, due): (Vec<&Person>, Vec<&Person>) = people.iter().partition(carded);
+    let (alone, rest): (Vec<&Person>, Vec<&Person>) =
+        (due.iter().copied()).partition(|g| (g.new && g.sessions > 1) || !g.first_names.is_empty());
+    let (have, once): (Vec<&Person>, Vec<&Person>) = rest.into_iter().partition(|g| !g.new);
+    let cards = (alone
+        .chunks(1)
+        .chain(have.chunks(TEN))
+        .chain(once.chunks(TEN)))
+    .take(limit);
     let mut done = Posted {
         again: again.len(),
-        hidden: w.hidden,
+        hidden,
         ..Default::default()
     };
-    let q = Quoting::new(core, &w.kept)?;
-    for c in cards.iter().take(limit) {
-        done.people += put(core, c, &q)?;
+    let q = Quoting::new(core, &kept)?;
+    for c in cards {
+        put(core, c, &q)?;
         done.cards += 1;
+        done.people += c.len();
     }
     done.left = due.len() - done.people;
     if done.left > 0 {
-        let text = format!(
-            "📇 {} posted. {} wait beyond them.",
-            count(done.cards, "card"),
-            people_words(done.left)
-        );
-        let more = format!("{since}:{}", (min * 100.0) as u32);
-        stage(
-            core,
-            json!({"kind": "proposal_card", "text": text, "more": more}),
-        )?;
+        let text = format!("📇 {} beyond these wait.", people_count(done.left));
+        let more = format!("prop:M:{since}:{min}");
+        stage(core, json!({"text": text, "row": [[more, "Ten more"]]}))?;
     }
     Ok(done)
 }
 
-/// A press of "Ten more", which carries what its card was made with: the next ten.
+/// A press of "Ten more", with what its button carries: `post`'s `since` and `min`.
 pub fn more(core: &Core, was: &str) -> Result<Posted> {
     let (since, min) = was.split_once(':').ok_or_else(|| anyhow!("not a card"))?;
-    post(core, since.parse()?, BATCH, min.parse::<f64>()? / 100.0)
+    post(core, since.parse()?, TEN, min.parse()?)
 }
 
-/// The people of the card `id` whose proposals still are what it showed, and how many it listed.
-pub fn members(core: &Core, id: &str) -> Result<(Vec<Person>, usize)> {
-    let (now, _, listed) = still(core, id)?;
-    Ok((now, listed))
+/// The people the card `id` listed who still wait with just the proposals it showed, and what is kept of them.
+pub fn still(core: &Core, id: &str) -> Result<(Vec<Person>, Kept)> {
+    let listed: HashSet<String> = (core.store.get_meta(&card_key(id))?).unwrap_or_default();
+    let (mut people, kept, _) = core.people_waiting(0.0)?;
+    people.retain(|g| listed.contains(&target(g)));
+    Ok((people, kept))
 }
 
-/// A press of "One by one": a card for each person the card `id` lists who still waits.
+/// A press of "One by one": a card for each of them.
 pub fn each(core: &Core, id: &str) -> Result<usize> {
-    let _one = POSTING.lock().unwrap_or_else(PoisonError::into_inner);
-    let (now, kept, _) = still(core, id)?;
+    let (people, kept) = still(core, id)?;
     let q = Quoting::new(core, &kept)?;
-    for g in &now {
-        put(core, &Card::One(g), &q)?;
-    }
-    Ok(now.len())
-}
-
-/// The people the card `id` listed who still wait as it showed them, what is kept of them, and how many it listed.
-fn still(core: &Core, id: &str) -> Result<(Vec<Person>, HashMap<String, PersonProposal>, usize)> {
-    let listed: HashSet<String> = core.store.get_meta(&card_key(id))?.unwrap_or_default();
-    let mut w = core.people_waiting(0.0)?;
-    (w.people).retain(|g| listed.contains(&target_of(&g.key, &g.judgments)));
-    Ok((w.people, w.kept, listed.len()))
+    people.iter().try_for_each(|g| put(core, &[g], &q))?;
+    Ok(people.len())
 }
 
 fn card_key(id: &str) -> String {
     format!("people.card.{id}")
 }
 
-pub(crate) fn count(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+pub(crate) fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
-pub fn people_words(n: usize) -> String {
-    match n {
-        1 => "1 person".into(),
-        _ => format!("{n} people"),
-    }
+pub fn people_count(n: usize) -> String {
+    count(n, "person", "people")
 }
 
-/// One card posted, and its people marked as carded: how many they are.
-fn put(core: &Core, card: &Card, q: &Quoting) -> Result<usize> {
-    let (people, body): (&[&Person], Value) = match card {
-        Card::One(g) => (
-            std::slice::from_ref(g),
-            json!({"kind": "proposal_card", "key": g.key, "ambiguous": !g.ambiguous.is_empty(),
-                   "judgments": g.judgments, "text": card_text(g, &q.of(g, QUOTES))}),
-        ),
-        Card::Many(accept, some) => {
-            let listed: Vec<String> = (some.iter())
-                .map(|g| target_of(&g.key, &g.judgments))
-                .collect();
-            let id = target_of("", &listed).replace("proposal::", "");
-            core.store.put_meta(&card_key(&id), &listed)?;
-            (
-                some,
-                json!({"kind": "proposal_card", "group": id, "accept": accept,
-                       "text": many_text(*accept, some, q)}),
-            )
+fn target(g: &Person) -> String {
+    target_of(&g.key, &g.judgments)
+}
+
+/// One card posted, about one person or several, and each marked as carded.
+fn put(core: &Core, people: &[&Person], q: &Quoting) -> Result<()> {
+    let id = uuid::Uuid::now_v7().simple().to_string();
+    let listed: Vec<String> = people.iter().map(|g| target(g)).collect();
+    core.store.put_meta(&card_key(&id), &listed)?;
+    let (text, row) = match people {
+        // A bare first name that several people hold is never accepted in bulk.
+        [g] if !g.ambiguous.is_empty() => (card_text(g, &q.of(g, 2, 220)), vec!["Reject"]),
+        [g] => (card_text(g, &q.of(g, 2, 220)), vec!["Accept", "Reject"]),
+        _ => {
+            let all = if people[0].new {
+                "Reject all"
+            } else {
+                "Accept all"
+            };
+            (list_text(people, all, q), vec![all, "One by one"])
         }
     };
-    stage(core, body)?;
-    for g in people {
-        crate::mcp::offer::card_staged(&core.store, &target_of(&g.key, &g.judgments));
-    }
-    Ok(people.len())
+    let row: Vec<[String; 2]> = (row.iter())
+        .map(|w| [format!("prop:{}:{id}", &w[..1]), w.to_string()])
+        .collect();
+    stage(core, json!({"text": text, "row": row}))?;
+    listed.iter().for_each(|t| card_staged(&core.store, t));
+    Ok(())
 }
 
-fn stage(core: &Core, body: Value) -> Result<()> {
+fn stage(core: &Core, mut body: Value) -> Result<()> {
+    body["kind"] = json!("proposal_card");
     let (post, frame) = core.outbox.stage_to_operator(None, body)?;
     core.store.append(&frame)?;
     core.outbox.posted(&post);
@@ -185,152 +151,119 @@ fn stage(core: &Core, body: Value) -> Result<()> {
 }
 
 /// The words of a card that lists several people.
-fn many_text(accept: bool, some: &[&Person], q: &Quoting) -> String {
-    let n = some.len();
-    let mut out = match accept {
-        true => format!("👥 **{n} people you have already**, in more conversations"),
-        false => format!("👥 **{n} names that came up once**, of nobody you have"),
+fn list_text(people: &[&Person], answer: &str, q: &Quoting) -> String {
+    let (who, does) = match answer {
+        "Accept all" => (
+            "people you have already",
+            "files these conversations under them",
+        ),
+        _ => (
+            "names that came up once",
+            "records a no; one that comes up again is asked again",
+        ),
     };
-    for g in some {
-        out.push_str(&format!("\n- **{}**", clean(&g.name)));
-        if g.sessions > 1 {
-            out.push_str(&format!(" · {} conversations", g.sessions));
-        }
-        match q.of(g, QUOTE_SHORT).pop() {
-            Some((words, _, day)) => out.push_str(&format!(" · {day} · “{words}”")),
-            None => out.push_str(" · no sentence found"),
-        }
+    let mut out = format!("👥 **{} {who}**", people.len());
+    for g in people {
+        let said = match q.of(g, 1, 90).pop() {
+            Some((words, _, day)) => format!("{day} “{words}”"),
+            None => "no sentence found".into(),
+        };
+        out.push_str(&format!(
+            "\n- **{}** ({}): {said}",
+            clean(&g.name),
+            g.sessions
+        ));
     }
-    out.push_str(match accept {
-        true => "\n**Accept all** files those conversations under them.",
-        false => {
-            "\n**Reject all** records a no for these; a name that comes up again is asked again."
-        }
-    });
-    out.push_str(" **One by one** gives each a card.");
-    out
-}
-
-/// What the quotes are read with.
-struct Quoting<'a> {
-    core: &'a Core,
-    kept: &'a HashMap<String, PersonProposal>,
-    /// The names on the owner's never list, as [`spaced`] has them.
-    never: Vec<String>,
-    /// Leaves out what Jev marked as a secret.
-    secret: exclude::Exclude,
+    out + &format!("\n**{answer}** {does}. **One by one** gives each a card.")
 }
 
 /// A sentence, where it was said and on which day.
 pub(crate) type Quote = (String, String, String);
 
+/// What quotes are read with: the never list's names as [`spaced`] has them, and the filter of Jev's `secret` mark.
+struct Quoting<'a> {
+    core: &'a Core,
+    kept: &'a Kept,
+    never: Vec<String>,
+    secret: exclude::Exclude,
+}
+
 impl<'a> Quoting<'a> {
-    fn new(core: &'a Core, kept: &'a HashMap<String, PersonProposal>) -> Result<Self> {
+    fn new(core: &'a Core, kept: &'a Kept) -> Result<Self> {
         let o = core.runner.ontology.snapshot(&core.store)?;
-        let held = (o.categories())
-            .filter(|c| {
-                c.kind() == theseus_ontology::person::KIND && category::on_never_list(core, c)
-            })
-            .flat_map(|c| {
-                let aliases = theseus_ontology::handles_of(c).into_iter();
-                let aliases = aliases.filter_map(|h| h.strip_prefix("name:").map(str::to_string));
-                aliases.chain([c.name.clone()]).collect::<Vec<_>>()
-            });
-        let never = (core.never_people().into_iter().chain(held))
-            .map(|n| spaced(&n))
-            .filter(|n| !n.trim().is_empty())
-            .collect();
+        let held = o.categories().filter(|c| category::on_never_list(core, c));
+        let never = held.map(|c| c.name.clone()).chain(core.never_people());
         let secret = exclude::Terms::parse(Some("secret")).map_err(|e| anyhow!(e))?;
         Ok(Self {
             core,
             kept,
-            never,
+            never: never.map(|n| spaced(&n)).collect(),
             secret: exclude::Exclude::new(secret),
         })
     }
 
-    /// Up to `most` sentences of `chars` characters that name `g`: from the lines Jev kept, newest proposal first,
-    /// else from the conversations. Those with the whole name come before those with a word of it.
-    fn of(&self, g: &Person, (most, chars): (usize, usize)) -> Vec<Quote> {
+    /// Up to `most` sentences of about `chars` characters that name `g`, the newest proposal's first.
+    fn of(&self, g: &Person, most: usize, chars: usize) -> Vec<Quote> {
         let store = &self.core.store;
-        let kept = || g.judgments.iter().filter_map(|j| self.kept.get(j));
-        let mut talks: Vec<&str> = Vec::new();
-        for p in kept().filter(|p| !exclude::erased(store, &p.session)) {
-            if !talks.contains(&p.session.as_str()) {
-                talks.push(&p.session);
-            }
-        }
-        let evidence = kept()
-            .filter(|p| talks.contains(&p.session.as_str()))
-            .flat_map(|p| p.evidence.iter().zip(&p.nodes).map(|(l, n)| line(l, n)))
-            .collect::<Vec<Line>>();
-        let found = self.naming(g, &evidence, most, chars);
-        if !found.is_empty() {
-            return found;
-        }
-        for sid in talks {
-            let nodes = store.session_nodes(sid).unwrap_or_default();
-            let nodes = crate::import::shown(store, nodes).unwrap_or_default();
-            let mut lines = people::lines(&nodes);
-            lines.reverse();
-            let found = self.naming(g, &lines, most, chars);
-            if !found.is_empty() {
-                return found;
-            }
-        }
-        Vec::new()
-    }
-
-    fn naming(&self, g: &Person, lines: &[Line], most: usize, chars: usize) -> Vec<Quote> {
-        let whole = spaced(&g.name);
-        let mut parts: Vec<String> = (whole.split(' ').filter(|w| w.chars().count() > 2))
-            .map(spaced)
+        let mut out = Vec::new();
+        let kept: Vec<_> = g
+            .judgments
+            .iter()
+            .filter_map(|j| self.kept.get(j))
             .collect();
-        let handles = g.handles.iter().filter_map(|h| h.split_once(':'));
-        parts.extend(handles.map(|(_, v)| spaced(v)).filter(|v| v.len() > 4));
-        let mut out: Vec<Quote> = Vec::new();
-        for names in [std::slice::from_ref(&whole), &parts[..]] {
-            for l in lines {
-                if self.held_back(&spaced(&l.author)) || self.secret.node(&self.core.store, &l.node)
-                {
-                    continue;
-                }
-                let text = crate::scrub::leave_unmaskable_out(&self.core.scrubber.scrub(&l.text).0);
-                for s in sentences(&text) {
-                    let said = spaced(s);
-                    let Some(name) = names.iter().find(|n| said.contains(n.as_str())) else {
-                        continue;
-                    };
-                    let words = around(s, name, chars);
-                    if self.held_back(&said) || out.iter().any(|q| q.0 == words) {
-                        continue;
-                    }
-                    let Some((place, day)) = self.source(&l.node) else {
-                        continue;
-                    };
-                    out.push((words, place, day));
-                    if out.len() == most {
-                        return out;
-                    }
-                }
+        for id in kept.iter().flat_map(|k| &k.1) {
+            let node = store.get_node(id).ok().flatten();
+            self.naming(g, node.as_slice(), (most, chars), &mut out);
+        }
+        for (sid, _) in kept {
+            if out.is_empty() {
+                let nodes = store.session_nodes(sid).unwrap_or_default();
+                let nodes = crate::import::shown(store, nodes).unwrap_or_default();
+                self.naming(g, &nodes, (most, chars), &mut out);
             }
         }
         out
     }
 
-    fn held_back(&self, said: &str) -> bool {
-        self.never.iter().any(|n| said.contains(n.as_str()))
-    }
-
-    /// Where and when the message `node` was said; none when it is gone.
-    fn source(&self, node: &str) -> Option<(String, String)> {
-        let (_, n) = self.core.store.get_node(node).ok().flatten()?;
-        if matches!(n.body, crate::node::Body::Erased { .. }) {
-            return None;
+    /// The sentences of `nodes` that name `g` by the whole name or a word of it, added to `out` until it has `most`.
+    fn naming(
+        &self,
+        g: &Person,
+        nodes: &[(u64, crate::node::Node)],
+        (most, chars): (usize, usize),
+        out: &mut Vec<Quote>,
+    ) {
+        let whole = spaced(&g.name);
+        let parts = whole
+            .split(' ')
+            .filter(|w| w.chars().count() > 2)
+            .map(spaced);
+        let names: Vec<String> = [whole.clone()].into_iter().chain(parts).collect();
+        let never = |said: &str| self.never.iter().any(|n| said.contains(n.as_str()));
+        for l in people::lines(nodes) {
+            let Some((_, n)) = nodes.iter().find(|(_, n)| n.id == l.node) else {
+                continue;
+            };
+            if never(&spaced(&l.author)) || self.secret.node(&self.core.store, &l.node) {
+                continue;
+            }
+            let text = crate::scrub::leave_unmaskable_out(&self.core.scrubber.scrub(&l.text).0);
+            for s in sentences(&text) {
+                let said = spaced(s);
+                let name = names.iter().find(|n| said.contains(n.as_str()));
+                let Some(name) = name.filter(|_| out.len() < most && !never(&said)) else {
+                    continue;
+                };
+                let words = around(s, name, chars);
+                if out.iter().all(|q| q.0 != words) {
+                    let day = crate::project::stage::day(
+                        n.created_at_ms,
+                        theseus_protocol::now_unix_ms(),
+                    );
+                    out.push((words, self.place(&n.session_id), day));
+                }
+            }
         }
-        let now = theseus_protocol::now_unix_ms();
-        let day = crate::project::stage::day(n.created_at_ms, now);
-        Some((self.place(&n.session_id), day))
     }
 
     /// A conversation's place as a person calls it: its name, or its kind when all there is for one is an id.
@@ -342,80 +275,62 @@ impl<'a> Quoting<'a> {
         let Some(i) = r.ok().flatten().and_then(|r| r.imported) else {
             let name = self.core.runner.place_name(sid);
             return match name {
-                n if n.ends_with("the CLI or the web UI") => "the terminal or the web page".into(),
-                n if n.contains(':') || n.contains(sid) => "a place without a name".into(),
+                n if n.contains(sid) => "the terminal or the web page".into(),
+                n if n.contains(':') => "a place without a name".into(),
                 n => clean(&n),
             };
         };
-        let name = i.place.name.as_deref().unwrap_or_default();
+        let name = i.place.name.unwrap_or_default();
         match (
             i.place.kind.as_str(),
             name.split_once('#'),
             name.strip_prefix("Cron: "),
         ) {
-            (_, _, Some(job)) => format!("the job {}", clean(job)),
+            (_, _, Some(job)) => clean(job),
             ("slack-channel" | "discord-channel", Some((_, channel)), _) => {
                 format!("#{}", clean(channel))
             }
-            ("slack-channel", ..) => "a Slack channel".into(),
-            ("discord-channel", ..) => "a Discord channel".into(),
             ("dm", ..) => "a direct message".into(),
-            ("cron" | "heartbeat", ..) => "a job of an agent".into(),
-            ("file", ..) => "a note of an agent".into(),
-            _ => "the terminal".into(),
+            ("cli", ..) => "the terminal".into(),
+            ("file", ..) => "an agent's note".into(),
+            ("cron" | "heartbeat", ..) => "an agent's job".into(),
+            (kind, ..) => format!("a {}", kind.replace('-', " ")),
         }
-    }
-}
-
-/// An evidence line (`author: text`) and its message's id, as a line.
-fn line(said: &str, node: &str) -> Line {
-    let (author, text) = said.split_once(": ").unwrap_or(("", said));
-    Line {
-        node: node.into(),
-        author: author.into(),
-        text: text.into(),
     }
 }
 
 /// `text`'s words folded, each between single spaces, so a name is found in it as whole words.
 fn spaced(text: &str) -> String {
     let folded = people::fold(text);
-    let words: Vec<&str> = people::name_words(&folded).collect();
-    format!(" {} ", words.join(" "))
+    format!(
+        " {} ",
+        people::name_words(&folded).collect::<Vec<_>>().join(" ")
+    )
 }
 
-/// A text's sentences: its lines, each split after a stop, question or exclamation mark that a space follows.
-fn sentences(text: &str) -> impl Iterator<Item = &str> {
-    text.lines()
-        .flat_map(|l| {
-            let mut stop = false;
-            l.split_inclusive(move |c: char| {
-                let end = stop && c == ' ';
-                stop = matches!(c, '.' | '!' | '?');
-                end
-            })
-        })
-        .map(|s| s.trim_matches(|c: char| c.is_whitespace() || "-•#>*".contains(c)))
-        .filter(|s| !s.is_empty())
-}
-
-/// At most about `max` characters of `s` around `name` (as [`spaced`] has it), on one line, without the marks that
-/// would draw, link or mention anything.
-fn around(s: &str, name: &str, max: usize) -> String {
-    let first = name.split_whitespace().next().unwrap_or_default();
-    let at = people::name_words(s).find(|w| w.to_lowercase() == first);
-    let at = at.map_or(0, |w| w.as_ptr() as usize - s.as_ptr() as usize);
-    let lead = safe::tail(&s[..at], max / 3);
-    let mut out = match lead {
-        (l, true) => format!("…{}", l.split_once(' ').map_or(l, |(_, l)| l)),
-        (l, false) => l.to_string(),
-    };
-    let rest = max.saturating_sub(out.chars().count());
-    out.push_str(&safe::head_marked(&s[at..], rest));
-    for (mark, plain) in [("https://", ""), ("http://", ""), ("[", "("), ("]", ")")] {
-        out = out.replace(mark, plain);
+/// A text's sentences: its lines, each split after a stop, a question or an exclamation mark and a space.
+fn sentences(text: &str) -> Vec<&str> {
+    let ends = [". ", "! ", "? "];
+    let mut out: Vec<&str> = text.lines().collect();
+    for end in ends {
+        out = out
+            .into_iter()
+            .flat_map(|s| s.split_inclusive(end))
+            .collect();
     }
-    out.retain(|c| !matches!(c, '*' | '`' | '|' | '<' | '>' | '~'));
+    let edge = |c: char| c.is_whitespace() || "-•#>*".contains(c);
+    out.into_iter().map(|s| s.trim_matches(edge)).collect()
+}
+
+/// About `max` characters of `s` around `name` (as [`spaced`] has it), without the marks that draw, link or mention.
+fn around(s: &str, name: &str, max: usize) -> String {
+    let at = people::name_words(s).find(|w| name.split(' ').nth(1) == Some(&people::fold(w)));
+    let at = at.map_or(0, |w| w.as_ptr() as usize - s.as_ptr() as usize);
+    let (lead, cut) = safe::tail(&s[..at], max / 3);
+    let rest = safe::head_marked(&s[at..], max - lead.chars().count());
+    let mut out = format!("{}{lead}{rest}", if cut { "…" } else { "" });
+    out = out.replace("https://", "").replace("http://", "");
+    out.retain(|c| !"*`|<>~[]".contains(c));
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -425,20 +340,17 @@ mod tests {
 
     #[test]
     fn a_line_is_read_sentence_by_sentence() {
-        let got: Vec<&str> = sentences("- Built v1.2. Wren Hale read it!\n\n> Lunch?").collect();
+        let got = sentences("- Built v1.2. Wren Hale read it!\n> Lunch?");
         assert_eq!(got, ["Built v1.2.", "Wren Hale read it!", "Lunch?"]);
     }
 
     #[test]
     fn a_long_sentence_is_cut_around_the_name_and_draws_nothing() {
-        let s = format!(
-            "{} **Wren** [said](https://x.example) <@1> {}",
-            "before ".repeat(30),
-            "after ".repeat(60)
-        );
+        let (a, b) = ("before ".repeat(30), "after ".repeat(60));
+        let s = format!("{a} **Wren** [said](https://x.example) <@1> {b}");
         let got = around(&s, &spaced("Wren"), 90);
         assert!(got.starts_with('…') && got.ends_with('…'), "{got}");
-        assert!(got.contains("Wren (said)(x.example) @1"), "{got}");
+        assert!(got.contains("Wren said(x.example) @1"), "{got}");
         assert!(got.chars().count() <= 92, "{got}");
     }
 

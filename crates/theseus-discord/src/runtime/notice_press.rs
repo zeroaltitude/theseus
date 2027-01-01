@@ -37,8 +37,6 @@ impl Shared {
             self.jev_press(i, press, who, discord).await;
         } else if let Some(press) = super::proposal_press::parse(custom_id) {
             self.proposal_press(i, press, discord).await;
-        } else if let Some(press) = super::proposal_press::parse_people(custom_id) {
-            self.people_press(i, press, discord).await;
         } else if let Some(press) = super::plans::parse(custom_id) {
             self.plan_press(i, press, who, discord).await;
         } else if let Some(press) = super::card_question::parse(custom_id) {
