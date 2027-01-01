@@ -112,6 +112,12 @@ pub fn reminder_options() -> Vec<AnswerOption> {
         .collect()
 }
 
+/// Whether a budget question's input is a burn-rate pause: a yes resumes the
+/// session, and its spend and limit stay as they are.
+pub fn paused(input: &serde_json::Value) -> bool {
+    input["paused"] == true
+}
+
 /// Whether an option approves (the call runs, the spend resets, the change
 /// is accepted, the extension is acknowledged) rather than declines.
 pub fn approves(option: &str) -> bool {

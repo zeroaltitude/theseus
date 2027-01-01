@@ -713,6 +713,8 @@ impl Watch {
                 }
             }
             ask::keys_line(q)
+        } else if q.budget.is_some() && theseus_protocol::answer::paused(&q.input) {
+            "go on? [y/N/note]".to_string()
         } else if q.budget.is_some() {
             "reset and continue? [y/N/note]".to_string()
         } else if let Some(o) = &q.grant_offer {

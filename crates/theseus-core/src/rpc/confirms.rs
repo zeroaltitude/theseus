@@ -218,6 +218,9 @@ impl Core {
         if let Some(r) = &raise {
             input["call"] = json!({"raise": r});
         }
+        if !call["brake"].is_null() {
+            input["paused"] = json!(true);
+        }
         Some(super::answer::offer(ConfirmRequest {
             needs_proof: false,
             needs_fresh_proof: false,
