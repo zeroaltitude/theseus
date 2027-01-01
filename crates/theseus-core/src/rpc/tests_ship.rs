@@ -3,7 +3,9 @@
 use serde_json::json;
 use theseus_kernel::ExecState;
 use theseus_protocol::ship::ShipDeckParams;
+use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::SessionKind::{Conversation, Task};
+use theseus_protocol::SENT_BACK;
 use theseus_store::kinds;
 
 use super::tests_spend_part::Rig;
@@ -24,7 +26,25 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
     for (e, days) in [(&mut back, 0), (&mut old, 9)] {
         e.state = ExecState::Complete;
         e.updated_at_ms = r.now - 1000 - days * 86_400_000;
+        e.ended_reason = (days == 0).then(|| format!("{SENT_BACK}2: one thing to mend"));
         r.put(&e.id, kinds::EXECUTION, e);
+    }
+    // A word said in it since brings nobody's boat back a second time.
+    r.turn(&old, "local", None, 0.0);
+    let project = TaskRecord {
+        id: "tsk_tides".into(),
+        title: "A tide table".into(),
+        kind: TaskKind::Project,
+        ..Default::default()
+    };
+    let chart = TaskRecord {
+        id: crate::task_graph::of_session(&task.session_id),
+        parent: Some(project.id.clone()),
+        ..Default::default()
+    };
+    for t in [&project, &chart] {
+        let t = crate::task_graph::record(t).unwrap();
+        r.core.store.append(&[t]).unwrap();
     }
     for _ in 0..30 {
         r.turn(&dm, "discord:dm:7", Some("discord"), 0.5);
@@ -66,6 +86,10 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
         boats, want,
         "out first, then back; not the check, nor the one of nine days ago"
     );
+    let (one, two) = (&d.boats[0], &d.boats[1]);
+    assert_eq!(one.project.as_deref(), Some("A tide table"));
+    assert_eq!((one.sent_back, two.sent_back), (false, true));
+    assert_eq!(two.at_ms, r.now - 1000, "it came back when its run ended");
     assert_eq!((d.out, d.back_day, d.back_week), (1, 1, 1));
     assert_eq!(d.hands[&check.session_id], task.session_id);
     let rows = d.turns.iter().filter(|t| t.session_id == task.session_id);

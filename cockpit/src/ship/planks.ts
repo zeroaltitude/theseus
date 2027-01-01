@@ -9,8 +9,16 @@ const PLANKS_N = 20
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 
-/** The newest planks, the last one first; `until` is the time machine's moment. */
-export function planksOf(rows: readonly LedgerEntry[], until = Infinity): Plank[] {
+/** What is known of them at the moment shown. */
+export interface Planks {
+  /** Those the hull holds, the last one first. */
+  drawn: Plank[]
+  /** How many came since `since`, drawn or not. */
+  fresh: number
+}
+
+/** Her planks; `until` is the time machine's moment. */
+export function planksOf(rows: readonly LedgerEntry[], since: number, until = Infinity): Planks {
   const out: Plank[] = []
   let landed: Plank[] = []
   let was: string | undefined
@@ -27,5 +35,5 @@ export function planksOf(rows: readonly LedgerEntry[], until = Infinity): Plank[
     was = commit
     landed = []
   }
-  return out.reverse().slice(0, PLANKS_N)
+  return { drawn: out.reverse().slice(0, PLANKS_N), fresh: out.filter((p) => p.at > since).length }
 }

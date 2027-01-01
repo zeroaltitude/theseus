@@ -55,6 +55,7 @@ interface VesselLike {
   state: string
   attention?: { level?: string; label?: string }
   pendingConfirms?: number
+  sentBack?: boolean
 }
 
 /** A vessel's state in plain words: "working", "waiting for you", "failed", "done" (a task that reported), "idle". */
@@ -74,6 +75,7 @@ export function stateWord(v: VesselLike): StateWord {
     const what = label.startsWith('waiting on') ? label.replace(/^waiting on /, 'running ') : ''
     return { word: what ? `working · ${what}` : 'working', tone: 'live', sea: 'under sail' }
   }
+  if (v.sentBack) return { word: 'sent back', tone: 'wait', sea: 'there is more to mend' }
   if (v.kind === 'task' && (v.state === 'complete' || v.state === 'succeeded')) return { word: 'back alongside', tone: 'ok', sea: 'its report is in' }
   if (v.state === 'cancelled') return { word: 'cancelled', tone: 'idle', sea: 'at anchor' }
   return { word: v.kind === 'task' ? 'idle' : 'at rest', tone: 'idle', sea: 'at anchor' }
