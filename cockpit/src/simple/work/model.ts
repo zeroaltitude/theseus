@@ -195,7 +195,7 @@ export function bookOf({ tasks, records, views, projects = [], involved = [], sh
     const pill = far.get(t.task_id)
     const stand = pill === 'landing' ? 'working' : standOfTask(t, v)
     add({
-      id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, pill: (stand === 'working' && pill) || PILL_OF[stand], kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), place: r?.parent && records_.has(r.parent) ? placeOf(r.parent, records_) : undefined, line: lineOf(stand, t, v),
+      id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, pill: ((stand === 'working' || stand === 'ready') && pill) || PILL_OF[stand], kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), place: r?.parent && records_.has(r.parent) ? placeOf(r.parent, records_) : undefined, line: lineOf(stand, t, v),
       ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms ?? ends.get(t.task_id) : undefined,
       updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && asked(r, open) ? CHANGE : undefined, shelf: v?.shelf ?? t.shelf, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
@@ -310,7 +310,8 @@ const needsHim = (e: Entry): boolean => e.stand === 'needs' || e.shelf === 'need
  *  that run's work, and is not counted a second time. */
 export const workingOf = (b: Book): Entry[] => b.entries.filter((e) => {
   const run = e.by ? b.byId.get(e.by) : undefined
-  return (e.pill === 'landing' || (e.shelf ? e.shelf === 'in_flight' : e.stand === 'working')) && !needsHim(e) && !(run?.task && run.stand === 'working')
+  // A task that only waits for a free place is not worked on yet.
+  return (e.pill === 'landing' || (!e.task && e.pill === 'not_started' ? false : e.shelf ? e.shelf === 'in_flight' : e.stand === 'working')) && !needsHim(e) && !(run?.task && run.stand === 'working')
 })
 /** The runs that are shown now and do not work: how many wait for their time, and how many are held. Ops lists them. */
 export const restingRuns = (b: Book): { scheduled: number; paused: number } => {

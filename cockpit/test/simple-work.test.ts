@@ -537,3 +537,17 @@ test('what works and no person takes part in is not in Working, and is counted b
   const b = read(m)
   assert.deepEqual([workingOf(b).map((e) => e.id), agentsWorking(b)], [['ses_his'], 1])
 })
+
+test('Working is the daemon’s word: a run with its phase, a conversation that has no turn and a job, and a landing under its own name', () => {
+  const w = new World(NOW)
+  w.task('t', 'Cut the wick', { state: 'running', cost: 0, ago: MIN, record: {} })
+  w.task('over', 'Hang the bell', { state: 'complete', cost: 0, ago: MIN, record: {} })
+  const ready = w.record('ready', 'Buy rope', { owner: 'theseus' })
+  const m = w.done()
+  const working = [{ id: 'ses_t', session: 'ses_t', pill: 'coding' }, { id: 'ses_over', session: 'ses_over', pill: 'landing' }, { id: 'ses_talk', session: 'ses_talk', pill: 'testing' }, { id: 'act_1', session: 'ses_talk', pill: 'landing', title: 'Mend the pier', since_ms: NOW - HOUR }] as const
+  const b = bookOf({ ...m, working, talksBy: new Map([['ses_talk', 'Night watch']]), shelves: { [ready]: 'in_flight' }, stages: { [ready]: { stage: 'ready', pill: 'not_started', line: 'Ready', offers: [] } }, now: NOW })
+  const said = workingOf(b).map((e) => [e.id, e.title, e.pill]).sort((x, y) => (x[0]! < y[0]! ? -1 : 1))
+  assert.deepEqual(said, [['act_1', 'Mend the pier', 'landing'], ['ses_over', 'Hang the bell', 'landing'], ['ses_t', 'Cut the wick', 'coding'], ['ses_talk', 'Night watch', 'testing']])
+  assert.equal(finishedOf(b).length, 0, 'what lands has not finished')
+  assert.equal(b.byId.get('act_1')!.talk, 'ses_talk', 'its way on leads to the conversation')
+})
