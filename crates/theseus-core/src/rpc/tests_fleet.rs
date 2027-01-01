@@ -201,6 +201,7 @@ fn a_boat_comes_back_grows_old_and_was_out_before() {
     r.put(&sent.id, kinds::EXECUTION, &sent);
     let l = fleet(&r, FleetListParams::default());
     assert_eq!(at(&l, "Lost"), (FleetDeck::Back, FleetState::SentBack));
+    assert!(of(&l, "Lost").line.ends_with("2 things to mend"));
     let older = FleetListParams {
         older: true,
         ..Default::default()

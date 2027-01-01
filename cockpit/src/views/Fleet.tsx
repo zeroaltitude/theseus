@@ -65,6 +65,7 @@ export default function Fleet() {
   const waiting = useMemo(() => (t ? NONE : waitingIds(tl?.needs, cl?.confirms ?? NONE)), [t, tl, cl])
   const rows = useMemo(() => withWaits(data?.rows ?? NONE, waiting, tl?.needs), [data, waiting, tl])
   const n = counted(rows, data?.older ?? 0)
+  const flags = rows.filter((r) => r.deck === 'port').map((r) => r.key).sort()
   const decks = useMemo(() => decksOf(rows, { show, q, sort }), [rows, show, q, sort])
   const drawn = useMemo(() => decks.flatMap((d) => d.rows), [decks])
   const tree = useMemo(() => treeOf([...rows.filter((r) => r.deck === 'ship' && !drawn.includes(r)), ...drawn]), [rows, drawn])
@@ -74,7 +75,7 @@ export default function Fleet() {
     <Panel help="fleet.list" title={view === 'inner records' ? 'Inner records' : 'The fleet'} icon={<Layers size={13} />} className="h-full" bodyClassName="@container min-h-0 overflow-auto"
       actions={<Segmented value={view} options={narrow ? VIEWS : VIEWS.filter((v) => v !== 'tree')} onChange={(v) => put('view', v === 'fleet' ? null : v)} />}>
       {view === 'inner records' ? <InnerRecords now={now} onOpen={pick} /> : narrow && view === 'tree' ? <Tree leaves={tree} onOpen={pick} onInit={fg.onInit} />
-        : decks.length > 0 ? <Table {...{ decks, now, sort, setSort, open, pick }} said={t ? NONE : said} more={() => put('show', 'back')} />
+        : decks.length > 0 ? <Table {...{ decks, flags, now, sort, setSort, open, pick }} said={t ? NONE : said} more={() => put('show', 'back')} />
         : <Empty>{error ? `It could not be read: ${error.message}` : !data || data.building ? 'Reading…' : rows.length ? 'nothing matches' : 'nothing has sailed yet'}</Empty>}
     </Panel>
   )
@@ -123,9 +124,8 @@ const COLUMNS: [Key | null, string, string][] = [
   ['tokens_out', 'tokens out', `text-right ${WIDE}`], ['cache', 'cache', `text-right ${WIDE}`], ['usd', 'cost', 'text-right'], [null, 'budget', `w-24 text-left ${WIDE}`], ['at_ms', 'active', `text-right ${ROOM}`],
 ]
 
-function Table({ decks, said, now, sort, setSort, open, pick, more }: { decks: ReturnType<typeof decksOf>; said: readonly PlaceSaid[]; now: number; sort: Sort; setSort: (f: (s: Sort) => Sort) => void; open: string | null; pick: (key: string) => void; more: () => void }) {
+function Table({ decks, flags, said, now, sort, setSort, open, pick, more }: { decks: ReturnType<typeof decksOf>; /** every port, for its pennant's colour */ flags: string[]; said: readonly PlaceSaid[]; now: number; sort: Sort; setSort: (f: (s: Sort) => Sort) => void; open: string | null; pick: (key: string) => void; more: () => void }) {
   const mode = useMode((s) => s.mode)
-  const flags = decks.flatMap((d) => d.rows).filter((r) => r.deck === 'port').map((r) => r.key).sort()
   return (
     <table className="w-full whitespace-nowrap text-[12px]">
       <thead className="sticky top-0 z-10 bg-hull/95 text-[10px] uppercase tracking-wider text-ink-faint backdrop-blur">

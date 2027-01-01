@@ -229,7 +229,7 @@ impl Core {
             if deck == FleetDeck::Out && p.at_ms.is_none() {
                 self.budget(&mut r, e);
             }
-            if r.state == FleetState::Failed {
+            if matches!(r.state, FleetState::Failed | FleetState::SentBack) {
                 said.extend(e.ended_reason.clone());
             }
         }
