@@ -5,7 +5,7 @@ import { motion } from 'motion/react'
 import { Command, defaultFilter } from 'cmdk'
 import {
   Activity, BellOff, BellRing, ChevronDown, ChevronUp, CircleCheck, Moon, Sun, SunMoon, Check, Coins, Command as CommandIcon, Cpu, Crosshair, FlaskConical, Gauge, Gavel, Landmark, Layers, Library, Navigation, OctagonX, Pause, Radio,
-  Sailboat, Scale, ScrollText, ShieldCheck, ShieldHalf, Shapes, ShipWheel, Telescope, Zap,
+  Sailboat, Scale, Scroll, ScrollText, ShieldCheck, ShieldHalf, Shapes, ShipWheel, Telescope, Zap,
 } from 'lucide-react'
 import type { ConfirmRequest, ExecutionInfo, NodeInfo, SessionInfo } from '@protocol'
 import { call, client, useConn, useRpc, usePush } from '@/lib/rpc'
@@ -40,6 +40,7 @@ import { useOpsPalette } from '@/ops/paletteStore'
 
 const NAV = [
   { to: '/ship', label: 'Ship', icon: Sailboat },
+  { to: '/ship/log', label: 'Log', icon: Scroll },
   { to: '/ops', label: 'Ops', icon: ShipWheel },
   { to: '/bridge', label: 'Bridge', icon: Gauge },
   { to: '/fleet', label: 'Fleet', icon: Layers },
@@ -206,6 +207,7 @@ function NavRail({ onPalette }: { onPalette: () => void }) {
                   <NavLink
                     key={to}
                     to={to}
+                    end={to === '/ship'}
                     className={({ isActive }) => cn(
                       // The items and the rail's foot fit a short screen only with less air between them. At 1366×768 (py-0) twelve
                       // items fit, the four largest groups open; all six open (sixteen) scroll by 134 px (125 at the smaller type).

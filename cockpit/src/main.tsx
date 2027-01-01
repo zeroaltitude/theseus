@@ -35,6 +35,8 @@ const Ledger = lazy(() => import('./views/Ledger'))
 const Economics = lazy(() => import('./views/Economics'))
 const Systems = lazy(() => import('./views/Systems'))
 // Round two: the money river, the boundaries board, and the speed wall, each in its own chunk.
+// The Log (352): one line of time, in both frames.
+const Log = lazy(() => import('./views/Log'))
 const Money = lazy(() => import('./views/Money'))
 const Boundaries = lazy(() => import('./views/Boundaries'))
 const Policy = lazy(() => import('./views/Policy'))
@@ -76,6 +78,7 @@ const router = createBrowserRouter(
           errorElement: <Crash />,
           children: [
             { index: true, element: <SimpleOps /> },
+            { path: 'log', element: <Log /> },
             { path: 'work', element: <SimpleWork /> },
             { path: 'bench', element: <SimpleBench /> },
             { path: 'telemetry', element: <SimpleTelemetry /> },
@@ -99,6 +102,7 @@ const router = createBrowserRouter(
           errorElement: <Crash />,
           children: [
             { path: 'ship', element: wrapShip(<Ship />) },
+            { path: 'ship/log', element: wrap(<Log brass />) },
             { path: 'bridge', element: wrap(<Bridge />) },
             { path: 'fleet', element: wrap(<Fleet />) },
             // Operations (theseus-jid7t.3): the needs-you queue, the lenses and the inspector. The route loads its chunk.

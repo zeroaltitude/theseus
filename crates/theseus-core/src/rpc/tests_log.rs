@@ -150,11 +150,10 @@ impl Rig {
         self.core.store.put_session(&e.session_id, &rec).unwrap();
     }
 
-    fn log(&self, since: u64, until: Option<u64>) -> LogResult {
+    fn log(&self, since: u64) -> LogResult {
         let p = LogReadParams {
             since_ms: since,
-            until_ms: until,
-            after: None,
+            ..Default::default()
         };
         self.core.log_read(&p).unwrap()
     }
@@ -168,56 +167,75 @@ fn by_turn(r: &LogResult) -> HashMap<&str, &LogTurn> {
     all
 }
 
-#[test]
-fn a_day_has_every_turn_once_with_who_spoke_and_what_came_of_it() {
+/// The made-up day: each turn by what it is, and the sessions of two of its places.
+struct Made {
+    r: Rig,
+    ids: HashMap<&'static str, String>,
+    dm: Execution,
+}
+
+fn nobody<'a>(how: Opener, ask: &'a str, reply: &'a str) -> Said<'a> {
+    let by = By::Nobody;
+    Said {
+        how,
+        by,
+        ask,
+        reply,
+    }
+}
+
+fn made() -> Made {
     let mut r = Rig::new();
+    let mut ids = HashMap::new();
     let dm = r.open(Conversation, "operator", "How is it going?", None);
     let web = r.open(Conversation, "operator", "A look at the tides", None);
     let cli = r.open(Conversation, "an-agent", "Check the links", None);
-    // A talk that began the day before yesterday's end, and went on into the day.
-    let opened = r.him(&dm, DM, "discord", 25 * 60, "Draw the tide table.");
-    let on: Vec<String> = [24 * 60 + 30, 23 * 60]
-        .map(|ago| r.said(&dm, DM, ago, &WENT_ON))
-        .into();
-    let asked = r.him(
-        &dm,
-        DM,
-        "discord",
-        600,
-        "Matt then. jev-test-key-0123456789",
+    // A talk that began the day before, and went on into this one.
+    ids.insert(
+        "opened",
+        r.him(&dm, DM, "discord", 25 * 60, "Draw the tide table."),
+    );
+    ids.insert("on before", r.said(&dm, DM, 24 * 60 + 30, &WENT_ON));
+    ids.insert("on", r.said(&dm, DM, 23 * 60, &WENT_ON));
+    ids.insert(
+        "asked",
+        r.him(
+            &dm,
+            DM,
+            "discord",
+            600,
+            "Matt then. jev-test-key-0123456789",
+        ),
     );
     for ago in [590, 580, 570, 560] {
         r.said(&dm, DM, ago, &WENT_ON);
     }
-    let page = r.him(&web, "local:/b", "web", 585, "Which lens was it?");
-    let program = Said {
+    ids.insert(
+        "page",
+        r.him(&web, "local:/b", "web", 585, "Which lens was it?"),
+    );
+    let long = "high water? ".repeat(60);
+    let spoke = |by, ask, reply| Said {
         how: Opener::Message,
-        by: By::Program,
-        ask: "Check the links on the page.",
-        reply: "Two are dead.",
+        by,
+        ask,
+        reply,
     };
-    let program = r.said(&cli, "local:/a", 500, &program);
-    let guest = Said {
-        how: Opener::Message,
-        by: By::Person,
-        ask: &"high water? ".repeat(60),
-        reply: "At ten past six.",
-    };
-    let guest = r.said(&dm, DM, 490, &guest);
-    let report = Said {
-        how: Opener::Report,
-        by: By::Nobody,
-        ask: "",
-        reply: "It reads from two metres.",
-    };
-    let report = r.said(&dm, DM, 400, &report);
-    let wake = Said {
-        how: Opener::Wake,
-        by: By::Nobody,
-        ask: "⏰ wake (set 13:05): is the page still on the wall?",
-        reply: "It hangs.",
-    };
-    let wake = r.said(&dm, DM, 300, &wake);
+    let program = spoke(By::Program, "Check the links on the page.", "Two are dead.");
+    ids.insert("program", r.said(&cli, "local:/a", 500, &program));
+    ids.insert(
+        "guest",
+        r.said(&dm, DM, 490, &spoke(By::Person, &long, "At ten past six.")),
+    );
+    ids.insert(
+        "report",
+        r.said(&dm, DM, 400, &nobody(Opener::Report, "", "It reads well.")),
+    );
+    let note = "⏰ wake (set 13:05): is the page still on the wall?";
+    ids.insert(
+        "wake",
+        r.said(&dm, DM, 300, &nobody(Opener::Wake, note, "It hangs.")),
+    );
     // Its tasks: one with a check, one that failed, one that is out for days, one that is none of the day's.
     let tasks = [
         "Chart the harbour",
@@ -227,45 +245,50 @@ fn a_day_has_every_turn_once_with_who_spoke_and_what_came_of_it() {
     ];
     let [chart, plates, net, gulls] = tasks.map(|t| r.open(Task, "operator", t, Some(&dm)));
     let check = r.open(Task, "operator", "Check the chart", Some(&chart));
+    let report = nobody(
+        Opener::Continuation,
+        "",
+        "Here is what I found:\n\nResult: both fit.",
+    );
     for (e, ago) in [(&chart, 450), (&check, 440), (&plates, 430), (&net, 420)] {
-        let s = Said {
-            reply: "Here is what I found:\n\nResult: both fit.",
-            ..WENT_ON
-        };
-        let turn = r.said(e, "task:1", ago, &s);
+        let turn = r.said(e, "task:1", ago, &report);
         r.left_at(e, &turn);
     }
-    r.lasted(&chart, 460, Some((435, ExecState::Complete, "")));
+    let (done, old) = (ExecState::Complete, 9 * 24 * 60);
+    r.lasted(&chart, 460, Some((435, done, "")));
     r.lasted(
         &plates,
         431,
         Some((429, ExecState::Failed, "two drawings have no known size")),
     );
-    r.lasted(&net, 9 * 24 * 60, None);
-    r.lasted(
-        &gulls,
-        9 * 24 * 60,
-        Some((8 * 24 * 60, ExecState::Complete, "")),
+    r.lasted(&net, old, None);
+    r.lasted(&gulls, old, Some((old - 60, done, "")));
+    ids.insert(
+        "runs",
+        r.said(&web, "local:/b", 0, &spoke(By::Him("web"), "And now?", "…")),
     );
-    let now_on = Said {
-        how: Opener::Message,
-        by: By::Him("web"),
-        ask: "And now?",
-        reply: "…",
-    };
-    let runs = r.said(&web, "local:/b", 0, &now_on);
-    let going = Execution {
-        state: ExecState::Running,
-        ..web.clone()
-    };
-    r.put(&going.id, kinds::EXECUTION, &going);
+    let state = ExecState::Running;
+    r.put(
+        &web.id,
+        kinds::EXECUTION,
+        &Execution {
+            state,
+            ..web.clone()
+        },
+    );
+    Made { r, ids, dm }
+}
 
-    let day = r.log(r.now - DAY, None);
+#[test]
+fn a_day_has_every_turn_once_with_who_spoke_and_what_he_answered() {
+    let Made { r, ids, dm } = made();
+    let day = r.log(r.now - DAY);
     let all = by_turn(&day);
+    let of = |k: &str| all[ids[k].as_str()];
     let held: usize = day.boats.iter().map(|b| b.turns.len()).sum();
-    // The day's own: one from the day before, five in the DM's talk, seven more, and the one that goes on.
+    // Four are its tasks'. The two from the day before are here, since the talk went on from them.
     assert_eq!((day.turns.len(), held), (r.n as usize - 4, 4));
-    let t = all[asked.as_str()];
+    let t = of("asked");
     assert_eq!(
         (t.who.as_deref(), t.on, t.name.as_str()),
         (Some("You"), false, "DM @ada")
@@ -286,48 +309,73 @@ fn a_day_has_every_turn_once_with_who_spoke_and_what_came_of_it() {
         });
     let first = first.unwrap().nodes.remove(0);
     assert_eq!(
-        first.turn_id.as_deref(),
-        Some(asked.as_str()),
+        first.turn_id.as_ref(),
+        Some(&ids["asked"]),
         "it opens at its first word"
     );
-    assert_eq!(all[page.as_str()].key, "place:web");
-    assert_eq!(all[program.as_str()].who.as_deref(), Some("claude"));
-    let g = all[guest.as_str()];
+    assert_eq!(of("page").key, "place:web");
+    assert_eq!(of("program").who.as_deref(), Some("claude"));
+    let g = of("guest");
     assert_eq!(
         (g.who.as_deref(), g.said.as_ref().unwrap().len()),
         (Some("ben"), 240)
     );
-    let woke = |id: &str| (all[id].woke.as_deref(), all[id].said.as_deref());
-    assert_eq!(woke(&report), (Some("A report came back"), None));
+    let woke = |k: &str| (of(k).woke.as_deref(), of(k).said.as_deref());
+    assert_eq!(woke("report"), (Some("A report came back"), None));
     assert_eq!(
-        woke(&wake),
+        woke("wake"),
         (Some("A reminder"), Some("is the page still on the wall?"))
     );
-    assert!(all[runs.as_str()].runs && all[runs.as_str()].answer.is_none());
-    // The talk that goes on from before is there from its beginning; and the next read begins where this one ends.
-    assert!(!all[opened.as_str()].on && on.iter().all(|t| all[t.as_str()].on));
-    assert_eq!(day.older_ms, Some(r.now - (24 * 60 + 30) * MIN));
-    let before = r.log(0, day.older_ms);
-    let ids = |l: &LogResult| {
-        l.turns
-            .iter()
-            .map(|t| t.turn.turn_id.clone())
-            .collect::<HashSet<_>>()
-    };
-    assert_eq!(ids(&before), HashSet::from([opened, on[0].clone()]));
-    assert_eq!(before.older_ms, None);
+    assert!(of("runs").runs && of("runs").answer.is_none());
+    assert!(!of("opened").on && of("on before").on && of("on").on);
+}
 
+fn ids_of(l: &LogResult) -> HashSet<String> {
+    l.turns.iter().map(|t| t.turn.turn_id.clone()).collect()
+}
+
+/// The read before goes on where this one ends, and the read of what is new brings that alone.
+#[test]
+fn the_reads_meet_and_what_is_new_comes_alone() {
+    let Made { mut r, ids, dm } = made();
+    let day = r.log(r.now - DAY);
+    let (row, at) = day.older.unwrap();
+    assert_eq!(at, r.now - (24 * 60 + 30) * MIN);
+    let p = LogReadParams {
+        since_ms: 0,
+        until_ms: Some(r.now - DAY - 1),
+        to: Some(row),
+        after: None,
+    };
+    let before = r.core.log_read(&p).unwrap();
+    let two = [&ids["opened"], &ids["on before"]].map(String::clone);
+    assert_eq!(
+        (ids_of(&before), before.older_ms),
+        (HashSet::from(two), None)
+    );
+    let later = r.him(&dm, DM, "discord", 0, "One more.");
+    let p = LogReadParams {
+        since_ms: r.now - DAY,
+        after: Some(day.last),
+        ..Default::default()
+    };
+    let new = r.core.log_read(&p).unwrap();
+    assert_eq!(ids_of(&new), HashSet::from([later, ids["runs"].clone()]));
+}
+
+#[test]
+fn a_task_says_when_it_began_and_ended_what_it_cost_and_what_came_of_it() {
+    let Made { r, .. } = made();
+    let day = r.log(r.now - DAY);
     let boat = |name: &str| day.boats.iter().find(|b| b.name == name);
     let c = boat("Chart the harbour").unwrap();
     assert_eq!(
-        (c.turns.len(), c.state, c.line.as_deref()),
-        (2, FleetState::Reported, Some("Both fit."))
+        (c.turns.len(), c.state),
+        (2, FleetState::Reported),
+        "its check's turn is its own"
     );
-    assert_eq!(
-        (c.end_ms, c.usd),
-        (Some(r.now - 435 * MIN), 1.0),
-        "its check's dollars are its own"
-    );
+    assert_eq!(c.line.as_deref(), Some("Both fit."));
+    assert_eq!((c.end_ms, c.usd), (Some(r.now - 435 * MIN), 1.0));
     let p = boat("Redraw the plates").unwrap();
     assert_eq!(p.state, FleetState::Failed);
     assert!(
@@ -340,23 +388,13 @@ fn a_day_has_every_turn_once_with_who_spoke_and_what_came_of_it() {
         (None, None, 1)
     );
     assert!(boat("Count the gulls").is_none() && boat("Check the chart").is_none());
-
-    // What is new alone: the one turn since, and the one that goes on.
-    let later = r.him(&dm, DM, "discord", 0, "One more.");
-    let p = LogReadParams {
-        since_ms: r.now - DAY,
-        until_ms: None,
-        after: Some(day.last),
-    };
-    let new = r.core.log_read(&p).unwrap();
-    assert_eq!(ids(&new), HashSet::from([later, runs]));
 }
 
 /// The world of `tests_spend_part`: each of its turns is a turn here, or is in exactly one boat.
 #[test]
 fn every_hard_case_of_the_parts_is_on_the_page_once() {
     let (r, by) = world();
-    let day = r.log(0, None);
+    let day = r.log(0);
     let held: usize = day.boats.iter().map(|b| b.turns.len()).sum();
     assert_eq!((by_turn(&day).len() + held) as u64, r.n);
     let old = day.turns.iter().filter(|t| t.key == "work:self-before");

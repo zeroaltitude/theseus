@@ -15,6 +15,10 @@ pub struct LogReadParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub until_ms: Option<u64>,
+    /// Only the turns whose row is this one or comes before it: where a read back goes on (`LogResult::older`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub to: Option<u64>,
     /// Only the turns whose row comes after this one: what is new since the last read (`LogResult::last`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -31,10 +35,11 @@ pub struct LogResult {
     pub boats: Vec<LogBoat>,
     /// The newest turn's row that was read.
     pub last: u64,
-    /// When the newest turn that is older than all of these ended: where the next read back goes on. None: there is none.
+    /// The newest turn's row that is older than all of these, and when that turn ended: where the next read back goes on.
+    /// None: there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    pub older_ms: Option<u64>,
+    pub older: Option<(u64, u64)>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

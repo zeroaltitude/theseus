@@ -17,6 +17,7 @@ import { SEA_ROLL, seaPace, seaStep } from './sea'
 import { oarReach, type Light, type ShipModel } from './model'
 import { Post } from './post'
 import { softwareRenderer } from './webgl'
+import { NO_PENNANT } from '@/lib/pennants'
 import type { Tone } from './words'
 import {
   BEACON_FRAG, BEACON_VERT, FLOW_FRAG, FLOW_VERT, HULL_FRAG, HULL_VERT, LIGHT_FRAG, LIGHT_VERT, LINE_FRAG,
@@ -92,13 +93,8 @@ function plankAt(v: { length: number; beam: number }, k: number): { x0: number; 
   return { x0, x1: x0 + w * 0.9, z: (x, q) => side * halfWidthAt(v, x) * (0.68 + q * 0.22) }
 }
 
-/** The pennants' colours, by the ports' order; a place past them flies the last one. */
-const PENNANTS = ['#22d3ee', '#a78bfa', '#34d399', '#f0abfc', '#d6a548', '#60a5fa', '#fb923c', '#94a3b8'] as const
-export const pennantOf = (m: ShipModel, place: string): string => {
-  const keys = m.formations.flatMap((f) => (f.port ? [f.port.key] : [])).sort((a, b) => Number(b.includes(':dm:')) - Number(a.includes(':dm:')) || a.localeCompare(b))
-  const i = keys.indexOf(place)
-  return PENNANTS[i < 0 ? PENNANTS.length - 1 : i]
-}
+/** A place's pennant; one that is no port flies the last. */
+export const pennantOf = (m: ShipModel, place: string): string => m.formations.find((f) => f.port?.key === place)?.port?.colour ?? NO_PENNANT
 const placeColour = (m: ShipModel, place: string): [number, number, number] => {
   const n = parseInt(pennantOf(m, place).slice(1), 16)
   return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]

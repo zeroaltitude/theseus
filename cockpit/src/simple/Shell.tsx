@@ -1,4 +1,4 @@
-// The simple pages' frame: one bar across the top (the Theseus mark, the six sections, the creative takes, the look)
+// The simple pages' frame: one bar across the top (the Theseus mark, the seven sections, the creative takes, the look)
 // and the page under it. It is the cockpit's front door: `/` is Ops here, and the Ship and its pages are one link
 // away under "Creative takes", in the brass frame they have always had (`components/Shell.tsx`).
 //
@@ -7,7 +7,7 @@
 // Ship's frame, so arriving here returns to now.
 import { Suspense, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
-import { Activity, Brain, FlaskConical, FolderKanban, ListChecks, Moon, Sailboat, SlidersHorizontal, Sun, SunMoon } from 'lucide-react'
+import { Activity, Brain, FlaskConical, FolderKanban, ListChecks, Moon, Sailboat, ScrollText, SlidersHorizontal, Sun, SunMoon } from 'lucide-react'
 import type { ConfirmListResult, TaskListResult } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
 import { useMode, type ModeChoice } from '@/lib/mode'
@@ -21,9 +21,10 @@ import { useMeasuredFrame } from './frame/useFrame'
 import './simple.css'
 import './frame/frame.css'
 
-/** The six sections, in the order an operator reaches for them; `brief` is the name under a phone's icon. */
+/** The seven sections, in the order an operator reaches for them; `brief` is the name under a phone's icon. */
 const SECTIONS = [
   { to: '/', label: 'Ops', brief: 'Ops', icon: ListChecks, end: true },
+  { to: '/log', label: 'Log', brief: 'Log', icon: ScrollText, end: false },
   { to: '/work', label: 'Work', brief: 'Work', icon: FolderKanban, end: false },
   { to: '/telemetry', label: 'Telemetry', brief: 'Telemetry', icon: Activity, end: false },
   { to: '/config', label: 'Configuration', brief: 'Config', icon: SlidersHorizontal, end: false },

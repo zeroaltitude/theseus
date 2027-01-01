@@ -58,13 +58,15 @@ impl Core {
         let now = p.until_ms.unwrap_or_else(now_unix_ms);
         let mut sorter = Sorter::new(self);
         let mut out = LogResult::default();
-        let (mut work, mut before) = (Vec::new(), None);
+        let (mut work, mut before) = (Vec::new(), p.to.map(|to| to + 1));
+        // A row is found by when it was written, a moment after its turn ended: a read back goes by its place alone.
+        let by = if p.to.is_some() { u64::MAX / 4 } else { now };
         out.last = p.after.unwrap_or(0);
         let size = if p.after.is_some() { NEW } else { PAGE };
         'back: for _ in 0..PAGES {
-            let (rows, older) = self.newest_rows(&BOOKED, None, before, size, now)?;
+            let (rows, older) = self.newest_rows(&BOOKED, None, before, size, by)?;
             for r in rows.into_iter().rev() {
-                out.older_ms = Some(r.at_unix_ms);
+                out.older = Some((r.position, r.at_unix_ms));
                 let known = p.after.is_some_and(|a| r.position <= a);
                 if known || r.at_unix_ms < p.since_ms {
                     break 'back;
@@ -81,7 +83,7 @@ impl Core {
             }
             before = older;
             if before.is_none() {
-                out.older_ms = None;
+                out.older = None;
                 break;
             }
         }
