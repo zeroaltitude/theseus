@@ -308,7 +308,8 @@ reason to hold what is finished: a branch that is right goes alone, and Theseus 
   every area touched, and an independent review of the changes that need one (§6). A fault is fixed here by a new
   commit. A change that will not go right is left out and joins a later one: it never holds the rest. Fewer than 6 is
   fine when they are wanted now.
-- **Stage 3, land.** Several integration branches (or one, when it is wanted now) go to `main` as a **land train: one
+- **Stage 3, land.** For branches built outside Theseus that are right on the same day. Several integration branches (or one,
+  when it is wanted now) go to `main` as a **land train: one
   merge, one full gate, one release build, one install**. The coordinator chooses the branches and their order (a
   branch others build on goes first). The release build is the long one, so it is made once, of the commit that lands.
   1. A new branch `land/train-<date>` from a fresh `origin/main`. Each integration branch merged in, signed, `--no-ff`, in a

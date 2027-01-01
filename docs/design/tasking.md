@@ -228,8 +228,8 @@ judge's answer (`asks_again`, "The judge reads the stop" above), which is shown 
 - **The hold.** One harness node (`harness:reask`, a constant text) and its `reask.held` row in one frame, and one
   more model call. The held words leave the turn's output and its post. The model writes its reply again without
   the question and goes on (in the pursuit's own turn, it takes the step), or answers the one word `new` when its
-  message asks nothing of the kind (no question to him, or one his yes did not cover: merging, installing,
-  restarting, a choice that changes what is built, spending past the budget, other work). The answer is read at the
+  message asks nothing of the kind (no question to him, or one his yes did not cover:
+  a choice that changes what is built, spending past the budget, other work). The answer is read at the
   very next stop, before any other note of that stop (an end note, the deliverable hint) can send the turn on: a
   `new` brings the held message back as it was, in the output, the post and the places, `reask.passed` says so, and
   the `new` goes nowhere. A question asked again after the hold goes out: the turn's last words always do.
