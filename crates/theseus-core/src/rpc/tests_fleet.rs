@@ -226,7 +226,7 @@ fn fleet_and_the_ship_say_the_same_of_a_task_that_waited_ten_days_and_was_cancel
     let mut r = Rig::new();
     let now = r.now;
     let talk = r.open(SessionKind::Conversation, "operator", "talk", None);
-    let mut open = |name: &str| r.open(SessionKind::Task, "operator", name, Some(&talk));
+    let open = |name: &str| r.open(SessionKind::Task, "operator", name, Some(&talk));
     let (waited, over) = (open("Waited"), open("Over"));
     // Its last turn was ten days ago; the other ended then, and a word was said in it today.
     r.now = now - 10 * 24 * 3_600_000;
