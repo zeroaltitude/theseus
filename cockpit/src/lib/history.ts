@@ -156,10 +156,16 @@ export const backTo = (t: number): number => Math.max(1, Math.ceil((Date.now() -
  *  Ship's) come first. */
 const UNHURRIED_MS = 300
 
-const useCopy = (c: Copy, back: number, least: number, later = 0): LedgerHistory => {
+/** Hold a copy while mounted: what it reads is asked for, and nothing draws again for it. */
+const useAsk = (c: Copy, back: number, least: number, later = 0): Ask => {
   const open = useConn((s) => s.status === 'open')
   const ask = useMemo<Ask>(() => ({ since: Date.now() - back, least }), [back, least])
   useEffect(() => (open ? c.hold(ask, later) : undefined), [open, c, ask, later])
+  return ask
+}
+
+const useCopy = (c: Copy, back: number, least: number, later = 0): LedgerHistory => {
+  const ask = useAsk(c, back, least, later)
   const st = c.store()
   return useMemo(() => ({ ...st, partial: true, ready: st.whole || (st.rows.length > 0 && enough([ask], st.rows.length, st.rows[0].at_unix_ms)) }), [st, ask])
 }
@@ -173,7 +179,7 @@ export const useHistoryRows = (unhurried = false, back = DAY_MS): LedgerHistory 
  *  at least the newest `least` however old; of one session, when it is named. With neither, the whole copy. */
 export function useKindRows(kinds: readonly string[], back = Infinity, least = 0, session?: string): LedgerHistory {
   // The whole copy says when a row of them came.
-  useCopy(whole, 0, 1, UNHURRIED_MS)
+  useAsk(whole, 0, 1, UNHURRIED_MS)
   return useCopy(kinds.length || session ? copyOf(JSON.stringify({ kinds: kinds.length ? kinds : undefined, session_id: session })) : whole, back, least)
 }
 
