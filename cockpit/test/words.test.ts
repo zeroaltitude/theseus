@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
-  authorWord, benchLabel, benchLine, benchState, cardLines, count, depthOf, harbourLine, keelTags, oarTag, outcome, plateLine, rawState, recentLine, SHAPES, span,
+  authorWord, benchLabel, benchLine, benchState, count, depthOf, keelTags, oarTag, outcome, plateLine, rawState, SHAPES, span,
   stateWord, usdShort,
   vesselNoun, vesselSea,
 } from '../src/ship/words.ts'
@@ -17,10 +17,10 @@ test('a vessel says its state in plain words, with the sea word beside it', () =
   assert.equal(stateWord(v({ rig: 'lantern', attention: { label: 'budget: $0 of $0.0000' } })).word, 'waiting for you · raise its budget')
   assert.equal(stateWord(v({ rig: 'flare', state: 'budget_exhausted' })).word, 'over its budget')
   assert.equal(stateWord(v({ rig: 'flare', state: 'failed' })).tone, 'fault')
-  assert.equal(stateWord(v({ kind: 'task', state: 'complete' })).word, 'done')
-  assert.equal(stateWord(v({})).word, 'idle')
+  assert.equal(stateWord(v({ kind: 'task', state: 'complete' })).word, 'back alongside')
+  assert.equal(stateWord(v({})).word, 'at rest')
   assert.equal(vesselNoun(v({ kind: 'task' })), 'task')
-  assert.equal(vesselNoun(v({})), 'session')
+  assert.equal(vesselNoun(v({})), 'the ship')
 })
 
 test('a tool call says its outcome as its blade shows it', () => {
@@ -74,12 +74,12 @@ test('a turn says its state on its bench, and its calls when there is room', () 
   assert.equal(benchState(b({ waiting: true })).tone, 'wait')
 })
 
-test('a nameplate, a harbour and an oar say what they are in one line', () => {
+test('a nameplate and an oar say what they are in one line', () => {
   const v = { kind: 'conversation', rig: 'anchor', state: 'waiting', turns: 17, cost: 0.0069 } as any
-  assert.equal(plateLine(v), 'idle · 17 turns · $0.0069')
-  assert.equal(plateLine({ ...v, rig: 'sail', turns: 1, cost: 0 }), 'working · 1 turn · $0')
-  assert.equal(harbourLine(1, 4), ' · 1 session · 4 tasks')
-  assert.equal(harbourLine(3, 0), ' · 3 sessions')
+  assert.equal(plateLine({ ...v, kind: 'task' }), 'idle · 17 turns · $0.0069')
+  assert.equal(plateLine({ ...v, kind: 'task', rig: 'sail', turns: 1, cost: 0 }), 'working · 1 turn · $0')
+  assert.equal(plateLine(v), 'at rest · 17 turns today · $0.0069')
+  assert.equal(plateLine({ ...v, turns: 0, cost: 0 }), 'at rest', 'until the day is added up she says no sum')
   assert.equal(oarTag('fs.read', { word: 'ok' }), 'fs.read')
   assert.equal(oarTag('proc.run', { word: 'failed' }), 'proc.run · failed')
   assert.equal(oarTag(undefined, { word: 'pending' }), 'tool · pending')
@@ -94,8 +94,8 @@ test('every shape has a plain word, a noun and a sea word, and a vessel says whi
     assert.ok(w.word && w.noun && w.sea, id)
     assert.ok(!/\blights?\b/.test(`${w.word} ${w.sea}`), `"light" is gone from the chart's words (${id})`)
   }
-  assert.equal(vesselSea({ kind: 'task' } as any), 'boat in tow')
-  assert.equal(vesselSea({ kind: 'conversation' } as any), 'ship')
+  assert.equal(vesselSea({ kind: 'task' } as any), 'boat')
+  assert.equal(vesselSea({ kind: 'conversation' } as any), 'one ship, for all places')
 })
 
 test('the depth gauge reads the camera as fleet, ship, turn, or call', () => {
@@ -117,31 +117,10 @@ test("a ship's keel says an author or a model only where it changes", () => {
   ])
 })
 
-test('a vessel keeps its recorded state and attention, and its turns of the last hour, in words', () => {
+test('a vessel keeps its recorded state and attention, in words', () => {
   const v = (o: Record<string, unknown>) => ({ kind: 'conversation', rig: 'anchor', state: 'waiting', ...o }) as any
   assert.equal(rawState(v({ state: 'budget_exhausted', rig: 'flare' })), 'budget_exhausted')
   assert.equal(rawState(v({ state: 'running', attention: { level: 'working', label: 'waiting on 1 call' } })), 'running · working: waiting on 1 call')
   assert.equal(rawState(v({ state: 'waiting', attention: { level: 'needs_you', label: 'confirm fs.write: create /tmp/x' } })), 'waiting · needs_you: confirm fs.write: create /tmp/x')
   assert.equal(rawState(v({ state: 'waiting', attention: { level: 'ready', label: 'ready' } })), 'waiting · ready')
-  assert.equal(recentLine(9, 17), '9 of its 17 turns in the last hour')
-  assert.equal(recentLine(1, 1), '1 of its 1 turn in the last hour')
-  assert.equal(recentLine(0, 17), null)
-})
-
-test('the vessel card keeps every datum: its state, its turns and the last hour’s (N5), its messages (N1) and calls (theseus-n7ra)', () => {
-  const vessel = v({ state: 'waiting', attention: { level: 'ready', label: 'ready' }, turns: 17, goldPlanks: 2 })
-  const c = cardLines(vessel, { messages: 19, models: 33, calls: 25, failed: 3 }, '4m ago')
-  assert.equal(c.state, 'waiting · ready')
-  assert.equal(c.turns, '17 · 2 in the last hour · last 4m ago')
-  assert.equal(c.calls, '19 messages · 33 model calls · 25 tool calls')
-  assert.equal(c.failed, ', 3 failed')
-  // One of each, none in the last hour, none failed.
-  const one = cardLines(v({ state: 'running', turns: 1, goldPlanks: 0 }), { messages: 1, models: 1, calls: 1, failed: 0 }, 'now')
-  assert.equal(one.turns, '1 · last now')
-  assert.equal(one.calls, '1 message · 1 model call · 1 tool call')
-  assert.equal(one.failed, null)
-  // The card draws these lines, not its own.
-  const view = readFileSync(new URL('../src/views/Ship.tsx', import.meta.url), 'utf8')
-  assert.match(view, /const card = cardLines\(v, didOf\(v, model\), ago\(v\.lastActive, now\)\)/)
-  for (const line of ['{card.state}', '{card.turns}', '{card.calls}', '{card.failed}']) assert.ok(view.includes(line), line)
 })

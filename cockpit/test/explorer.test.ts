@@ -88,8 +88,9 @@ test('the months between the first and the last are each a bin, an empty month a
 test('the Ship and the session deck link to a session’s context and a bench to its turn’s', () => {
   assert.equal(contextHref('ses_1'), '/context?tab=turn&session=ses_1')
   assert.equal(contextHref('ses_1', 'trn 2'), '/context?tab=turn&session=ses_1&turn=trn%202')
-  const ship = readFileSync(new URL('../src/views/Ship.tsx', import.meta.url), 'utf8')
-  assert.match(ship, /contextHref\(v\.id, bench\?\.turnId\)/)
+  const ship = readFileSync(new URL('../src/ship/ShipCards.tsx', import.meta.url), 'utf8')
+  assert.match(ship, /contextHref\(v\.id\)/)
+  assert.match(ship, /contextHref\(t\.session_id, t\.turn_id\)/)
   const deck = readFileSync(new URL('../src/views/SessionDeck.tsx', import.meta.url), 'utf8')
   assert.match(deck, /contextHref\(session\.session_id\)/)
   const main = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8')

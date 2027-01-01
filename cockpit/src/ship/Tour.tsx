@@ -24,16 +24,14 @@ type Anchor =
 
 interface Step { title: string; body: string; anchor: Anchor; fly?: (e: ShipEngine) => void }
 
-/** The ship the tour shows: the one towing tasks, else the one with the most turns. */
-function hostOf(m: ShipModel): number {
-  const order = m.vessels.map((v, i) => ({ v, i })).sort((a, b) => b.v.benches.length - a.v.benches.length)
-  return (order.find(({ v }) => m.vessels.some((x) => x.parentId === v.id)) ?? order[0])?.i ?? -1
-}
+/** The ship the tour shows: her. */
+const hostOf = (m: ShipModel): number => m.vessels.findIndex((v) => v.kind !== 'task')
 
 function buildSteps(m: ShipModel): Step[] {
   const vi = hostOf(m)
   const v = vi >= 0 ? m.vessels[vi] : undefined
-  const fi = v ? m.formations.findIndex((f) => f.members.includes(vi)) : m.formations.length ? 0 : -1
+  const lit = m.formations.findIndex((f) => f.port?.lit)
+  const fi = lit >= 0 ? lit : m.formations.findIndex((f) => f.port)
   const bench = v && v.benches.length ? v.benches[v.benches.length - 1] : -1
   // An oar worth showing: a failed one, else any, on that ship.
   const calls = m.lights.map((l, i) => ({ l, i })).filter(({ l }) => l.kind === 'call' && l.vessel === vi)

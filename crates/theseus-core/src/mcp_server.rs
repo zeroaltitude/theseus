@@ -249,6 +249,7 @@ mod tests {
         method::LEDGER_WINDOW,
         method::LEDGER_SPEND,
         method::FLEET_LIST,
+        method::SHIP_DECK,
         method::LEDGER_VERIFY,
         method::EXCHANGE_REPORT,
         method::EXCHANGE_REBUILD,

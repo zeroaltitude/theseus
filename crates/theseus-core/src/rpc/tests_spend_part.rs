@@ -22,7 +22,7 @@ pub(super) struct Rig {
     pub(super) core: Arc<Core>,
     _dir: tempfile::TempDir,
     pub(super) now: u64,
-    n: u64,
+    pub(super) n: u64,
 }
 
 impl Rig {
@@ -77,7 +77,14 @@ impl Rig {
         e
     }
 
-    fn row(&self, at: u64, kind: &str, session: Option<&str>, turn: Option<&str>, data: Value) {
+    pub(super) fn row(
+        &self,
+        at: u64,
+        kind: &str,
+        session: Option<&str>,
+        turn: Option<&str>,
+        data: Value,
+    ) {
         let row = json!({"at_unix_ms": at, "kind": kind, "session_id": session, "turn_id": turn, "data": data});
         self.core.store.append_ledger(&row).unwrap();
     }

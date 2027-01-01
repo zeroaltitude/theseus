@@ -5,14 +5,17 @@
 // "turn 12", "fs.read · failed". The words are `words.ts`'s, as the key, the cards and the tour say them.
 import type { ShipEngine } from './engine'
 import type { Bench, Light, ShipModel } from './model'
-import { benchLabel, harbourLine, keelTags, oarTag, outcome, plateLine, stateWord, usdShort, vesselNoun } from './words'
+import { benchLabel, keelTags, oarTag, outcome, plateLine, stateWord, usdShort, vesselNoun } from './words'
 import { instrumentRects } from './instrumentRects'
+import { pennantOf } from './engine'
+import { ago, clock } from '@/lib/format'
 
 export { usdShort }
 
 /** A tag's words: an oar says its tool and how it went; a message says who wrote it, and a model call its model, only
  *  where that changes along its ship (`keelTags`). */
 function tagText(l: Light, i: number, results: Map<string, number>, keel: Map<number, string>): string | null {
+  if (l.plain) return null
   if (l.kind === 'call') return oarTag(l.tool, outcome(l, !!l.toolUseId && results.has(l.toolUseId)))
   return keel.get(i) ?? null
 }
@@ -64,9 +67,8 @@ export class LabelLayer {
       el.dataset.rig = v.rig
       el.dataset.tone = st.tone
       el.dataset.task = v.kind === 'task' ? '1' : ''
-      el.dataset.life = v.life
       const kind = el.children[0] as HTMLElement
-      const k = v.kind === 'task' ? `task${v.taskShort ? ` ${v.taskShort}` : ''}` : 'session'
+      const k = v.kind === 'task' ? `task${v.taskShort ? ` ${v.taskShort}` : ''}` : vesselNoun(v)
       if (kind.textContent !== k) { kind.textContent = k; sizes.delete(el) }
       const title = el.children[1] as HTMLElement
       if (title.textContent !== v.title) { title.textContent = v.title; sizes.delete(el) }
@@ -86,14 +88,10 @@ export class LabelLayer {
         this.root.appendChild(el)
         this.forms.set(f.key, el)
       }
-      // The harbour's sessions, and the tasks in tow of them.
-      let tasks = 0
-      const towing = (i: number, d: number) => { for (const v of m.vessels) if (v.parentId === m.vessels[i].id && d < 8) { tasks++; towing(m.byId.get(v.id)!, d + 1) } }
-      for (const i of f.members) towing(i, 0)
       const name = el.children[0] as HTMLElement
       const sub = el.children[1] as HTMLElement
       if (name.textContent !== f.label) { name.textContent = f.label; sizes.delete(el) }
-      const t = harbourLine(f.members.length, tasks)
+      const t = !f.port ? '' : f.port.lit ? ' · talking' : ` · ${ago(f.port.at, m.now).replace(' ago', '')}`
       if (sub.textContent !== t) { sub.textContent = t; sizes.delete(el) }
     }
     for (const [k, el] of this.forms) if (!fseen.has(k)) { el.remove(); this.forms.delete(k) }
@@ -151,21 +149,25 @@ export class LabelLayer {
     for (const c of top) if (c.px >= 3e6) placePlate(c)
 
     // Places: on their ring's north side, while the ring is a size worth naming (from about 50 px across, so a small
-    // screen's fleet still names its harbours); the biggest first, and none over another.
-    const order = [...m.formations].sort((a, b) => b.members.length - a.members.length || a.key.localeCompare(b.key))
+    // screen's fleet still names its ports); where he talks now first, and none over another.
+    const order = [...m.formations].sort((a, b) => Number(!!b.port?.lit) - Number(!!a.port?.lit) || b.members.length - a.members.length || a.key.localeCompare(b.key))
     for (const f of order) {
       const el = this.forms.get(f.key)!
       const ppu = e.pixelsPerUnit(f.x, f.z)
       const rpx = f.radius * ppu
       const p = e.project(f.x, 0, f.z - f.radius)
-      let show = p.on && rpx > 24 && rpx < 2600 && p.y > 4 && p.y < H - 4
+      let show = p.on && rpx > (f.port ? 5 : 24) && rpx < 2600 && p.y > 4 && p.y < H - 4
       if (show) {
         el.style.display = ''
         const w = sizeOf(el).w
-        const r = { x0: p.x - w / 2 - 6, y0: p.y - 30, x1: p.x + w / 2 + 6, y1: p.y - 6 }
+        // Every second port is named below its ring, so that their names stand clear of each other.
+        const low = f.port && m.formations.filter((q) => q.port).indexOf(f) % 2 ? 2 * rpx + 28 : 0
+        // A convoy's name ends with its ring, clear of the ports beside it.
+        const x = f.port ? p.x : p.x + rpx - w / 2
+        const r = { x0: x - w / 2 - 6, y0: p.y - 30 + low, x1: x + w / 2 + 6, y1: p.y - 6 + low }
         if (taken.some((t) => overlaps(t, r))) show = false
         else {
-          el.style.transform = `translate(${p.x}px, ${p.y - 8}px) translate(-50%, -100%)`
+          el.style.transform = `translate(${x}px, ${p.y - 8 + low}px) translate(-50%, -100%)`
           taken.push(r)
         }
       }
@@ -195,7 +197,8 @@ export class LabelLayer {
         const p = e.project(now.x + b.x * c - lz * s, 0.2, now.z + b.x * s + lz * c)
         if (!p.on || p.x < 0 || p.x > W || p.y < 0 || p.y > H) continue
         const wide = b.half * 2 * ppu > 120
-        const text = benchLabel(b, wide)
+        // Hers says where its words came from, and when; a boat's its number.
+        const text = b.place === undefined ? benchLabel(b, wide) : `⚑ ${m.names?.get(b.session ?? '') ?? b.place} ${clock(b.at).slice(0, 5)}`
         const width = 10 + text.length * 6.4
         const r = { x0: p.x - width / 2, y0: p.y - 20, x1: p.x + width / 2, y1: p.y - 4 }
         if (taken.some((q) => overlaps(q, r))) continue
@@ -208,6 +211,7 @@ export class LabelLayer {
           this.benchTags.push(el)
         }
         if (el.textContent !== text) el.textContent = text
+        el.style.borderColor = b.place === undefined ? '' : pennantOf(m, b.place)
         el.dataset.state = b.waiting ? 'waiting' : b.running ? 'running' : b.failed ? 'failed' : ''
         el.style.display = ''
         el.style.transform = `translate(${p.x}px, ${p.y - 20}px) translate(-50%, 0)`

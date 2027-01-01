@@ -72,6 +72,7 @@ mod owner_input;
 mod owner_press;
 mod owner_proof;
 mod proof_gate;
+mod ship;
 mod spend;
 mod spend_part;
 pub(crate) mod vault_keep;
@@ -221,6 +222,8 @@ mod tests_scratch;
 mod tests_session_find;
 #[cfg(test)]
 mod tests_session_states;
+#[cfg(test)]
+mod tests_ship;
 #[cfg(test)]
 mod tests_spend;
 #[cfg(test)]

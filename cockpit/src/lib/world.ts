@@ -49,8 +49,9 @@ export function useWorld(): World | null {
   const t = useAsOf((s) => s.t)
   const then = t !== null
   const h = useHistoryRows(!then, then ? backTo(t) : undefined)
-  const { data: sl } = useRpc<SessionListResult>('session.list', undefined, 3000)
-  const { data: tl } = useRpc<{ tasks: TaskInfo[] }>('task.list', {}, 3000)
+  // The whole lists are for the fold alone: live, nothing here reads them.
+  const { data: sl } = useRpc<SessionListResult>('session.list', undefined, 3000, { enabled: then })
+  const { data: tl } = useRpc<{ tasks: TaskInfo[] }>('task.list', {}, 3000, { enabled: then })
   // What the fold starts from, while the page does not hold the ledger's first row.
   const part = { enabled: then && !h.whole }
   const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 3000, part)
