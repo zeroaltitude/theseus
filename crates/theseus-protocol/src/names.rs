@@ -28,6 +28,8 @@ pub mod method {
         LEDGER_TAIL = "ledger.tail", LEDGER_WINDOW = "ledger.window",
         /// What the sessions' turns cost in a window, grouped (issue 86): one read for the agent, the CLI and the cockpit.
         LEDGER_SPEND = "ledger.spend", FLEET_LIST = "fleet.list",
+        /// What the Ship draws, in one read (344).
+        SHIP_DECK = "ship.deck",
         /// The ledger's hash chain, walked (theseus-bmkxk).
         LEDGER_VERIFY = "ledger.verify",
         PROFILE_LIST = "profile.list", PROFILE_USE = "profile.use",

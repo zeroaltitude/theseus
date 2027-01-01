@@ -24,8 +24,8 @@ import {
 } from './shaders'
 
 /** What is under the pointer: a vessel (a session or a task), a bench (a turn), or a light (a node: a message, a model
- *  call, a tool call, its result). */
-export type Hit = { kind: 'vessel'; vessel: number } | { kind: 'bench'; bench: number } | { kind: 'light'; light: number }
+ *  call, a tool call, its result), a port (an index into the formations), or one of her planks. */
+export type Hit = { kind: 'vessel'; vessel: number } | { kind: 'bench'; bench: number } | { kind: 'light'; light: number } | { kind: 'port'; port: number } | { kind: 'plank'; plank: number }
 
 export interface EngineHooks {
   onHover?: (hit: Hit | null, x: number, y: number) => void
@@ -62,6 +62,8 @@ const OAR_LOOK = {
   external: [1.0, 0.47, 0.74],
   pending: [0.55, 0.78, 0.9],
   waiting: [1.0, 0.75, 0.2],
+  /** Wood: how it ended is not read. */
+  plain: [0.62, 0.48, 0.27],
 } as const satisfies Record<string, readonly [number, number, number]>
 
 /** The hull's half-width at a local x (the hull shader's `halfWidth`, the galley's plan), less a little for the rail. */
@@ -76,6 +78,26 @@ function halfWidthAt(v: { length: number; beam: number }, x: number): number {
 function lightLook(l: Light) {
   if (l.kind === 'result') return l.external ? LIGHT_LOOK.external : l.failed ? LIGHT_LOOK.failed : LIGHT_LOOK.ok
   return LIGHT_LOOK[l.kind]
+}
+
+/** Her `k`th newest plank: a strip between the benches' lamps and the rail, two abreast from the bow aft. */
+function plankAt(v: { length: number; beam: number }, k: number): { x0: number; x1: number; z: (x: number, q: number) => number } {
+  const side = k % 2 ? 1 : -1
+  const w = (v.length * 0.7) / 10
+  const x0 = -v.length * 0.36 + (9 - Math.floor(k / 2)) * w + (side > 0 ? w * 0.4 : 0)
+  return { x0, x1: x0 + w * 0.9, z: (x, q) => side * halfWidthAt(v, x) * (0.68 + q * 0.22) }
+}
+
+/** The pennants' colours, by the ports' order; a place past them flies the last one. */
+const PENNANTS = ['#22d3ee', '#a78bfa', '#34d399', '#f0abfc', '#d6a548', '#60a5fa', '#fb923c', '#94a3b8'] as const
+export const pennantOf = (m: ShipModel, place: string): string => {
+  const keys = m.formations.flatMap((f) => (f.port ? [f.port.key] : [])).sort((a, b) => Number(b.includes(':dm:')) - Number(a.includes(':dm:')) || a.localeCompare(b))
+  const i = keys.indexOf(place)
+  return PENNANTS[i < 0 ? PENNANTS.length - 1 : i]
+}
+const placeColour = (m: ShipModel, place: string): [number, number, number] => {
+  const n = parseInt(pennantOf(m, place).slice(1), 16)
+  return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]
 }
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2)
@@ -487,7 +509,7 @@ export class ShipEngine {
     const sw = Math.max(120, W - ins.left - ins.right)
     const sh = Math.max(120, H - ins.top - ins.bottom)
     const d = Math.max((v.length * 1.35) / (2 * tanH * this.camera.aspect) * (W / sw), ((v.beam + 2 * oarReach(v.beam)) * 2.6) / (2 * tanH) * (H / sh))
-    this.flyTo(v.x, v.z + d * 0.04, d, animate, true)
+    this.flyTo(v.x + this.aside(d), v.z + d * 0.04, d, animate, true)
     this.follow = { kind: 'vessel', id: v.id }
   }
 
@@ -530,8 +552,20 @@ export class ShipEngine {
     const tanH = Math.tan(THREE.MathUtils.degToRad(FOV / 2))
     const reach = v.beam + 2 * oarReach(v.beam)
     const d = Math.max(this.minDist * 2.2, Math.max((b.half * 2 + 6) / (2 * tanH * this.camera.aspect), (reach * 1.6) / (2 * tanH)))
-    this.flyTo(v.x + b.x * c, v.z + b.x * s, d, animate, true)
+    this.flyTo(v.x + b.x * c + this.aside(d), v.z + b.x * s, d, animate, true)
     this.follow = { kind: 'bench', id: `${v.id} ${b.turnId}` }
+  }
+
+  /** What covers the canvas's edges changed (a panel opened, or went): what is followed moves clear of it. */
+  setInsets(i: ShipEngine['insets']) {
+    this.insets = i
+    this.refollow()
+  }
+
+  /** How far, in world units at distance `d`, the middle of the clear area is from the canvas's. */
+  private aside(d: number): number {
+    const perUnit = this.container.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * d)
+    return (this.insets.right - this.insets.left) / 2 / perUnit
   }
 
   /** Keep what the camera follows in view after the model changed. */
@@ -678,7 +712,7 @@ export class ShipEngine {
       const fl = this.secs(v.flareAt)
       this.vdata[o2] = fl
       this.vdata[o2 + 1] = v.streaming ? 1 : 0
-      this.vdata[o2 + 2] = v.planks > 0 ? Math.min(1, v.goldPlanks / v.planks) : 0
+      this.vdata[o2 + 2] = 0
       this.vdata[o2 + 3] = hashSeed(v.id)
       // A lantern that lights while the page watches swells once (motion `waiting`); one lit before stands lit.
       const rigWas = wasRig.get(v.id)
@@ -801,7 +835,7 @@ export class ShipEngine {
       const tipZ = r ? r.lz : side * (v.beam * 0.5 + oarReach(v.beam))
       const pending = !r
       const failed = !!r?.failed || (!r && !!l.failed)
-      const c = l.waiting ? OAR_LOOK.waiting : r?.external ? OAR_LOOK.external : failed ? OAR_LOOK.failed : pending ? OAR_LOOK.pending : OAR_LOOK.ok
+      const c = l.plain ? OAR_LOOK.plain : l.waiting ? OAR_LOOK.waiting : r?.external ? OAR_LOOK.external : failed ? OAR_LOOK.failed : pending ? OAR_LOOK.pending : OAR_LOOK.ok
       const bench = l.bench >= 0 ? m.benches[l.bench] : undefined
       const rowing = !!bench && l.bench === v.activeBench
       const flags = (rowing ? 1 : 0) + (failed ? 2 : 0) + (pending ? 4 : 0) + (l.waiting ? 8 : 0) + (r?.external ? 16 : 0)
@@ -891,16 +925,39 @@ export class ShipEngine {
         }
       }
     })
-    // Each formation's mooring ring, faint brass, in world coordinates.
-    for (const f of m.formations) {
-      const r = f.radius
-      const N = 96
+    // Her planks: the last one bright, near the bow; the older ones fade into the hull.
+    const her = m.vessels.findIndex((v) => v.kind !== 'task')
+    m.planks.forEach((_, k) => {
+      const p = plankAt(m.vessels[her], k)
+      const f = k === 0 ? 1.25 : Math.max(0.13, 0.92 * Math.exp(-k / 4.2))
+      for (let q = 0; q < 10; q++) seg(her, [p.x0, 0.15, p.z(p.x0, q / 9)], [p.x1, 0.15, p.z(p.x1, q / 9)], [0.96 * f, 0.72 * f, 0.28 * f, 1])
+    })
+    // Each of her benches flies the pennant of the place its words came from.
+    for (const b of m.benches) {
+      if (b.place === undefined) continue
+      const v = m.vessels[b.vessel]
+      const z = -v.beam * 0.5 - oarReach(v.beam) - 1
+      const c: [number, number, number, number] = [...placeColour(m, b.place), 1]
+      seg(b.vessel, [b.x, 0.2, z], [b.x, 0.2, z - 2], c)
+      for (let q = 0; q < 7; q++) seg(b.vessel, [b.x, 0.2, z - 2 + q * 0.07], [b.x + 0.9 * (1 - Math.abs(q - 3) / 3.4), 0.2, z - 1.79], c)
+    }
+    const circle = (x: number, z: number, r: number, c: [number, number, number, number], N = 96, gap = 6) => {
       for (let k = 0; k < N; k++) {
-        if (k % 6 === 5) continue
+        if (k % gap === gap - 1) continue
         const a0 = (k / N) * Math.PI * 2
         const a1 = ((k + 1) / N) * Math.PI * 2
-        seg(-1, [f.x + Math.cos(a0) * r, 0.02, f.z + Math.sin(a0) * r], [f.x + Math.cos(a1) * r, 0.02, f.z + Math.sin(a1) * r], [0.69 * 0.22, 0.55 * 0.22, 0.34 * 0.22, 0.9])
+        seg(-1, [x + Math.cos(a0) * r, 0.02, z + Math.sin(a0) * r], [x + Math.cos(a1) * r, 0.02, z + Math.sin(a1) * r], c)
       }
+    }
+    // The ports, lit while he talks there, each with a line to the bench his words reached; and the convoys' rings.
+    for (const f of m.formations) {
+      const r = f.radius
+      const c: [number, number, number, number] = f.port?.lit ? [0.13, 0.83, 0.93, 1] : f.port ? [0.5, 0.39, 0.22, 0.95] : [0.35, 0.28, 0.17, 0.9]
+      circle(f.x, f.z, r, c)
+      if (f.port) for (const q of [0.62, 0.2]) circle(f.x, f.z, r * q, c, 48, 97)
+      if (!f.to) continue
+      const at = (t: number): [number, number, number] => [f.x + (f.to!.x - f.x) * t, 0.03, f.z + r + (f.to!.z - f.z - r) * t]
+      for (let k = 0; k < 22; k++) if (k % 3 !== 2) seg(-1, at(k / 22), at((k + 1) / 22), [0.13, 0.83, 0.93, 0.9])
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -1016,7 +1073,7 @@ export class ShipEngine {
   setFocus(f: { vessels: string[]; lights: string[] } | null) {
     // The vessels of the lights it names stay lit too (their other lights dim).
     const m = this.model
-    const vessels = new Set(f?.vessels ?? [])
+    const vessels = new Set((f?.vessels ?? []).map((id) => m?.vessels[m.byId.get(id) ?? -1]?.id ?? id))
     if (f && m) for (const id of f.lights) { const i = m.lightById.get(id); if (i !== undefined) vessels.add(m.lights[i].sessionId) }
     this.focus = f ? { vessels, lights: new Set(f.lights) } : null
     this.u.uFocus.value = f ? 1 : 0
@@ -1092,6 +1149,14 @@ export class ShipEngine {
     if (!m) return null
     const sea = this.seaPoint(px, py)
     // Lights, on vessels big enough on screen.
+    // Her planks come before the oars that cross them: an oar is pressed outside the hull.
+    const her = m.vessels.findIndex((v) => v.kind !== 'task')
+    const v = m.vessels[her]
+    if (sea && v && this.pixelsPerUnit(this.cur[her * 3], this.cur[her * 3 + 2]) * v.length > 260) {
+      const { x, z } = this.aboard(her, sea)
+      const plank = m.planks.findIndex((_, k) => { const p = plankAt(v, k); return x >= p.x0 && x <= p.x1 && Math.abs(z - p.z(x, 0.5)) < halfWidthAt(v, x) * 0.14 })
+      if (plank >= 0) return { kind: 'plank', plank }
+    }
     let best = -1
     let bestD = 11
     const big = new Set<number>()
@@ -1135,18 +1200,14 @@ export class ShipEngine {
         }
       }
     }
-    if (best >= 0) return { kind: 'light', light: best }
+    if (best >= 0) return m.lights[best].plain ? { kind: 'bench', bench: m.lights[best].bench } : { kind: 'light', light: best }
     if (!sea) return null
+    const port = m.formations.findIndex((f) => f.port && Math.hypot(sea.x - f.x, sea.z - f.z) <= f.radius * 1.15)
+    if (port >= 0) return { kind: 'port', port }
     // A bench (a turn): on the deck of a vessel drawn big, between its thwarts.
     for (const i of big) {
       const v = m.vessels[i]
-      const dx = sea.x - this.cur[i * 3]
-      const dz = sea.z - this.cur[i * 3 + 2]
-      const hd = this.cur[i * 3 + 1]
-      const c = Math.cos(-hd)
-      const s2 = Math.sin(-hd)
-      const lx = dx * c - dz * s2
-      const lz = dx * s2 + dz * c
+      const { x: lx, z: lz } = this.aboard(i, sea)
       if (Math.abs(lx) > v.length / 2 || Math.abs(lz) > halfWidthAt(v, lx) * 1.15) continue
       for (const bi of v.benches) {
         const b = m.benches[bi]
@@ -1156,13 +1217,7 @@ export class ShipEngine {
     let hit = -1
     let area = Infinity
     m.vessels.forEach((v, i) => {
-      const dx = sea.x - this.cur[i * 3]
-      const dz = sea.z - this.cur[i * 3 + 2]
-      const hd = this.cur[i * 3 + 1]
-      const c = Math.cos(-hd)
-      const s = Math.sin(-hd)
-      const lx = dx * c - dz * s
-      const lz = dx * s + dz * c
+      const { x: lx, z: lz } = this.aboard(i, sea)
       const ppu = this.pixelsPerUnit(this.cur[i * 3], this.cur[i * 3 + 2])
       const slack = 10 / Math.max(ppu, 1e-3)
       if (Math.abs(lx) <= v.length / 2 + slack && Math.abs(lz) <= v.beam / 2 + oarReach(v.beam) + slack) {
@@ -1171,6 +1226,15 @@ export class ShipEngine {
       }
     })
     return hit >= 0 ? { kind: 'vessel', vessel: hit } : null
+  }
+
+  /** A point of the sea in a vessel's own axes: along its keel, and across. */
+  private aboard(i: number, sea: { x: number; z: number }) {
+    const dx = sea.x - this.cur[i * 3]
+    const dz = sea.z - this.cur[i * 3 + 2]
+    const c = Math.cos(-this.cur[i * 3 + 1])
+    const s = Math.sin(-this.cur[i * 3 + 1])
+    return { x: dx * c - dz * s, z: dx * s + dz * c }
   }
 
   /** A light's world position now (its vessel's current slot). */

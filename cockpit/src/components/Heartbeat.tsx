@@ -68,7 +68,7 @@ function Heartbeat({ world }: { world: World | null }) {
   const nav = useNavigate()
   // What needs you (theseus-in3): each session's attention, from the push-kept list, the longest waiting first; one press
   // opens that session, as the Observatory's 'N need you' did.
-  const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 2000)
+  const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', { shelves: ['needs_you'], n: 200 }, 2000)
   const needsYou = useMemo(() => (sl?.sessions ?? [])
     .filter((s) => (s.attention ? s.attention.level === 'needs_you' : (s.pending_confirms ?? 0) > 0))
     .sort((x, y) => (x.attention?.since_ms ?? 0) - (y.attention?.since_ms ?? 0)), [sl])

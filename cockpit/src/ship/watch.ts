@@ -266,7 +266,7 @@ function lookOfModel(model: ShipModel | null): Look {
     const i = model.byId.get(id)
     return i === undefined ? undefined : model.vessels[i]
   }
-  return { vessel, call, result, title: (id) => vessel(id)?.title ?? (id ? short(id) : 'no session') }
+  return { vessel, call, result, title: (id) => (id && model?.names?.get(id)) ?? vessel(id)?.title ?? (id ? short(id) : 'no session') }
 }
 
 /** The lights of some turns, oldest first. */
@@ -1034,13 +1034,15 @@ function runs(input: WatchInput, look: Look, sc: Scan): { turns: Run[]; jobs: Ru
     // newest turn.started, unless that one has ended (then nothing says when it began but its attention).
     for (const v of model.vessels) {
       if (v.state === 'queued') queued++
-      if (v.state !== 'running') continue
-      const t = sc.newest.get(v.id)
-      const open = t?.open ? t : undefined
-      turns.push({
-        id: `turn:${open?.turn ?? v.id}`, kind: 'turn', session: v.id, turn: open?.turn,
-        since: open?.at ?? (v.attention?.level === 'working' ? v.attention.since_ms : null),
-      })
+      // She may work in two places at once, and a boat's helpers beside it.
+      for (const id of v.talks ?? (v.state === 'running' ? [v.id] : [])) {
+        const t = sc.newest.get(id)
+        const open = t?.open ? t : undefined
+        turns.push({
+          id: `turn:${open?.turn ?? id}`, kind: 'turn', session: id, turn: open?.turn,
+          since: open?.at ?? (v.attention?.level === 'working' ? v.attention.since_ms : null),
+        })
+      }
     }
   } else {
     for (const [sid, t] of sc.newest) if (t.open) turns.push({ id: `turn:${t.turn}`, kind: 'turn', session: sid, turn: t.turn, since: t.at })
@@ -1195,7 +1197,7 @@ function waiting(input: WatchInput, look: Look): Waiting {
   const ready = input.confirms !== undefined
   const parts = [
     approvals ? count(approvals, 'approval', 'approvals') : '', budgets ? count(budgets, 'budget question', 'budget questions') : '',
-    others.length ? count(others.length, 'session that needs you', 'sessions that need you') : '',
+    others.length ? count(others.length, 'task that needs you', 'tasks that need you') : '',
   ].filter(Boolean)
   return {
     key: 'waiting', question: 'Waiting for you', approvals, budgets, others: others.length,

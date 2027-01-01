@@ -115,6 +115,7 @@ pub mod routines;
 pub mod sandbox;
 pub mod sessions;
 pub mod setup;
+pub mod ship;
 pub mod signals;
 mod speed;
 pub mod stage;

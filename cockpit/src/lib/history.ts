@@ -21,7 +21,7 @@ const LEAST = 2000
 const FOLLOW_MS = 2500
 
 /** The kinds whose large fields the whole copy leaves out. */
-const BRIEF = ['judge.call', 'judge.report', 'turn.trace', 'memory.gated', 'memory.labeled', 'tool.notified', 'resident.peak']
+const BRIEF = ['judge.call', 'judge.report', 'turn.trace', 'memory.gated', 'memory.labeled', 'tool.notified', 'resident.peak', 'server.started']
 
 interface Rows {
   /** The rows read, oldest first (by WAL position). */

@@ -4,14 +4,14 @@
 // a test holds them.
 //
 // The mapping (the galley, as built and kept: the owner's C1), one line a shape:
-//   harbour ring  = a place (where sessions come from: a DM, a channel, the CLI, the web UI)
-//   ship          = a session (one conversation); a small boat in tow = a task it started
-//   bench         = a turn, oldest at the stern, newest at the bow
+//   port          = a place he talks in (a DM, a channel, the web, the terminal); lit while he talks there
+//   ship          = Theseus, one for all places; a boat = a task; a ring round boats = a project's convoy
+//   bench         = a turn, oldest at the stern, newest at the bow, with the pennant of its place
 //   ivory lamp    = a message; violet lamp = a model call
 //   oar           = a tool call; its blade is the result (green ok, rose failed, amber waits for you, open pending)
 //   brass gear    = a job running; hex shield = sandboxed (L1); magenta = text from the web
 //   rig           = the state: sail up working, lantern waiting for you, flare failed, at anchor idle
-//   gold planks   = its turns of the last hour
+//   gold plank    = a change to himself that runs now; the last one is bright, the older ones fade into the hull
 //   gold coin     = a turn's cost, flying to "Spent today"; violet spark = a turn that recalled memory
 //   the swell     = the work now: a slow roll when nothing runs, rising with tokens a minute and running turns
 
@@ -20,10 +20,10 @@ import { ms as fmtMs } from '../lib/figures.ts'
 /** Every shape the chart draws: what it is (`word`, as the key says it), its bare noun (as a card's head says it), and how
  *  the chart draws it (`sea`). */
 export const SHAPES = {
-  place: { word: 'a place', noun: 'place', sea: 'harbour ring' },
-  session: { word: 'a session', noun: 'session', sea: 'ship' },
-  task: { word: 'a task', noun: 'task', sea: 'boat in tow' },
-  turn: { word: 'a turn', noun: 'turn', sea: 'bench; newest at the bow' },
+  place: { word: 'a place', noun: 'place', sea: 'port; lit while you talk there' },
+  session: { word: 'Theseus', noun: 'the ship', sea: 'one, for all places' },
+  task: { word: 'a task', noun: 'task', sea: 'boat; a project is a convoy' },
+  turn: { word: 'a turn', noun: 'turn', sea: 'bench, with its place’s pennant' },
   message: { word: 'a message', noun: 'message', sea: 'ivory lamp' },
   model: { word: 'a model call', noun: 'model call', sea: 'violet lamp' },
   call: { word: 'a tool call', noun: 'tool call', sea: 'oar; the blade is its result' },
@@ -36,7 +36,7 @@ export const SHAPES = {
   needs: { word: 'waiting for you', noun: 'waiting for you', sea: 'lantern lit' },
   down: { word: 'failed or over budget', noun: 'failed', sea: 'flare up' },
   idle: { word: 'idle', noun: 'idle', sea: 'at anchor' },
-  planks: { word: 'turns in the last hour', noun: 'recent turns', sea: 'gold planks on its deck' },
+  planks: { word: 'a change to himself', noun: 'a plank', sea: 'a new plank; it fades' },
   coin: { word: 'a turn’s cost', noun: 'cost', sea: 'gold coin, flying to Spent today' },
   recall: { word: 'recalled memory', noun: 'recall', sea: 'violet spark on its bench' },
   sea: { word: 'the work now', noun: 'the sea', sea: 'the swell' },
@@ -74,9 +74,9 @@ export function stateWord(v: VesselLike): StateWord {
     const what = label.startsWith('waiting on') ? label.replace(/^waiting on /, 'running ') : ''
     return { word: what ? `working · ${what}` : 'working', tone: 'live', sea: 'under sail' }
   }
-  if (v.kind === 'task' && (v.state === 'complete' || v.state === 'succeeded')) return { word: 'done', tone: 'ok', sea: 'at anchor' }
+  if (v.kind === 'task' && (v.state === 'complete' || v.state === 'succeeded')) return { word: 'back alongside', tone: 'ok', sea: 'its report is in' }
   if (v.state === 'cancelled') return { word: 'cancelled', tone: 'idle', sea: 'at anchor' }
-  return { word: 'idle', tone: 'idle', sea: 'at anchor' }
+  return { word: v.kind === 'task' ? 'idle' : 'at rest', tone: 'idle', sea: 'at anchor' }
 }
 
 /** A vessel's state as the daemon records it (its execution's state, and its attention's level and label), for the card
@@ -88,33 +88,9 @@ export function rawState(v: VesselLike): string {
   return att ? `${v.state} · ${att}` : v.state
 }
 
-/** "9 of its 17 turns in the last hour", or nothing for a ship with none then. */
-export function recentLine(gold: number, turns: number): string | null {
-  return gold > 0 ? `${gold} of its ${count(turns, 'turn')} in the last hour` : null
-}
-
-/** The vessel card's first three lines (theseus-n7ra): its state as the daemon records it; its turns, with how many in
- *  the last hour (its gold planks: the inventory's N5) and when it was last active (`last`, said by the caller: "4m
- *  ago"); and its calls: its messages (N1), model calls and tool calls, and how many failed (`failed`, its own tone).
- *  The card draws these words and a test holds every datum, so a later trim of the card cannot drop one unseen. */
-export function cardLines(
-  v: VesselLike & { turns: number; goldPlanks: number },
-  did: { calls: number; messages?: number; models?: number; failed?: number },
-  last: string,
-): { state: string; turns: string; calls: string; failed: string | null } {
-  return {
-    state: rawState(v),
-    turns: `${v.turns}${v.goldPlanks ? ` · ${v.goldPlanks} in the last hour` : ''} · last ${last}`,
-    calls: [did.messages !== undefined && count(did.messages, 'message'), did.models !== undefined && count(did.models, 'model call'), count(did.calls, 'tool call')].filter(Boolean).join(' · '),
-    failed: did.failed ? `, ${did.failed} failed` : null,
-  }
-}
-
-/** What a vessel is: "session" or "task". */
+/** What a vessel is: "the ship" or "task", and its sea word. */
 export const vesselNoun = (v: Pick<VesselLike, 'kind'>) => (v.kind === 'task' ? SHAPES.task.noun : SHAPES.session.noun)
-
-/** A vessel's sea word: "ship" or "boat in tow". */
-export const vesselSea = (v: Pick<VesselLike, 'kind'>) => (v.kind === 'task' ? SHAPES.task.sea : SHAPES.session.sea)
+export const vesselSea = (v: Pick<VesselLike, 'kind'>) => (v.kind === 'task' ? 'boat' : 'one ship, for all places')
 
 /** "1 turn", "17 turns". */
 export function count(n: number, one: string, many = `${one}s`): string {
@@ -210,19 +186,10 @@ export function benchLabel(b: Pick<BenchLike, 'n' | 'calls' | 'running' | 'waiti
   return wide && b.calls ? `${head} · ${count(b.calls, 'tool call')}` : head
 }
 
-/** A nameplate's line under its title: "idle · 17 turns · $0.0069". */
-export function plateLine(v: VesselLike & { turns: number; cost: number; life?: string; retired?: { reason: string }; supersededBy?: { session_id: string } }): string {
-  // Its state, when not live (theseus-emqx): at anchor in the roads, or laid up, and a superseded ship's signal toward
-  // its successor.
-  const why = v.retired ? ({ superseded: 'superseded', empty: 'never used', by_hand: 'retired by hand' } as Record<string, string>)[v.retired.reason] ?? v.retired.reason : ''
-  const life = v.life === 'quiet' ? ' · at anchor' : v.life === 'retired' ? ` · laid up${why ? `, ${why}` : ''}` : ''
-  const signal = v.supersededBy ? ` · ⚑ to …${v.supersededBy.session_id.slice(-6)}` : ''
-  return `${stateWord(v).word}${life} · ${count(v.turns, 'turn')} · ${usdShort(v.cost)}${signal}`
-}
-
-/** A harbour's line beside its name: " · 3 sessions · 4 tasks". */
-export function harbourLine(sessions: number, tasks: number): string {
-  return ` · ${count(sessions, 'session')}${tasks ? ` · ${count(tasks, 'task')}` : ''}`
+/** A nameplate's line under its title: a boat's "working · 17 turns · $0.0069"; hers, of today, once the daemon has added it up. */
+export function plateLine(v: VesselLike & { turns: number; cost: number }): string {
+  const said = [stateWord(v).word, ...(v.turns || v.kind === 'task' ? [count(v.turns, 'turn') + (v.kind === 'task' ? '' : ' today'), usdShort(v.cost)] : [])]
+  return said.join(' · ')
 }
 
 /** Who wrote a message, for people: "you" for the operator, the task, a wake, or the author's label. */

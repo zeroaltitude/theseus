@@ -46,9 +46,9 @@ export const NEWS: NewsItem[] = [
     anchor: { kind: 'fleet' },
   },
   {
-    id: 'states', since: '2026-10-08', title: 'Live, quiet and retired',
-    body: 'The Ship shows the live fleet by default: ships at sea with a turn in the last day, working, or waiting for you. Quiet ones ride at anchor, and retired ones lie up in harbour, dimmed: replaced by a newer session (a superseded ship flies a signal to its successor), retired by hand, or never used. Pick Live, Quiet, Retired or All here, each with its count; nothing is deleted, the palette (⌘K) finds every session, and a session you select shows whatever the filter. The session deck retires and reopens.',
-    anchor: { kind: 'dom', selector: '.ship-statebar' },
+    id: 'one-ship', since: '2027-01-01', title: 'One ship, Theseus',
+    body: 'He is one, so there is one ship: her benches are his newest forty turns, whatever place each came from. The places are ports, his tasks are boats, and every change to himself is a new plank in her hull. A press on any of them opens it at the right.',
+    anchor: { kind: 'fleet' },
   },
 ]
 

@@ -1,6 +1,6 @@
 // The depth gauge (theseus-hnof): where the camera is, in the four depths the chart reads at, and a stop to go to each.
-//   FLEET: every harbour and ship, their states in words.
-//   SHIP:  one session: its turns as benches, its oars, its tasks in tow.
+//   FLEET: the ship, her boats and the ports, their states in words.
+//   SHIP:  one vessel: its turns as benches, its oars.
 //   TURN:  one turn: its message, its model calls, each tool call by name with its result.
 //   CALL:  one call's data: the inspector, with its input, output and gate.
 // Scrolling moves between them continuously; the gauge's needle follows.
@@ -14,8 +14,8 @@ import { type Depth } from './words'
 export type { Depth }
 
 const STOPS: { d: Depth; word: string; title: string }[] = [
-  { d: 'fleet', word: 'Fleet', title: 'Every place and session (Home)' },
-  { d: 'ship', word: 'Ship', title: 'One session: its turns, its oars, its tasks' },
+  { d: 'fleet', word: 'Fleet', title: 'The ship, every boat and every port (Home)' },
+  { d: 'ship', word: 'Ship', title: 'The ship, or one boat: its turns and its oars' },
   { d: 'turn', word: 'Turn', title: 'One turn: its calls by name, and their results' },
   { d: 'call', word: 'Call', title: 'One call’s data: input, output, its gate' },
 ]

@@ -45,13 +45,13 @@ export function keyLines(m: ShipModel): KeyLine[] {
   const line = (id: Shape, group: KeyGroup, glyph: Glyph, n: number, vessels: string[], lit: string[]): KeyLine =>
     ({ id, group, glyph, word: SHAPES[id].word, sea: SHAPES[id].sea, count: n, vessels, lights: lit })
   const lines: KeyLine[] = [
-    line('place', 'The fleet', 'harbour', m.formations.length, [], []),
+    line('place', 'The fleet', 'harbour', m.formations.filter((f) => f.port).length, [], []),
     line('session', 'The fleet', 'ship', V.filter((v) => v.kind === 'conversation').length, ids((i) => V[i].kind === 'conversation'), []),
     line('task', 'The fleet', 'boat', V.filter((v) => v.kind === 'task').length, ids((i) => V[i].kind === 'task'), []),
     line('turn', 'A ship', 'bench', m.benches.length, ids((i) => V[i].benches.length > 0), []),
     line('message', 'A ship', 'message', L.filter((l) => l.kind === 'user').length, [], lightIds((i) => L[i].kind === 'user')),
     line('model', 'A ship', 'model', L.filter((l) => l.kind === 'model').length, [], lightIds((i) => L[i].kind === 'model')),
-    line('planks', 'A ship', 'planks', V.reduce((a, v) => a + v.goldPlanks, 0), ids((i) => V[i].goldPlanks > 0), []),
+    line('planks', 'A ship', 'planks', m.planks.length, m.planks.length ? ids((i) => V[i].kind === 'conversation') : [], []),
     line('call', 'Its oars', 'oar', L.filter((l) => l.kind === 'call').length, [], lightIds((i) => L[i].kind === 'call')),
     line('failed', 'Its oars', 'oar-failed', failedCalls.size, [], [...failedCalls]),
     line('waiting', 'Its oars', 'oar-waiting', L.filter((l) => l.waiting).length, [], lightIds((i) => !!L[i].waiting)),

@@ -406,10 +406,10 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
   const nav = useNavigate()
   const choice = useMode((s) => s.choice)
   const setChoice = useMode((s) => s.setChoice)
-  const { data } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)
+  // The whole lists, and the calls to fly to: read only while the palette is open.
+  const { data } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000, { enabled: open })
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 3000)
-  const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 3000)
-  // The calls to fly to: read only while the palette is open.
+  const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 3000, { enabled: open })
   const { data: tc } = useRpc<{ nodes: NodeInfo[] }>('node.list', { session_id: null, kind: 'tool_call', n: 300 }, 0, { enabled: open })
   const go = (to: string) => { onOpenChange(false); nav(to) }
   const act = async (ask: string, method: string, params: unknown) => {
