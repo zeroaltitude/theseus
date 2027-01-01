@@ -23,7 +23,7 @@ use crate::landing::{book, git, remote_of, short, Place};
 use crate::project::look::last_word;
 use crate::rpc::Core;
 use crate::store::Store;
-use crate::task_graph as graph;
+use crate::toolrun::TurnCtx;
 
 mod records;
 #[cfg(test)]
@@ -82,8 +82,11 @@ struct Book {
     told: bool,
     /// The first is worked on first.
     causes: Vec<Cause>,
-    /// Its tasks of the last days, and what each may spend.
+    /// Its tasks of the last days.
     runs: Vec<Run>,
+    /// The clock day that `Run::before` is of, and what the day before cost.
+    money: String,
+    last: Micros,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -119,7 +122,8 @@ enum State {
 struct Run {
     session: String,
     at_ms: u64,
-    limit: Micros,
+    /// What it had spent when the day began.
+    before: Micros,
 }
 
 /// What a look names.
@@ -138,9 +142,29 @@ fn record(b: &Book) -> Result<NewRecord> {
     NewRecord::json(kinds::META, Some(KEY), b)
 }
 
-/// Whether the run in `session` is one of these and has spent what it may: no call is made past it.
-pub fn spent(store: &Store, session: &str, spent: Micros) -> bool {
-    read(store).is_ok_and(|b| (b.runs.iter()).any(|r| r.session == session && spent >= r.limit))
+/// The execution of the task in `session`.
+fn run_of(kernel: &Kernel, session: &str) -> Result<Option<Execution>> {
+    let tail = session.split_once('_').map_or(session, |(_, t)| t);
+    kernel.execution(&format!("exe_{tail}"))
+}
+
+impl crate::turn::TurnRunner {
+    /// Whether the call of `tc`'s that could cost `need` would take the work on himself past what a clock day may cost: the look, its
+    /// tasks and all below them together. Then all of it rests, as a held task does (`task_paused`), until the tick has begun the
+    /// next day's count; he is not asked. The caller holds the turn of the sums.
+    pub(crate) fn rests_today(&self, tc: &TurnCtx<'_>, need: Micros) -> Result<bool> {
+        let e = tc.kernel.execution(tc.execution_id)?;
+        let Some(b) = e.map_or(Ok(None), |e| of(tc.store, tc.kernel, &e))? else {
+            return Ok(false);
+        };
+        let most = usd_to_micros(self.cfg.landing.improve_day_usd);
+        let rests =
+            b.money != day_of(tc.kernel.now_ms()) || b.used(tc.kernel)?.saturating_add(need) > most;
+        if rests {
+            (self.tools.job_waits.steers.pauses.day_spent).store(true, SeqCst);
+        }
+        Ok(rests)
+    }
 }
 
 /// The book, where `e` is one of its tasks or below one.
@@ -253,6 +277,19 @@ fn named(said: &str) -> Option<Vec<Found>> {
 }
 
 impl Book {
+    /// What the day has cost, with what the calls under way could.
+    fn used(&self, kernel: &Kernel) -> Result<Micros> {
+        let mut all: Micros = 0;
+        for r in &self.runs {
+            let Some(e) = run_of(kernel, &r.session)? else {
+                continue;
+            };
+            let owed = kernel.owed(&e).total() * u64::from(!e.state.is_terminal());
+            all += owed + e.budget.spent_micros.saturating_sub(r.before);
+        }
+        Ok(all)
+    }
+
     /// What a look found, before what was open: one known counts up. One that was mended is open again when it is seen two days later.
     fn takes(&mut self, found: Vec<Found>, now: u64) {
         let mut first = vec![];
@@ -351,7 +388,7 @@ impl Core {
     /// It is switched off: what is under way ends, and a landing of it that waits is called off with its task.
     async fn improve_ends(&self) -> Result<u64> {
         for r in read(&self.store)?.runs {
-            let open = self.run_of(&r.session)?;
+            let open = run_of(&self.kernel, &r.session)?;
             if let Some(e) = open.filter(|e| !e.state.is_terminal()) {
                 self.cancel_if_open(&e.id, "[landing] improve").await?;
             }
@@ -363,6 +400,9 @@ impl Core {
     async fn improve_once(&self) -> Result<u64> {
         let (now, mut b) = (self.kernel.now_ms(), read(&self.store)?);
         let (p, remote) = (self.landing_place()?, remote_of(&self.cfg).to_string());
+        if b.money != day_of(now) {
+            self.improve_day_begins(&mut b, now)?;
+        }
         let was = b.clone();
         let goes_on = self.improve_ended(&mut b, now, &p, &remote).await?;
         let new_day = b.day != day_of(now);
@@ -400,16 +440,39 @@ impl Core {
         usd_to_micros(self.cfg.landing.improve_day_usd)
     }
 
-    fn run_of(&self, session: &str) -> Result<Option<Execution>> {
-        let rec = graph::get(&self.store, &graph::of_session(session))?;
-        let exec = rec.as_ref().and_then(graph::execution_of);
-        Ok((exec.map(|id| self.kernel.execution(&id)).transpose()?).flatten())
+    /// The count of the day begins at nothing, and what rested goes on (`Core::wake_stranded`), with room for the day in its own limit.
+    fn improve_day_begins(&self, b: &mut Book, now: u64) -> Result<()> {
+        b.last = 0;
+        for mut r in std::mem::take(&mut b.runs) {
+            let Some(e) = run_of(&self.kernel, &r.session)? else {
+                continue;
+            };
+            let goes_on = !e.state.is_terminal();
+            let spent = e.budget.spent_micros;
+            b.last += spent.saturating_sub(r.before);
+            r.before = spent;
+            if goes_on {
+                let to = spent.saturating_add(self.improve_day());
+                let by = "a new day of the work on himself";
+                if let Err(e) = self.kernel.change_task_limit(&e.id, to, by) {
+                    tracing::warn!(error = %format!("{e:#}"), "a task of the work on Theseus himself kept its limit");
+                }
+            }
+            // One that has ended may have left some below it at work.
+            if goes_on || r.at_ms > now.saturating_sub(3 * DAY_MS) {
+                b.runs.push(r);
+            }
+        }
+        b.money = day_of(now);
+        self.store.append(&[record(b)?])?;
+        (self.tools.job_waits.steers.pauses.day_spent).store(false, SeqCst);
+        Ok(())
     }
 
     /// Work in what has ended. Whether one of its tasks goes on.
     async fn improve_ended(&self, b: &mut Book, now: u64, p: &Place, remote: &str) -> Result<bool> {
         let over = |s: &str| -> Result<Option<String>> {
-            let e = self.run_of(s)?;
+            let e = run_of(&self.kernel, s)?;
             if e.as_ref().is_some_and(|e| !e.state.is_terminal()) {
                 return Ok(None);
             }
@@ -448,8 +511,7 @@ impl Core {
         let landed = all.into_iter().rev().find(|l| l.session == run);
         let guarded = landed.as_ref().is_some_and(|l| !l.guarded.is_empty());
         let steered = marked(&self.store, &run)?;
-        let stopped = self.run_of(&run)?;
-        let stopped = stopped.is_some_and(|e| e.state == ExecState::Cancelled);
+        let stopped = run_of(&self.kernel, &run)?.is_some_and(|e| e.state == ExecState::Cancelled);
         c.state = match landed.map(|l| l.step) {
             Some(book::Step::Waits | book::Step::Merged) => return Ok(true),
             Some(book::Step::Live) => State::Mended,
@@ -479,7 +541,6 @@ impl Core {
     /// The day's look: its figures, and the task that reads them.
     fn improve_looks(&self, mut b: Book, now: u64) -> Result<()> {
         b.day = day_of(now);
-        b.runs.retain(|r| r.at_ms > now.saturating_sub(3 * DAY_MS));
         let figures = records::figures(self, now.saturating_sub(DAY_MS), now)?;
         let known = b.causes.iter().map(|c| {
             let how = match &c.state {
@@ -514,12 +575,7 @@ impl Core {
 
     /// The next cause, where nothing of the owner's waits and the day has money for it.
     fn improve_works(&self, b: Book, now: u64, p: &Place, remote: &str) -> Result<()> {
-        let today = day_of(now);
-        let mut left = self.improve_day();
-        for r in b.runs.iter().filter(|r| day_of(r.at_ms) == today) {
-            let e = self.run_of(&r.session)?;
-            left = left.saturating_sub(e.map_or(r.limit, |e| e.budget.spent_micros));
-        }
+        let left = (self.improve_day()).saturating_sub(b.used(&self.kernel)?);
         let Some(at) = b
             .causes
             .iter()
@@ -555,7 +611,7 @@ impl Core {
             b.runs.push(Run {
                 session: session.to_string(),
                 at_ms: now,
-                limit: what.2,
+                before: 0,
             });
             let mut all = vec![record(&b)?];
             if looks {
@@ -618,13 +674,10 @@ impl Core {
         let said: Vec<String> = (said.into_iter())
             .filter_map(|(head, all)| Some(format!("{head}: {}.", all?)))
             .collect();
-        let of = |r: &Run| Some(self.run_of(&r.session).ok()??.budget.spent_micros);
-        let cost: Micros = (b.runs.iter().filter(|r| r.at_ms > since))
-            .filter_map(of)
-            .sum();
+        let cost = b.last + b.used(&self.kernel).ok()?;
         (!said.is_empty()).then(|| {
             format!(
-                "**My work on myself:** {} It cost {}.",
+                "**My work on myself:** {} It cost {} since yesterday.",
                 said.join(" "),
                 usd(cost)
             )

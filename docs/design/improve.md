@@ -23,6 +23,9 @@ improve_day_usd = 30.0   # the most that a day of it may cost
 - **Switched off,** a task that is under way is cancelled at the next start, and lands no more.
 - **One Theseus to a clone.** The first that may push writes its state directory into the clone's git settings (`theseus.improves`).
   Another one with a copy of the same settings is off, and says whose the clone is. `theseusd --scratch` is always off.
+- **The day's money is a hard end.** The look, the tasks and all below them count together, by the clock day in which the money is
+  spent, and with what a call could cost before it is made. Past it the work rests where it is, as a held task does. It goes on by
+  itself after midnight. Nobody is asked for more.
 
 ## The day
 
@@ -32,7 +35,7 @@ improve_day_usd = 30.0   # the most that a day of it may cost
    was named before counts up and is not kept twice. Where the clone has a remote `upstream` that has gone on, taking in its main is a
    cause as well.
 3. **The work:** the first open cause gets a task. There is one at a time, and none is begun while anything of the owner's waits to run
-   or to land, or once the day's money is spent.
+   or to land, or with less than a dollar of the day left.
 4. **The end:** a cause is mended once its landing is live, or on main where nothing is installed. It is given up after two tries
    without that, after an install that did not come about, and where it needs a guarded file. What is given up is not begun again.
 

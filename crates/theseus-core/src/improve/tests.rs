@@ -271,6 +271,70 @@ async fn a_clone_that_cannot_be_pushed_to_is_off() {
     assert!(model.requests.lock().unwrap().is_empty());
 }
 
+fn run_open(b: &Book) -> bool {
+    b.causes.iter().any(|c| c.run.is_some())
+}
+
+/// KEY: the day's money is one hard end over the look, its tasks and all below them, by the clock. Past it the work rests where it is,
+/// nobody is asked, and with the next day it goes on and lands.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn at_the_days_end_it_rests_and_goes_on_the_next_day() {
+    let (y, model, mut entered) = day(Some(("sails.txt", "trimmed")), |_| {});
+    *model.hold.lock().unwrap() = Some("Mend this in yourself".into());
+    let (core, k) = (&y.core, &y.core.kernel);
+    let b = until_book(&y, "task", run_open).await;
+    let run = b.causes[0].run.clone().unwrap();
+    let e = || run_of(k, &run).unwrap().unwrap();
+    entered.recv().await.unwrap();
+    // The last step that was asked for is over, and the next comes by itself in a minute.
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    let mut b = read(&core.store).unwrap();
+    let day = std::mem::replace(&mut b.money, "1999-12-31".into());
+    core.store.append(&[record(&b).unwrap()]).unwrap();
+    model.gate.add_permits(20);
+    let rests = || crate::task::parked_on_hold(&e());
+    crate::test_support::until_within("rest", 30, rests).await;
+    let calls = model.requests.lock().unwrap().len();
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    assert!(rests() && model.requests.lock().unwrap().len() == calls);
+    assert!(
+        k.pending_confirms().unwrap().is_empty(),
+        "nobody is asked for more"
+    );
+    let mended = |b: &Book| b.causes[0].state == State::Mended;
+    let b = until_book(&y, "cause is mended the next day", mended).await;
+    assert_eq!((b.money, b.causes[0].tries), (day, 1), "it is the same try");
+}
+
+/// A call that could take the day past its money is not made, and he is not asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_call_is_made_past_the_days_money() {
+    let (y, model, _) = day(None, |c| c.landing.improve_day_usd = 0.01);
+    let b = until_book(&y, "look", |b| b.look.is_some()).await;
+    let look = || {
+        run_of(&y.core.kernel, b.look.as_ref().unwrap())
+            .unwrap()
+            .unwrap()
+    };
+    let rests = || crate::task::parked_on_hold(&look());
+    crate::test_support::until_within("rest", 30, rests).await;
+    assert!(model.requests.lock().unwrap().is_empty());
+    // What it started rests with it.
+    let how = theseus_kernel::Opening::default();
+    let child = y
+        .core
+        .kernel
+        .open_task_owned(&look().id, "act_helper1", 1_000_000, how, |_| Ok(vec![]));
+    let child = child.unwrap().task;
+    let rec = crate::session::SessionRecord {
+        execution_id: Some(child.id.clone()),
+        ..crate::session::SessionRecord::with_id(child.session_id.clone(), child.kind, None)
+    };
+    y.core.store.put_session(&child.session_id, &rec).unwrap();
+    assert!(y.core.runner.task_paused(&child.session_id));
+    assert!(y.core.kernel.pending_confirms().unwrap().is_empty());
+}
+
 /// KEY (review): switched off, what was under way lands no more, and it is cancelled.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn switched_off_what_is_under_way_ends() {
@@ -280,12 +344,15 @@ async fn switched_off_what_is_under_way_ends() {
     let (core, main) = (&y.core, y.main());
     let opens = |brief: &str| {
         let (what, now) = (("Trim the sails", brief, 5_000_000), core.kernel.now_ms());
-        let b = Book { ..Book::default() };
+        let b = Book {
+            money: day_of(now),
+            ..Book::default()
+        };
         let put = |b: &mut Book, s: String| b.look = Some(s);
         core.improve_opens(b, (what, "They hang.", now), false, put)
             .unwrap();
         let run = read(&core.store).unwrap().look.unwrap();
-        move || core.run_of(&run).unwrap().unwrap().state
+        move || run_of(&core.kernel, &run).unwrap().unwrap().state
     };
     let state = opens("Mend this in yourself");
     crate::test_support::until_within("end", 30, || state().is_terminal()).await;

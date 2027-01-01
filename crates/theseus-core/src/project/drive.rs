@@ -436,9 +436,7 @@ fn is_theseus(t: &TaskRecord) -> bool {
 /// Whether the run in `session` has spent what its task has for it, or what a look has: no call is made past it
 /// (`turn/pursuit_step.rs`).
 pub fn spent(store: &crate::store::Store, session: &str, spent: Micros) -> bool {
-    if super::look::over(store, session, spent.saturating_add(1))
-        || crate::improve::spent(store, session, spent)
-    {
+    if super::look::over(store, session, spent.saturating_add(1)) {
         return true;
     }
     let run = graph::get(store, &graph::of_session(session));

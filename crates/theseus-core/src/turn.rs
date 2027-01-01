@@ -546,6 +546,8 @@ enum Called {
     /// A pursuit's call whose reservation would take it past its budget: not
     /// made; the turn ends, and its end asks the owner (issue 73, Phase 2).
     PursuitSpent,
+    /// A call of his work on himself past what a day of it may cost: not made; the task rests until the next day.
+    DaySpent,
     /// A call that could pass a sum the owner named, for the task or for one above it, and what it reserves: not made; the
     /// turn asks him and parks (build 306).
     SumReached(Box<crate::named_sum::Passed>, Micros),
@@ -2218,6 +2220,13 @@ impl TurnRunner {
                         decision: "stopped",
                     });
                     Self::stopped(t, &by);
+                    break;
+                }
+                Called::DaySpent => {
+                    t.record(&fact::turn::LoopCut {
+                        decision: "day_spent",
+                    });
+                    self.paused_at(t);
                     break;
                 }
                 Called::PursuitSpent => {
