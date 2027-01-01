@@ -301,7 +301,7 @@ async fn a_session_that_is_not_the_loops_is_told_the_road() {
     let r = rig(SelfMode::Act, None);
     let sid = r.session("operator");
     let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("landed with self.land"), "{said}");
+    assert!(said.contains("land it with work.land"), "{said}");
     assert!(
         !r.f.place.trees().join("trim-the-sails").exists(),
         "no tree"
@@ -315,7 +315,7 @@ async fn only_what_he_asked_for_is_landed() {
     let r = rig(SelfMode::Act, Some("origin"));
     let sid = r.session("self");
     let said = r
-        .turn(&sid, "self_land", json!({"title": "Trim the sails"}))
+        .turn(&sid, "work_land", json!({"title": "Trim the sails"}))
         .await;
     assert!(
         said.contains("not shown to be work that the owner asked for"),

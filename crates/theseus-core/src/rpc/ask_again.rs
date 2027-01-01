@@ -83,9 +83,8 @@ impl Core {
         };
         let id = theseus_kernel::wake_id(&format!("{}_again", a.correlation_id));
         // His press made it.
-        let his = cause::record(&id, &[cause::Cause::His])
-            .into_iter()
-            .collect();
+        let his = cause::record(&id, &[cause::Cause::His]);
+        let his = his.into_iter().collect();
         let set = self
             .kernel
             .create_wake_with(&a.execution_id, Some(id), new, &who.label, his)

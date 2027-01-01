@@ -684,8 +684,8 @@ its count (issue 101: a version landed on a day the one before had been rolled b
   - Its item is an open problem: what is wrong or wanted, the evidence, and how anyone would know it is done, with
     no list of what not to do. The builder and the fixer have the whole tree, its tests and the gate's own scripts
     included; the review, the gate and the keel judge what they change.
-  - It pushes nothing. The branch stays on this machine. Only the join sends anything to the remote, and only after
-    the owner has read the change and said yes to its card (below). The scrub of every added line and commit message
+  - It pushes nothing to the public repository. An unfinished branch has a copy in a private place, so that it does not live on
+    one machine alone. Only the join sends anything to the public one, and only after the owner has read the change and said yes to its card (below). The scrub of every added line and commit message
     still runs, where the push used to and again before the card.
 - **It reviews and joins them.** Each branch goes through, in order:
   1. a planted revert, run by code: if no test fails with the fix undone, the branch is rejected. A test that

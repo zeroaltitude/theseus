@@ -222,7 +222,8 @@ Each traces to the Part III item that taught it.
   there is one, by another session on a different model, under the impact rule (two rounds at most;
   `docs/working-agreement.md` §6). The step's record is its GitHub issue, plus a design note
   under `docs/design/` and the nearest `AGENTS.md` where it taught something. Take every time from `date`.
-- **Installing** is the owner's call: only on his go, one install per land train, never by a builder
+- **Installing** is the owner's call. His request for a piece of work is his go for it: Theseus's own turns land and install it with
+  `work.land`, each piece as soon as it is right. A builder outside Theseus never installs
   (`docs/development.md`, "Installing", has the steps; `scripts/setup.sh` goes from a checkout to a running service).
   A running daemon survives the binary swap. It runs the `theseus-index` beside its own binary, and a running tender
   keeps its old image until it restarts.

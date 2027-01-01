@@ -189,7 +189,7 @@ async fn main_that_moved_in_the_same_file_is_merged_in_by_itself() {
     assert!(now.contains("3 == 3") && now.contains("4 == 4"), "{now}");
 }
 
-/// A turn of `person`'s that calls `self.land`, as the record has it, and that call.
+/// A turn of `person`'s that calls `work.land`, as the record has it, and that call.
 fn calls(d: &Desk, person: &str) -> Asker {
     let (c, sid, turn) = (&d.r.core, "ses_talk", "turn_land");
     crate::tests_security::history_exchange(c, sid, turn, ("cli", person), "trim the sails");
@@ -217,7 +217,7 @@ fn calls(d: &Desk, person: &str) -> Asker {
     let body = Body::ToolCall {
         tool_use_id: "t1".into(),
         tool: LAND.into(),
-        wire_name: "self_land".into(),
+        wire_name: "work_land".into(),
         input: Value::Null,
         assistant_node: "msg_1".into(),
         correlation_id: Some(call.clone()),

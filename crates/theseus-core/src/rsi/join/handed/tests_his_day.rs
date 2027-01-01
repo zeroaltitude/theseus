@@ -34,7 +34,7 @@ fn says(req: &ProviderRequest, at: &str) -> Scripted {
             }
             1 => {
                 let land = json!({"title": "Trim the sails", "dir": at});
-                Scripted::tools("", &[("c2", "self_land", land)])
+                Scripted::tools("", &[("c2", "work_land", land)])
             }
             _ => Scripted::text("The sails are trimmed."),
         };

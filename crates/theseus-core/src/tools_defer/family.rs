@@ -235,7 +235,7 @@ pub fn of_wire(wire: &str) -> String {
             "owner-acts"
         }
         // Work is mostly tasks, and the menu says so beside them.
-        "work_hold" => "tasks",
+        "work_hold" | "work_land" => "tasks",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -501,6 +501,7 @@ mod tests {
             ("mcp_attach", "settings"),
             ("mcp_detach", "settings"),
             ("self_propose_change", "self"),
+            ("work_land", "tasks"),
             ("mcp__docs__search", "mcp:docs"),
             ("tools_find", TOOLS),
             ("context_history", HISTORY),
