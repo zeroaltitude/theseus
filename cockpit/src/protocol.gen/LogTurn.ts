@@ -17,7 +17,7 @@ on?: boolean, runs?: boolean,
 /**
  * What woke him, where nobody spoke: `A reminder`, `A report came back`.
  */
-woke?: string, 
+cut?: boolean, since_ms?: number, more?: number, woke?: string, 
 /**
  * Who spoke: `You`, a person's name, a program's; none where no record says.
  */

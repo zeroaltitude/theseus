@@ -100,7 +100,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         })
         const its = w.sessions.map((s) => of(`${s.kind === 'task' ? 'work' : 'place'}:${s.session_id}`, s.title || s.session_id, s.cost_usd ?? 0, s.turns ?? 1, s.model ?? 'sonnet-5.6', s.session_id))
         const groups = [...its, of('upkeep:judging', 'Judging', 4.5, 31_000, 'jev'), of('upkeep:memory', 'Memory', 1.2, 40, 'haiku-5')]
-        return { by: 'part', groups, more: 0, more_usd: 0, total_usd: its.reduce((a, g) => a + g.usd, 0), turns: its.reduce((a, g) => a + g.turns, 0), sessions: its.length, turns_without_cost: 0, no_cost_recorded: false, overlaps: false, building: false, beside_usd: 5.7 }
+        return { by: 'part', beside_usd: 5.7, groups, more: 0, more_usd: 0, total_usd: its.reduce((a, g) => a + g.usd, 0), turns: its.reduce((a, g) => a + g.turns, 0), sessions: its.length, turns_without_cost: 0, no_cost_recorded: false, overlaps: false, building: false, beside_usd: 5.7 }
       }
       case 'log.read': {
         if (p.after) return { turns: [], boats: [], last: p.after }

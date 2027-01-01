@@ -2,7 +2,7 @@
 // opens at now, at the foot, as a chat does. What a talk is and what is drawn of a day is `lib/log.ts`'s; each number is
 // counted from what is shown, and the dollars of a day are the Money river's.
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { Anchor, ArrowUp, ChevronRight, HeartPulse, X } from 'lucide-react'
 import type { Health, LedgerSpendResult, PlaceListResult } from '@protocol'
 import { Page, Stat } from '@/simple/kit'
@@ -14,7 +14,7 @@ import { pennants } from '@/lib/pennants'
 import { useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
 import { upkeepLine } from '@/lib/upkeep'
-import { useAtWork, useWaiting } from '@/lib/useAtWork'
+import { useAtWork, useParts, useWaiting } from '@/lib/useAtWork'
 import { useLog } from '@/lib/useLog'
 import { hm } from '@/ops/calendar'
 import { LogTalk } from './LogTalk'
@@ -39,7 +39,7 @@ function Gutter({ rails, colour }: { rails: readonly Rail[]; colour?: string }) 
   )
 }
 
-const answerOf = (t: Talk) => t.answer ?? (t.runs ? 'He is at it.' : t.failed ? 'It failed before he answered.' : !t.said && t.turns[0].from === undefined ? 'Its words are not on record.' : 'He said nothing to it.')
+const answerOf = (t: Talk) => t.answer ?? (t.runs ? 'He is at it.' : t.cut ? 'A restart came before he answered.' : t.failed ? 'It failed before he answered.' : !t.said && t.turns[0].from === undefined ? 'Its words are not on record.' : 'He said nothing to it.')
 
 const TalkRow = memo(function TalkRow({ t, rails, colour, open, press }: { t: Talk; rails: readonly Rail[]; colour: string; open: boolean; press: (t: Talk | null) => void }) {
   const row = (
@@ -48,10 +48,10 @@ const TalkRow = memo(function TalkRow({ t, rails, colour, open, press }: { t: Ta
       <span className="lg-at">{hm(t.at)}</span>
       <span className="lg-place" style={{ color: `color-mix(in srgb, ${colour} 48%, var(--color-ink))` }}>{t.name}</span>
       <span className="lg-words">
-        <span className="lg-said">{t.woke ? <b className="lg-self">{t.woke}</b> : <b>{t.who ?? 'Someone'}</b>} {t.said}</span>
+        <span className="lg-said">{t.woke ? <b className="lg-self">{t.woke}</b> : <b>{t.who ?? 'Someone'}</b>} {t.said}{t.more > 0 && <i> · and {many(t.more, 'more message')}</i>}</span>
         {!open && <span className="lg-ans" data-tone={t.runs ? 'live' : t.failed && !t.answer ? 'fault' : undefined}><b>Theseus</b> {answerOf(t)}</span>}
       </span>
-      <span className="lg-meta">{t.on > 0 && <span className="lg-on">{wentOn(t.on)}</span>}<span>{many(t.calls, 'call')}{!t.runs && ` · ${took(t.ms)}`}</span><b>{usd(t.usd, 2)}</b></span>
+      <span className="lg-meta">{t.on > 0 && <span className="lg-on">{wentOn(t.on)}</span>}{t.cut && <span className="lg-on" data-tone="wait">a restart came between</span>}{t.failed && <span className="lg-on" data-tone="fault">{t.answer ? 'then it failed' : 'it failed'}</span>}<span>{many(t.calls, 'call')}{!t.runs && ` · ${took(t.ms)}`}</span><b>{usd(t.usd, 2)}</b></span>
       <ChevronRight size={14} className="lg-chev" />
     </button>
   )
@@ -100,10 +100,11 @@ function DayHead({ d, w, now, then }: { d: Day; w: Words; now: number; then?: nu
   const { data } = useRpc<LedgerSpendResult>('ledger.spend', { by: 'part', since_ms: d.at, ...(today ? {} : { until_ms: Math.min(end, then ?? end) }), limit: 200 }, today ? 15_000 : 0, { enabled: !d.from, ...(today ? {} : { staleTime: Infinity }) })
   const { data: health } = useRpc<Health>('health', undefined, 5000, { enabled: today })
   const sum = (part?: string) => (data?.groups ?? []).filter((g) => !part || g.part === part).reduce((a, g) => a + g.usd, 0)
-  const ready = !d.from && data && !data.building
+  // While the past of his upkeep is still counted, its sum is absent and the day's would be too small.
+  const ready = !d.from && data && !data.building && data.beside_usd != null
   const judged = data?.groups.find((g) => g.key === 'upkeep:judging')?.flows?.reduce((a, f) => a + f.turns, 0)
   const upkeep = ready ? [judged && `${judged.toLocaleString('en-US')} judged`, today && health && upkeepLine(health, now).words, usd(sum('upkeep'), 2)] : []
-  const held = [d.from && `after ${hm(d.from)}`, many(d.talks, 'talk'), many(d.tasks, w.task), ready && usd(sum(), 2), d.before > 0 && `${many(d.before, 'turn')} of improving himself, before 1 January`]
+  const held = [d.gone ? 'only what went on after it' : d.from && `after ${hm(d.from)}`, many(d.talks, 'talk'), many(d.tasks, w.task), ready && usd(sum(), 2), d.before > 0 && `${many(d.before, 'turn')} of improving himself, before 1 January`]
   return (
     <div className="lg-day">
       <b>{dayName(d.at)}</b><span>{held.filter(Boolean).join(' · ')}</span>
@@ -140,6 +141,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const put = useMemo(() => (p: Record<string, string | null>) => setParams((was) => { for (const [k, v] of Object.entries(p)) if (v) was.set(k, v); else was.delete(k); return was }, { replace: true }), [setParams])
   const tick = useTick(MINUTE)
   const now = then ?? tick
+  const nav = useNavigate()
   const at = Number(params.get('at')) || undefined
   const log = useLog(then, at)
   const { confirms, needs, ids } = useWaiting()
@@ -156,7 +158,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   }, [log.read, log.since, confirms, needs, then])
   const all = useMemo(() => (read ? daysOf(read, {}, now) : []), [read, now])
   const days = useMemo(() => (read ? daysOf(read, show, now) : []), [read, show, now])
-  const next = useMemo(() => log.day && daysOf({ since: log.day.since, turns: log.day.read.turns, boats: log.day.read.boats, asks: [] }, {}, log.day.since)[0], [log.day])
+  const next = useMemo(() => log.day && daysOf({ since: log.day.since, turns: log.day.read.turns, boats: log.day.read.boats, asks: [] }, {}, log.day.since).find((d) => d.at === midnightOf(log.day!.since)), [log.day])
   const talks = all.flatMap((d) => d.rows.flatMap((r) => (r.k === 'talk' ? [r.talk] : [])))
   const names = new Map(all.flatMap((d) => d.rows.flatMap((r) => (r.k === 'work' ? [...r.block.lines, ...r.block.more] : []))).map((l) => [l.session, l.name]))
   const places = [...new Map(talks.map((t) => [t.key, t.name]))].map(([key, name]) => ({ key, name, n: talks.filter((t) => t.key === key).length })).sort((a, b) => b.n - a.n)
@@ -169,6 +171,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const { box, leave, onScroll } = useFoot(String(log.since), link ? '#log-open' : near ? `[data-at="${near}"]` : null)
   // What he opens stays where it is.
   const press = useMemo(() => (t: Talk | null) => { leave(); put({ turn: t?.id ?? null, at: t ? String(t.at) : null }) }, [leave, put])
+  const today = useParts(midnightOf(now))
   const atWork = useAtWork()
   const working = atWork.filter((a) => a.key.startsWith('work:')).length
   const talking = atWork.filter((a) => a.key.startsWith('place:')).map((a) => a.name.replace(/^The /, 'the '))
@@ -191,7 +194,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
       <Panel help="log.page" className="lg-main" bodyClassName="lg-fill" title={<span className="flex items-center gap-2"><Anchor size={14} aria-hidden /> {then ? `The 24 hours before ${hm(then)}` : log.since > now - 25 * 60 * MINUTE ? 'The last 24 hours' : `Since ${dayName(log.since)}`}</span>}>
         <div ref={box} className="lg-scroll" onScroll={onScroll}>
           {!read && <p className="lg-note">{log.error ? `The log could not be read: ${log.error}` : 'Reading…'}</p>}
-          {next && log.day && <button type="button" className="lg-older" onClick={() => { leave(); log.more() }}><ArrowUp size={13} aria-hidden /> Read on: {log.day.since === midnightOf(log.since) ? 'the rest of ' : ''}{dayName(next.at)}, {many(next.talks, 'talk')} and {many(next.tasks, w.task)}</button>}
+          {log.day && <button type="button" className="lg-older" onClick={() => { leave(); log.more() }}><ArrowUp size={13} aria-hidden /> Read on: {midnightOf(log.day.since) === midnightOf(log.since) ? 'the rest of ' : ''}{dayName(log.day.since)}{next && next.talks + next.tasks > 0 && `, ${many(next.talks, 'talk')} and ${many(next.tasks, w.task)}`}</button>}
           {days.map((d) => (
             <section key={d.at}>
               <DayHead d={d} w={w} now={now} then={then} />
@@ -203,28 +206,27 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
           {read && !then && (
             <div className="lg-row lg-work lg-now">
               <Gutter rails={out} />
-              <span className="lg-at">now</span><span className="lg-place">{working} at work</span>
-              <span className="lg-words"><span className="lg-said">{talking.length ? `He talks in ${talking.join(' and ')}.` : 'He is at rest.'}</span></span>
+              <span className="lg-at">now</span><span className="lg-place">{talking.length ? 'He talks' : working ? 'He works' : 'At rest'}</span>
+              <span className="lg-words"><span className="lg-said">{talking.length ? `In ${talking.join(' and ')}, and ` : 'Nobody talks with him now, and '}{working ? `${many(working, w.task)} ${working === 1 ? 'is' : 'are'} at work` : `no ${w.task} is at work`}.</span></span>
             </div>
           )}
         </div>
       </Panel>
     </div>
   )
-  const { data: spent } = useRpc<LedgerSpendResult>('ledger.spend', { by: 'part', since_ms: midnightOf(now), ...(then ? { until_ms: then } : {}), limit: 200 }, 15_000)
-  const money = spent && !spent.building ? usd(spent.groups.reduce((a, g) => a + g.usd, 0), 2) : '—'
+  const money = !today.ready ? '—' : usd(today.total, 2)
   const stats = [[day?.talks ?? 0, then ? 'talks' : 'talks today'], [day?.tasks ?? 0, `${w.task}s`]] as const
   if (brass) return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex flex-wrap items-baseline gap-x-4">
         <h1 className="ship-title !text-[26px]">The Ship’s Log</h1>
-        <span className="num text-[12px] text-ink-dim">{stats.map(([n, l]) => <span key={l}><b className="text-ink">{n}</b> {l} · </span>)}{!then && <><b className="text-live">{working}</b> at work · </>}<b className="text-money">{money}</b> {then ? 'that day' : 'today'}</span>
+        <span className="num text-[12px] text-ink-dim">{stats.map(([n, l]) => <span key={l}><b className="text-ink">{n}</b> {l} · </span>)}{then ? 'that day' : <><b className="text-live">{working}</b> at work · <b className="text-money">{money}</b> today</>}</span>
       </div>
       {body}
     </div>
   )
   return (
-    <Page fill title="Log" sub="Everything Theseus heard, said and did, in one line of time." stats={<>{stats.map(([n, l]) => <Stat key={l} n={n} label={l} />)}<Stat n={working} label="at work" tone="live" />{ids.length > 0 && <Stat n={ids.length} label={ids.length === 1 ? 'asks you' : 'ask you'} tone="wait" />}<Stat n={money} label="today" tone="money" /></>}>
+    <Page fill title="Log" sub="Everything Theseus heard, said and did, in one line of time." stats={<>{stats.map(([n, l]) => <Stat key={l} n={n} label={l} />)}<Stat n={working} label="at work" tone="live" />{ids.length > 0 && <Stat n={ids.length} label={ids.length === 1 ? 'asks you' : 'ask you'} tone="wait" onClick={() => void nav('/')} title="Answer on Ops" />}<Stat n={money} label="today" tone="money" /></>}>
       {body}
     </Page>
   )

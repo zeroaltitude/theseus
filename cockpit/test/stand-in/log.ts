@@ -15,6 +15,14 @@ const DAY: Said[] = [
   ['12:04', 'dm', 'A reminder', 'High water: is the page still on the wall?', 'It hangs. Two staples hold, and the lower corner is a little loose.', 2, 31, 0.11],
   ['13:05', 'dm', 'You', 'Is the boathouse clear for the storm?', 'Not yet: the door is locked. I need the key, or somebody who has it.', 6, 120, 0.44],
 ]
+/** What else a day may hold: `log.read` of the picture `log-hard`. */
+const HARD: Said[] = [
+  ['09:00', 'dm', 'You', 'Run the tests of the tide table.', 'They run; I tell you when they are through.', 3, 20, 0.1],
+  ['09:04', 'dm', 'You', 'And the weather on Saturday?', 'Dry, with a wind from the west.', 1, 9, 0.02],
+  ['10:10', 'web', 'You', 'Is the boathouse clear?', '', 2, 0, 0],
+  ['11:30', 'dm', 'You', 'erased', 'I put it away.', 1, 6, 0.01],
+  ['12:20', 'dm', 'You', 'Order the steel ring.', 'I order it now.', 2, 15, 0.05],
+]
 const TASKS: [name: string, start: string, end: string, usd: number, line: string, failed?: boolean][] = [
   ['Choose the paper for salt air', '07:03', '09:04', 2.1, 'Matt, 120 grams, and it lies flat.'], ['Set the figures so they read from two metres', '07:03', '09:47', 1.9, '38 points does it.'],
   ['Compare the two makers of the small lens', '07:38', '08:20', 7.56, 'Both fit; the northern one sends within a week.'], ['Look into who may service the outer buoys', '08:20', '', 1.2, ''],
@@ -25,7 +33,7 @@ const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
 const NOW = '13:16'
 
 /** A day as `log.read` answers it, which ends `back` days before now. */
-export function logOf(now: number, busy = false, back = 0): LogResult {
+export function logOf(now: number, busy = false, back = 0, day = DAY): LogResult {
   const at = (t: string) => now - back * 1440 * MIN - (mins(busy ? '21:40' : NOW) - mins(t)) * MIN
   const turns: LogTurn[] = []
   const boats: LogBoat[] = []
@@ -50,10 +58,20 @@ export function logOf(now: number, busy = false, back = 0): LogResult {
     for (let i = 0; i < 23; i++) talk([`${String(7 + Math.floor((i * 38) / 60)).padStart(2, '0')}:${String((i * 38) % 60).padStart(2, '0')}`, i % 6 === 4 ? 'sea' : i % 9 === 7 ? 'web' : 'dm', i % 8 === 5 ? 'A report came back' : i % 6 === 4 ? 'ben' : 'You', i % 8 === 5 ? '' : DAY[1 + (i % 3)][3], DAY[i % 8][4], 1 + ((i * 7) % 50), 9 + ((i * 97) % 2400), 0.02 + ((i * 1.7) % 6), i % 5 === 2 ? 1 + (i % 6) : 0])
     for (let i = 0; i < 40; i++) { const s = at('07:05') + (i % 14) * 62 * MIN + i * 7000; boat(`ses_logb${i}`, `${TASKS[i % 9][0]}, part ${1 + Math.floor(i / 9)}`, s, i > 37 ? undefined : s + (20 + ((i * 13) % 90)) * MIN, 0.4 + (i % 11), i % 13 === 6 ? 'Failed: two of the drawings have no known size.' : 'It is as you asked, and nothing is left for you.', i % 13 === 6) }
   } else {
-    DAY.forEach(talk)
+    day.forEach(talk)
     TASKS.forEach(([name, s, e, usd, line, failed], i) => boat(name.startsWith('Look') ? 'ses_logasks' : `ses_logb${i + 1}`, name, at(s), e ? at(e) : undefined, usd, line, failed))
   }
   return { turns, boats, last: 2000, older: back > 1 ? undefined : [900 - back, at(busy ? '07:00' : '06:00') - (back ? 0 : 600) * MIN] }
+}
+
+/** A day with a restart, an answer that came late, an erased message and a failure after an answer. */
+export function hardOf(now: number): LogResult {
+  const turns = logOf(now, false, 0, HARD).turns
+  const [tests, , cut, , ring] = turns
+  const on = (of: LogTurn, mins: number, more: Partial<LogTurn>, failed = false): LogTurn => ({ ...of, on: true, who: undefined, said: undefined, answer: undefined, ...more, turn: { ...of.turn, turn_id: `${of.turn.turn_id}on`, position: of.turn.position + 5, at_ms: of.turn.at_ms + mins * MIN, ms: 9000, failed } })
+  Object.assign(cut, { cut: true, answer: undefined })
+  Object.assign(turns[1], { more: 1 })
+  return { turns: [...turns, on(tests, 14, { since_ms: tests.turn.at_ms - 5000, answer: 'All 400 tests passed.' }), on(cut, 2, { answer: 'It is clear; two boats stand in it.' }), on(ring, 3, {}, true)], boats: [], last: 2000 }
 }
 
 /** The nodes of the day's talks: what was said, one call, and why he went on. */

@@ -43,7 +43,8 @@ export function useLog(then: number | undefined, at: number | undefined) {
     void read().catch(fail)
     const off = client.onNotify((m) => { if (m === 'execution.changed' || m === 'task.changed' || m === 'turn.ended' || m === 'events.lost') again() })
     document.addEventListener('visibilitychange', seen)
-    return () => { over = true; clearTimeout(timer); off(); document.removeEventListener('visibilitychange', seen) }
+    const go = usePaused.subscribe(seen)
+    return () => { over = true; go(); clearTimeout(timer); off(); document.removeEventListener('visibilitychange', seen) }
   }, [open, then])
 
   // The next day back, once all that was read is shown.

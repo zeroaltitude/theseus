@@ -99,6 +99,35 @@ test('what is new lies over what was read, and a talk whose beginning was not re
   assert.equal(talksOf([turn('z', 1, 0, { on: true })])[0].woke, 'He went on')
 })
 
+test('a late answer stands under what was asked for it, not under what was asked since', () => {
+  const [tests, sky] = [turn('dm', 7, 0, { said: 'Run the tests.', answer: 'They run.' }), turn('dm', 7, 10, { said: 'And the weather?', answer: 'Dry.' })]
+  const came = turn('dm', 7, 20, { on: true, since_ms: at(7, 0) + 30_000, answer: 'All 400 passed.' })
+  // What goes on from that one goes on in its talk; a call from before what was read has none to stand under.
+  const then = turn('dm', 7, 25, { on: true, answer: 'And it is landed.' })
+  const lost = turn('dm', 7, 40, { on: true, since_ms: at(3) })
+  assert.deepEqual(talksOf([tests, sky, came, then, lost]).map((t) => [t.said ?? t.woke, t.answer, t.turns.length]), [
+    ['Run the tests.', 'And it is landed.', 3], ['And the weather?', 'Dry.', 1], ['He went on', 'done', 1],
+  ])
+})
+
+test('a restart, a failure after an answer and more messages are told of a talk', () => {
+  const said = [turn('dm', 7, 0), turn('dm', 7, 5, { on: true, answer: undefined })]
+  said[1].turn.failed = true
+  const [cut, woke] = [turn('web', 8, 0, { cut: true, answer: undefined }), turn('dm', 9, 0, { woke: 'A report came back', more: 2 })]
+  const talks = talksOf([...said, cut, turn('web', 8, 3, { on: true, answer: 'Here.' }), woke])
+  assert.deepEqual(talks.map((t) => [t.failed, t.cut, t.more, t.answer]), [[true, false, 0, 'done'], [false, true, 0, 'Here.'], [false, false, 2, 'done']])
+  const shown = daysOf({ since: at(4), turns: [...said, woke], boats: [], asks: [] }, { said: true }, at(13))[0].rows
+  assert.equal(shown.length, 2, 'what he wrote while a report was read is among what was said to him')
+})
+
+test('a talk over midnight makes no day of what was not read', () => {
+  const midnight = at(0)
+  const late = turn('dm', -1, 50), on = turn('dm', 0, 20, { on: true })
+  const days = daysOf({ since: midnight, turns: [late, on, turn('dm', 9, 0)], boats: [], asks: [] }, {}, at(13))
+  assert.deepEqual(days.map((d) => [d.at, d.gone, d.talks]), [[new Date(2026, 11, 31).getTime(), true, 1], [midnight, false, 1]])
+  assert.equal(days.find((d) => d.at === midnight)!.talks, 1, 'the button asks for the day the read begins with')
+})
+
 test('a place has one colour, by the daemon’s list of places alone, and words for a time', () => {
   const of = pennants(['web', 'discord:channel:7', 'discord:dm:1', 'cli'])
   assert.deepEqual(['discord:dm:1', 'cli', 'discord:channel:7', 'web'].map(of), ['#22d3ee', '#a78bfa', '#34d399', '#f0abfc'])

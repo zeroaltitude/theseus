@@ -57,6 +57,18 @@ pub struct LogTurn {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub runs: bool,
+    /// A restart of the daemon cut it off: it has no end, and a later turn goes on from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub cut: bool,
+    /// Of one that goes on since a result came late: when that call was made, in an earlier turn of the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub since_ms: Option<u64>,
+    /// How many more messages reached him while it ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub more: Option<u32>,
     /// What woke him, where nobody spoke: `A reminder`, `A report came back`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
