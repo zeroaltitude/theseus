@@ -43,6 +43,8 @@ pub enum Cause {
     Sent(String, String),
     /// His own hand.
     His,
+    /// Nothing of its own: what the turn came from stands elsewhere (a task's first turn, in the call that opened it).
+    Opened,
     /// Someone not shown to be the owner had a hand in it.
     Unshown,
 }
@@ -57,26 +59,23 @@ pub fn go_on(
     let nodes = store.transcript(session)?;
     let last = nodes.iter().rev().find_map(|(_, n)| n.turn_id.clone());
     let id = theseus_kernel::wake_id(by);
-    let made = record(&id, &[last.map_or(Cause::Unshown, Cause::Turn)])?;
+    let made = record(&id, &[last.map_or(Cause::Opened, Cause::Turn)])?;
     k.create_wake_with(execution, Some(id), new, by, vec![made])
 }
 
-/// What made the message `m`, which is read as `node` in the turn `turn` (build 325): the turn that wrote its words, his own hand
+/// What made the message `m`, which is read as `node` (build 325): the turn that wrote its words, his own hand
 /// for a task he gave, or nobody for a notice of the harness's. One whose writer cannot be found shows nothing.
 pub fn of_message(
     store: &Store,
-    (node, turn): (&str, &str),
+    node: &str,
     m: &crate::task_message::Sent,
 ) -> anyhow::Result<NewRecord> {
     use crate::task_message::{GIVEN, GIVEN_BACK, GIVEN_NEW};
     let wrote = (m.source.as_deref()).and_then(|s| store.get_node(s).ok().flatten());
     let cause = match (m.kind.as_str(), wrote) {
         (GIVEN | GIVEN_NEW | GIVEN_BACK, _) => Cause::His,
-        ("unread", _) => Cause::Turn(turn.into()),
-        (_, Some((_, n))) => match n.turn_id {
-            Some(turn) => Cause::Sent(n.session_id, turn),
-            None => Cause::Unshown,
-        },
+        ("unread", _) => Cause::Opened,
+        (_, Some((_, n))) => (n.turn_id).map_or(Cause::Unshown, |t| Cause::Sent(n.session_id, t)),
         _ => Cause::Unshown,
     };
     record(node, &[cause])
@@ -224,12 +223,7 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
                 let rec: Option<SessionRecord> = store.get_session(&session).ok()?;
                 let task = rec?.task?;
                 let parents = store.transcript(&task.parent_session).ok()?;
-                // A retry has the rights of the first try: its call is that one's (`rpc/retry.rs`).
-                let mut by = task.by;
-                while let [Cause::Call(first)] = kept(store, &by).as_slice() {
-                    by.clone_from(first);
-                }
-                match made_in(&parents, &by) {
+                match made_in(&parents, &first_call(store, task.by)) {
                     From::Turn(o) => (task.parent_session, o),
                     _ => return None,
                 }
@@ -283,8 +277,10 @@ fn from(store: &Store, nodes: &Transcript, at: usize, n: &Stub) -> Vec<From> {
                 return shown(false);
             }
             let from = |c| match c {
+                // Of this turn itself, which says nothing of where it came from.
+                Cause::Opened => From::Turn(n.turn_id.clone().unwrap_or_default()),
                 Cause::Turn(t) => From::Turn(t),
-                Cause::Call(c) => made_in(nodes, &c),
+                Cause::Call(c) => made_in(nodes, &first_call(store, c)),
                 Cause::Sent(session, turn) => From::Sent(session, turn),
                 Cause::His => From::Owner,
                 Cause::Unshown => From::Unshown,
@@ -301,6 +297,14 @@ fn from(store: &Store, nodes: &Transcript, at: usize, n: &Stub) -> Vec<From> {
         },
         _ => vec![],
     }
+}
+
+/// The call that opened a task: of a retry, whose own call is in no transcript, the first try's (`rpc/retry.rs`).
+fn first_call(store: &Store, mut by: String) -> String {
+    while let [Cause::Call(first)] = kept(store, &by).as_slice() {
+        by.clone_from(first);
+    }
+    by
 }
 
 /// The turn that made the call `by`, or the call whose helper or panel task `by` names

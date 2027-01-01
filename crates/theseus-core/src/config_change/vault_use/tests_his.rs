@@ -176,3 +176,76 @@ async fn his_work_goes_on_as_his_after_a_failure() {
     let text = said(r, &task.session_id);
     assert!(open(&text), "{text}");
 }
+
+/// A task whose very first call failed goes on as his, and so does the turn that reads the report of a retry.
+#[tokio::test]
+async fn a_first_failure_and_a_retrys_report_leave_his_work_his() {
+    use crate::exchange::cause;
+    let o = rig_once();
+    let r = &o.r;
+    let parent = work::conversation(r).await;
+    let task = work::task(r, &parent, "Chart the reef", None);
+    opened_by_the_call_in(r, &parent, &task.session_id);
+    let (k, s) = (&r.core.kernel, &r.core.store);
+    let now = theseus_kernel::NewWake {
+        due_at_ms: 1,
+        note: "go on".into(),
+        ..Default::default()
+    };
+    cause::go_on((k, s), (&task.session_id, &task.id), now, "pur_first").unwrap();
+    r.steps_of_a_task(&task.session_id, vec![whose(0)]).await;
+    let text = said(r, &task.session_id);
+    assert!(open(&text), "{text}");
+    s.update_session(
+        &task.session_id,
+        |rec: &mut crate::session::SessionRecord| {
+            let of = rec.task.as_mut().unwrap();
+            let first = cause::Cause::Call(std::mem::replace(&mut of.by, "act_retry".into()));
+            Ok(vec![cause::record("act_retry", &[first])?])
+        },
+    )
+    .unwrap();
+    let origin = crate::node::Origin::Harness;
+    let report =
+        crate::node::Node::relayed(&parent, Some("turn_r"), origin, "task:reef", "Charted.");
+    let made = cause::of_task(s, &report.id, &task.session_id)
+        .unwrap()
+        .unwrap();
+    s.append(&[report.record().unwrap(), made]).unwrap();
+    assert!(cause::owners(s, &parent, "turn_r"));
+}
+
+/// "Ask again" on a question that expired gives the turn the rights of the one that asked: his stay his, and a guest's are not
+/// made his by his press, whatever he wrote since.
+#[tokio::test]
+async fn asking_again_makes_nobodys_work_his() {
+    for his in [true, false] {
+        let o = rig_once();
+        let r = &o.r;
+        trust(r);
+        let sid = r.session_at(TRUSTED);
+        r.arrives_as(Some(mark_of(if his { OWNER } else { GUEST }, his)));
+        let ask = json!({"question": "Which?", "options": [{"label": "A"}, {"label": "B"}]});
+        r.steps(&sid, vec![("owner_ask", ask)]).await;
+        let id = r.core.kernel.pending_confirms().unwrap()[0]
+            .correlation_id
+            .clone();
+        assert_eq!(r.core.expire_questions(u64::MAX / 2), 1);
+        r.steps_next(vec![]);
+        r.try_continue(&sid).await.unwrap();
+        r.arrives_as(Some(mark_of(OWNER, true)));
+        r.steps(&sid, vec![]).await;
+        r.arrives_as(None);
+        let him = crate::tests_m3::surface("sock#1", crate::approval::Surface::Cli);
+        let press = json!({"question_id": id, "option": "ask_again"});
+        let method = theseus_protocol::method::WORK_ANSWER;
+        crate::tests_m3::rpc_as(&r.core, him, method, press)
+            .await
+            .unwrap();
+        let exec = crate::tests_tasks::parent_exec(&r.core, &sid).id;
+        r.core.kernel.fire_due(&exec).unwrap();
+        r.steps_next(vec![whose(0)]);
+        r.try_continue(&sid).await.unwrap();
+        assert_eq!(open(&said(r, &sid)), his, "{}", said(r, &sid));
+    }
+}
