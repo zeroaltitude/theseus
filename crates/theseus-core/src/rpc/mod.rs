@@ -61,6 +61,7 @@ mod mcp;
 mod mcp_login;
 #[cfg(test)]
 pub(crate) use mcp_login::TEST_WSL;
+mod fleet;
 mod memory;
 mod methods;
 mod modes;
@@ -163,6 +164,8 @@ mod tests;
 mod tests_cached_layers;
 #[cfg(test)]
 mod tests_exec_list;
+#[cfg(test)]
+mod tests_fleet;
 #[cfg(test)]
 mod tests_health_counts;
 #[cfg(test)]

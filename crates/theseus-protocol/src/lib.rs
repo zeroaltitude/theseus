@@ -45,6 +45,7 @@ pub mod extend;
 pub mod features;
 pub mod files_left;
 pub mod fill;
+pub mod fleet;
 pub mod flow;
 pub mod forecast;
 pub mod fork;

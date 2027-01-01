@@ -18,15 +18,15 @@ use crate::session::SessionRecord;
 use crate::store::Store;
 use crate::Config;
 
-struct Rig {
-    core: Arc<Core>,
+pub(super) struct Rig {
+    pub(super) core: Arc<Core>,
     _dir: tempfile::TempDir,
-    now: u64,
+    pub(super) now: u64,
     n: u64,
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = Config::example();
         cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
@@ -47,13 +47,13 @@ impl Rig {
         }
     }
 
-    fn put(&self, key: &str, kind: u16, v: &impl serde::Serialize) {
+    pub(super) fn put(&self, key: &str, kind: u16, v: &impl serde::Serialize) {
         let r = NewRecord::json(kind, Some(key), v).unwrap();
         self.core.store.append(&[r]).unwrap();
     }
 
     /// A session of `who`'s with its execution, under `parent`.
-    fn open(
+    pub(super) fn open(
         &self,
         kind: SessionKind,
         who: &str,
@@ -83,7 +83,7 @@ impl Rig {
     }
 
     /// A turn of `e`'s at `place`, opened by a message on `surface`, that cost `usd`.
-    fn turn(&mut self, e: &Execution, place: &str, surface: Option<&str>, usd: f64) {
+    pub(super) fn turn(&mut self, e: &Execution, place: &str, surface: Option<&str>, usd: f64) {
         self.n += 1;
         let (turn, ask) = (format!("trn_{}", self.n), format!("nod_{}", self.n));
         if let Some(s) = surface {
@@ -136,7 +136,7 @@ impl Rig {
         (self.now / STEP - 5) * STEP
     }
 
-    fn spend(&self, p: LedgerSpendParams) -> LedgerSpendResult {
+    pub(super) fn spend(&self, p: LedgerSpendParams) -> LedgerSpendResult {
         let by = Some("part".into());
         self.core
             .ledger_spend(LedgerSpendParams { by, ..p })
@@ -214,7 +214,7 @@ fn rows(table: &str) -> impl Iterator<Item = Vec<&str>> {
 }
 
 /// The world above, each of its turns where it belongs, and what was paid beside them.
-fn world() -> (Rig, HashMap<String, Execution>) {
+pub(super) fn world() -> (Rig, HashMap<String, Execution>) {
     let mut r = Rig::new();
     let mut by: HashMap<String, Execution> = HashMap::new();
     for s in rows(SESSIONS) {
