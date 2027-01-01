@@ -17,7 +17,7 @@ import { big, made, World, type Made } from './stand-in/data.ts'
 const NOW = new Date(2026, 5, 15, 14, 30).getTime()
 const MIN = 60_000
 const DAY = 86_400_000
-const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views, shelves: w.shelves, stages: w.stages, now: NOW })
+const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, views: w.views, shelves: w.shelves, stages: w.stages, now: NOW })
 /** What waits in that world, by the page's own steps. */
 const waitsIn = (w: Made): Wait[] => {
   const needs = needsOf(w)
@@ -27,12 +27,11 @@ const world = made(NOW)
 const book = read(world)
 const tide = world.shows.tsk_tide
 
-test('every task and every item is there once, under one name, and nothing the daemon keeps apart', () => {
+test('every task and every item is there once, under one name', () => {
   assert.equal(new Set(book.entries.map((e) => e.id)).size, book.entries.length)
   for (const t of world.tasks) assert.ok(book.byId.has(t.task_id), t.task_id)
   assert.equal(book.byRecord.get('tsk_paper')?.id, 'ses_paper', 'a task’s record is its task’s entry')
   assert.ok(book.byId.has('tsk_frameit'), 'an item with no task')
-  assert.ok(!book.byId.has('tsk_selflist'))
   assert.ok(!book.entries.some((e) => e.kind === 'project' || e.kind === 'milestone'), 'a project and a milestone are in no list of work')
   assert.equal(book.byId.get('tsk_tide_m1')?.kind, 'milestone', 'and can still be opened')
 })
@@ -82,7 +81,7 @@ test('who started it: the daemon’s word, else its mark, else not known, and ne
 })
 
 test('what kind of thing each one is: a task, a part of one, a run of it, a role, a weekly review', () => {
-  const b = bookOf({ tasks: world.tasks, records: world.records, apart: world.apart, views: world.views, projects: world.projects })
+  const b = bookOf({ tasks: world.tasks, records: world.records, views: world.views, projects: world.projects })
   const kind = (id: string) => b.byId.get(id)?.kind
   assert.equal(kind('tsk_frameit'), 'task', 'under a milestone')
   assert.equal(kind('tsk_height'), 'subtask', 'under a task')
@@ -91,7 +90,6 @@ test('what kind of thing each one is: a task, a part of one, a run of it, a role
   assert.equal(kind('ses_typeface'), 'run')
   assert.equal(kind('ses_revi02'), 'role')
   assert.equal(kind('ses_review3'), 'review')
-  assert.equal(kind('tsk_selfitem'), 'task', 'under the self loop’s own list, which is no task')
 })
 
 test('a row is tied to what it is under by lines that end where the last one hangs', () => {
@@ -241,25 +239,24 @@ test('a panel on the Work page says what each round came to, and what the review
   ])
 })
 
-test('what waits is the longest waiting first; what is in no project leaves out the self loop’s own list', () => {
+test('what waits is the longest waiting first; what is in no project is its tasks alone', () => {
   assert.deepEqual(waitsIn(world).map((x) => x.key), ['tsk_frameit', 'q:act_paper'], 'the run that asks, and the task that stands still: none that nobody said whose it is')
   assert.ok(workingOf(book).length >= 2)
-  const inbox = inboxOf(book, world.records, world.apart)
+  const inbox = inboxOf(book, world.records)
   const loose = [...inbox.rows.map((r) => r.e), ...inbox.done, ...inbox.dropped].map((e) => e.id)
   assert.ok(loose.includes('tsk_compass') && !loose.includes('ses_rope'), 'its tasks; a run is told where runs are')
-  assert.ok(!loose.includes('tsk_selfitem'))
 })
 
-test('the Inbox: open tasks of no project, a part under its whole, where each came from; what ended in drawers; no run, no step of one, nothing of the self loop’s', () => {
-  const b = bookOf({ tasks: world.tasks, records: world.records, apart: world.apart, views: world.views, shelves: world.shelves, talksBy: new Map([['ses_talk2', 'Which lens for the lamp room']]), now: NOW })
-  const i = inboxOf(b, world.records, world.apart)
+test('the Inbox: open tasks of no project, a part under its whole, where each came from; what ended in drawers; no run, no step of one', () => {
+  const b = bookOf({ tasks: world.tasks, records: world.records, views: world.views, shelves: world.shelves, talksBy: new Map([['ses_talk2', 'Which lens for the lamp room']]), now: NOW })
+  const i = inboxOf(b, world.records)
   assert.deepEqual(i.rows.map((r) => [r.e.id.slice(4), r.depth]), [['salt', 0], ['oars', 0], ['compass', 0], ['bell', 0], ['bellask', 1], ['leftlist', 0], ['leftprice', 0], ['leftwrite', 0], ['leftread', 0]])
   assert.equal(b.byId.get('tsk_oars')!.from, 'you wrote it')
   assert.equal(b.byId.get('tsk_leftlist')!.from, 'from Which lens for the lamp room')
   assert.deepEqual([i.done.length, i.dropped.length], [4, 2])
   // The daemon's word is the one that counts: a drawer it names takes a line away, however it stands.
-  const shelved = bookOf({ tasks: [], records: world.records, apart: world.apart, views: [], shelves: { ...world.shelves, tsk_oars: 'dropped', tsk_compass: 'scheduled', tsk_bell: 'agents', tsk_leftread: undefined }, now: NOW })
-  const now = inboxOf(shelved, world.records, world.apart)
+  const shelved = bookOf({ tasks: [], records: world.records, views: [], shelves: { ...world.shelves, tsk_oars: 'dropped', tsk_compass: 'scheduled', tsk_bell: 'agents', tsk_leftread: undefined }, now: NOW })
+  const now = inboxOf(shelved, world.records)
   const ids = now.rows.map((r) => r.e.id)
   assert.ok(!ids.includes('tsk_oars') && ids.includes('tsk_compass'))
   // What an agent noted for itself is in no drawer here, open as it is; what is listed nowhere is a run's own step.
@@ -268,7 +265,7 @@ test('the Inbox: open tasks of no project, a part under its whole, where each ca
   const w = made(NOW)
   w.records.find((r) => r.id === 'tsk_compass')!.state = 'done'
   const after = read({ ...w, shelves: { ...w.shelves, tsk_compass: 'done' } })
-  assert.equal(inboxOf(after, w.records, w.apart, (id) => id === 'tsk_compass').rows[2].e.id, 'tsk_compass')
+  assert.equal(inboxOf(after, w.records, (id) => id === 'tsk_compass').rows[2].e.id, 'tsk_compass')
   // A run's own step is told by its run.
   const r = new World(NOW)
   r.task('t', 'A run', { state: 'running', cost: 0, ago: MIN, record: {} })
@@ -296,15 +293,14 @@ test('a change proposed to a record whose run is at work waits for the owner too
   w.task('t', 'Paint the buoy', { state: 'running', cost: 0, ago: MIN, record: {} })
   const m = w.done()
   m.records[0].proposal = { by: 'ses_other', card: 'act_c' } as never
-  const e = (open: string[]) => bookOf({ tasks: m.tasks, records: m.records, apart: m.apart, views: m.views, shelves: m.shelves, stages: m.stages, open: new Set(open), now: NOW }).byId.get('ses_t')!
+  const e = (open: string[]) => bookOf({ tasks: m.tasks, records: m.records, views: m.views, shelves: m.shelves, stages: m.stages, open: new Set(open), now: NOW }).byId.get('ses_t')!
   assert.deepEqual([e(['act_c']).stand, e(['act_c']).waits], ['working', 'a change to it waits for your yes'])
   assert.equal(e([]).waits, undefined, 'its card is over: there is nothing to press, and it waits for nobody')
 })
 
 test('Work and Ops say the same waits and the same works: each case of a run and its task', () => {
   const both = (m: Made) => {
-    const kept = new Set(m.apart)
-    const o = workSetOf({ ...shelved({ views: m.views, tasks: m.tasks, sessions: m.sessions, records: m.records.filter((r) => !kept.has(r.id)), confirms: [], history: [], now: NOW }), shelves: m.shelves, needs: needsOf(m) })
+    const o = workSetOf({ ...shelved({ views: m.views, tasks: m.tasks, sessions: m.sessions, records: m.records, confirms: [], history: [], now: NOW }), shelves: m.shelves, needs: needsOf(m) })
     const b = read(m)
     // Ops's lines by what they are about, and a conversation left out: this page lists none.
     const talk = new Set(m.views.filter((v) => v.kind === 'conversation').map((v) => v.session_id))

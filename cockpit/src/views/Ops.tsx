@@ -21,12 +21,12 @@ import { useHistoryRows } from '@/lib/history'
 import { useWorkBoard } from '@/lib/workwatch'
 import { useWidth } from '@/lib/chartview'
 import { usePref } from '@/lib/usePref'
-import { plannedRecords, reportLineOf } from '@/lib/taskboard'
+import { reportLineOf } from '@/lib/taskboard'
 import { cn, stamp } from '@/lib/format'
 import { fullKey, parseFull, writeFull } from '@/lib/fullgraph'
 import { parseAddress, writeAddress, type Address, type Bucket, type FilterKey, type Lens } from '@/ops/address'
 import { alive, allCounters, boardRows, chipChoices, columnsOf, contextOf, DONE_PAGE, laneRows, shown, spendToday, unaskedCards, type OpsRow, othersRow, rowGroups, toReview } from '@/ops/board'
-import { waitingOf, whysOf } from '@/ops/needs'
+import { waitingOf } from '@/ops/needs'
 import { answerOf, asksWord, comingUp, grantKey, itemFor, keepCursor, queueOf, step, arrived, type Answer, type QueueItem } from '@/ops/queue'
 import { G_MS, keyName, pressTwice, resolve, SEQUENCES, typingIn, type Ctx, type Verb } from '@/ops/keys'
 import { stepNode, viewsOf, type Graph } from '@/ops/graph'
@@ -55,7 +55,7 @@ import { entitiesOf, targetOf } from '@/ops/palette'
 import { useOpsPalette } from '@/ops/paletteStore'
 import { lastTurnOf, noneCounts, rowFor } from '@/ops/sections'
 import { Sheet } from '@/ops/Sheet'
-import { SelfChangesCard } from '@/components/SelfChanges'
+import { LearnedCard } from '@/components/Learned'
 import { useOpsAct } from '@/ops/act'
 import { HelpButton } from '@/components/Help'
 import { TimelineLens, type TimelineReport } from '@/ops/TimelineLens'
@@ -107,7 +107,7 @@ export default function Ops() {
   const tasks = world?.tasks ?? tl?.tasks ?? NONE
   const sessions = world?.sessions ?? sl?.sessions ?? NONE
   const confirms = world?.confirms ?? cl?.confirms ?? NONE
-  const records = useMemo(() => plannedRecords(tl), [tl])
+  const records = tl?.records ?? NONE
   const titleOf = useCallback((sid: string) => { const s = sessions.find((x) => x.session_id === sid); return s?.title || s?.label || sid.slice(-6) }, [sessions])
 
   // An ended task the board no longer holds has its report in its session: the first fifty, read once each.
@@ -192,7 +192,7 @@ export default function Ops() {
   const [newTask, setNewTask] = useState<{ home: string } | null>(null)
   // A menu carries the session it acts on: the Join pane's own, not the focused card's (ops-act J1).
   const [menu, setMenu] = useState<{ kind: 'model' | 'mode'; sid: string } | null>(null)
-  const [selfOpen, setSelfOpen] = useState(false)
+  const [learnedOpen, setLearnedOpen] = useState(false)
   const graphRef = useRef<Graph | null>(null) // the Graph lens's last layout, for `j k h l`
   const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [dockFold, setDockFold] = usePref(DOCK_KEY, parseFold)
@@ -297,7 +297,7 @@ export default function Ops() {
     scroll_up: () => scrollTranscript(-0.85),
     scroll_down: () => scrollTranscript(0.85),
     scroll_end: () => scrollTranscript(Infinity),
-    self_changes: () => setSelfOpen(true),
+    learned: () => setLearnedOpen(true),
     palette: () => {}, // the shell's own listener opens ⌘K; this entry is its line in the overlay
     dock_pause: () => setDock((d) => ({ ...d, paused: !d.paused })),
     keys: () => setKeysOpen((v) => !v),
@@ -349,7 +349,7 @@ export default function Ops() {
 
   // One handler for the page, ahead of the shell's: a `g` sequence the page claims is the page's; one it does not
   // (`g f`) goes on to the shell. Keys never fire while typing.
-  const modal = !!(newTask || menu || selfOpen)
+  const modal = !!(newTask || menu || learnedOpen)
   const picks = a.lens === 'graph' || a.lens === 'board'
   const live = useRef({ handlers, ctxs, focusItem, keysOpen, modal, picks, full })
   useLayoutEffect(() => { live.current = { handlers, ctxs, focusItem, keysOpen, modal, picks, full } })
@@ -388,7 +388,7 @@ export default function Ops() {
   const n = a.lens === 'timeline' && tlr ? tlr.n : vis.rows.length
   const of = a.lens === 'timeline' && tlr ? tlr.of : vis.of
 
-  const inspectorCx = { records, stages: tl?.stages, needs: whysOf(tl), rows, onMenu: (m: 'model' | 'mode', sid: string) => setMenu({ kind: m, sid }), onParent: (sid: string) => pick(sid), onJoin: (id: string) => set({ join: id }), joined: a.join }
+  const inspectorCx = { records, stages: tl?.stages, needs: tl?.needs, rows, onMenu: (m: 'model' | 'mode', sid: string) => setMenu({ kind: m, sid }), onParent: (sid: string) => pick(sid), onJoin: (id: string) => set({ join: id }), joined: a.join }
 
   // What the palette sees: the focused card, all that are visible, and the picked ones (ops-graph's selection).
   const feed = useMemo(() => ({
@@ -400,7 +400,7 @@ export default function Ops() {
     entities: entitiesOf(rows, records, pl?.profiles ?? [], watchRows(views)),
     profiles: pl?.profiles ?? [], prices: pricing(cat),
     go: (e: { go: { sel: string } | { model: string } | { lens: 'timeline' } }) => { if ('sel' in e.go) pick(e.go.sel); else if ('lens' in e.go) lens(e.go.lens); else set({ f: { ...a.f, model: e.go.model } }) },
-    newTask: () => live.current.handlers.new_task('N'), selfChanges: () => setSelfOpen(true),
+    newTask: () => live.current.handlers.new_task('N'), learned: () => setLearnedOpen(true),
   }), [focusRow, vis.rows, picked, rows, records, pl, cat, a.f, views]) // eslint-disable-line react-hooks/exhaustive-deps
   // The palette opens over the picked cards while any are picked, and over the focused one when none are.
   useEffect(() => { useOpsPalette.setState({ scope: picked.size > 0 ? 'selection' : 'one' }) }, [picked.size])
@@ -483,8 +483,8 @@ export default function Ops() {
       {ctxMenu && rows.find((r) => r.id === ctxMenu.id) && <VerbMenu target={targetOf(rows.find((r) => r.id === ctxMenu.id)!)} x={ctxMenu.x} y={ctxMenu.y} onMenu={(m) => { const sid = rows.find((r) => r.id === ctxMenu.id)?.sessionId; if (sid) setMenu({ kind: m, sid }) }} onClose={() => setCtxMenu(null)} />}
       {menu?.kind === 'model' && menuSession && <ModelMenu session={menuSession} onClose={() => setMenu(null)} />}
       {menu?.kind === 'mode' && menuSession && <ModeMenu session={menuSession} onClose={() => setMenu(null)} />}
-      {selfOpen && (
-        <Sheet title="What Theseus changed about itself" verb="inspect" submit="Close" onSubmit={() => setSelfOpen(false)} onClose={() => setSelfOpen(false)} wide><SelfChangesCard now={now} /></Sheet>
+      {learnedOpen && (
+        <Sheet title="What Theseus learned" verb="inspect" submit="Close" onSubmit={() => setLearnedOpen(false)} onClose={() => setLearnedOpen(false)} wide><LearnedCard now={now} /></Sheet>
       )}
       {flash && <div role="status" className="pointer-events-none fixed bottom-24 left-1/2 z-30 -translate-x-1/2 rounded-lg bg-hull/95 px-3 py-1.5 text-[12px] text-ink ring-1 ring-line-strong shadow-xl">{flash}</div>}
       {keysOpen && <KeysOverlay onClose={() => setKeysOpen(false)} />}

@@ -3,4 +3,4 @@
 /**
  * The button that does what is suggested.
  */
-export type NeedsAct = "bring_back" | "dismiss" | "retry" | "start" | "look" | "done" | "drop" | "edit";
+export type NeedsAct = "dismiss" | "retry" | "start" | "look" | "done" | "drop" | "edit";

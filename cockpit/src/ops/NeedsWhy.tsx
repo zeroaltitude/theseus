@@ -25,12 +25,12 @@ export function NeedsWhy({ need, button, also }: { need: NeedsReason; button?: R
 }
 
 /** A press that is one call to the daemon, or nothing where it has nothing to be about. */
-export function NeedsButton({ p, of }: { p: NeedsPress; of: Of }) {
+function NeedsButton({ p, of }: { p: NeedsPress; of: Of }) {
   const { act, busy, on } = useOpsAct()
   const call = callOf(p.act, of)
   if (!call) return null
-  const verb = p.act === 'bring_back' || p.act === 'dismiss' || p.act === 'retry' ? p.act : 'retry'
-  const key = `need:${of.record ?? of.run}:${p.act}`
+  const verb = p.act === 'dismiss' ? p.act : 'retry'
+  const key = `need:${of.run}:${p.act}`
   return <ActBtn verb={verb} on={on} tone="live" busy={busy === key} onClick={() => void act(verb, key, call.method, call.params, call.ask)} title={p.does}>{p.word}</ActBtn>
 }
 

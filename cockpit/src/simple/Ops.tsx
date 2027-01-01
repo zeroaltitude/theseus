@@ -25,11 +25,10 @@ import { ConfirmCard } from '@/components/ConfirmCard'
 import type { OpsRow } from '@/ops/board'
 import type { QueueItem } from '@/ops/queue'
 import { cardFacts, itemFacts, itemNames, ITEM_LOOK, lifeWords, waitingFacts, startedWords } from '@/ops/facts'
-import { plannedRecords } from '@/lib/taskboard'
 import { rowFor } from '@/ops/sections'
 import { endOf, kindOfRow } from '@/ops/kindof'
 import { Inspector, ItemAnswers } from '@/ops/Inspector'
-import { needOfItem, needOfRow, runOfRow, whysOf } from '@/ops/needs'
+import { needOfItem, needOfRow, runOfRow } from '@/ops/needs'
 import { NeedsLines, NeedsWhyOf } from '@/ops/NeedsWhy'
 import { Families, PanelGroupView } from '@/ops/TaskGroup'
 import { othersRow } from '@/ops/board'
@@ -109,12 +108,11 @@ export default function SimpleOps() {
   const still = useStill(board.views)
   const views = useMemo(() => Object.values(still), [still])
   const tasks = tl?.tasks ?? NONE
-  const records = useMemo(() => plannedRecords(tl), [tl])
+  const records = tl?.records ?? NONE
   const sessions = sl?.sessions ?? NONE
   const confirms = cl?.confirms ?? NONE
 
   // The one work set (`./ops/workset.ts`): the Operations page's steps, so a number here is the number there.
-  const whys = useMemo(() => whysOf(tl), [tl])
   const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, needs: tl?.needs, next: tl?.next, confirms, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.needs, tl?.next, confirms, history.rows, now])
   const { queue, rows, waiting, next, resting } = work
   const spend = { usd: work.spendUsd }
@@ -283,12 +281,12 @@ export default function SimpleOps() {
         </div></Col>
         {apart && <Col id="later" name="Conversations, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{!open.length && pinned.map(drawer)}</div></Col>}
         <Col id="open" name="What is open" grip={splits}>
-          <Detail stages={tl?.stages} needs={whys} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
+          <Detail stages={tl?.stages} needs={tl?.needs} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
             note={noteOf(item?.key)} onNote={(n) => { if (item) putNote(item.key, n) }} onMenu={onMenu} onPick={pick} onBack={() => pick(null)} onHere={() => setAt('open')} marked={!!second && !beside} onKeep={arr === 'extra' && sel && sel !== besideId ? () => set({ beside: sel }) : undefined} />
         </Col>
-        {splits && row && <Col id="details" name="Its details"><Panel help="simple.ops.details" title="Details" className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="details" />}><Details stages={tl?.stages} needs={whys} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={pick} onTalk={write} beside /></Panel></Col>}
+        {splits && row && <Col id="details" name="Its details"><Panel help="simple.ops.details" title="Details" className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="details" />}><Details stages={tl?.stages} needs={tl?.needs} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={pick} onTalk={write} beside /></Panel></Col>}
         {second && <Col id="beside" name="Kept beside it">
-          <Detail stages={tl?.stages} needs={whys} {...second} rows={rows} records={records} confirms={confirms} now={now} tab={besideTab} onTab={setBesideTab} note={noteOf(second.item?.key)} onNote={(n) => { if (second.item) putNote(second.item.key, n) }} onMenu={onMenu} onPick={pick} onClose={() => { setAt('open'); set({ beside: null }) }} onHere={() => setAt('beside')} marked={beside} />
+          <Detail stages={tl?.stages} needs={tl?.needs} {...second} rows={rows} records={records} confirms={confirms} now={now} tab={besideTab} onTab={setBesideTab} note={noteOf(second.item?.key)} onNote={(n) => { if (second.item) putNote(second.item.key, n) }} onMenu={onMenu} onPick={pick} onClose={() => { setAt('open'); set({ beside: null }) }} onHere={() => setAt('beside')} marked={beside} />
         </Col>}
       </Columns>
       </DragPlan>
@@ -478,7 +476,7 @@ function Detail({ stages, needs, item, row, session, rows, records, confirms, no
       )}
       {(item || row || session) && shown === 'talk' && sid && (
         <>
-          {rowNeed && row && <div className="shrink-0 border-b border-line p-3"><NeedsWhyOf need={rowNeed} of={{ run: runOfRow(row), record: row.record?.id, version: row.record?.version, name: `“${title}”` }} /></div>}
+          {rowNeed && row && <div className="shrink-0 border-b border-line p-3"><NeedsWhyOf need={rowNeed} of={{ run: runOfRow(row), name: `“${title}”` }} /></div>}
           {!item && mine.length > 0 && <div className="op-ask gap-2 border-b border-line p-3" data-one={mine.length === 1 ? '' : undefined}>{mine.map((c) => <ConfirmCard key={c.correlation_id} c={c} here />)}</div>}
           <div className="op-talk"><JoinPane key={sid} sessionId={sid} session={row?.session ?? session} onMenu={onMenu} /></div>
         </>

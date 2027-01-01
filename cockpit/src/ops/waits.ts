@@ -19,13 +19,12 @@ export interface Wait {
   need?: NeedsReason
   item?: QueueItem
   view?: WorkView
-  /** The task it is, or is about: the ticket that a question of Theseus's own names, the task a change is to, a run's own. */
+  /** The task it is, or is about: the task a change is to, a run's own. */
   record?: TaskRecord
 }
 
 const recordOf = (i: QueueItem, by: ReadonlyMap<string, TaskRecord>, runs: ReadonlyMap<string, TaskRecord>): TaskRecord | undefined => {
-  const ticket = i.confirm?.tool === 'self.contribute.ack' ? (i.confirm.input as { item?: unknown } | null)?.item : undefined
-  const named = typeof ticket === 'string' ? ticket : i.confirm?.change?.task
+  const named = i.confirm?.change?.task
   return (named ? by.get(named) : undefined) ?? i.proposal?.record ?? (i.sessionId ? runs.get(i.sessionId) : undefined)
 }
 

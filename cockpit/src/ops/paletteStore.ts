@@ -13,7 +13,7 @@ export interface OpsPaletteFeed {
   prices: ReadonlyMap<string, Price>
   go: (e: Entity) => void
   newTask: () => void
-  selfChanges: () => void
+  learned: () => void
 }
 
 export const useOpsPalette = create<{ feed: OpsPaletteFeed | null; scope: Scope; publish: (f: OpsPaletteFeed | null) => void; cycle: () => void }>((set) => ({

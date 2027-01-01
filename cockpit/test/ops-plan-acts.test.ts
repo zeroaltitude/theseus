@@ -1,5 +1,4 @@
-// Planned work can be managed (GitHub issue 37, line 6): the self loop's container is kept out of the lists of plans, a
-// project can be closed from its panel (`project.act`, what ends said first), and every row under
+// Planned work can be managed (GitHub issue 37, line 6): a project can be closed from its panel (`project.act`, what ends said first), and every row under
 // Planned and Paused says how old it is and when it last changed. React is not rendered here, so the rules are pure
 // functions and the page sources are read as text, as `simple-ops-horizon.test.ts` does.
 import test from 'node:test'
@@ -9,7 +8,6 @@ import { boardRows } from '../src/ops/board.ts'
 import { lifeWords } from '../src/ops/facts.ts'
 import { actCall, ageWords, changeSaid, draftOf, INBOX, leftBy, offersOf, openParts, patchOf, placeOf, placeWords, seenCall, targetsOf, tops, undoCall, withParts } from '../src/lib/plans.ts'
 import type { ProjectInfo, TaskRecord } from '../src/protocol.gen/index.ts'
-import { plannedRecords } from '../src/lib/taskboard.ts'
 import { HOUR, info, NOW, record } from './ops-fixtures.ts'
 
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
@@ -35,23 +33,6 @@ test('the Planned box and the panel draw it: every row of Next steps, On the clo
   assert.equal((page.match(/onPick=\{onPick\} aged \/>/g) ?? []).length, 2, 'scheduled and paused rows are aged')
   assert.match(src('ops/Inspector.tsx'), /const life = lifeWords\(r, now\)/)
   assert.match(src('ops/Inspector.tsx'), /data-testid="inspector-life"/)
-})
-
-test('the daemon keeps the self loop’s container out of the plans: the lists read `apart`, the record stays for its items', () => {
-  const box = record('tsk_loopbox', { title: 'Self-improvement backlog' })
-  const item = record('tsk_loopitem', { parent: 'tsk_loopbox' })
-  const plan = record('tsk_plan', {})
-  const all = [box, item, plan]
-  assert.deepEqual(plannedRecords({ records: all, apart: ['tsk_loopbox'] }).map((r) => r.id), ['tsk_loopitem', 'tsk_plan'])
-  assert.equal(plannedRecords({ records: all }), all, 'nothing apart: the same list')
-  assert.deepEqual(plannedRecords(undefined), [])
-  // Both pages read the list through it, and nothing guesses from a title.
-  assert.match(src('simple/Ops.tsx'), /plannedRecords\(tl\)/)
-  assert.match(src('views/Ops.tsx'), /plannedRecords\(tl\)/)
-  assert.ok(!/Self-improvement backlog/.test(src('lib/taskboard.ts').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')))
-  // With it left out, the planned count says 0 where it said 1.
-  const rows = boardRows({ views: [], tasks: [], sessions: [], records: [...plannedRecords({ records: [box], apart: ['tsk_loopbox'] })], now: NOW, past: false })
-  assert.equal(rows.filter((r) => r.kind === 'step').length, 0)
 })
 
 test('the button is on an open project’s panel and not on a closed one, a plan or a step', () => {

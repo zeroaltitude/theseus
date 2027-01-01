@@ -328,10 +328,9 @@ build.
 - `src/components/Extensions.tsx` (in Systems; its pure parts are `src/lib/extensions.ts`): the loaded extensions
   (M7 43b) from `extend.list`, each with its manifest, digest, files, tests, who acked it, calls, errors, and Revoke
   (`extension.revoke`, confirmed first), then the proposals not loaded.
-- `src/components/SelfChanges.tsx` (in Systems; its pure parts are `src/lib/selfchanges.ts`, theseus-pw1q.4): "What
-  Theseus changed about itself", over `self.log`: the kill switch's state and mode, a Halt button (`self.halt`,
-  anyone's, confirmed first), and the newest changes with what, why, numbers and undo. The resume is the owner's alone
-  (`theseus self resume`, or "resume self" from the owner's account on Discord); the card never sends it. Tests: `test/selfchanges.test.ts`.
+- `src/components/Learned.tsx` (in Systems, and under `L` on the Operations page; its pure part is `src/lib/learned.ts`,
+  theseus-pw1q.4): "What Theseus learned", over `learned.log`: the newest changes with what, why, numbers and undo.
+  Test: `test/learned.test.ts`.
 - `src/components/ToolFamilies.tsx` (in Actions, under the tool postures; its pure parts are `src/lib/families.ts`,
   `test/families.test.ts`, theseus-7m7w.2): the tool families each kind of place loads or defers, with the reason, the use,
   searches and misses, over `tool.defer`. It shows the present: the time machine hides it.
@@ -535,7 +534,7 @@ Inspector, so both Operations pages draw the one component.
 - **Unsent words belong to the session** (`lib/composing.ts`), never to a composer's own state: a box moves between columns.
 - **What waits for him is one list** (build 318): `task.list {needs:true}` names the entries, `ops/waits.ts` joins them to their
   questions, runs and tasks, and the number beside Ops, Ops itself and Work (`simple/work/Waits.tsx`) all come from it. Nothing
-  else on a page may count or mark a thing as waiting. `held` says why something of the loop's stands still, where it is opened.
+  else on a page may count or mark a thing as waiting.
 - **`simple/Work.tsx` reads** `project.list`, `project.show` (the chosen one), `project.attachments`, `task.list`, `work.watch`. `simple/work/model.ts` joins them and says what it cannot know. Its one act is a conversation's project (`components/Filing.tsx`, the control a session's page and Ops's details show too; `lib/filed.ts`): every change names the project it replaces. The acts on a piece of work are on Ops.
 - **Changes and their stages** (`simple/ChangeStages.tsx`, `lib/changestages.ts`; `docs/design/change-stages.md`): one panel over `work.changes`, on Ops and as Work's `?view=changes`. The daemon says the stage from evidence; the page names it and never works one out. A new stage needs its words in `STAGE` (`test/changestages.test.ts` holds the two lists together).
 - **The one table of kinds** (project, task, subtask, run, panel, ...) is the protocol's `work/kinds.rs`, written to `protocol.gen/KindTable.ts` for `lib/kinds.ts`: word, shape, colour, and the terminal's and Discord's signs. A row leads with `KindTile`; its state keeps its own circle and word (`State`). No kind's colour may be near a state's.

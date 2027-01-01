@@ -48,19 +48,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         const now = filed(s)
         return { session: s.session_id, project: to, said: `“${now.title}” ${now.project ? `now files its work under “${now.project.title}”.` : 'is in no project now.'}${was ? ` It was under “${attached(was)!.title}”.` : ''} Future work only. Tasks already started and weekly reviews stay as they are.` }
       }
-      // Done or Won't do on an item of Theseus's own list: only by its own request, whole.
-      case 'project.act': {
-        const a = p.act as { do: string; id?: string; how?: string; version?: number; no_undo_shown?: boolean }
-        if (a.do !== 'own_settle') return act(p)
-        const r = w.records.find((x) => x.id === a.id)
-        if (!r || !w.needs[r.id] || a.version !== r.version || a.no_undo_shown !== true) return refuse()
-        r.state = a.how === 'done' ? 'done' : 'abandoned'
-        delete w.needs[r.id]
-        if (w.shelves) delete w.shelves[r.id]
-        return { said: a.how === 'done' ? 'Done.' : 'Won\u2019t do.', changed: [r] }
-      }
-      // An item of the self loop's goes back in its queue, and waits for him no more.
-      case 'self.retry': { const r = w.records.find((x) => x.id === p.item); if (!r || !w.needs[r.id] || p.bring_back !== true || p.version !== r.version) return refuse(); r.state = 'proposed'; delete w.needs[r.id]; if (w.shelves) w.shelves[r.id] = 'paused'; return { item: r.id, title: r.title, rank: 1 } }
+      case 'project.act': return act(p)
       case 'routine.pause': { const v = w.views.find((x) => x.kind === 'routine' && x.session_id === p.id); if (!v) return refuse(); v.paused = true; v.attention = { ...v.attention, level: 'idle' }; delete w.needs[v.id]; return {} }
       case 'execution.dismiss': { const id = String(p.execution_id); delete w.needs[id]; const v = w.views.find((x) => x.id === id); if (v) v.attention = { ...v.attention, level: 'ready' }; return {} }
       case 'project.next': {
@@ -88,7 +76,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         return { changes: w.changes.filter((c) => q.all || !(c.seen || c.undone || c.told)).filter((c) => !q.session || q.session === c.session).sort((a, b) => b.at_ms - a.at_ms).map((c) => ({ ...c, places: at(c.lines.flatMap((l) => l.ids)) })) }
       }
       case 'task.list': if (p.bare === true) return { tasks: [], records: [], needs: p.needs === true ? needsOf(w) : undefined }
-        return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves, stages: w.stages, next: w.next, more: w.more, late: w.late, needs: p.needs === true ? needsOf(w) : undefined, held: p.needs === true ? w.held : undefined, start_usd: 5 }
+        return { tasks: w.tasks, records: w.records, shelves: w.shelves, stages: w.stages, next: w.next, more: w.more, late: w.late, needs: p.needs === true ? needsOf(w) : undefined, start_usd: 5 }
       case 'work.changes': return changesOf(now)
       case 'work.watch': return { position: 5000, views: w.views, total: w.views.length }
       case 'work.unwatch': case 'session.watch': case 'session.unwatch': case 'narrative.unwatch': return {}

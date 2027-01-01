@@ -30,7 +30,6 @@ import { Col, Columns, FullWidth, type ColumnsHandle } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
 import { bookOf, finishedOf, inboxOf, isReviewed, lastWeek, panelsOnce, searchBook, workingOf } from './work/model'
 import { queueOf } from '@/ops/queue'
-import { whysOf } from '@/ops/needs'
 import { asksOf, waitsOf } from '@/ops/waits'
 import { keepsWords } from '@/lib/composing'
 import { WaitPane, type Answering } from './work/Waits'
@@ -86,7 +85,6 @@ export default function SimpleWork() {
   const talksBy = useMemo(() => new Map((at.data?.conversations ?? []).map((a) => [a.session, a.title])), [at.data])
   const projects = useStill(pl.data)?.projects ?? NONE
   const records = list_?.records ?? NONE
-  const apart = list_?.apart
   const shelves = list_?.shelves
   const stages = list_?.stages
   const next = list_?.next ?? NONE
@@ -122,7 +120,7 @@ export default function SimpleWork() {
   useEffect(() => keepsWords(() => Object.values(written.current).some((t) => t.trim() !== '')), [])
   const answering: Answering = { needs, stages: tl.data?.stages, records: tl.data?.records ?? NONE, notes, onNote: (key, text) => setNotes(({ [key]: _was, ...rest }) => (text === null ? rest : { ...rest, [key]: text })) }
 
-  const book = useMemo(() => bookOf({ tasks: list_?.tasks ?? NONE, records, apart, views, projects, involved: shown?.tasks, shelves, stages, more: list_?.more, late: list_?.late, talksBy, open: openCards, now }), [list_, shelves, stages, records, apart, views, projects, shown, talksBy, openCards, now])
+  const book = useMemo(() => bookOf({ tasks: list_?.tasks ?? NONE, records, views, projects, involved: shown?.tasks, shelves, stages, more: list_?.more, late: list_?.late, talksBy, open: openCards, now }), [list_, shelves, stages, records, views, projects, shown, talksBy, openCards, now])
 
   // ---- the lists
   const [q, setQ] = useState('')
@@ -137,7 +135,7 @@ export default function SimpleWork() {
   // The presses on where an ended task came from: each opens its drawer, and the task is told there from then on, not in the
   // place it kept in the list while he stayed.
   const [led, setLed] = useState<{ n: number; ids: ReadonlySet<string> }>({ n: 0, ids: new Set() })
-  const inbox = useMemo(() => inboxOf(book, records, apart, (id) => id in touched && !led.ids.has(id) && view === 'inbox', rank), [book, records, apart, touched, view, led, rank])
+  const inbox = useMemo(() => inboxOf(book, records, (id) => id in touched && !led.ids.has(id) && view === 'inbox', rank), [book, records, touched, view, led, rank])
   const once = useMemo(() => panelsOnce(finished, book), [finished, book])
   const unmarked = useMemo(() => once.filter((e) => !isReviewed(e, book)), [once, book])
   const lately = useMemo(() => lastWeek(once, now).length, [once, now])
@@ -256,8 +254,7 @@ export default function SimpleWork() {
     return () => window.removeEventListener('keydown', on)
   }, [sel, pick, reveal])
 
-  const whys = whysOf(tl.data)
-  const whyOf = (id: string | undefined) => (id ? whys?.[id] : undefined)
+  const whyOf = (id: string | undefined) => (id ? tl.data?.needs?.[id] : undefined)
   const common = { book, projects, now, sel: e?.id ?? null, onPick: open, onBack: back }
   const reading = !tl.data || !pl.data || !ready
   const failed = tl.error ?? pl.error ?? (project && !view ? chosen.error : null)

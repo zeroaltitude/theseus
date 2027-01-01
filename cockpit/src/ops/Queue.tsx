@@ -8,12 +8,11 @@ import { Link } from 'react-router'
 import { motion } from 'motion/react'
 import { CircleCheck, Hourglass } from 'lucide-react'
 import type { NeedsAct, NeedsReason, WorkView } from '@protocol'
-import { pressAlone } from '@/lib/answers'
 import { cn, short } from '@/lib/format'
 import { useCalm } from '@/lib/calm'
 import { ConfirmCard } from '@/components/ConfirmCard'
 import { changeWords } from '@/lib/taskgraph'
-import { answerOf, grantKey, noOf, wholeCardOnly, type Answer, type QueueItem } from './queue'
+import { answerOf, grantKey, noOf, settingsQuestion, type Answer, type QueueItem } from './queue'
 import type { ComingEvent } from './calendar'
 import { comingTimes, ITEM_LOOK, itemFacts, waitingFacts } from './facts'
 import type { OpsRow } from './board'
@@ -128,7 +127,7 @@ export function Answers({ i, whole, note, onNote, past, said }: { /** the answer
           {note === null ? <ActBtn verb="decline" on={on} tone="fault" onClick={() => onNote({ key: i.key, text: '' })} title={stop ? stop.effect : 'decline, with a note the model sees'}>n · {stop?.label ?? 'Decline'}…</ActBtn> : null}
         </>}
         {choices.slice(0, 6).map((c, n) => b('choice', { verb: 'choice', n: n + 1 }, 'live', <>{n + 1} · {c}</>))}
-        {i.kind === 'question' && !wholeCardOnly(i) && note === null && <ActBtn verb="choice" on={on} tone="live" onClick={() => onNote({ key: i.key, text: '' })}>Something else…</ActBtn>}
+        {i.kind === 'question' && !settingsQuestion(i.confirm) && note === null && <ActBtn verb="choice" on={on} tone="live" onClick={() => onNote({ key: i.key, text: '' })}>Something else…</ActBtn>}
         {said !== 'retry' && b('retry', { verb: 'retry' }, 'live', 'r · Retry')}
         {said !== 'dismiss' && b('dismiss', { verb: 'dismiss' }, 'fault', 'd · Dismiss')}
         {i.kind === 'failure' && i.sessionId && <Link to={`/session/${i.sessionId}`} className="self-center text-[11.5px] text-live hover:underline">o · open</Link>}
@@ -149,7 +148,7 @@ export function Answers({ i, whole, note, onNote, past, said }: { /** the answer
           <ActBtn verb={i.kind === 'question' ? 'choice' : 'decline'} on={on} tone={i.kind === 'question' ? 'live' : 'fault'} onClick={() => {}}>{i.kind === 'question' ? 'Send' : 'Decline'}</ActBtn>
         </form>
       )}
-      {i.confirm && !whole && <span className={cn('text-[10.5px]', wholeCardOnly(i) ? 'font-semibold text-wait' : 'text-ink-faint')}>{wholeCardOnly(i) ? (pressAlone(i.confirm) ? '⏎ read the whole card: approve it on Discord' : '⏎ read the whole card: it is answered there') : '⏎ the whole card'}</span>}
+      {i.confirm && !whole && <span className={cn('text-[10.5px]', settingsQuestion(i.confirm) ? 'font-semibold text-wait' : 'text-ink-faint')}>{settingsQuestion(i.confirm) ? '⏎ read the whole card: it is answered there' : '⏎ the whole card'}</span>}
     </div>
   )
 }

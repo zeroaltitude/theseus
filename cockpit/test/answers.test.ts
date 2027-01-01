@@ -1,7 +1,7 @@
 // A question's buttons from its options (`src/lib/answers.ts`, theseus-ds5os), run by `npm test`.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { answerParams, buttonsOf, hasWholeText, isKeep, isSettingsChange, keepNeedsCode, keepParams, mayAnswer, needsCode, pressAlone, proofLine, cardAt, cardPending } from '../src/lib/answers.ts'
+import { answerParams, buttonsOf, hasWholeText, isKeep, isSettingsChange, keepNeedsCode, keepParams, mayAnswer, needsCode, proofLine } from '../src/lib/answers.ts'
 
 const opt = (id: string, label: string, takes_note = false, style = 'plain') => ({ id, label, style, takes_note, effect: `${id} does it` })
 const ask = (o: Record<string, unknown> = {}) => ({ correlation_id: 'act_7f3a9c', session_id: 'ses_a', execution_id: 'exe_a', tool: 'fs.write', input: {}, reason: 'write', by: 'operator', requested_at_ms: 0, expires_at_ms: 0, floor: false, ...o }) as any
@@ -110,34 +110,4 @@ test('a keep card offers a decline alone, and its field sends what the daemon ta
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/keep_answer.json', import.meta.url), 'utf8'))
   const sent = keepParams(card({ proof: { code_needed: true, line: '' } }), 'INVENTED-COCKPIT-VALUE-5531', '123456')
   assert.deepEqual(sent, fixture)
-})
-
-test('a yes that counts only as a press in his Discord DM is not offered here, and neither is the code; a no is', () => {
-  const options = [opt('approve', 'Approve'), opt('decline', 'Decline', true)]
-  const c = ask({ tool: 'self.contribute.ack', input: { protected: 'The gate: scripts/gate.sh' }, options, needs_proof: true })
-  assert.equal(pressAlone(c), true)
-  assert.deepEqual(buttonsOf(c).map((b) => b.id), ['decline'])
-  assert.equal(needsCode(c), false)
-  assert.equal(proofLine(c), 'second proof: the form on its Discord card asks for the code')
-  assert.equal(pressAlone({ ...c, tool: 'self.publish.ack' }), true)
-  for (const other of [ask({ tool: 'self.contribute.ack', input: { protected: ' ' }, options }), ask({ tool: 'proc.run', input: { protected: 'x' }, options })]) {
-    assert.equal(pressAlone(other), false)
-    assert.deepEqual(buttonsOf(other).map((b) => b.id), ['approve', 'decline'])
-  }
-})
-
-test('that a card is not there yet is said only of a question the list holds for this connection to answer', () => {
-  const list = (may_answer?: boolean, cards?: Record<string, string>) => ({ confirms: [ask({ correlation_id: 'act_1', may_answer })], cards })
-  assert.equal(cardPending(list(true), 'act_1'), true)
-  assert.equal(cardPending(list(true, { act_1: 'https://discord.com/channels/@me/5/9' }), 'act_1'), false)
-  for (const none of [undefined, list(false), list(undefined)]) assert.equal(cardPending(none, 'act_1'), false)
-  assert.equal(cardPending(list(true), 'act_2'), false)
-})
-
-test('a card on Discord is opened by the address of its very message, and by nothing that is not one of Discord\u2019s', () => {
-  const at = 'https://discord.com/channels/@me/5/9'
-  assert.equal(cardAt({ act_1: at }, 'act_1'), at)
-  assert.equal(cardAt({ act_1: at }, 'act_2'), undefined)
-  assert.equal(cardAt(undefined, 'act_1'), undefined)
-  for (const other of ['javascript:alert(1)', 'https://discord.com.example.test/channels/1/2/3', 'http://discord.com/channels/1/2/3', 'https://discord.com/channels/', 'https://discord.com/channels/1/2/../../x']) assert.equal(cardAt({ act_1: other }, 'act_1'), undefined)
 })

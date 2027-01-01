@@ -2,18 +2,18 @@
 // its own above the composer (as the Observatory's transcript did, theseus-vm3n.6). A tool call asks to be approved
 // or declined, with a note the model sees on a decline; a session at its spend
 // limit asks whether its spend may go back to $0. A held post (M4 19c) is the boundaries' to answer, not this card's.
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, CircleCheck, OctagonX, ShieldCheck, Zap } from 'lucide-react'
-import type { ConfigWholeResult, ConfirmListResult, ConfirmPreview, ConfirmRequest } from '@protocol'
-import { call, usePaused, useRpc } from '@/lib/rpc'
+import { CircleCheck, OctagonX, ShieldCheck, Zap } from 'lucide-react'
+import type { ConfigWholeResult, ConfirmPreview, ConfirmRequest } from '@protocol'
+import { call } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { decisionWords, diffLines, mailLines, previewFor } from '@/lib/toolwords'
 import { ago, cn, ms, short, usd } from '@/lib/format'
 import { changeQuestion } from '@/lib/taskgraph'
-import { answerParams, buttonsOf, cardAt, cardPending, goesThrough, hasWholeText, isKeep, keepNeedsCode, keepParams, needsCode, PRESS_ALONE, PRESS_SOON, PRESS_THERE, pressAlone, proofLine } from '@/lib/answers'
+import { answerParams, buttonsOf, goesThrough, hasWholeText, isKeep, keepNeedsCode, keepParams, needsCode, proofLine } from '@/lib/answers'
 import { deadlineOf, floorWords, waitedLabel } from '@/lib/heldquestion'
 import { JsonView } from './JsonView'
 import { Btn, Pill } from './ui'
@@ -130,20 +130,6 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
     return ok
   }
   const proof = proofLine(c)
-  // One that counts only on Discord leads with the way to that very message: "look for its card" sent him two days back.
-  const { data: listed } = useRpc<ConfirmListResult>('confirm.list', undefined, 0, { enabled: past === undefined && pressAlone(c) })
-  const there = past === undefined && pressAlone(c) ? cardAt(listed?.cards, c.correlation_id) : undefined
-  // Discord has the card a moment after the question is asked, and nothing is pushed for that: the list is read again until it
-  // is there, and now and then after, since a card may move.
-  const looks = useQueryClient()
-  const alone = past === undefined && pressAlone(c)
-  // Paused, no read runs on a timer: this one neither.
-  const paused = usePaused((s) => s.paused)
-  useEffect(() => {
-    if (!alone || paused) return
-    const t = setInterval(() => void looks.invalidateQueries({ queryKey: ['confirm.list'] }), there ? 30_000 : 3_000)
-    return () => clearInterval(t)
-  }, [alone, paused, there, looks])
   // The card leads with its decision (theseus-hnof.5): what pressing the first button does, in the daemon's own words.
   // It was the fourth line, after the tool, the policy's sentence and the path.
   // A settings question: the daemon's own words, whole, in place of the call's raw arguments.
@@ -169,7 +155,6 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
             {left !== null && deadline ? <span className="num shrink-0 pt-0.5 text-[11.5px] text-ink-dim">{left > 0 ? `${ms(left)} left` : 'expired'}</span>
               : waited ? <span className="num shrink-0 pt-0.5 text-[11.5px] text-ink-dim" title="held, not cancelled: it waits until you answer">{waited}</span> : null}
           </div>
-          {there && <a href={there} target="_blank" rel="noreferrer" className="brass-button mt-2 w-fit" title="Opens the message of this very card in your direct messages with Theseus">Open its card on Discord <ArrowUpRight size={13} aria-hidden /></a>}
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <span className="num text-[12px] font-semibold text-tool">{budget ? 'budget' : detail ? 'settings' : c.tool}</span>
             {budget && <span className="text-[12px] text-ink-dim">this session reached its spend limit</span>}
@@ -205,7 +190,6 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
               </Btn>
             ))}
             {buttons.length === 0 && <span className="text-[11.5px] text-wait">this connection may not answer it: answer from the CLI (theseus answer {short(c.correlation_id)}), or a private place</span>}
-            {pressAlone(c) && <span className="text-[11.5px] text-wait">{there ? PRESS_THERE : cardPending(listed, c.correlation_id) ? PRESS_SOON : PRESS_ALONE}</span>}
             {keep && <input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="the secret's value (it goes to the daemon alone)" autoComplete="new-password" spellCheck={false} aria-label="the secret's value"
               className="num w-72 rounded-md bg-white/5 px-2.5 py-1.5 text-[12px] text-ink outline-none ring-1 ring-line placeholder:text-ink-faint focus:ring-live/40" />}
             {keep && <Btn tone="ok" busy={busy === 'keep'} title="Keep it in the vault: the daemon writes it with its own account and reads it back" onClick={keepIt}><CircleCheck size={13} /> Keep it</Btn>}

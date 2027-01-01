@@ -35,7 +35,6 @@ import type { PushStatus } from "./PushStatus";
 import type { ResidentHealth } from "./ResidentHealth";
 import type { SandboxHealth } from "./SandboxHealth";
 import type { SecretsStatus } from "./SecretsStatus";
-import type { SelfState } from "./SelfState";
 import type { SpoolStatus } from "./SpoolStatus";
 import type { StartupPhase } from "./StartupPhase";
 import type { StoreStatus } from "./StoreStatus";
@@ -55,12 +54,6 @@ export type HealthResult = { name: string, version: string, protocol: string,
  */
 build: Build, 
 /**
- * The commit of a self change that is joined to main and is not what this service runs: its
- * install was not possible (the service runs a build the loop cannot replace) or did not
- * take. Absent when there is none.
- */
-joined_not_running?: string, 
-/**
  * The owner's own instruction file, while what is on disk is not the version accepted (or none is
  * accepted): one line, which names `theseus own-file accept`. Absent otherwise.
  */
@@ -69,12 +62,7 @@ own_file?: string,
  * The context files the settings name, one line each while what is on disk is not the version
  * accepted (or none is accepted), naming `theseus own-file accept --file PATH`. Empty otherwise.
  */
-held_files?: Array<string>, 
-/**
- * The self loop has started nothing for longer than it should, held on its slots (issue 41):
- * how long, the trees that hold them, and the one act that clears each. Absent otherwise.
- */
-self_held?: string, uptime_secs: number, 
+held_files?: Array<string>, uptime_secs: number, 
 /**
  * The owner's own sessions: the imported and erased ones are `imported`'s (theseus-revl).
  */
@@ -291,10 +279,6 @@ resident?: ResidentHealth,
  * Deferred tools: the selector's state in one line (theseus-7m7w.2).
  */
 tools_defer?: DeferHealth, 
-/**
- * Self-improvement's mode, kill switch and gate (theseus-pw1q.2): health's `self` line.
- */
-self_improve?: SelfState, 
 /**
  * What a person's first keystroke warmed, and when (theseus-tnky).
  */

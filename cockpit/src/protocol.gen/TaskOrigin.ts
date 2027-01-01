@@ -15,8 +15,7 @@ export type TaskOrigin = { session: string, principal: string,
 by_model?: boolean, 
 /**
  * The task started itself: its `task.create` ran in a turn with no
- * owner input (a wake, a report, a continuation, a routine's run), or
- * it is the self-improvement backlog's. The CLI, the TUI and the work
+ * owner input (a wake, a report, a continuation, a routine's run). The CLI, the TUI and the work
  * view say so with `because`. Absent, the owner asked, and every record
  * written before this field.
  */

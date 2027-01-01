@@ -3,14 +3,14 @@
 // Only a drop that takes parts with it, and a close, show their list first.
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { BellRing, Ban, Check, ChevronDown, CirclePause, CirclePlay, FolderInput, Hand, HandHelping, Inbox, Pencil, PencilLine, Plus, RotateCcw, Sailboat, Telescope, Undo2, X, type LucideIcon } from 'lucide-react'
-import type { ChangesResult, NeedsPress, NeedsReason, PlanAct, PlanActResult, PlanChange, PlanMore, ProjectInfo, StageOffer, TakersResult, TaskListResult, TaskRecord, TaskStage } from '@protocol'
+import type { ChangesResult, NeedsReason, PlanAct, PlanActResult, PlanChange, PlanMore, ProjectInfo, StageOffer, TakersResult, TaskListResult, TaskRecord, TaskStage } from '@protocol'
 import { cn } from '@/lib/format'
 import { call, useRpc } from '@/lib/rpc'
 import { KindTile } from '@/components/KindTile'
 import { addAct, answerAct, answersOf, changeSaid, DROP, OFFER_WORD, remindTimes, startAct, takenBy, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft, type Target } from '@/lib/plans'
 import { badLink, moreDraftOf, morePatchOf, whenAct, type MoreDraft } from '@/lib/planmore'
-import { callOf, OF_TASK, ownAct } from '@/ops/needs'
-import { NeedsButton, NeedsWhy, NeedsWhyOf } from '@/ops/NeedsWhy'
+import { OF_TASK } from '@/ops/needs'
+import { NeedsWhy } from '@/ops/NeedsWhy'
 import { CloseProject } from './Close'
 import { tasksToGoUnder } from './drag'
 import { Asks } from './Help'
@@ -115,25 +115,6 @@ export function Whose({ of, small }: { of: readonly TaskRecord[]; small?: boolea
   )
 }
 
-/** An item of Theseus's own list: why it waits, and the answers that list takes, each with what it does over the record. The
- *  plan's own acts do not touch that list, so none of them is drawn. */
-function OwnActs({ r, need, className }: { r: TaskRecord; need: NeedsReason; className?: string }) {
-  const { act, busy } = usePlan()
-  const button = (p: NeedsPress, first: boolean) => {
-    const how = p.act
-    if (how !== 'done' && how !== 'drop') return <NeedsButton p={p} of={{ record: r.id, version: r.version }} />
-    const Icon = OFFER_ICON[how]
-    return <button type="button" className="pl-btn" data-answer={how} data-lead={first ? '' : undefined} disabled={busy} onClick={() => void act(ownAct(r, how), [r])}><Icon size={14} aria-hidden /> {p.word}</button>
-  }
-  return (
-    <div className={cn('pl-acts', className)} data-testid="plan-acts">
-      <NeedsWhy need={need} button={need.press && button(need.press, true)}
-        also={[...(need.also ?? []), ...(need.answers ?? [])].map((p) => <div key={p.act} className="nw-press">{button(p, false)}<span className="nw-does" data-testid="answer-does">{p.does}</span></div>)} />
-      <Said ids={[r.id]} />
-    </div>
-  )
-}
-
 export function TaskActs({ r, stage, projects, records, className, need }: { r: TaskRecord; /** why it waits for him, and what is suggested */ need?: NeedsReason; /** how it stands, by the daemon */ stage?: TaskStage; className?: string } & Near) {
   const { act, busy, past } = usePlan()
   const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | 'start' | 'remind' | 'take' | 'week' | 'give' | null>(null)
@@ -151,9 +132,8 @@ export function TaskActs({ r, stage, projects, records, className, need }: { r: 
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => setOpen(null), [r.id])
   if (past) return null
-  if (need?.own) return <OwnActs r={r} need={need} className={className} />
   // A project that is closed has no act here: what closed it is said all the same.
-  if (!offers.length) return need ? <><NeedsWhyOf need={need} of={{ record: r.id, version: r.version }} /><Said ids={[r.id]} className={className} /></> : <Said ids={[r.id]} className={className} />
+  if (!offers.length) return need ? <><NeedsWhy need={need} /><Said ids={[r.id]} className={className} /></> : <Said ids={[r.id]} className={className} />
   const has = (o: (typeof offers)[number]) => offers.includes(o)
   const flip = (w: NonNullable<typeof open>) => setOpen(open === w ? null : w)
   const shut = () => { setOpen(null); box.current?.querySelector<HTMLElement>('button')?.focus() }
@@ -171,9 +151,7 @@ export function TaskActs({ r, stage, projects, records, className, need }: { r: 
   const rest = answers.filter((o) => !(led && o === lead))
   return (
     <div ref={box} className={cn('pl-acts', className)} data-testid="plan-acts" onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); shut() } }}>
-      {need && <NeedsWhy need={need}
-        button={led ? lead === 'edit' ? edit(true) : answer(lead as StageOffer, true) : need.press && callOf(need.press.act, { record: r.id, version: r.version }) ? <NeedsButton p={need.press} of={{ record: r.id, version: r.version }} /> : undefined}
-        also={need.also?.map((p) => <div key={p.act} className="nw-press"><NeedsButton p={p} of={{ record: r.id, version: r.version }} /><span className="nw-does">{p.does}</span></div>)} />}
+      {need && <NeedsWhy need={need} button={led ? lead === 'edit' ? edit(true) : answer(lead as StageOffer, true) : undefined} />}
       <div className="pl-row">
         {rest.map((o, i) => answer(o, !need && i === 0))}
       </div>

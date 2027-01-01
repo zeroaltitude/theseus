@@ -622,8 +622,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Query the daemon by hand.',
     'Pick a read-only method, give its parameters as JSON and browse the answer.',
     'It is the same protocol the CLI uses, for checking what a view is built on.'),
-  'systems.selfchanges': e(
-    'Show what Theseus changed about itself.',
+  'systems.learned': e(
+    'Show what Theseus learned.',
     'The newest changes: how it judges, what was added to it, and which model takes what. Each with what, why, its numbers and its undo.',
     'What Theseus learns changes how it works, so each change is written down with the way back.'),
   'systems.startphases': e(

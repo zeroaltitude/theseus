@@ -4,29 +4,6 @@
     "why": "It writes outside the project.",
     "suggest": "Read what it would do, and approve only if you expected it. Nothing is done until you answer; decline stops only this step."
   },
-  "aside_by_him": {
-    "what": "Set aside by you: a fault Theseus found in itself",
-    "why": "You set it aside: Wait until the harbour work is over.",
-    "suggest": "Bring it back when you want it fixed. Until then nothing is built, and it stays here.",
-    "press": {
-      "act": "bring_back",
-      "word": "Bring it back",
-      "does": "It goes back in the queue, and Theseus builds a fix for it."
-    },
-    "answers": [
-      {
-        "act": "done",
-        "word": "Done",
-        "does": "It is closed as done. If the same fault is seen again, it can be filed again. There is no Undo."
-      },
-      {
-        "act": "drop",
-        "word": "Won't do",
-        "does": "It is closed, and Theseus remembers that you do not want it: the same fault is not filed again. There is no Undo."
-      }
-    ],
-    "own": true
-  },
   "back": {
     "what": "Finished run: is the task done?",
     "why": "Theseus's run ended without saying whether the task is done.",
@@ -102,64 +79,30 @@
       "does": "A new task starts from the same brief, with a budget of its own. You are asked once more first."
     }
   },
-  "filed_by_him": {
-    "what": "Waiting for you: something on Theseus's list for improving itself",
-    "why": "The record does not say what it waits for.",
-    "suggest": "Read its goal below, then close it as done or choose Won't do.",
-    "answers": [
-      {
-        "act": "done",
-        "word": "Done",
-        "does": "It is closed as done. It can be filed again. There is no Undo."
-      },
-      {
-        "act": "drop",
-        "word": "Won't do",
-        "does": "It is closed and nobody works on it. It can be filed again. There is no Undo."
-      }
-    ],
-    "own": true
-  },
-  "mint": {
-    "what": "Parked by Theseus: a tool it wanted to make for itself",
-    "why": "The tool would need the network, and a tool Theseus makes for itself may never ask for that.",
-    "suggest": "Choose Won't do. Nothing can build it as it is; if you want such a tool, ask for it in a conversation.",
-    "press": {
-      "act": "drop",
-      "word": "Won't do",
-      "does": "It is closed, and Theseus remembers that you do not want it: the same fault is not filed again. There is no Undo."
-    },
-    "answers": [
-      {
-        "act": "done",
-        "word": "Done",
-        "does": "It is closed as done. If the same fault is seen again, it can be filed again. There is no Undo."
-      }
-    ],
-    "own": true
-  },
   "needs": {
     "what": "Blocked task: it asks you for something",
     "why": "The task says it needs: “The key to the boathouse”",
     "suggest": "Check that request before you answer it: it is the task's own, and not Theseus's advice. If it is right, have Theseus go on, and write your answer in the sheet that opens. If not, choose Won't do."
   },
   "no_reason": {
-    "what": "Waiting for you: a fault Theseus found in itself",
+    "what": "Waiting for you",
     "why": "The record does not say what it waits for.",
-    "suggest": "Read its goal below. Choose Done if the fault is gone. Won't do closes it for good: the same fault is not filed again.",
-    "answers": [
-      {
-        "act": "done",
-        "word": "Done",
-        "does": "It is closed as done. If the same fault is seen again, it can be filed again. There is no Undo."
-      },
-      {
-        "act": "drop",
-        "word": "Won't do",
-        "does": "It is closed, and Theseus remembers that you do not want it: the same fault is not filed again. There is no Undo."
-      }
-    ],
-    "own": true
+    "suggest": "Read its goal below. If it is still wanted, have Theseus do it; if not, choose Won't do.",
+    "press": {
+      "act": "start",
+      "word": "Have Theseus do it",
+      "does": "It opens a sheet with the budget and room for a word of yours. Nothing starts until you press Start there."
+    }
+  },
+  "noted": {
+    "what": "Waiting for you",
+    "why": "The record says: “Wait until the harbour work is over”",
+    "suggest": "Read its goal below. If it is still wanted, have Theseus do it; if not, choose Won't do.",
+    "press": {
+      "act": "start",
+      "word": "Have Theseus do it",
+      "does": "It opens a sheet with the budget and room for a word of yours. Nothing starts until you press Start there."
+    }
   },
   "out_of_budget": {
     "what": "Out of budget: a task stopped early",
@@ -176,79 +119,6 @@
     "why": "The choice is yours, and it waits for it.",
     "suggest": "Pick an answer, or write your own. The work waits until you do."
   },
-  "root_declined": {
-    "what": "Parked by Theseus: a test that sometimes fails",
-    "why": "When this was parked, a pull request (number 12) that looked like a fix for the same problem had been closed without being merged. That does not say that no other fix is coming.",
-    "suggest": "Bring it back if the fault still bothers you: nothing seen then would fix it.",
-    "press": {
-      "act": "bring_back",
-      "word": "Bring it back",
-      "does": "It goes back in the queue, and Theseus builds a fix for it."
-    },
-    "answers": [
-      {
-        "act": "done",
-        "word": "Done",
-        "does": "It is closed as done. If the same fault is seen again, it can be filed again. There is no Undo."
-      },
-      {
-        "act": "drop",
-        "word": "Won't do",
-        "does": "It is closed, and Theseus remembers that you do not want it: the same fault is not filed again. There is no Undo."
-      }
-    ],
-    "own": true
-  },
-  "root_has_it": {
-    "what": "Parked by Theseus: a test that sometimes fails",
-    "why": "When this was parked, a change on main (number 12) looked like a fix for the same problem. Nobody has checked that it is one.",
-    "suggest": "Look at that change. If it fixes this, choose Done. If it does not, bring this back.",
-    "also": [
-      {
-        "act": "bring_back",
-        "word": "Bring it back",
-        "does": "It goes back in the queue, and Theseus builds a fix for it."
-      }
-    ],
-    "answers": [
-      {
-        "act": "done",
-        "word": "Done",
-        "does": "It is closed as done. If the same fault is seen again, it can be filed again. There is no Undo."
-      },
-      {
-        "act": "drop",
-        "word": "Won't do",
-        "does": "It is closed, and Theseus remembers that you do not want it: the same fault is not filed again. There is no Undo."
-      }
-    ],
-    "own": true
-  },
-  "root_offered": {
-    "what": "Parked by Theseus: a test that sometimes fails",
-    "why": "When this was parked, an open pull request (number 12) looked like a fix for the same problem. It may have been merged or closed since.",
-    "suggest": "Look at how that pull request stands now. Leave this here while it is open; bring this back if it was closed, or is about something else.",
-    "also": [
-      {
-        "act": "bring_back",
-        "word": "Bring it back",
-        "does": "It goes back in the queue, and Theseus builds a fix for it."
-      }
-    ],
-    "answers": [
-      {
-        "act": "done",
-        "word": "Done",
-        "does": "It is closed as done. If the same fault is seen again, it can be filed again. There is no Undo."
-      },
-      {
-        "act": "drop",
-        "word": "Won't do",
-        "does": "It is closed, and Theseus remembers that you do not want it: the same fault is not filed again. There is no Undo."
-      }
-    ],
-    "own": true
-  },
   "stopped": {
     "what": "Stopped run",
     "why": "Its run stopped before the task was settled. The record does not say more.",
@@ -258,23 +128,5 @@
       "word": "Have Theseus do it",
       "does": "It opens a sheet with the budget and room for a word of yours. Nothing starts until you press Start there."
     }
-  },
-  "tried_twice": {
-    "what": "Parked by Theseus: a fault Theseus found in itself",
-    "why": "Two fixes were built for it, and the review turned both down.",
-    "suggest": "Choose Won't do if you can live with the fault. Nothing here shows that a third try would end otherwise.",
-    "press": {
-      "act": "drop",
-      "word": "Won't do",
-      "does": "It is closed, and Theseus remembers that you do not want it: the same fault is not filed again. There is no Undo."
-    },
-    "answers": [
-      {
-        "act": "done",
-        "word": "Done",
-        "does": "It is closed as done. If the same fault is seen again, it can be filed again. There is no Undo."
-      }
-    ],
-    "own": true
   }
 }

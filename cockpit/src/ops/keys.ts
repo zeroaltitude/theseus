@@ -16,7 +16,7 @@ export type Verb =
   | 'cancel' | 'not_this' | 'cancel_wake' | 'follow' | 'new_task'
   | 'lens_graph' | 'lens_board' | 'lens_timeline' | 'home' | 'search'
   | 'fold_queue' | 'fold_inspector' | 'fold_dock' | 'keys'
-  | 'model_menu' | 'mode_menu' | 'compose' | 'parent' | 'last_turn' | 'scroll_up' | 'scroll_down' | 'scroll_end' | 'self_changes' | 'palette' | 'dock_pause'
+  | 'model_menu' | 'mode_menu' | 'compose' | 'parent' | 'last_turn' | 'scroll_up' | 'scroll_down' | 'scroll_end' | 'learned' | 'palette' | 'dock_pause'
   | 'filter_needs' | 'filter_working' | 'filter_paused' | 'filter_done' | 'filter_all'
   // ops-timeline (theseus-jid7t.5)
   | 'zoom_day' | 'zoom_week' | 'redact' | 'week_prev' | 'week_next' | 'mark_next' | 'mark_prev'
@@ -88,7 +88,7 @@ export const KEYS: readonly KeyDef[] = [
   { verb: 'scroll_up', keys: ['PageUp'], ctx: 'page', words: 'scroll the open session’s transcript up' },
   { verb: 'scroll_down', keys: ['PageDown'], ctx: 'page', words: 'scroll it down' },
   { verb: 'scroll_end', keys: ['End'], ctx: 'page', words: 'scroll it to the end' },
-  { verb: 'self_changes', keys: ['L'], ctx: 'page', words: 'what Theseus changed about itself' },
+  { verb: 'learned', keys: ['L'], ctx: 'page', words: 'what Theseus learned' },
   { verb: 'filter_needs', keys: ['b'], ctx: 'filter', words: 'only what needs you' },
   { verb: 'filter_working', keys: ['w'], ctx: 'filter', words: 'only what is working' },
   { verb: 'filter_paused', keys: ['r'], ctx: 'filter', words: 'only paused·queued (on a failure, r retries)' },
@@ -135,8 +135,6 @@ export const BUTTON_ACTS = ['answer', 'mark',
   'job_stop', 'watch_cancel',
   // issue 40: an ended task started again, and a task moved to a project, from its panel.
   'run_again', 'attach',
-  // An item of the self loop's that was set aside, queued again.
-  'bring_back',
   'bulk_pause', 'bulk_stop', 'bulk_cancel', 'bulk_rehome', 'bulk_approve', 'bulk_decline', 'bulk_attach', 'drop'] as const
 export type ButtonAct = (typeof BUTTON_ACTS)[number]
 export const ACTS: ReadonlySet<string> = new Set<string>([...KEYS.filter((k) => k.act).map((k) => k.verb), ...BUTTON_ACTS])

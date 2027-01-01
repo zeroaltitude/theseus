@@ -18,21 +18,18 @@ test('a reason is found by the question, the failed run or the record, and never
   const c = confirm('act_1', { session_id: 'ses_a' })
   const fell = view('exe_f', 'task', 'failed', { session_id: 'ses_a' }, 'needs_you')
   const [a, f] = [queueOf({ confirms: [c], views: [] })[0], queueOf({ confirms: [], views: [fell] })[0]]
-  const needs = { act_1: NEEDS.approval, exe_f: NEEDS.failed, tsk_w: NEEDS.mint }
+  const needs = { act_1: NEEDS.approval, exe_f: NEEDS.failed, tsk_w: NEEDS.no_reason }
   assert.equal(needOfItem(needs, a), NEEDS.approval)
   assert.equal(needOfItem(needs, f), NEEDS.failed)
   assert.equal(needOfItem({ ses_a: NEEDS.failed }, a), undefined)
   const rows = boardRows({ views: [], tasks: [], sessions: [], records: [record('tsk_w', { state: 'waiting_human' })], queue: [], now: NOW, past: false })
-  assert.equal(needOfRow(needs, unaskedCards(rows)[0]), NEEDS.mint)
+  assert.equal(needOfRow(needs, unaskedCards(rows)[0]), NEEDS.no_reason)
 })
 
 test('each act is the one call that does it, and none where there is nothing to send it about', () => {
-  // At the version he sees, and only as the bringing back of what is set aside: `self.retry` does more than that.
-  assert.deepEqual(callOf('bring_back', { record: 'tsk_w', version: 7 }), { method: 'self.retry', params: { item: 'tsk_w', bring_back: true, version: 7 } })
-  assert.equal(callOf('bring_back', { record: 'tsk_w' }), null)
   assert.deepEqual(callOf('dismiss', { run: 'exe_f' }), { method: 'execution.dismiss', params: { execution_id: 'exe_f' } })
   assert.ok(callOf('retry', { run: 'exe_f' })?.ask, 'a retry spends: it asks once more')
-  for (const act of ['bring_back', 'dismiss', 'retry', 'start', 'done'] as const) assert.equal(callOf(act, {}), null)
+  for (const act of ['dismiss', 'retry', 'start', 'done'] as const) assert.equal(callOf(act, {}), null)
 })
 
 test('the console lists what the daemon says waits: a failure beside an approval in one conversation, and none that is over', () => {
@@ -99,7 +96,7 @@ const READS = /\.(list|show|get|status|read|history|inspect|explain|digest|repor
 const sent = () => s.asked.filter((a) => !READS.test(a.method) && !(a.method === 'project.act' && (a.params as { look?: boolean }).look) && !(a.method === 'session.mode' && !(a.params as { mode?: string }).mode)).map((a) => [a.method, a.params])
 const press = (words: string) => b.eval(`(() => { const e = [...document.querySelectorAll('[data-testid="needs-why"] button')].find((x) => x.textContent.trim().startsWith(${JSON.stringify(words)})); if (!e) throw new Error('no button'); e.click() })()`)
 
-test('the seven rows and a failure each say what happened, why, and what is suggested', { skip }, () => on('/', '[data-testid="needs-row"]', async () => {
+test('the tasks and a failure each say what happened, why, and what is suggested', { skip }, () => on('/', '[data-testid="needs-row"]', async () => {
   const rows = await b.eval<string[]>(`[...document.querySelectorAll('#ops-needs [data-testid="needs-row"]')].map((e) => e.innerText)`)
   // The rows are the daemon's own, each once and no other: counted, and by their ids.
   const world = made(Date.now(), whyEach)
@@ -108,7 +105,7 @@ test('the seven rows and a failure each say what happened, why, and what is sugg
   const set = workSetOf({ views: world.views, tasks: world.tasks, sessions: world.sessions, records: world.records, shelves: world.shelves, needs, confirms: [], history: [], now: Date.now() })
   const ids = [...set.queue.map((i) => i.confirm?.correlation_id ?? i.view?.id ?? i.task?.execution_id), ...set.waiting.map((r) => r.id)]
   assert.deepEqual(ids.sort(), Object.keys(needs).sort())
-  for (const k of ['root_has_it', 'root_offered', 'root_declined', 'mint', 'stopped', 'back', 'needs', 'failed']) {
+  for (const k of ['stopped', 'back', 'needs', 'no_reason', 'noted', 'failed']) {
     const n = NEEDS[k]
     assert.ok(rows.some((t) => t.startsWith(n.what) && t.includes(n.why) && t.includes(`Suggested: ${shortSuggest(n)}`)), `${k} in ${JSON.stringify(rows)}`)
   }
@@ -116,38 +113,14 @@ test('the seven rows and a failure each say what happened, why, and what is sugg
   assert.deepEqual(sent(), [], 'nothing is sent by looking')
 }))
 
-test('what was set aside is brought back by one press, over the record', { skip }, () => on('/?sel=tsk_park3', '[data-testid="needs-why"]', async () => {
+test('what is suggested of a task is done by one press, over the record', { skip }, () => on('/?sel=tsk_todo2', '[data-testid="needs-why"]', async () => {
   const why = await text('[data-testid="needs-why"]')
-  for (const part of [NEEDS.root_declined.what, NEEDS.root_declined.why, NEEDS.root_declined.suggest, NEEDS.root_declined.press!.does, 'Suggested']) assert.ok(why.includes(part), `${part} in ${why}`)
+  for (const part of [NEEDS.back.what, NEEDS.back.why, NEEDS.back.suggest, NEEDS.back.press!.does, 'Suggested']) assert.ok(why.includes(part), `${part} in ${why}`)
   const at = await b.eval<{ why: number; record: number }>(`(() => { const y = (e) => e.getBoundingClientRect().top; const p = document.querySelector('[data-testid="inspector-step"]'); const rec = [...p.querySelectorAll('section')].find((x) => /^record/i.test(x.innerText.trim())); return { why: y(p.querySelector('[data-testid="needs-why"]')), record: y(rec) } })()`)
   assert.ok(at.why < at.record, JSON.stringify(at))
-  await press('Bring it back')
-  await b.until(`!document.querySelector('[data-testid="needs-why"]')`)
-  assert.deepEqual(sent(), [['self.retry', { item: 'tsk_park3', bring_back: true, version: 1 }]])
-}))
-
-test('a change on main that looked like a fix suggests no answer: bringing it back and Done stand unmarked', { skip }, () => on('/?sel=tsk_park1', '[data-testid="needs-why"]', async () => {
-  const words = await b.eval<string[]>(`[...document.querySelectorAll('[data-testid="plan-acts"] button')].map((e) => e.textContent.trim())`)
-  assert.equal(words[0], 'Bring it back')
-  assert.equal(words.filter((w) => w === 'Done').length, 1)
-  // What it looked like is there to be read; and what each answer does, and that there is no Undo, is said beside it.
-  assert.match(await text('[data-testid="inspector-step"]'), /looked like a fix\s+https:\/\/example\.com\/harbour\/pull\/4/)
-  const does = await b.eval<string[]>(`[...document.querySelectorAll('[data-testid="answer-does"]')].map((e) => e.innerText)`)
-  assert.ok(does.length === 3 && /can be filed again\. There is no Undo/.test(does[1]) && /remembers.*There is no Undo/.test(does[2]), does.join())
-  // The answers of that list alone: what the plan would refuse is not drawn.
-  assert.deepEqual(words.filter((w) => w), ['Bring it back', 'Done', 'Won\'t do'])
-  assert.equal(await b.eval<number>(`document.querySelectorAll('[data-testid="needs-why"] .nw-mark').length`), 0)
-  await b.eval(`document.querySelector('[data-testid="plan-acts"] [data-answer="done"]').click()`)
+  await press('Done')
   await b.until(`document.querySelector('.pl-said')`)
-  assert.deepEqual(sent().map(([m, p]) => [m, (p as { act: unknown }).act]), [['project.act', { do: 'own_settle', id: 'tsk_park1', how: 'done', version: 1, no_undo_shown: true }]])
-}))
-
-test('a suggested Won\'t do on that list is its own request, and says before the press that there is no Undo', { skip }, () => on('/?sel=tsk_park4', '[data-testid="needs-why"]', async () => {
-  assert.equal(await text('[data-testid="needs-why"] .nw-does'), NEEDS.mint.press!.does)
-  assert.match(NEEDS.mint.press!.does, /There is no Undo\./)
-  await press('Won\'t do')
-  await b.until(`document.querySelector('.pl-said')`)
-  assert.deepEqual(sent().map(([m, p]) => [m, (p as { act: unknown }).act]), [['project.act', { do: 'own_settle', id: 'tsk_park4', how: 'drop', version: 1, no_undo_shown: true }]])
+  assert.deepEqual(sent().map(([m, p]) => [m, (p as { act: unknown }).act]), [['project.act', { do: 'done', ids: ['tsk_todo2'] }]])
 }))
 
 test('the full Operations page draws the suggested button too, first and marked', { skip }, () => on('/ops?sel=tsk_todo1', '[data-testid="needs-why"]', async () => {

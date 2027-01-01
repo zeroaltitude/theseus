@@ -374,7 +374,7 @@ test('Ops on a phone is its lists, then what is chosen, and back; on a very wide
 const seen = (el: string) => b.eval<boolean>(`(() => { const e = ${el}; if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button, a') === e })()`)
 const decline = (card = '[data-col="open"]') => `[...document.querySelectorAll('${card} button')].find((x) => x.textContent.trim() === 'Decline')`
 
-test('a long ask on Ops scrolls to its last line in its own block, its answers stay in sight, and one that counts on Discord opens that very message', { skip }, async () => {
+test('a long ask on Ops scrolls to its last line in its own block, and its answers stay in sight', { skip }, async () => {
   const world = answersOf(made())
   const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now()) : world(m, p)))
   try {
@@ -383,7 +383,6 @@ test('a long ask on Ops scrolls to its last line in its own block, its answers s
       await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
       assert.ok(await b.eval<boolean>(`(() => { const e = document.querySelector('[data-col="open"] .ask-words'); e.scrollTop = 1e6; return e.clientHeight > 40 && e.scrollHeight > e.clientHeight + 200 && Math.abs(e.scrollTop + e.clientHeight - e.scrollHeight) < 2 })()`), `its words scroll to their end at ${w} by ${h}`)
       assert.ok(await seen(decline()), `its answer is in sight at ${w} by ${h}`)
-      assert.ok(await seen(`document.querySelector('[data-col="open"] a[href="https://discord.com/channels/@me/5/9"]')`), `the way to its card is in sight at ${w} by ${h}`)
     }
     // Where there is hardly any room, the answers are a scroll away and not cut off.
     await b.size(1280, 420)
@@ -406,45 +405,6 @@ test('several asks of one conversation are each whole, and every answer of them 
       await b.eval(`${no}.scrollIntoView({ block: 'nearest' })`)
       assert.ok(await seen(no), `ask ${n + 1}`)
     }
-  } finally { await own.close() }
-})
-
-test('the way to a card appears once Discord has it, with nothing pressed and nothing else happening', { skip }, async () => {
-  const world = answersOf(made())
-  let posted = false
-  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now(), 5, posted) : world(m, p)))
-  try {
-    await b.size(1440, 900)
-    await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
-    assert.equal(await b.eval<boolean>(`!!document.querySelector('[data-col="open"] a[href^="https://discord.com"]')`), false)
-    const said = () => b.eval<string>(`document.querySelector('[data-col="open"] .ask-card').innerText`)
-    assert.match(await said(), /Discord has not confirmed its card yet/)
-    assert.doesNotMatch(await said(), /Approve it on its card/, 'nobody is sent to look for what is not there')
-    posted = true
-    await b.until(`!!document.querySelector('[data-col="open"] a[href="https://discord.com/channels/@me/5/9"]')`, 10_000)
-    assert.doesNotMatch(await said(), /not confirmed/)
-  } finally { await own.close() }
-})
-
-test('while the reads are paused the way to a card is not looked for, and going on finds it', { skip }, async () => {
-  const world = answersOf(made())
-  let posted = false
-  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now(), 1, posted) : world(m, p)))
-  const link = `!!document.querySelector('.ask-card a[href="https://discord.com/channels/@me/5/9"]')`
-  const reads = () => own.asked.filter((c) => c.method === 'confirm.list').length
-  try {
-    await b.size(1440, 900)
-    await b.go(`http://127.0.0.1:${own.port}/ops?sel=q:act_harbourlight`, '.ask-card .ask-words')
-    await b.click('button[title^="Pause:"]')
-    await b.until(`!!document.querySelector('button[title^="Paused:"]')`)
-    await b.settle(300)
-    posted = true
-    const had = reads()
-    await b.settle(4_000)
-    assert.equal(reads(), had, 'no read runs on a timer')
-    assert.equal(await b.eval<boolean>(link), false)
-    await b.click('button[title^="Paused:"]')
-    await b.until(link, 10_000)
   } finally { await own.close() }
 })
 
@@ -633,9 +593,9 @@ test('on Ops a row that is pressed takes the keys, Escape keeps a typed answer, 
   } finally { await own.close() }
 })
 
-test('an empty Inbox says so, and a search still finds the self loop’s own list', { skip }, async () => {
+test('an empty Inbox says so, and a search still finds what is in a project', { skip }, async () => {
   const w = made(Date.now())
-  w.records = w.records.filter((r) => r.parent || r.kind === 'project' || r.session || w.apart.includes(r.id)).filter((r) => r.parent !== 'tsk_inbox' && r.id !== 'tsk_bellask')
+  w.records = w.records.filter((r) => r.parent || r.kind === 'project' || r.session).filter((r) => r.parent !== 'tsk_inbox' && r.id !== 'tsk_bellask')
   w.tasks = w.tasks.filter((t) => !['ses_rope', 'ses_bread', 'ses_letters'].includes(t.task_id))
   const filed = await standIn(DIST, answersOf(w))
   try {
@@ -643,8 +603,8 @@ test('an empty Inbox says so, and a search still finds the self loop’s own lis
     await b.go(`http://127.0.0.1:${filed.port}/work?view=inbox`, '[data-col="main"] .wk-empty')
     assert.match(await b.eval<string>('document.querySelector("[data-col=main]").innerText'), /Nothing is waiting here/)
     await b.key('/')
-    await b.send('Input.insertText', { text: 'start-up words' })
-    await b.until('document.querySelector("[data-col=main] [data-id=tsk_selfitem]")')
+    await b.send('Input.insertText', { text: 'with one hand' })
+    await b.until('document.querySelector("[data-col=main] [data-id=tsk_frameit]")')
   } finally { await filed.close() }
 })
 

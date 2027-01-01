@@ -9,14 +9,14 @@ const ENDED = new Set(['done', 'failed', 'abandoned'])
 
 /** How each task of the made-up world stands: a part of the daemon's rule (`theseus_core::project::stage`, tested there), in
  *  its words, so that the pages have something true to show. */
-export function stagesOf(records: readonly TaskRecord[], tasks: readonly TaskInfo[], apart: readonly string[], now: number, says: Readonly<Record<string, Pick<TaskStage, 'line'> & Partial<TaskStage>>> = {}): Record<string, TaskStage> {
+export function stagesOf(records: readonly TaskRecord[], tasks: readonly TaskInfo[], now: number, says: Readonly<Record<string, Pick<TaskStage, 'line'> & Partial<TaskStage>>> = {}): Record<string, TaskStage> {
   const by = new Map(records.map((r) => [r.id, r]))
   const out: Record<string, TaskStage> = {}
   const day = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')
   const say = (stage: Stage, line: string, offers: StageOffer[], more: Partial<TaskStage> = {}): TaskStage => ({ stage, line, offers, ...more })
   const rest: StageOffer[] = ['start', 'mine', 'done', 'pause', 'drop']
   for (const r of records) {
-    if (r.session || r.kind || r.origin.self_started || apart.includes(r.parent ?? '')) continue
+    if (r.session || r.kind || r.origin.self_started) continue
     // Until an act of his has changed it.
     if (says[r.id] && r.version === 1) { out[r.id] = { stage: 'blocked', offers: rest, ...says[r.id] }; continue }
     const runs = records.filter((x) => x.session && x.parent === r.id).map((x) => tasks.find((t) => t.task_id === x.session)).filter((t): t is TaskInfo => !!t)

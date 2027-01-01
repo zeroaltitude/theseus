@@ -20,16 +20,4 @@ suggest: string,
 /**
  * The button for that; none where only he can choose, or where waiting is the advice.
  */
-press?: NeedsPress, 
-/**
- * What else can be pressed that no list of answers beside it has: to bring back what was set aside.
- */
-also?: Array<NeedsPress>, 
-/**
- * What the answers beside it do here, where that is not what they do to any other task: a Won't do that is remembered.
- */
-answers?: Array<NeedsPress>, 
-/**
- * It is of the self loop's own list: its Done and Won't do are sent as `own_settle`, and not as a task's.
- */
-own?: boolean, };
+press?: NeedsPress, };

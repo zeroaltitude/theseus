@@ -9,7 +9,7 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { /** the questions that wait */ confirms?: ConfirmRequest[]; /** why each thing that waits for him does (`task.list`'s `needs`) */ needs: Record<string, NeedsReason>; /** why each thing on the self loop's list stands still, which waits for nobody */ held?: Record<string, NeedsReason>; /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** what is assumed of a kind of thing */ habits: Habit[]; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
+export interface Made { /** the questions that wait */ confirms?: ConfirmRequest[]; /** why each thing that waits for him does (`task.list`'s `needs`) */ needs: Record<string, NeedsReason>; /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** what is assumed of a kind of thing */ habits: Habit[]; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
@@ -23,7 +23,6 @@ export class World {
   views: WorkView[] = []
   sessions: SessionInfo[] = []
   involved = new Map<string, Array<{ id: string; how: string }>>()
-  apart: string[] = []
   /** His own order: a list for each place. */
   order: Record<string, string[]> = {}
   more: Record<string, PlanMore> = {}
@@ -101,7 +100,7 @@ export class World {
   /** The daemon's order, small (`theseus_protocol::next::order`, tested there): inside a place his own, then what is due sooner,
    *  then what was written down last, as this world's lists were before he ordered any. */
   private next(): string[] {
-    const open = this.records.filter((r) => !r.kind && !r.session && !['done', 'failed', 'abandoned'].includes(r.state) && !this.apart.includes(r.parent ?? ''))
+    const open = this.records.filter((r) => !r.kind && !r.session && !['done', 'failed', 'abandoned'].includes(r.state))
     const by = new Map(this.records.map((r) => [r.id, r]))
     const at = (r: TaskRecord): string => { let x: TaskRecord | undefined = r; for (let i = 0; x && x.kind !== 'project' && i < 64; i++) x = x.parent ? by.get(x.parent) : undefined; return x?.id ?? 'tsk_inbox' }
     const rank = (r: TaskRecord) => { const i = (this.order[at(r)] ?? []).indexOf(r.id); return i < 0 ? Infinity : i }
@@ -132,13 +131,13 @@ export class World {
       shows[p.id] = { project: info, records: [p, ...under], tasks: list.slice(0, 50), tasks_more: Math.max(0, list.length - 50) }
     }
     const b = shelved({ records: this.records, tasks: this.tasks, views: this.views, sessions: this.sessions, now: this.now })
-    const stages = stagesOf(this.records, this.tasks, this.apart, this.now, this.says)
+    const stages = stagesOf(this.records, this.tasks, this.now, this.says)
     const shelves = { ...b.shelves }
     for (const [id, s] of Object.entries(stages)) {
       const over: Partial<Record<Stage, Shelf>> = { done: 'done', failed: 'failed', wont_do: 'dropped', in_progress: 'in_flight', ready: 'in_flight', scheduled: 'scheduled', with_you: 'open', blocked: 'paused', paused: 'paused' }
       if (shelves[id]) shelves[id] = s.asks ? 'needs_you' : over[s.stage]
     }
-    return { projects, shows, records: this.records, tasks: b.tasks, views: b.views, sessions: b.sessions, apart: this.apart, shelves, stages, next: this.next(), late: this.records.filter((r) => stages[r.id] && !stages[r.id].stage.match(/done|failed|wont_do/) && r.due_at_ms != null && r.due_at_ms < new Date(this.now).setHours(0, 0, 0, 0)).map((r) => r.id) }
+    return { projects, shows, records: this.records, tasks: b.tasks, views: b.views, sessions: b.sessions, shelves, stages, next: this.next(), late: this.records.filter((r) => stages[r.id] && !stages[r.id].stage.match(/done|failed|wont_do/) && r.due_at_ms != null && r.due_at_ms < new Date(this.now).setHours(0, 0, 0, 0)).map((r) => r.id) }
   }
 }
 
@@ -169,23 +168,18 @@ export function oneOfEach(w: World): void {
   w.more = { tsk_milk: { priority: 'later' }, tsk_invoice: { priority: 'first' }, tsk_paint: { start_at_ms: at(3, 9) } }
 }
 
-/** The rows of Dec 28, and one of each other kind that waits for him, with the words the daemon's own rules give them
+/** One of each kind that waits for him, with the words the daemon's own rules give them
  *  (`fixtures/needs.json`, held to those rules by `needs_reason`'s tests). */
 export const NEEDS = JSON.parse(readFileSync(new URL('../fixtures/needs.json', import.meta.url), 'utf8')) as Record<string, NeedsReason>
 export function whyEach(w: World): void {
-  const flaky = 'Flaky test: theseusd::serve::tests::a_slow_reader_is_let_go'
-  const waits = (key: string, title: string, need: string, self: boolean) => {
-    const id = w.record(key, title, self ? { self: true, state: 'waiting_human', owner: 'agent', old: 6 * DAY, touched: 5 * DAY } : { parent: 'tsk_inbox', owner: 'agent', old: 3 * DAY, touched: 3 * DAY })
-    w.needs[id] = NEEDS[need]
-    if (need.startsWith('root_')) w.records.find((r) => r.id === id)!.evidence = [{ identity: 'at-root:https://example.com/harbour/pull/4', at_ms: w.now - 5 * DAY, by: 'self-backlog', note: 'made up' }]
+  const waits = (key: string, title: string, need: string) => {
+    w.needs[w.record(key, title, { parent: 'tsk_inbox', owner: 'agent', old: 3 * DAY, touched: 3 * DAY })] = NEEDS[need]
   }
-  waits('park1', flaky, 'root_has_it', true)
-  waits('park2', 'Flaky test: theseus_core::outbox::tests::it_sends_once', 'root_offered', true)
-  waits('park3', 'A wake is lost when the clock steps back', 'root_declined', true)
-  waits('park4', 'Mint a tool: read, then search', 'mint', true)
-  waits('todo1', 'Tar the moorings', 'stopped', false)
-  waits('todo2', 'Book the slip for the spring', 'back', false)
-  waits('todo3', flaky, 'needs', false)
+  waits('todo1', 'Tar the moorings', 'stopped')
+  waits('todo2', 'Book the slip for the spring', 'back')
+  waits('todo3', 'Flaky test: theseusd::serve::tests::a_slow_reader_is_let_go', 'needs')
+  waits('todo4', 'Count the lanterns', 'no_reason')
+  waits('todo5', 'Oil the winch', 'noted')
   w.task('fell', 'Redraw the harbour chart', { state: 'failed', cost: 0.4, ago: 2 * HOUR, by: 'theseus', ended: 'the drawings have no known size' })
   const v = w.views.find((x) => x.id === 'exe_fell')!
   v.attention = { ...v.attention, level: 'needs_you', label: 'failed' }
@@ -285,9 +279,6 @@ export function made(now: number, more?: (w: World) => void): Made {
   w.task('bread', 'Scale the bread for the small oven', { state: 'complete', cost: 0.12, ago: 5.2 * DAY, took: 2 * MIN, end: false, card: { outcome: 'Six hundred grams of flour, and ten minutes less.', changed: 'Nothing: an answer' } })
   w.task('letters', 'Sort the letters by year', { state: 'cancelled', cost: 0.09, ago: 6 * DAY, took: 4 * MIN, by: 'owner', ended: 'stopped by you' })
   w.record('compass', 'Ask about the compass repair', { owner: 'owner', old: 2 * DAY })
-  const self = w.record('selflist', 'Self-improvement', { old: 90 * DAY })
-  w.apart.push(self)
-  w.record('selfitem', 'Shorten the start-up words', { parent: self, self: true, old: 4 * DAY })
   more?.(w)
   return w.done()
 }

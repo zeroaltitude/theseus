@@ -19,7 +19,7 @@ test('every card on the Systems page is a Card or a panel with that body', () =>
   // The catalog, the widest table, is a Card with the default body, not one with its own.
   const catalog = systems.slice(systems.indexOf('systems.catalog'), systems.indexOf('systems.catalog') + 160)
   assert.doesNotMatch(catalog, /bodyClassName/)
-  for (const f of ['SystemsCards', 'Extensions', 'HandsGrid', 'DiskSpool', 'SelfChanges', 'BinaryCard']) {
+  for (const f of ['SystemsCards', 'Extensions', 'HandsGrid', 'DiskSpool', 'Learned', 'BinaryCard']) {
     const text = read(`components/${f}.tsx`)
     assert.match(text, /bodyClassName=\{CARD_BODY\}/, f)
     assert.doesNotMatch(text, /bodyClassName="px-3\.5 py-2\.5"/, f)

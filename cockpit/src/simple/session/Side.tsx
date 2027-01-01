@@ -27,7 +27,7 @@ export function useAround(id: string): Around | null {
   return useMemo(() => {
     if (!data) return null
     const views = Object.values(board.views)
-    const book = bookOf({ tasks: data.tasks, records: data.records, apart: data.apart, views, projects: pl?.projects })
+    const book = bookOf({ tasks: data.tasks, records: data.records, views, projects: pl?.projects })
     const panel = book.panelOf.get(id)
     const mine = book.entries.filter((e) => e.task?.parent_session_id === id)
     const panels = panelsOnce(mine, book).flatMap((e) => { const p = book.panelOf.get(e.id); return p && p !== panel ? [p] : [] })

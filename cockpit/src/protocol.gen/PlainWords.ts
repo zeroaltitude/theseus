@@ -5,7 +5,7 @@
  */
 export type PlainWords = { 
 /**
- * Who asks: a self-repair item's title, a task's title, or a short tag.
+ * Who asks: a task's title, or a short tag.
  */
 who: string, 
 /**

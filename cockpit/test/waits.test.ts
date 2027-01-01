@@ -51,7 +51,7 @@ let b: Browser
 before(async () => { if (!skip) { b = await Browser.open(); await b.calm() } })
 after(async () => { await b?.close() })
 
-/** Seven things and a failure, each with its reason, beside the questions the runs ask. */
+/** Five tasks and a failure, each with its reason, beside the questions the runs ask. */
 const world = (): Made => made(Date.now(), whyEach)
 const num = (q: string) => b.eval<number>(`Number((document.querySelector('${q}')?.textContent ?? '0').match(/\\d+/)?.[0] ?? 0)`)
 const BADGE = '.sf-nav a[href="/"] .sf-badge'
@@ -98,7 +98,7 @@ test('a question is answered on Work where it is shown, its answers in sight, an
 
 test('long instructions stand behind Details on Work, and what he can press stands over them', { skip }, async () => {
   const w = world()
-  const id = Object.keys(w.needs).find((x) => w.needs[x] === NEEDS.mint)!
+  const id = Object.keys(w.needs).find((x) => w.needs[x] === NEEDS.stopped)!
   w.records.find((r) => r.id === id)!.objective = Array.from({ length: 40 }, (_, i) => `Step ${i}: read the file again.`).join('\n')
   const own = await standIn(DIST, answersOf(w))
   try {

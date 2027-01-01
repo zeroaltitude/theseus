@@ -140,8 +140,6 @@ function lineOf(stand: Stand, t: TaskInfo, v: WorkView | undefined): string | un
 export interface BookInput {
   tasks: readonly TaskInfo[]
   records: readonly TaskRecord[]
-  /** The records the daemon keeps out of any plan. */
-  apart?: readonly string[]
   views: readonly WorkView[]
   /** The projects, whose weekly reviews are told apart from other runs. */
   projects?: readonly ProjectInfo[]
@@ -162,7 +160,7 @@ export interface BookInput {
 }
 
 /** Every piece of work, once, the last touched first. A task with no record and a record with no task are both kept. */
-export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [], shelves = {}, stages = {}, more = {}, late = [], talksBy = new Map(), open = new Set(), now = Date.now() }: BookInput): Book {
+export function bookOf({ tasks, records, views, projects = [], involved = [], shelves = {}, stages = {}, more = {}, late = [], talksBy = new Map(), open = new Set(), now = Date.now() }: BookInput): Book {
   const isLate = new Set(late)
   const ends = new Map(involved.map((t) => [t.task_id, t.ended_at_ms]))
   const reviews = new Set(projects.flatMap((p) => (p.review ? [p.review] : [])))
@@ -213,7 +211,6 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     return r.origin.session
   }
   const atWork = (sid: string) => runs.get(sid)?.stand === 'working' || (talks.has(sid) && bucketOf(talks.get(sid)!, now) === 'working')
-  const kept = new Set(apart)
   const called = (s: string) => talksBy.get(s) ?? talks.get(s)?.title ?? runs.get(s)?.title
   const fromOf = (r: TaskRecord): string => {
     if (!r.origin.by_model) return 'you wrote it'
@@ -221,7 +218,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     return name ? `from ${name}` : 'from a conversation'
   }
   for (const r of records) {
-    if (kept.has(r.id) || (r.session && told.has(r.session))) continue
+    if (r.session && told.has(r.session)) continue
     const plain = r.kind !== 'project' && r.kind !== 'milestone'
     const listed = shelves[r.id]
     const stage = stages[r.id]
@@ -246,7 +243,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
       continue
     }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' && !kept.has(above.id) ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r, shelves[r.id]), line, waits, shelf: shelves[r.id], had, stage, more: more[r.id], late: isLate.has(r.id), from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' ? 'subtask' : 'task', stand, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r, shelves[r.id]), line, waits, shelf: shelves[r.id], had, stage, more: more[r.id], late: isLate.has(r.id), from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({
@@ -312,12 +309,11 @@ export interface InboxOf {
   dropped: Entry[]
 }
 /** The Inbox: the tasks that are in no project. No run is in it (a run is told under its task, or in the lists of what
- *  works and what is finished), no run's own step, and nothing of the self loop's own list. `stays` keeps a line that an
+ *  works and what is finished), and no run's own step. `stays` keeps a line that an
  *  act of this visit would take away. */
-export function inboxOf(b: Book, records: readonly TaskRecord[], apart: readonly string[] = [], stays: (id: string) => boolean = () => false, rank: Rank = rankOf(undefined)): InboxOf {
-  const kept = new Set(apart)
+export function inboxOf(b: Book, records: readonly TaskRecord[], stays: (id: string) => boolean = () => false, rank: Rank = rankOf(undefined)): InboxOf {
   const by = new Map(records.map((r) => [r.id, r]))
-  const outside = (r: TaskRecord): boolean => { for (let at: TaskRecord | undefined = r, i = 0; at && i < 64; i++) { if (at.session || kept.has(at.id)) return false; at = at.parent ? by.get(at.parent) : undefined } return true }
+  const outside = (r: TaskRecord): boolean => { for (let at: TaskRecord | undefined = r, i = 0; at && i < 64; i++) { if (at.session) return false; at = at.parent ? by.get(at.parent) : undefined } return true }
   // In the daemon's order (his own, then priority, then dates); what it does not order, the newest first.
   // What has no place in any list is told by its run: a step it wrote for itself.
   const inIt = (e: Entry): boolean => !!e.shelf && !e.project && outside(e.record!)

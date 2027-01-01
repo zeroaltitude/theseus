@@ -39,7 +39,7 @@ export function shelved<T extends Board>(b: T): T & { shelves: Record<string, Sh
     // One a run works on is the run's; so is a step a run wrote for itself.
     if (r.session || bySession.has(`ses_${r.id.slice(4)}`)) return undefined
     if (r.kind === 'project') return r.state === 'done' ? 'done' : 'open'
-    if (r.proposal || r.state === 'waiting_human' || ((r.state === 'proposed' || r.state === 'failed') && r.origin.principal !== 'self')) return 'needs_you'
+    if (r.proposal || ['waiting_human', 'proposed', 'failed'].includes(r.state)) return 'needs_you'
     if (r.state === 'blocked' || r.state === 'suspended') return 'paused'
     if (ENDED[r.state]) return ENDED[r.state]
     if (r.state === 'in_progress' && r.claim) return 'in_flight'

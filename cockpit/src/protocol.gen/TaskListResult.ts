@@ -19,12 +19,6 @@ records: Array<TaskRecord>,
  */
 details?: Array<TaskDetail>, 
 /**
- * The ids of records the daemon keeps out of any list of what is planned or next: the container the
- * self-improvement backlog files its items under, which is the loop's and no plan of the owner's.
- * The record is still in `records`, so its items keep their parent; a list of plans leaves it out.
- */
-apart?: Array<string>, 
-/**
  * Where each planned record is listed (issue 166), by its id: absent for one a run works on, whose run is listed, and
  * for a run's own step, which its card tells.
  */
@@ -56,9 +50,4 @@ late?: Array<string>,
  * None where it was not asked for, or the list is not of everything (a filter, one task): an empty one says that nothing
  * waits.
  */
-needs?: { [key in string]: NeedsReason }, 
-/**
- * What stands still on the self loop's own list, by its record: why, and what can be done about it where it is opened.
- * It waits for nobody, and is counted nowhere. Sent with `needs`.
- */
-held?: { [key in string]: NeedsReason }, };
+needs?: { [key in string]: NeedsReason }, };

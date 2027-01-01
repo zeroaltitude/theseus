@@ -2,7 +2,7 @@
 
 /**
  * One standing grant of a conversation (issue 98): a group of calls, or a GitHub act's grant. Those are in memory
- * only: a restart ends every one. The standing yes to contributing (issue 160) is kept, and holds everywhere.
+ * only: a restart ends every one.
  */
 export type StandingGrant = { 
 /**
@@ -14,7 +14,7 @@ id: string,
  */
 session_id: string, 
 /**
- * `group`, `github` or `contribute`.
+ * `group` or `github`.
  */
 kind: string, 
 /**
@@ -22,6 +22,6 @@ kind: string,
  */
 words: string, 
 /**
- * When it ends by itself; 0 for one that stands until it is ended (`contribute`).
+ * When it ends by itself.
  */
 until_ms: number, };

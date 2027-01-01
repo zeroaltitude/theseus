@@ -1,7 +1,7 @@
 // Why each row under "Needs you" is there, and what Theseus suggests: the daemon's one answer (`task.list`'s `needs`,
 // `theseus_protocol::needs_reason`), found for a queue item or a card. Pure: `npm test` runs it (test/ops-needs.test.ts).
 // Nothing is worked out here.
-import type { NeedsAct, NeedsReason, OwnEnd, PlanAct, StageOffer, TaskListResult, TaskRecord } from '@protocol'
+import type { NeedsAct, NeedsReason, StageOffer, TaskListResult } from '@protocol'
 import type { OpsRow } from './board.ts'
 import type { QueueItem } from './queue.ts'
 
@@ -15,8 +15,6 @@ const first = (needs: Needs, ids: ReadonlyArray<string | null | undefined>): Nee
 /** An item's: by its question, its proposal's card or its failed run. Never by its session, which may have another. */
 export const needOfItem = (needs: Needs, i: QueueItem): NeedsReason | undefined => first(needs, idsOfItem(i))
 const known = (ids: ReadonlyArray<string | null | undefined>): string[] => ids.filter((x): x is string => !!x)
-/** Why each thing that is opened stands as it does: what waits for him, and what the self loop holds, which waits for nobody. */
-export const whysOf = (tl: { needs?: Needs; held?: Needs } | undefined): Needs | undefined => (tl?.held ? { ...tl.held, ...tl.needs } : tl?.needs)
 /** The ids an item is told by. */
 export const idsOfItem = (i: QueueItem): string[] => known([i.confirm?.correlation_id, i.proposal?.record.proposal?.card, i.view?.question?.id, i.view?.id, i.execution?.execution_id, i.task?.execution_id])
 const idsOfRow = (r: OpsRow): string[] => known([r.recordId, r.record?.id, r.view?.id, r.task?.info?.execution_id, r.id])
@@ -27,19 +25,13 @@ export const needOfRow = (needs: Needs, r: OpsRow): NeedsReason | undefined => f
 /** The answers a task's own buttons give (`TaskActs`); the others are one call each (`callOf`). */
 export const OF_TASK: Readonly<Partial<Record<NeedsAct, StageOffer | 'edit'>>> = { start: 'start', look: 'look', done: 'done', drop: 'drop', edit: 'edit' }
 
-/** Done or Won't do on an item of Theseus's own list, as he sees it. Only what draws the words of that press (`p.does`,
- *  which say that there is no Undo) may send it. */
-export const ownAct = (r: Pick<TaskRecord, 'id' | 'version'>, how: OwnEnd): PlanAct => ({ do: 'own_settle', id: r.id, how, version: r.version, no_undo_shown: true })
+/** The run a press is about, and what it is called. */
+export interface Of { run?: string; name?: string }
 
-/** What a press is about: a record at the version he sees, or a run. */
-export interface Of { record?: string; version?: number; run?: string; name?: string }
-
-/** What a press sends, for the acts that are one call: about the record `record`, or the run `run`. Null where there is
+/** What a press sends, for the acts that are one call about the run `run`. Null where there is
  *  nothing to send it about, and then no button is drawn. */
 export function callOf(act: NeedsAct, of: Of): { method: string; params: Record<string, unknown>; ask?: string } | null {
   switch (act) {
-    // The item as he sees it, and only while it is set aside: the retry behind it would also open a held join again.
-    case 'bring_back': return of.record && of.version != null ? { method: 'self.retry', params: { item: of.record, bring_back: true, version: of.version } } : null
     case 'dismiss': return of.run ? { method: 'execution.dismiss', params: { execution_id: of.run } } : null
     case 'retry': return of.run ? { method: 'task.retry', params: { execution_id: of.run }, ask: `Try ${of.name ?? 'it'} again? A new task starts from its brief.` } : null
     default: return null

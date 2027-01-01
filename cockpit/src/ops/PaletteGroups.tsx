@@ -36,7 +36,7 @@ export function OpsPalette({ close }: { close: () => void }) {
             {e.grey && <span className="ml-auto flex items-center gap-1 text-[11px] text-fault"><Lock size={10} /> {e.grey}</span>}
           </Command.Item>
         ))}
-        <Command.Item value="self changes what theseus changed about itself" onSelect={() => { close(); feed.selfChanges() }} className={ITEM}>Self changes <span className="ml-auto text-[11px] text-ink-faint">what Theseus changed about itself</span></Command.Item>
+        <Command.Item value="learned what theseus learned" onSelect={() => { close(); feed.learned() }} className={ITEM}>Learned <span className="ml-auto text-[11px] text-ink-faint">what Theseus learned</span></Command.Item>
       </Command.Group>
       <Command.Group heading="Operations · everything on the page" className={HEAD}>
         {feed.entities.flatMap((en) => [

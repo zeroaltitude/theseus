@@ -194,7 +194,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         })}
       </div>
       <div className={r.kind === 'conversation' ? 'font-display text-[15px] font-bold tracking-[0.02em] text-ink' : 'text-[14px] font-semibold text-ink'}>{f.title}</div>
-      {need && <NeedsWhyOf need={need} of={{ run: runOfRow(r), record: r.record?.id, version: r.record?.version, name: `“${f.title}”` }} view={r.view} />}
+      {need && <NeedsWhyOf need={need} of={{ run: runOfRow(r), name: `“${f.title}”` }} view={r.view} />}
       {f.told && <Told t={f.told} by={f.startedBy} />}
       {f.told && <WholeReport r={r} />}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11.5px]">
