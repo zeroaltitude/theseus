@@ -1230,6 +1230,8 @@ impl TurnRunner {
         // session's own base, goes at once while that model's cache lives.
         let own = Self::own_base(session, t);
         let lives = |model: &str| self.warm_on(t, model);
+        let d =
+            routing::model::leave_dear(&self.cfg.routing, d, &ask, Some(own), &profiles, &lives);
         let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives);
         let d = routing::model::warm_return(d, own, &profiles, &lives);
         // A move back to a model whose cache lives reads that cache: the guard

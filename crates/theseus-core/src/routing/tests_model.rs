@@ -960,3 +960,63 @@ fn a_cold_cache_holds_no_switch_even_at_a_zero_cold_line() {
         ("sonnet", Reason::Verdict, true, &HoldNext::Clear)
     );
 }
+
+// ---- build 324: Fable is left on any answer that is not Fable's name
+
+/// `leave_dear` after `decide` on Fable: `put` the profile the owner's conversation runs on, `warm` the live caches.
+fn left(v: &Verdict, est: u64, put: Option<&str>, warm: &[&str], hold: Option<&Hold>) -> Decision {
+    let a = Ask {
+        hold,
+        ..ask(v, "fable", est)
+    };
+    let d = decide(&cfg(), &five_options(), &a);
+    model::leave_dear(&cfg(), d, &a, put, &five_options(), &|m| warm.contains(&m))
+}
+
+#[test]
+fn an_answer_that_names_no_model_takes_work_off_fable_to_opus() {
+    for sure in [false, true] {
+        let d = left(&unsure(sure), 1_000, None, &[], None);
+        assert_eq!(
+            (d.profile.as_str(), d.reason, d.switch),
+            ("opus", Reason::Unsure, true),
+            "sure {sure}"
+        );
+    }
+    // What the owner put on Fable stays there; a conversation routing moved there does not.
+    let d = left(&unsure(false), 1_000, Some("fable"), &[], None);
+    assert_eq!((d.profile.as_str(), d.switch), ("fable", false));
+    let d = left(&unsure(false), 1_000, Some("sonnet"), &[], None);
+    assert_eq!((d.profile.as_str(), d.switch), ("opus", true));
+    // No answer at all moves nothing.
+    let d = left(&super::tests::verdict("", 0.9), 1_000, None, &[], None);
+    assert_eq!((d.profile.as_str(), d.reason), ("fable", Reason::NoVerdict));
+}
+
+#[test]
+fn fables_name_keeps_work_on_fable_under_its_own_bar_too() {
+    let mut v = open("fable");
+    assert!(!left(&v, 1_000, None, &[], None).switch);
+    let m = v.model.as_mut().unwrap();
+    (m.sure, m.confidence, m.no_match) = (false, 0.45, Some(model::REST.into()));
+    let d = left(&v, 1_000, None, &[], None);
+    assert_eq!((d.profile.as_str(), d.switch), ("fable", false));
+}
+
+/// On a long context the move back waits one agreeing answer, as any does; while Opus's cache lives it goes at once.
+#[test]
+fn the_way_back_weighs_the_cache() {
+    let held = left(&unsure(false), COLD, None, &[], None);
+    assert_eq!(
+        (held.profile.as_str(), held.reason),
+        ("fable", Reason::CacheHold)
+    );
+    let HoldNext::Set(h) = &held.hold else {
+        panic!("a hold: {held:?}");
+    };
+    assert_eq!(h.profile, "opus");
+    let next = left(&unsure(false), COLD, None, &[], Some(h));
+    assert_eq!((next.profile.as_str(), next.switch), ("opus", true));
+    let warm = left(&unsure(false), COLD, None, &[model::OPUS], None);
+    assert_eq!((warm.profile.as_str(), warm.switch), ("opus", true));
+}

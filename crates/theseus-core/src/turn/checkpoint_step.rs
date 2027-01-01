@@ -228,6 +228,17 @@ fn touches_plan(uses: &[ToolUse]) -> bool {
         .any(|u| u.name.starts_with("plan_") || u.name.starts_with("task_"))
 }
 
+/// A model as the text names it: the route pack's option for it (`Opus`), else its id.
+fn named(model: &str) -> String {
+    let Some(option) = routing::model::option_of(model) else {
+        return model.to_string();
+    };
+    let mut c = option.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
 impl TurnRunner {
     /// The turn's state, read once a turn: none for a turn the route did not
     /// place (pinned, a detour, unrouted), a pinned task, routing or the judge
@@ -253,7 +264,9 @@ impl TurnRunner {
             }
             let brief = match crate::task::brief(t.tc.store, sid) {
                 Ok(Some(n)) => match n.body {
-                    Body::UserMessage { text, .. } => text,
+                    Body::UserMessage { text, .. } => {
+                        crate::task_lineage::work_of(&text).to_string()
+                    }
                     _ => String::new(),
                 },
                 _ => String::new(),
@@ -308,27 +321,46 @@ impl TurnRunner {
             .collect()
     }
 
-    /// The first line of the loop's first failed result, from the tail of the
-    /// transcript (read only after a loop that failed).
-    fn failed_line(t: &Turn<'_>, index: u32) -> Option<String> {
-        let nodes = t.tc.store.transcript(t.tc.session_id).ok()?;
-        nodes.iter().rev().take(64).find_map(|(_, n)| {
+    /// What the loops' results say, read from the tail of the transcript when a checkpoint is asked and not at each
+    /// loop: how many were errors, the first line of the first of them, and the newest result's last line.
+    fn results_of(t: &Turn<'_>, loops: &mut [LoopLine]) {
+        let (Some(first), Ok(nodes)) = (
+            loops.first().map(|l| l.index),
+            t.tc.store.transcript(t.tc.session_id),
+        ) else {
+            return;
+        };
+        for l in loops.iter_mut() {
+            (l.errors, l.failed, l.last) = (0, None, None);
+        }
+        // Newest first: a loop's last line is the first met, its first error the last.
+        for (_, n) in nodes.iter().rev() {
             let n: &crate::node::Node = n;
-            match &n.body {
-                Body::ToolResult {
-                    is_error: true,
-                    content,
-                    ..
-                } if n.loop_index == Some(index) && n.turn_id.as_deref() == Some(t.tc.turn_id) => {
-                    content
-                        .lines()
-                        .map(str::trim)
-                        .find(|l| !l.is_empty())
-                        .map(str::to_string)
-                }
-                _ => None,
+            if n.turn_id.as_deref() != Some(t.tc.turn_id) {
+                continue;
             }
-        })
+            let Some(index) = n.loop_index else { continue };
+            if index < first {
+                break;
+            }
+            let (
+                Some(l),
+                Body::ToolResult {
+                    is_error, content, ..
+                },
+            ) = (loops.iter_mut().find(|l| l.index == index), &n.body)
+            else {
+                continue;
+            };
+            if l.last.is_none() {
+                l.last = cp::last_line(content).map(str::to_string);
+            }
+            if *is_error {
+                l.errors += 1;
+                let line = content.lines().map(str::trim).find(|l| !l.is_empty());
+                l.failed = line.map(str::to_string);
+            }
+        }
     }
 
     /// A loop ended: take what it showed, and ask a checkpoint when the task's
@@ -374,8 +406,10 @@ impl TurnRunner {
         a.loops.push(LoopLine {
             index: e.index,
             say,
-            failed: failed.then(|| Self::failed_line(t, e.index)).flatten(),
+            calls: LoopLine::count(e.uses.iter().map(|u| u.name.as_str())),
+            ..LoopLine::default()
         });
+        cp::note_ran(&mut a.evidence.ran, &named(&t.target.model), failed);
         a.loops
             .drain(..a.loops.len().saturating_sub(cp::LOOP_LINES));
         a.est = e.compiled.est_tokens;
@@ -424,6 +458,7 @@ impl TurnRunner {
             Trigger::Failing(_) => a.evidence.failing + 1,
             _ => 0,
         };
+        Self::results_of(t, &mut a.loops);
         let text = cp::text_with(&a.brief, &plan, &a.loops, &trigger, &a.evidence);
         let class = t.tc.class;
         let place = self.outbox.try_target(sid).ok().flatten();
@@ -649,6 +684,9 @@ impl TurnRunner {
         };
         let d = routing::decide(&self.cfg.routing, &profiles, &ask);
         let lives = |model: &str| self.warm_on(t, model);
+        // A task's base is Jev's own pick or its parent's, never a place the owner put it: it keeps no task on Fable.
+        let put = (!a.task).then_some(own);
+        let d = routing::model::leave_dear(&self.cfg.routing, d, &ask, put, &profiles, &lives);
         let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives);
         routing::model::warm_return(d, own, &profiles, &lives)
     }

@@ -59,7 +59,9 @@
 //!   2026-12-02 15:43: "unsure would bias towards a higher model, so i'd have
 //!   it gravitate to the mode-model, sonnet"): an answer that names no model,
 //!   on a session routing moved below [`MODE`], runs as a pick of it. Sonnet
-//!   stays where it is, and Opus and Fable are never moved down by one.
+//!   stays where it is, and Opus is never moved down by one.
+//! - **Fable is left on any answer that is not Fable's name** ([`leave_dear`], build 324): there an answer that names
+//!   no model is a pick of Opus.
 //! - **The warm return** ([`warm_return`], route.v14): a switch the cache hold
 //!   would defer, to [`MODE`] or to the session's own base, goes at once while
 //!   that model's cache still lives.
@@ -325,7 +327,7 @@ fn below_mode(profiles: &Profiles, name: &str, mode: &str) -> bool {
 /// twenty turns), and the cheap tier is chosen on evidence, never by default.
 ///
 /// - **It never moves a session down**: one on the mode model stays, and one
-///   above it (Opus, Fable) is never moved down by an unsure answer.
+///   on Opus is never moved down by an unsure answer (Fable is [`leave_dear`]'s).
 /// - **It undoes routing's move, never the operator's choice**: a session
 ///   whose own base (`own`, the profile it runs on without routing: the
 ///   place's or the live one, a task's brief's pick) is itself below the mode
@@ -483,6 +485,88 @@ pub fn returns_warm(
     d.switch
         && (d.profile == own || Some(d.profile.as_str()) == profile_for(MODE, profiles))
         && profiles.get(&d.profile).is_some_and(|p| warm(&p.model))
+}
+
+/// The dearest option, which runs only while Jev asks for it by name, and the one the work goes back to
+/// ([`leave_dear`]).
+pub const DEAR: &str = "fable";
+pub const REST: &str = "opus";
+
+/// The way back down from Fable (build 324; the owner, 2026-12-31: Fable only where Opus failed, or he asks). An
+/// answer that names no model ([`names_no_model`]: `parent`, or any under its bar) keeps every other session on its
+/// model; on Fable it is a pick of Opus. A task that went to Fable at 0.51 ran 83 calls there while twelve answers in
+/// a row named Sonnet or Opus, nearly all just under the bar.
+///
+/// - **Fable stays on Fable's name alone**, at the question's own bar: the higher one the pack gives `fable`
+///   (`theseus_judge::pack::OwnBar`) is for going there, so work is not sent back and forth between the two.
+/// - **The cache weighs as in any move**: the cache hold waits one agreeing answer on a long context, and a move back
+///   to Opus while its cache lives goes at once, since there is nothing to write.
+/// - **What the owner put there stays**: `put` is the profile a conversation runs on without routing, none for a task,
+///   whose base is Jev's own pick or its parent's.
+/// - A sure pick of another model is [`decide`]'s, as from any model, and so is no answer at all.
+pub fn leave_dear(
+    cfg: &RoutingConfig,
+    d: Decision,
+    a: &Ask<'_>,
+    put: Option<&str>,
+    profiles: &Profiles,
+    warm: &dyn Fn(&str) -> bool,
+) -> Decision {
+    let dear = |name: &str| (profiles.get(name)).is_some_and(|p| option_of(&p.model) == Some(DEAR));
+    let Some(m) = a.verdict.model.as_ref() else {
+        return d;
+    };
+    if !dear(a.base) || put.is_some_and(dear) {
+        return d;
+    }
+    let stay = |reason| Decision {
+        profile: a.base.to_string(),
+        reason,
+        switch: false,
+        hold: HoldNext::Clear,
+    };
+    if m.choice == DEAR && !m.sure && m.ran() == Some(REST) {
+        return stay(Reason::Unsure);
+    }
+    let down = match names_no_model(a.verdict) {
+        true => {
+            let mut v = a.verdict.clone();
+            if let Some(m) = v.model.as_mut() {
+                (m.choice, m.sure) = (REST.to_string(), true);
+            }
+            let verdict = &v;
+            match decide(
+                cfg,
+                profiles,
+                &Ask {
+                    verdict,
+                    ..a.clone()
+                },
+            ) {
+                down if down.switch => Decision {
+                    reason: Reason::Unsure,
+                    ..down
+                },
+                down => down,
+            }
+        }
+        false => d,
+    };
+    match &down.hold {
+        HoldNext::Set(h)
+            if profiles
+                .get(&h.profile)
+                .is_some_and(|p| option_of(&p.model) == Some(REST) && warm(&p.model)) =>
+        {
+            Decision {
+                profile: h.profile.clone(),
+                reason: Reason::Verdict,
+                switch: true,
+                hold: HoldNext::Clear,
+            }
+        }
+        _ => down,
+    }
 }
 
 /// The catalog model an option names.

@@ -448,3 +448,87 @@ async fn a_checkpoints_text_is_bounded_for_a_task_of_long_loops() {
         text.chars().count()
     );
 }
+
+// ---- Fable only where Opus failed, and the way back (build 324)
+
+/// Jev's pick at the checkpoint whose text's last line holds `trigger`, as sure as `confidence`.
+fn on_trigger_at(jev: &FakeJev, trigger: &str, option: &str, confidence: f64) {
+    let option = option.into();
+    jev.script_when(trigger, None, "model", Jev::Choice { option, confidence });
+}
+
+/// The live fault of 2026-12-31: work on Opus went to Fable at 0.51. A Fable pick under Fable's own bar is Opus's, so
+/// the task stays there, and one that clears the bar still goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_on_opus_goes_to_fable_only_at_fables_own_bar() {
+    for (confidence, to) in [(0.51, "opus"), (0.69, "opus"), (0.70, "fable")] {
+        let t = task_with_open(
+            loops(9, 0),
+            None,
+            |_| {},
+            |j| {
+                on_trigger_at(j, "failing: 3 failed", "opus", 0.9);
+                on_trigger_at(j, "failing: 7 failed", "fable", confidence);
+            },
+        )
+        .await;
+        let models = t.models();
+        assert_eq!(models.last(), Some(&to), "at {confidence}: {models:?}");
+    }
+}
+
+/// The other half of it: once on Fable, answer after answer that was just unsure kept the task there. An
+/// answer that is not Fable's name takes the task back to Opus; a Fable pick, however thin, keeps it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_on_fable_leaves_it_on_an_unsure_answer_and_stays_on_fables_name() {
+    for (option, confidence, to) in [
+        ("sonnet", 0.36, "opus"),
+        ("parent", 0.8, "opus"),
+        ("sonnet", 0.8, "sonnet"),
+        ("fable", 0.45, "fable"),
+    ] {
+        let t = task_with_open(
+            loops(9, 0),
+            None,
+            |_| {},
+            |j| {
+                on_trigger_at(j, "failing: 3 failed", "fable", 0.9);
+                on_trigger_at(j, "failing: 7 failed", option, confidence);
+            },
+        )
+        .await;
+        let models = t.models();
+        assert!(models.contains(&"fable"), "{option}: {models:?}");
+        assert_eq!(
+            models.last(),
+            Some(&to),
+            "{option} at {confidence}: {models:?}"
+        );
+    }
+}
+
+/// What the checkpoint tells Jev of silent work: the task's own order and not the harness's note before it, what each
+/// loop called and how it ended, and which model ran them; never that nothing got on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_checkpoint_says_what_silent_loops_did() {
+    let silent = |n: usize| {
+        let input = json!({"a": "x\n", "b": "y\n"});
+        Scripted::tools("", &[(&format!("p{n}"), "text_diff", input)])
+    };
+    let mut script: Vec<Scripted> = (0..9).map(silent).collect();
+    script.push(Scripted::text("Done."));
+    let t = task_with_open(script, None, |_| {}, |_| {}).await;
+    let asked = (t.jev.seen().into_iter())
+        .filter_map(|s| s.body["state"]["message"].as_str().map(str::to_string))
+        .find(|m| m.contains("Now: "))
+        .expect("a checkpoint");
+    assert!(asked.starts_with(&format!("Task: {BRIEF}\n")), "{asked}");
+    for said in [
+        "- loop 7: (no words) — called text_diff: all ok; last line: ",
+        "Ran by: Haiku for 8 loops (none with a failed call)\n",
+        "Now: a routine look: 8 loops since a plan step was done or a new word said",
+    ] {
+        assert!(asked.contains(said), "{said:?} in {asked}");
+    }
+    assert!(!asked.contains("no progress"), "{asked}");
+}
