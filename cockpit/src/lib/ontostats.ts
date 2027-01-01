@@ -16,6 +16,9 @@ export const ONTO_PACK = 'onto.v2'
  *  and the wired one. Named, not matched by family: a learned version's rows mean what its lineage decides. */
 export const ONTO_READS: readonly string[] = ['onto.v1', 'onto.v2']
 
+/** The rows these counts are made of. */
+export const ONTO_ROWS = ['judge.call', 'onto.filed']
+
 export interface OntoStats {
   /** The version's judgments: every `judge.call` row that names it, whatever its outcome. */
   judgments: number

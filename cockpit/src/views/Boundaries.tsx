@@ -13,7 +13,7 @@ import { Anchor, CircleCheck, Eye, KeyRound, Lock, OctagonX, Radar, ShieldCheck,
 import type { ActionInfo, ConfirmRequest, Health, LedgerEntry, NodeInfo, SandboxHealth, SandboxUsage, SessionInfo } from '@protocol'
 import { call, useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
-import { useHistoryRows } from '@/lib/history'
+import { useHistoryRows, useKindRows } from '@/lib/history'
 import { useWorld } from '@/lib/world'
 import { verdictWords } from '@/lib/verdict'
 import { decimalBytes, givenWords, jobsWords, l1Head, sandboxLine } from '@/lib/sandboxwords'
@@ -26,15 +26,16 @@ import { daylightColor } from '@/lib/daylight'
 
 type D = Record<string, any>
 
-const KINDS = new Set([
+// What is rare is read however old it is; what every call writes, for the last day.
+const RARE = [
   'content.labelled', 'content.removed', 'policy.tightened', 'policy.untightened', 'secret.granted', 'secret.withheld',
   'place.viewed', 'place.published', 'action.cancel_verified', 'action.cancel_uncertain', 'action.cancel_unsupported',
-  'tool.job_started', 'sandbox.started', 'action.succeeded', 'action.failed', 'action.cancelled',
   // 18c's egress.
   'sandbox.egress', 'sandbox.egress_refused',
   // The limits an L1 job reached (output_mb, scratch_mb).
   'sandbox.limit_hit',
-])
+]
+const OFTEN = new Set(['tool.job_started', 'sandbox.started', 'action.succeeded', 'action.failed', 'action.cancelled'])
 
 export default function Boundaries() {
   const nav = useNavigate()
@@ -42,14 +43,15 @@ export default function Boundaries() {
   const { data: h } = useRpc<Health>('health', undefined, 2000)
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 2000)
   const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)
-  const { rows } = useHistoryRows()
+  const { rows: day } = useHistoryRows()
+  const { rows: rare } = useKindRows(RARE)
   // The time machine's moment (null while live): the questions, tightenings, and verdicts are the fold's, and
   // the log's rows stop at the moment. The live L1 jobs, the broker's grants, and the labels' and egress lists are
   // read from the daemon as it is now, and say so.
   const world = useDeferredValue(useWorld())
   const asOf = world?.t ?? null
   const now = asOf ?? tick
-  const mine = useMemo(() => rows.filter((r) => KINDS.has(r.kind) && (asOf === null || r.at_unix_ms <= asOf)), [rows, asOf])
+  const mine = useMemo(() => [...rare, ...day.filter((r) => OFTEN.has(r.kind))].filter((r) => asOf === null || r.at_unix_ms <= asOf).sort((a, b) => a.position - b.position), [rare, day, asOf])
   // L1 jobs live, read each second while any runs, else every five.
   const { data: usage } = useRpc<SandboxUsage>('sandbox.usage', undefined, 5000, {
     refetchInterval: (q) => (q.state.data?.running?.length ? 1000 : 5000),

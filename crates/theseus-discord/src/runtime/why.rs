@@ -178,6 +178,7 @@ impl Shared {
                     session_id: Some(sid),
                     kind: Some("tool_call".into()),
                     n: Some(ROWS),
+                    ..Default::default()
                 },
             )
             .await

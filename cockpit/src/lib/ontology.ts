@@ -34,6 +34,9 @@ export function treeOrder(categories: readonly OntologyCategory[]): TreeRow[] {
 }
 
 /** The label of the group that holds a category whose kind the kinds table does not name (or names not at all). */
+/** The ledger's rows this page's charts read, every one there is. */
+export const ONTOLOGY_ROWS = ['ontology.category', 'ontology.kind', 'ontology.membership', 'ontology.undo']
+
 export const UNKNOWN_GROUP = '<unknown>'
 
 export interface KindGroup {

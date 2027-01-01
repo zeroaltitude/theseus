@@ -2,9 +2,10 @@
 // folded from the shared ledger history (`timemachine.ts`). One folder for the page, so every view scrubbing at once
 // reuses the same checkpoints, and a small cache of recent moments, so scrubbing back over a stretch folds nothing.
 import { useMemo } from 'react'
-import type { LedgerEntry, SessionInfo, SessionListResult, TaskInfo } from '@protocol'
+import type { ActionInfo, ConfirmRequest, ExecutionInfo, HealthResult, LedgerEntry, SessionInfo, SessionListResult, TaskInfo } from '@protocol'
 import { useRpc } from './rpc'
-import { useHistoryRows } from './history'
+import { backTo, useHistoryRows } from './history'
+import type { Now } from './before.ts'
 import { Folder, useAsOf, worldAt, type World } from './timemachine'
 import { ruleOf, type StateRule } from './sessionState'
 
@@ -17,9 +18,9 @@ class Worlds {
   private tasks: TaskInfo[] | null = null
   private cache = new Map<string, World>()
 
-  at(t: number, rows: LedgerEntry[], sessions: SessionInfo[], tasks: TaskInfo[] | null, calls: LedgerEntry[], rule?: StateRule): World {
+  at(t: number, rows: LedgerEntry[], sessions: SessionInfo[], tasks: TaskInfo[] | null, calls: LedgerEntry[], rule?: StateRule, now?: Now): World {
     if (this.rows !== rows) {
-      this.folder.update(rows)
+      this.folder.update(rows, now)
       this.rows = rows
       this.cache.clear()
     }
@@ -46,11 +47,23 @@ export const FOLDS = ['/ship', '/fleet', '/actions', '/ops', '/money', '/boundar
 /** The world at the time machine's moment, or null while it is live. */
 export function useWorld(): World | null {
   const t = useAsOf((s) => s.t)
-  const h = useHistoryRows(t === null)
+  const then = t !== null
+  const h = useHistoryRows(!then, then ? backTo(t) : undefined)
   const { data: sl } = useRpc<SessionListResult>('session.list', undefined, 3000)
   const { data: tl } = useRpc<{ tasks: TaskInfo[] }>('task.list', {}, 3000)
-  const calls = useMemo(() => h.rows.filter((r) => r.kind === 'provider.call'), [h.rows])
-  return useMemo(() => (t === null || !sl ? null : worlds.at(t, h.rows, sl.sessions, tl?.tasks ?? null, calls, ruleOf(sl))), [t, h.rows, sl, tl, calls])
+  // What the fold starts from, while the page does not hold the ledger's first row.
+  const part = { enabled: then && !h.whole }
+  const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 3000, part)
+  const { data: ul } = useRpc<{ actions: ActionInfo[] }>('action.list', { unsettled: true }, 0, part)
+  const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 2000, part)
+  const { data: health } = useRpc<HealthResult>('health', undefined, 2000, part)
+  const calls = useMemo(() => (then ? h.rows.filter((r) => r.kind === 'provider.call') : []), [then, h.rows])
+  return useMemo(() => {
+    if (t === null || !sl) return null
+    const now = !h.whole && el && ul && cl && health ? { sessions: sl.sessions, executions: el.executions, unsettled: ul.actions, confirms: cl.confirms, health } : undefined
+    if (!h.whole && !now) return null
+    return worlds.at(t, h.rows, sl.sessions, tl?.tasks ?? null, calls, ruleOf(sl), now)
+  }, [t, h.rows, h.whole, sl, tl, el, ul, cl, health, calls])
 }
 
 /** Dev and bench builds: the fold at the present against the daemon's own lists. Every execution's state, every

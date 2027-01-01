@@ -15,7 +15,8 @@ import type {
   SessionInfo, TaskInfo, Tightening, Usage,
 } from '@protocol'
 
-import { busyOf, DEFAULT_RULE, deriveState, foldLife, type Life, type StateRule } from './sessionState'
+import { before, type Now } from './before.ts'
+import { busyOf, DEFAULT_RULE, deriveState, foldLife, type Life, type StateRule } from './sessionState.ts'
 
 type D = Record<string, any>
 
@@ -110,6 +111,8 @@ export interface JudgeAt {
   paused: boolean
   /** `closed`, or `open` after a `judge.circuit` that opened it. */
   breaker: string
+  /** The counts start at this time: the page holds no older row. Absent when they are of the whole ledger. */
+  since?: number
 }
 
 const zeroJudge: JudgeAt = { calls: 0, failed: 0, skipped: 0, costMicros: 0, paused: false, breaker: 'closed' }
@@ -410,11 +413,12 @@ export class Folder {
   /** The profile live before the first `profile.changed` row: that row's `previous`. */
   private firstProfile: string | undefined
 
-  /** The ledger grew (or is new): keep the checkpoints that still hold. */
-  update(rows: LedgerEntry[]): void {
-    const same = rows.length >= this.rows.length && (this.rows.length === 0 || rows[this.rows.length - 1] === this.rows[this.rows.length - 1])
+  /** The ledger grew (or is new): keep the checkpoints that still hold. Rows that are not the whole ledger start from
+   *  what stood before them (`now`, `before.ts`). */
+  update(rows: LedgerEntry[], now?: Now): void {
+    const same = rows.length >= this.rows.length && this.rows.length > 0 && rows[0] === this.rows[0] && (rows[this.rows.length - 1] === this.rows[this.rows.length - 1])
     if (!same) {
-      this.marks = [empty()]
+      this.marks = [now ? before(empty(), rows, now) : empty()]
       this.firstProfile = undefined
     }
     this.rows = rows

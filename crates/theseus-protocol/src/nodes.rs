@@ -52,6 +52,11 @@ pub struct NodeListParams {
     pub kind: Option<String>,
     #[serde(default)]
     pub n: Option<usize>,
+    /// Each string of a node cut at this many characters: a chart of many
+    /// nodes needs their first words (branch 339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub clip: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

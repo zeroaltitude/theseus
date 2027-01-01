@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import type { LedgerEntry, WorkDigestResult } from '@protocol'
 import { useCalm } from '@/lib/calm'
-import { useHistoryRows } from '@/lib/history'
+import { backTo, DAY_MS, useHistoryRows } from '@/lib/history'
 import { useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
 import { clock, cn, stamp } from '@/lib/format'
@@ -84,6 +84,8 @@ export function Watch({ model, data, focus, onFocus, onFly }: WatchProps) {
   const compact = useSyncExternalStore(onCompact, isCompact)
   const past = data.past
   const look = useLook()
+  // The sixth plate tells the time since you last looked, which may be longer than the day the others read.
+  const sinceReady = useHistoryRows(true, Math.max(DAY_MS, backTo(look.since))).ready
   const replay = useReplay()
 
   // The clock: none in the past (the moment stands still); live, often while something runs, slowly while something
@@ -112,9 +114,9 @@ export function Watch({ model, data, focus, onFocus, onFly }: WatchProps) {
   // moment, since a row after the moment is never read. The fold still gives the cells the digest does not tell.
   const digest = useRpc<WorkDigestResult>('work.digest', { since_ms: look.since }, 0, { enabled: !past }).data
   const since = useMemo(() => {
-    const fold = sinceOf({ model, actions, confirms, rows, rowsReady: history.ready, since: look.since, until: look.until, now }, walk)
+    const fold = sinceOf({ model, actions, confirms, rows, rowsReady: sinceReady, since: look.since, until: look.until, now }, walk)
     return plateOf(fold, digest, !!past, now)
-  }, [model, actions, confirms, rows, history.ready, look.since, look.until, now, walk, digest, past])
+  }, [model, actions, confirms, rows, sinceReady, look.since, look.until, now, walk, digest, past])
   const plates = useMemo(() => [...platesOf(watch), since], [watch, since])
 
   // The overlay follows its plate: what it lights changes as things start and settle; with nothing left, it goes.

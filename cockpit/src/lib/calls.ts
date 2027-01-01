@@ -17,6 +17,9 @@ export interface ProviderCall {
   rate?: RateLimit; request_id?: string
 }
 
+/** The rows the money pages read: every model call, and the turn each ran in. */
+export const CALL_ROWS = ['provider.call', 'keep_warm', 'turn.started']
+
 export function providerCalls(rows: LedgerEntry[] | undefined): ProviderCall[] {
   if (!rows) return []
   const out: ProviderCall[] = []

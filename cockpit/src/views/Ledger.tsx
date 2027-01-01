@@ -4,7 +4,7 @@
 // nodes instead: what was said and done, every session's or one's. The two charts follow the chart method (`lib/viz.ts`,
 // theseus-hnof), each with its table view.
 //
-// The rows are the page's one copy of the ledger (`useHistoryRows`), the whole of it, followed: this view has no loop of
+// The rows are the page's one copy of the ledger (`useHistoryRows`), its newest day, followed: this view has no loop of
 // its own. The filter lives in the address and can be saved under a name in the browser; `follow` keeps the newest rows
 // in view as they land, and stops while you scroll away; the rows shown can be downloaded as JSON.
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
@@ -12,8 +12,8 @@ import { useNavigate, useSearchParams } from 'react-router'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Group, Panel as RPanel, Separator } from 'react-resizable-panels'
 import { Boxes, Download, Layers, ScrollText, Search, Star, X } from 'lucide-react'
-import type { Health, LedgerEntry, NodeInfo, NodeListResult, Tightening } from '@protocol'
-import { useHistoryRows } from '@/lib/history'
+import type { Health, LedgerEntry, LedgerTailResult, NodeInfo, NodeListResult, Tightening } from '@protocol'
+import { DAY_MS, useHistoryRows, useKindRows } from '@/lib/history'
 import { useAsOf } from '@/lib/timemachine'
 import { SAVED_KEY, applySaved, exportName, exportOf, filterOf, filterRows, newerThan, queryOf, readSaved, withSaved, withoutSaved, writeSaved, type Saved } from '@/lib/ledgerview'
 import { useRpc } from '@/lib/rpc'
@@ -68,7 +68,10 @@ export default function Ledger() {
   const follow = params.get('follow') === '1'
   const setFollow = (on: boolean) => setParams((p) => { if (on) p.set('follow', '1'); else p.delete('follow'); return p }, { replace: true })
   const pickPos = Number(params.get('row'))
-  const pick = useMemo(() => (Number.isFinite(pickPos) && params.has('row') ? rows.find((r) => r.position === pickPos) ?? null : null), [rows, pickPos, params])
+  // The row opened is read whole: the copy's may lack its large fields, and a link may name one older than the copy.
+  const picking = params.has('row') && Number.isFinite(pickPos)
+  const { data: one } = useRpc<LedgerTailResult>('ledger.tail', { n: 1, before: pickPos + 1 }, 0, { enabled: picking })
+  const pick = useMemo(() => (picking ? one?.rows.find((r) => r.position === pickPos) ?? rows.find((r) => r.position === pickPos) ?? null : null), [rows, pickPos, picking, one])
   const setPick = (r: LedgerEntry | null) => setParams((p) => { if (r) p.set('row', String(r.position)); else p.delete('row'); return p }, { replace: true })
 
   // The families in the rows read, the busiest first.
@@ -79,7 +82,9 @@ export default function Ledger() {
   }, [rows])
   // The search is deferred: a keystroke never waits for the filter to cross the whole ledger.
   const deferred = useDeferredValue(filter)
-  const filtered = useMemo(() => filterRows(rows, deferred), [rows, deferred])
+  // A kind or a session picked is read for itself: its newest rows however old, and not only the last day's.
+  const { rows: source } = useKindRows(useMemo(() => [...kinds], [kinds]), DAY_MS, kinds.size || session ? 1000 : 0, session ?? undefined)
+  const filtered = useMemo(() => filterRows(source, deferred), [source, deferred])
   const histRows = useMemo(() => rows.filter((r) => (!kinds.size || kinds.has(r.kind)) && (!family || ledgerKind(r.kind).family === family)), [rows, kinds, family])
   const bins = useMemo(() => overTime(histRows), [histRows])
 
@@ -110,14 +115,14 @@ export default function Ledger() {
         {session && <button onClick={clearSession} title="show every session's rows"><Pill tone="live">session {short(session)} <X size={10} /></Pill></button>}
         {[...kinds].map((k) => <button key={k} onClick={() => toggle(k)}><Pill tone={ledgerKind(k).tone}>{k} <X size={10} /></Pill></button>)}
         <span className="num ml-auto text-[11px] text-ink-faint">
-          {filtered.length.toLocaleString()} of {rows.length.toLocaleString()} rows read · {history.total ? history.total.toLocaleString() : '—'} in the ledger
-          {history.partial && ' · this daemon cannot page: only its newest rows'}{!history.ready && ' · reading…'}
+          {filtered.length.toLocaleString()} of {source.length.toLocaleString()} rows read · {history.total ? history.total.toLocaleString() : '—'} in the ledger
+          {!history.whole && source.length > 0 && ` · since ${stamp(source[0].at_unix_ms)}`}{!history.ready && ' · reading…'}
         </span>
         <button type="button" onClick={() => setFollow(!follow)} aria-pressed={follow}
           title="Keep the newest rows in view as they land; scrolling away stops it until you scroll back to the top"
           className={cn('num rounded-md px-2 py-1 text-[11px] ring-1 ring-inset', follow ? 'bg-live/10 text-live ring-live/40' : 'text-ink-dim ring-line hover:text-ink')}>follow</button>
-        <button type="button" onClick={() => download(exportOf(rows, filter), exportName(filtered.length, Date.now()))} disabled={!filtered.length}
-          title={`Download the ${filtered.length.toLocaleString()} rows shown as JSON`}
+        <button type="button" onClick={() => download(exportOf(source, filter), exportName(filtered.length, Date.now()))} disabled={!filtered.length}
+          title={`Download the ${filtered.length.toLocaleString()} rows shown as JSON; the large fields of the judge’s, the memory’s and the traces’ rows are left out: open a row for the whole of it`}
           className="num flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-ink-dim ring-1 ring-inset ring-line hover:text-ink disabled:opacity-40"><Download size={12} /> export {filtered.length.toLocaleString()}</button>
         {asOf !== null && <Pill tone="wait" title="the ledger as it is now: the time machine's moment does not move it">shows the present</Pill>}
       </div>

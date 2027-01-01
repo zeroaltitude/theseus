@@ -157,6 +157,7 @@ pub async fn ask(conn: &mut Conn, session_id: &str, turn: Option<&str>) -> Resul
                 session_id: Some(session_id.to_string()),
                 kind: Some("tool_call".into()),
                 n: Some(ROWS),
+                ..Default::default()
             },
         )
         .await?;

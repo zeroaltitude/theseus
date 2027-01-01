@@ -13,9 +13,9 @@ import { Coins, Landmark, PiggyBank, Timer, Waves } from 'lucide-react'
 import type { ActionInfo, CatalogList, LedgerSpendResult, SpendGroup } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useSettled, useTick } from '@/lib/hooks'
-import { useHistoryRows } from '@/lib/history'
+import { backTo, DAY_MS, useKindRows } from '@/lib/history'
 import { useWorld } from '@/lib/world'
-import { providerCalls, type ProviderCall } from '@/lib/derive'
+import { CALL_ROWS, providerCalls, type ProviderCall } from '@/lib/derive'
 import { pricing, split } from '@/lib/money'
 import { KINDS, PARTS, PART_TIP, PART_WORD, drawn, partOf, sharesOf, toTheCent, type Measure, type PartKey, type Share } from '@/lib/river'
 import type { EChartsOption } from '@/lib/chart'
@@ -46,12 +46,13 @@ export default function Money() {
   // Deferred: the river lays itself out again for each moment, and a scrub's needle never waits for it.
   const world = useDeferredValue(useWorld())
   const end = world?.t ?? tick
-  const { rows } = useHistoryRows()
   const { data: cat } = useRpc<CatalogList>('catalog.list', undefined, 60_000)
   const { data: al } = useRpc<{ actions: ActionInfo[] }>('action.list', { n: 500 }, 3000)
   // The river's range, measure, part, and table live in the address (?range=1h&measure=tokens&part=work&table=river).
   const [params, setParams] = useSearchParams()
   const range: Range = (RANGES as readonly string[]).includes(params.get('range') ?? '') ? (params.get('range') as Range) : 'all'
+  // A day of calls, whatever the range: the pace and the budgets' burn are of the last hours, and the river is the daemon's sum.
+  const { rows } = useKindRows(CALL_ROWS, DAY_MS + (world ? backTo(world.t) : 0))
   const measure: Measure = params.get('measure') === 'tokens' ? 'tokens' : 'dollars'
   const only = PARTS.find((p) => p === params.get('part'))
   const puts = (all: Record<string, string | null>) => setParams((p) => { for (const [k, v] of Object.entries(all)) if (v) p.set(k, v); else p.delete(k); return p }, { replace: true })

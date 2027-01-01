@@ -69,11 +69,11 @@ test('the line counts judgments, acts and confirms, the day’s activity, with n
   assert.equal(ontoLine(plural), 'ontology: 2 judgments · 0 acts · 2 confirms')
 })
 
-test('the Judgment view draws the line under the ontology pack’s row from the shared ledger history', () => {
+test('the Judgment view draws the line under the ontology pack’s row from its rows of the ledger', () => {
   const v = readFileSync(new URL('../src/views/Judgment.tsx', import.meta.url), 'utf8')
   assert.match(v, /ontoStatsOf\(/)
   assert.match(v, /ontoLine\(/)
-  assert.match(v, /useHistoryRows\(/)
+  assert.match(v, /useKindRows\(ONTO_ROWS/)
   assert.match(v, /ONTO_READS/)
 })
 

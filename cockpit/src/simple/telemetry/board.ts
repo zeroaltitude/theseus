@@ -14,7 +14,7 @@ export { quantile }
 
 export const RANGES = ['30m', '6h', '24h', '7d', 'all'] as const
 export type Range = (typeof RANGES)[number]
-const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { '30m': 30 * 60_000, '6h': 6 * 3600_000, '24h': 24 * 3600_000, '7d': 7 * 86400_000 }
+export const RANGE_MS: Record<Exclude<Range, 'all'>, number> = { '30m': 30 * 60_000, '6h': 6 * 3600_000, '24h': 24 * 3600_000, '7d': 7 * 86400_000 }
 export const RANGE_WORDS: Record<Range, string> = { '30m': 'the last 30 minutes', '6h': 'the last 6 hours', '24h': 'the last 24 hours', '7d': 'the last 7 days', all: 'all of the record' }
 
 /** The window a range names, as its first millisecond (`all` reaches back to the first row). */

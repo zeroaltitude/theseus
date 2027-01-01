@@ -489,6 +489,17 @@ pub struct LedgerTailParams {
     /// kind also reads the rows stored under its old name.
     #[serde(default)]
     pub kind: Option<String>,
+    /// Only rows of these kinds, beside `kind`: a view of a few kinds reads
+    /// them however far back they lie, and not the rows between (branch 339).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub kinds: Vec<String>,
+    /// Kinds whose rows come without their large fields (over 512 bytes): a
+    /// copy of the newest rows holds what its views read, and the whole row
+    /// is a read of it alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub brief: Vec<String>,
     #[serde(default)]
     pub session_id: Option<String>,
     /// Only rows after this WAL position, and the first `n` of them, where

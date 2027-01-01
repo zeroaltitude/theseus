@@ -14,14 +14,14 @@ import { Segmented } from '@/components/ui'
 import { allSpent } from '@/lib/money'
 import { providerCalls } from '@/lib/derive'
 import { ago, bytes, ms, pct, stamp, tokens, uptime, usd } from '@/lib/format'
-import { useHistoryRows } from '@/lib/history'
+import { DAY_MS, useHistoryRows } from '@/lib/history'
 import { useRpc } from '@/lib/rpc'
 import { summarize } from '@/lib/summary'
 import { titleOf } from '@/components/instrumentTables'
 import { useTick } from '@/lib/hooks'
 import { Stat } from '../kit'
 import {
-  RANGES, RANGE_WORDS, autoRange, countedOf, failuresOf, headroomOf, hoursOf, newestTurns, latencyOf, machineOf, rangeStart, runningOf, spendOf,
+  RANGES, RANGE_MS, RANGE_WORDS, autoRange, countedOf, failuresOf, headroomOf, hoursOf, newestTurns, latencyOf, machineOf, rangeStart, runningOf, spendOf,
   type Counted, type FailureKind, type HeadroomRow, type HourRow, type LatencyRow, type MachineFact, type NewestTurn, type Range, type RunningFact, type SpendRow,
 } from './board'
 
@@ -49,6 +49,8 @@ export default function TelemetryBoard() {
   const picked = RANGES.find((r) => r === params.get('range'))
   const range: Range = picked ?? (rows.length ? autoRange(rows, now) : '30m')
   const setRange = (r: Range) => setParams((p) => { p.set('range', r); return p }, { replace: true })
+  // A longer range than the day the page opens with reads further back.
+  const { ready } = useHistoryRows(false, range === 'all' ? Infinity : Math.max(DAY_MS, RANGE_MS[range]))
   const start = rangeStart(range, now, rows)
   const inRange = useMemo(() => rows.filter((r) => r.at_unix_ms >= start), [rows, start])
   const calls = useMemo(() => providerCalls(rows), [rows])
@@ -73,7 +75,7 @@ export default function TelemetryBoard() {
         <Segmented value={range} options={RANGES} onChange={setRange} />
         <span className="text-[12px] text-ink-faint">
           {RANGE_WORDS[range]}{picked ? '' : ' (chosen for you: the smallest window with 25 rows)'} · {inRange.length.toLocaleString('en-US')} of {rows.length.toLocaleString('en-US')} ledger rows
-          {!history.ready && ' read so far'}
+          {!ready && ' read so far'}
         </span>
       </div>
 

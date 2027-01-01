@@ -84,17 +84,29 @@ export function useRpc<T>(
   })
 }
 
+/** A page out of sight asks nothing of the daemon, unless its sound is on: it is heard from behind another window. */
+let heard = false
+export const setHeard = (on: boolean): void => { heard = on }
+export const inSight = (): boolean => heard || document.visibilityState === 'visible'
+
 /** Follow the push (theseus-in3): on every (re)connect watch every execution, and read the pushed reads again when
- * an execution, a question, or a task record changes, at most every 250 ms. After `events.lost`, the same: everything is read again. */
+ * an execution, a question, or a task record changes, at most every 250 ms, and no more than a fifth of the time: a
+ * large fleet's lists are megabytes. After `events.lost`, the same: everything is read again. */
 export function bindPush(queries: QueryClient) {
-  let timer: ReturnType<typeof setTimeout> | null = null
+  let busy = false
+  let more = false
   const again = () => {
-    if (timer) return
-    timer = setTimeout(() => {
-      timer = null
+    more = true
+    if (busy || !inSight()) return
+    busy = true
+    setTimeout(() => {
+      more = false
+      const t0 = performance.now()
       void queries.invalidateQueries({ predicate: (q) => PUSHED.has(String(q.queryKey[0])) || TOO.has(String(q.queryKey[0])) })
+        .finally(() => setTimeout(() => { busy = false; if (more) again() }, 4 * (performance.now() - t0)))
     }, 250)
   }
+  document.addEventListener('visibilitychange', () => { if (more) again() })
   client.onOpen(() => {
     again()
     client.call('executions.watch', { limit: 1 }).then(again).catch(() => {})
