@@ -5,10 +5,10 @@ import type { ConfirmRequest, NeedsReason, TaskRecord, WorkView } from '@protoco
 import { idsOfItem, type Needs } from './needs.ts'
 import type { QueueItem } from './queue.ts'
 
-/** The ids of all that waits: what the daemon lists, and a question that came since that list was read. From a daemon that sends
- *  no list, the questions alone. */
+/** The ids of all that is counted as waiting: what the daemon lists but its failures, and a question that came since that list
+ *  was read. From a daemon that sends no list, the questions alone. */
 export const waitingIds = (needs: Needs, confirms: ReadonlyArray<Pick<ConfirmRequest, 'correlation_id'>>): string[] =>
-  [...new Set([...confirms.map((c) => c.correlation_id), ...Object.keys(needs ?? {})])]
+  [...new Set([...confirms.map((c) => c.correlation_id), ...Object.keys(needs ?? {}).filter((id) => !needs?.[id].failed)])]
 
 /** One thing that waits: a question or a failure (`item`), other work that failed (`view`), or a task of his that asks. */
 export interface Wait {
@@ -22,6 +22,9 @@ export interface Wait {
   /** The task it is, or is about: the task a change is to, a run's own. */
   record?: TaskRecord
 }
+
+/** How many of them are counted: a failure is listed and is not one. */
+export const owedOf = (waits: readonly Wait[]): number => waits.filter((w) => !w.need?.failed).length
 
 const recordOf = (i: QueueItem, by: ReadonlyMap<string, TaskRecord>, runs: ReadonlyMap<string, TaskRecord>): TaskRecord | undefined => {
   const named = i.confirm?.change?.task

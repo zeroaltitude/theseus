@@ -28,7 +28,7 @@ import { Col, Columns, type ColumnsHandle } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
 import { bookOf, finishedOf, inboxOf, isReviewed, lastWeek, panelsOnce, searchBook, workingOf } from './work/model'
 import { queueOf } from '@/ops/queue'
-import { asksOf, waitsOf } from '@/ops/waits'
+import { asksOf, owedOf, waitsOf } from '@/ops/waits'
 import { keepsWords } from '@/lib/composing'
 import { WaitPane, type Answering } from './work/Waits'
 import { firstOf, outlineOf } from './work/outline'
@@ -259,7 +259,7 @@ export default function SimpleWork() {
   return (
     <Page fill title="Work" sub="What you plan, what goes on in it and what came of it."
       stats={<>
-        <Stat n={waiting.length} label={waiting.length === 1 ? 'waits for you' : 'wait for you'} tone={waiting.length ? 'wait' : undefined} onClick={() => onView('waiting')} />
+        <Stat n={owedOf(waiting)} label={owedOf(waiting) === 1 ? 'waits for you' : 'wait for you'} tone={owedOf(waiting) ? 'wait' : undefined} onClick={() => onView('waiting')} />
         <Stat n={working.length} label="working" tone={working.length ? 'live' : undefined} onClick={() => onView('working')} title="what works now: tasks, conversations and what is landing; a panel counts once" />
         <Stat n={lately} label="finished in 7 days" onClick={() => onView('finished', true)} title="today and the six days before it, by their end where Theseus gives one, else by their last update" />
       </>}
@@ -271,7 +271,7 @@ export default function SimpleWork() {
       <DragPlan records={drawn} his={stages ?? NOBODY} next={next} projects={projects} looked={project} open={picked ? e?.record?.id : undefined} beside={b?.record?.id} chosen={chosenIds} onDone={c.clear}>
       <Columns page="work" handle={grid} level={level} className={[b && more && 'has-beside', holding && 'is-holding'].filter(Boolean).join(' ') || undefined}>
         <Col id="rail" name="Projects" grip>
-          <Rail projects={projects} shelves={shelves} counts={{ today: countOf(day, now), finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
+          <Rail projects={projects} shelves={shelves} counts={{ today: countOf(day, now), finished: over.length, waiting: owedOf(waiting), changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
         </Col>
         <Col id="main" name={searching ? 'What was found' : making ? 'A new project' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
           {searching ? <Found q={q} found={found} onProject={onProject} {...common} onBack={phone ? home : back} />

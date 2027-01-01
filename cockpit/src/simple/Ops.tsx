@@ -28,7 +28,7 @@ import { cardFacts, itemFacts, itemNames, ITEM_LOOK, lifeWords, waitingFacts, st
 import { rowFor } from '@/ops/sections'
 import { endOf, kindOfRow } from '@/ops/kindof'
 import { Inspector, ItemAnswers } from '@/ops/Inspector'
-import { needOfItem, needOfRow, runOfRow } from '@/ops/needs'
+import { failedItem, failedRow, needOfItem, needOfRow, runOfRow } from '@/ops/needs'
 import { NeedsLines, NeedsWhyOf } from '@/ops/NeedsWhy'
 import { Families, PanelGroupView } from '@/ops/TaskGroup'
 import { othersRow } from '@/ops/board'
@@ -144,7 +144,7 @@ export default function SimpleOps() {
   const { liveGroups: live, flight, scheduled, paused } = work
   const { unseen } = work
   // The numbers at the top are the lines of the lists they open: a panel is one line, and an ask is one.
-  const lines = { needs: queue.length + waiting.length, flight: live.length + flight.length + work.loose.length, planned: work.planned, talk: resting.length }
+  const lines = { needs: queue.filter((i) => !failedItem(tl?.needs, i)).length + waiting.filter((r) => !failedRow(tl?.needs, r)).length, flight: live.length + flight.length + work.loose.length, planned: work.planned, talk: resting.length }
 
   // A note for each ask: two can be open at once, and each keeps its own words.
   const [notes, setNotes] = useState<Readonly<Record<string, string>>>({})

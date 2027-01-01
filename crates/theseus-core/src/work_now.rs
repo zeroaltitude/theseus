@@ -69,7 +69,12 @@ impl Core {
                 held_ms: core.kernel.held_since(),
                 day_ms: ceiling.day_of(now_ms).1,
                 views,
-                needs: needs.map(|n| n.into_values().map(|r| r.what).collect()),
+                needs: needs.map(|n| {
+                    n.into_values()
+                        .filter(|r| !r.failed)
+                        .map(|r| r.what)
+                        .collect()
+                }),
                 landings: book::read(&core.store).ok().map(|mut all| {
                     for l in &mut all {
                         l.title = core.tools.scrubber.scrub(&l.title).0;

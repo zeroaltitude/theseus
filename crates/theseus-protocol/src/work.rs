@@ -609,6 +609,17 @@ pub fn answer_options(q: &Question) -> Vec<AnswerOption> {
             };
             vec![go, no]
         }
+        QuestionKind::Budget if q.input.as_ref().is_some_and(crate::answer::paused) => vec![
+            // The same id, so `answer <id> reset` still says yes.
+            option(
+                "reset",
+                "Go on",
+                Style::Primary,
+                false,
+                "it resumes, its spend and limit as they are",
+            ),
+            decline("the session stays paused"),
+        ],
         QuestionKind::Budget => vec![
             option(
                 "reset",

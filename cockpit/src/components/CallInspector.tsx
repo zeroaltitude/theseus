@@ -8,6 +8,7 @@ import { motion } from 'motion/react'
 import { ChevronRight, Copy, ExternalLink, ScanSearch, X } from 'lucide-react'
 import type { LedgerEntry, NodeInfo, SessionHistory } from '@protocol'
 import { useRpc } from '@/lib/rpc'
+import { deckReads } from '@/lib/deckread'
 import { useLedger } from '@/lib/derive'
 import { summarize } from '@/lib/summary'
 import { cn, ms, stamp } from '@/lib/format'
@@ -76,7 +77,7 @@ export function CallInspector({ sessionId }: { sessionId: string }) {
   const [params, setParams] = useSearchParams()
   const key = params.get('call')
   const close = () => setParams((p) => { p.delete('call'); return p }, { replace: true })
-  const { data: hist } = useRpc<SessionHistory>('session.history', { session_id: sessionId }, 5000, { enabled: !!key })
+  const { data: hist } = useRpc<SessionHistory>('session.history', { session_id: sessionId, n: deckReads(params) }, 5000, { enabled: !!key })
   const { call, result } = useMemo(() => {
     const nodes = hist?.nodes ?? []
     const match = (n: NodeInfo) => { const d = (n.detail ?? {}) as D; return d.tool_use_id === key || d.correlation_id === key }
@@ -112,7 +113,7 @@ export function CallInspector({ sessionId }: { sessionId: string }) {
       {rd.duration_ms != null && <span className="num text-[12px] text-ink-dim">{ms(rd.duration_ms)}</span>}
     </>}>
       {!call && !result ? (
-        <div className="p-6 text-[12.5px] text-ink-faint">{hist ? `No tool call ${key} in this session.` : 'reading the session…'}</div>
+        <div className="p-6 text-[12.5px] text-ink-faint">{hist ? `Tool call ${key} is not among the messages shown. Show earlier ones on this page.` : 'reading the session…'}</div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
           <div className="mb-3 text-[12.5px] text-ink">{cd.plan?.summary ?? ''}</div>

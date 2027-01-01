@@ -109,7 +109,7 @@ function Event({ e, cal, past }: { e: DayEvent; cal: CalendarWindow | undefined;
         {open && (
           <div className="wk-event-more">
             <dl>{f.facts.filter(([k]) => !['place', 'call', 'calendar'].includes(k)).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}{f.location && <div><dt><MapPin size={12} aria-hidden /> place</dt><dd>{f.location}</dd></div>}</dl>
-            {e.event.html_link && <a className="pl-link" href={e.event.html_link} target="_blank" rel="noreferrer"><ExternalLink size={12} aria-hidden /> Change it in Google Calendar</a>}
+            {e.event.html_link && <a className="pl-link" href={e.event.html_link} target="_blank" rel="noreferrer"><ExternalLink size={12} aria-hidden /> See it in Google Calendar</a>}
           </div>
         )}
       </div>

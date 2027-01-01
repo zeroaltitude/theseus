@@ -25,10 +25,10 @@ import './frame/frame.css'
 const SECTIONS = [
   { to: '/', label: 'Ops', brief: 'Ops', icon: ListChecks, end: true },
   { to: '/work', label: 'Work', brief: 'Work', icon: FolderKanban, end: false },
-  { to: '/bench', label: 'Benchmarks', brief: 'Bench', icon: FlaskConical, end: false },
   { to: '/telemetry', label: 'Telemetry', brief: 'Telemetry', icon: Activity, end: false },
   { to: '/config', label: 'Configuration', brief: 'Config', icon: SlidersHorizontal, end: false },
   { to: '/memories', label: 'Memories', brief: 'Memories', icon: Brain, end: false },
+  { to: '/bench', label: 'Benchmarks', brief: 'Bench', icon: FlaskConical, end: false },
 ] as const
 
 const LINK_WORDS: Record<string, string> = { open: 'connected to Theseus', connecting: 'connecting to Theseus…', closed: 'not connected to Theseus' }

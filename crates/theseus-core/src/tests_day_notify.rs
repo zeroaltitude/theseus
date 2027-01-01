@@ -164,6 +164,12 @@ async fn a_burning_session_is_paused_and_asks_to_resume() {
         .expect("a budget question");
     let call = &q.proposal.as_ref().unwrap().args["call"];
     assert_eq!(call["brake"]["window_minutes"], 10);
+    // The cards and the terminal read this to say a yes resets nothing.
+    let listed = r.core.confirm_list().unwrap();
+    assert!(
+        listed.iter().any(|c| c.input["paused"] == true),
+        "{listed:?}"
+    );
     let words = crate::turn::budget_question("This session", 0, 0, 0, Default::default(), call);
     for want in [
         "in the last 10 minutes",

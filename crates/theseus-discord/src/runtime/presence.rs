@@ -142,7 +142,7 @@ async fn needs_counted(s: Arc<Shared>) {
             })
         });
         match read.await {
-            Ok(Ok(r)) => (s.tasks).set_needs(r.needs.map_or(0, |n| n.len() as u32)),
+            Ok(Ok(r)) => (s.tasks).set_needs(r.needs_count().unwrap_or(0)),
             Ok(Err(e)) => tracing::warn!(error = %e.message, "discord: what waits was not counted"),
             Err(_) => return,
         }

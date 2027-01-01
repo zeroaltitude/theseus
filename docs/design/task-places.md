@@ -12,12 +12,14 @@ As built in build 306 (2026-12-27). The binding's own part of `docs/design/taski
   `TaskThreads` like a thread (`Made.kind` is `Channel`; `Made.thread` holds the channel's id), so `task_message`, `join_task`
   and the board's links work unchanged: the owner's message there steers the task. The parent gets one quiet line
   (`📺 <#channel> · title`), the Follow mirror `-# in <#channel>`; a task that had a thread is moved (the thread says `moved
-  to`, is archived and its place goes after `GRACE`, the session's posts rebound to the channel). At the end the report is
-  said in the channel and one PATCH moves it under `⚙️ Theseus tasks · done`, names it `✅`/`❌` and replaces the whole
+  to`, is archived and its place goes after `GRACE`, the session's posts rebound to the channel). At the end one PATCH moves it
+  under `⚙️ Theseus tasks · done`, names it `✅`/`❌` and replaces the whole
   overwrite set (theseus-oejh3; the owner: access is removed for everyone but the operator): every overwrite but
   `@everyone`'s View Channel deny, the operator's read (no Send Messages) and the bot's goes, a war-room guest's and
   a hand-added role's included, the guest list is cleared and a later `share:` refused. A member with Administrator,
-  and the guild's owner, see every channel whatever the overwrites say: Discord allows nothing narrower; a sweep at the start and once a day deletes channels that ended `task_channel_keep_days` ago (a full done
+  and the guild's owner, see every channel whatever the overwrites say: Discord allows nothing narrower;
+  the report is said in the channel after that, and where it had guests and the PATCH failed, it goes to the owner's DM
+  and not there; a sweep at the start and once a day deletes channels that ended `task_channel_keep_days` ago (a full done
   category loses its oldest). A 403 turns channels off until the next start (the owner's DM gets one line naming Manage
   Channels and Manage Roles, with the invite link of `INVITE_PERMISSIONS`); the cap and any other failure leave the task as it
   was. Tests: `tests_task_channels.rs`, `runtime/task_channels.rs`'s timer test on the paused clock.

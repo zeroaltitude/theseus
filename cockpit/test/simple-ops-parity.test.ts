@@ -102,7 +102,7 @@ test('each page still runs the steps this test runs: the simple page one work se
   const ops = src('views/Ops.tsx')
   assert.match(ops, /const queue = useMemo\(\(\) => queueOf\(\{\n\s+confirms, views, records: world \? \[\] : records, executions: world\?\.executions, past: !!world, titleOf,/)
   assert.match(ops, /const rows = useMemo\(\(\) => boardRows\(\{ views, tasks, sessions, records, lines, queue, now, past: !!world \}\)/)
-  assert.match(ops, /const counts = useMemo\(\(\) => allCounters\(rows, now, spend\.usd\)/)
+  assert.match(ops, /const counts = useMemo\(\(\) => allCounters\(rows\.filter\(.*, now, spend\.usd\)/)
   assert.match(ops, /const waiting = useMemo\(\(\) => waitingOf\(unaskedCards\(rows\), rows, queue/)
   const mine = src('simple/Ops.tsx')
   assert.match(mine, /workSetOf\(\{ views, tasks, sessions, records, shelves: tl\?\.shelves, needs: tl\?\.needs, next: tl\?\.next, confirms, history: history\.rows, now \}\)/)

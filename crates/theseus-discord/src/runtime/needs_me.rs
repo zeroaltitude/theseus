@@ -36,8 +36,9 @@ pub(super) fn words(text: &str) -> bool {
 
 /// The answer: how many cards came, and what has none. It fits one message.
 fn answer(cards: usize, rest: &[NeedsReason]) -> String {
+    let (failed, rest): (Vec<_>, Vec<_>) = rest.iter().partition(|r| r.failed);
     let mut out = match (cards, rest.len()) {
-        (0, 0) => return "Nothing waits for you.".into(),
+        (0, 0) => "Nothing waits for you.\n".into(),
         (0, _) => String::new(),
         (1, _) => "1 question waits for you; its card is below in our direct messages.\n".into(),
         (n, _) => {
@@ -50,8 +51,11 @@ fn answer(cards: usize, rest: &[NeedsReason]) -> String {
             rest.len()
         ));
     }
-    for r in rest {
-        out.push_str(&format!("- {}: {}\n", r.what, r.suggest));
+    let line = |r: &&NeedsReason| format!("- {}: {}\n", r.what, r.suggest);
+    out.extend(rest.iter().map(line));
+    if !failed.is_empty() {
+        out.push_str(&format!("Failed, and not counted: {}\n", failed.len()));
+        out.extend(failed.iter().map(line));
     }
     crate::render::clip(out.trim_end(), 1_900)
 }
