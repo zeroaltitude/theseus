@@ -38,6 +38,7 @@ use crate::store::Store;
 
 pub mod cause;
 pub mod given;
+mod last_said;
 pub mod ledger;
 pub mod rebuild;
 

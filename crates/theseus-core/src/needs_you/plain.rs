@@ -24,7 +24,10 @@ pub struct Gloss {
 
 /// The model's reason: the last line it wrote before the call, one line.
 pub fn reason_line(text: &str) -> Option<String> {
-    let line = text.lines().map(str::trim).rfind(|l| !l.is_empty())?;
+    let line = text
+        .lines()
+        .map(str::trim)
+        .rfind(|l| !l.is_empty() && !l.starts_with("```"))?;
     let line = line.trim_start_matches(['#', '-', '*', ' ']).trim();
     (!line.is_empty()).then(|| short(line, 160))
 }

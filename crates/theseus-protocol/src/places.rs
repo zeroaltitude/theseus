@@ -149,6 +149,28 @@ pub struct PlaceInfo {
     pub ceiling: Option<PlaceCeiling>,
 }
 
+/// One place he and Theseus talk in, with the last line either of them wrote there (`place.list`).
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceSaid {
+    /// Its binding's target, or `web` or `cli`.
+    pub place: String,
+    pub name: String,
+    /// The session the line is in: what opens when the place is opened.
+    pub session: String,
+    /// He wrote it, else Theseus did.
+    pub yours: bool,
+    pub line: String,
+    pub at_ms: u64,
+}
+
+/// `place.list`: the places with a line of the last seven days, the newest first.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlaceListResult {
+    pub places: Vec<PlaceSaid>,
+}
+
 /// `place.publish` (the place rule's publish, theseus-nbsh): the owner, from
 /// a private place, puts one item into a place's conversation: a node by id,
 /// a file by path, or a message. Exactly one of the three.
