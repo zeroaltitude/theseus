@@ -4,12 +4,13 @@
 // own instrument pages are the other tabs, one click behind. Nothing here is its own measurement: the numbers are
 // `board.ts`'s reading of what `health`, `fleet.now`, `ledger.spend`, `confirm.list` and the ledger already say,
 // so a figure here is the figure on the Ship's page.
-import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { AlertTriangle, ArrowLeft, ChartColumn, Clock, Coins, Cpu, Gauge, ListEnd, Rocket } from 'lucide-react'
-import type { ConfirmRequest, Health, LedgerEntry } from '@protocol'
+import type { ConfirmRequest, FleetNowResult, FleetTurn, Health, LedgerEntry } from '@protocol'
 import { ChartPanel, type TableSpec } from '@/components/ChartPanel'
 import { KindTile } from '@/components/KindTile'
+import { HeldTalk } from '@/ops/HeldTalk'
 import { Segmented } from '@/components/ui'
 import { allSpent } from '@/lib/money'
 import { providerCalls } from '@/lib/derive'
@@ -22,8 +23,8 @@ import { midnight, useAtWork, useNames, useParts, type NameOf } from '@/lib/useA
 import { useTick } from '@/lib/hooks'
 import { Stat } from '../kit'
 import {
-  RANGES, RANGE_MS, RANGE_WORDS, autoRange, countedOf, failuresOf, headroomOf, hoursOf, newestTurns, latencyOf, machineOf, rangeStart, runningOf, spendOf,
-  type Counted, type FailureKind, type HeadroomRow, type HourRow, type LatencyRow, type MachineFact, type NewestTurn, type Range, type RunningFact, type SpendRow,
+  RANGES, RANGE_MS, RANGE_WORDS, WHAT_WORD, autoRange, cameOf, countedOf, failuresOf, headroomOf, hoursOf, latencyOf, machineOf, rangeStart, runningOf, spendOf, foldTurns,
+  type Counted, type FailureKind, type HeadroomRow, type HourRow, type LatencyRow, type MachineFact, type Range, type RunningFact, type SpendRow,
 } from './board'
 
 const EMPTY: LedgerEntry[] = []
@@ -57,9 +58,11 @@ export default function TelemetryBoard() {
   const callsIn = useMemo(() => calls.filter((c) => c.at >= start), [calls, start])
   const today = useParts(midnight(now), 1)
   const failures = useMemo(() => failuresOf(inRange), [inRange])
-  const newest = useMemo(() => newestTurns(rows), [rows])
-  // What is named here: the failures, the questions and the newest turns, each by the place or the task it was for.
-  const { name: title, keyOf } = useNames(useMemo(() => [...failures.all.slice().reverse(), ...(cl?.confirms ?? NONE), ...newest.map((t) => ({ session_id: t.session, turn_id: t.id }))], [failures, cl, newest]))
+  const newest = useRpc<FleetNowResult>('fleet.now', { turns: 40 }, 0).data?.turns ?? NONE
+  const turn = newest.find((t) => t.turn.turn_id === params.get('turn'))
+  const openTurn = (id: string | null) => setParams((p) => { if (id) p.set('turn', id); else p.delete('turn'); return p })
+  // The failures and the questions are named by the place or the task each was for.
+  const { name: title } = useNames(useMemo(() => [...failures.all.slice().reverse(), ...(cl?.confirms ?? NONE)], [failures, cl]))
   const running = useMemo(() => runningOf(h, atWork, cl?.confirms.length ?? 0), [h, atWork, cl])
   const counted = useMemo(() => countedOf(h, atWork, cl?.confirms ?? NONE, title), [h, atWork, cl, title])
   const latency = useMemo(() => latencyOf(callsIn), [callsIn])
@@ -88,8 +91,9 @@ export default function TelemetryBoard() {
         <HeadroomPane rows={headroom} now={now} />
         <MachinePane facts={machine} host={h?.machine?.host} />
         <HoursPane id="t-hours-turns" what="turns" hours={hours} className="sf-double-extra" />
-        <NewestPane turns={newest} title={title} keyOf={keyOf} now={now} className="sf-double-extra" />
+        <NewestPane turns={newest} now={now} open={turn} onOpen={openTurn} className="sf-double-extra" />
       </div>
+      {turn && <TurnAside key={turn.turn.turn_id} t={turn} onClose={() => openTurn(null)} />}
     </div>
   )
 }
@@ -320,27 +324,74 @@ function HoursPane({ id, what, hours, className }: { id: string; what: 'cost' | 
 
 // ---------------------------------------------------------------- the newest turns
 
-function NewestPane({ turns, title, keyOf, now, className }: { turns: NewestTurn[]; keyOf: ReturnType<typeof useNames>['keyOf']; title: NameOf; now: number; className?: string }) {
-  const table: TableSpec<NewestTurn> = {
-    caption: 'the newest turns, whole', rows: turns, rowKey: (r) => r.id,
+/** One turn: what came of it over where it was, then how long it took, what it cost and how long ago. */
+function TurnRow({ t, now, open, onOpen }: { t: FleetTurn; now: number; open?: FleetTurn; onOpen: (id: string) => void }) {
+  return (
+    <button type="button" aria-current={open?.turn.turn_id === t.turn.turn_id} onClick={() => onOpen(t.turn.turn_id)} className="sf-turn">
+      <span className="sf-turn-w">
+        <b title={t.said}>{cameOf(t)}</b>
+        <small>{t.what === 'place' && <i className="sf-flag" aria-hidden />}{t.name} · {WHAT_WORD[t.what] ?? t.what}{t.turn.failed && <em> · failed</em>}</small>
+      </span>
+      <span className="num">{ms(t.runs ? now - t.turn.at_ms : t.turn.ms)}</span><span className="num">{t.runs ? '—' : usd(t.turn.usd, 2)}</span><time>{t.runs ? 'now' : ago(t.turn.at_ms, now)}</time>
+    </button>
+  )
+}
+
+function NewestPane({ turns, now, open, onOpen, className }: { turns: readonly FleetTurn[]; now: number; open?: FleetTurn; onOpen: (id: string) => void; className?: string }) {
+  const [laid, setLaid] = useState<string | null>(null)
+  const table: TableSpec<FleetTurn> = {
+    caption: 'the newest turns, whole', rows: [...turns], rowKey: (r) => r.turn.turn_id,
     columns: [
-      { key: 'at', label: 'ended', cell: (r) => stamp(r.at) },
-      { key: 'session', label: 'in', cell: (r) => title(r.session, r.id), title: (r) => title(r.session, r.id) },
-      { key: 'model', label: 'model', cell: (r) => r.model ?? '—' },
-      { key: 'took', label: 'took', num: true, cell: (r) => ms(r.took) },
-      { key: 'cost', label: 'cost', num: true, cell: (r) => usd(r.cost) },
-      { key: 'end', label: 'so', cell: (r) => (r.failed ? 'failed' : 'ended') },
+      { key: 'at', label: 'ended', cell: (r) => (r.runs ? 'goes on' : stamp(r.turn.at_ms)) },
+      { key: 'said', label: 'what came of it', cell: cameOf, title: cameOf, className: 'max-w-[44ch] truncate' },
+      { key: 'where', label: 'where', cell: (r) => r.name, title: (r) => r.name },
+      { key: 'what', label: 'a', cell: (r) => WHAT_WORD[r.what] ?? r.what },
+      { key: 'model', label: 'model', cell: (r) => r.turn.model ?? '—' },
+      { key: 'took', label: 'took', num: true, cell: (r) => (r.runs ? '—' : ms(r.turn.ms)) },
+      { key: 'cost', label: 'cost', num: true, cell: (r) => (r.runs ? '—' : usd(r.turn.usd)) },
+      { key: 'end', label: 'so', cell: (r) => (r.runs ? 'goes on' : r.turn.failed ? 'failed' : 'ended') },
     ],
   }
   return (
-    <ChartPanel id="t-newest" help="simple.telemetry.newest" title="The newest turns" icon={<ListEnd size={13} />} className={className} height={230} table={table} empty={turns.length ? undefined : 'no turn has ended yet'}>
+    <ChartPanel id="t-newest" help="simple.telemetry.newest" title="The newest turns: each time he woke, worked and stopped" icon={<ListEnd size={13} />} className={className} height={230} table={table} empty={turns.length ? undefined : 'no turn has ended yet'}>
       <div className="sf-newest">
-        {turns.map((t) => {
-          const body = <><KindTile kind={keyOf(t.session, t.id)?.startsWith('work:') ? 'run' : 'conversation'} /><b title={title(t.session, t.id)}>{title(t.session, t.id)}</b>{t.failed && <em>failed</em>}<span className="sf-newest-m">{t.model}</span><span className="num">{ms(t.took)}</span><span className="num">{usd(t.cost, 2)}</span><time>{ago(t.at, now)}</time></>
-          return t.session ? <Link key={t.id} to={`/session/${t.session}/turn/${t.id}`}>{body}</Link> : <div key={t.id}>{body}</div>
+        {foldTurns(turns).map((its) => {
+          const id = its[its.length - 1].turn.turn_id
+          return (
+            <div key={id} className="sf-turns">
+              <TurnRow t={its[0]} now={now} open={open} onOpen={onOpen} />
+              {its.length > 1 && <button type="button" className="sf-turn-n" aria-expanded={laid === id} onClick={() => setLaid(laid === id ? null : id)}>{its.length} turns in a row{laid === id ? ': fold them' : ''}</button>}
+              {laid === id && its.slice(1).map((t) => <TurnRow key={t.turn.turn_id} t={t} now={now} open={open} onOpen={onOpen} />)}
+            </div>
+          )
         })}
       </div>
     </ChartPanel>
+  )
+}
+
+/** That very turn, in what was said around it, at the right: on a phone over the page. */
+function TurnAside({ t, onClose }: { t: FleetTurn; onClose: () => void }) {
+  const box = useRef<HTMLElement>(null)
+  const id = t.turn.turn_id
+  useEffect(() => {
+    // The talk comes after the panel, and goes to its own end first.
+    let tries = 0
+    const look = window.setInterval(() => {
+      const el = box.current?.querySelector<HTMLElement>(`[data-turn="${CSS.escape(id)}"]`)
+      if (el) { el.scrollIntoView({ block: 'start' }); el.dataset.linked = '1' }
+      if (el ? ++tries > 3 : ++tries > 60) window.clearInterval(look)
+    }, 150)
+    return () => window.clearInterval(look)
+  }, [id])
+  return (
+    <aside ref={box} className="sf-turnside" aria-label="The turn">
+      <header>
+        <button type="button" onClick={onClose} aria-label="Close" className="sf-turnside-x"><ArrowLeft size={15} aria-hidden /></button>
+        <span><b>{t.name}</b><small>{WHAT_WORD[t.what] ?? t.what} · {t.runs ? 'goes on' : `${ms(t.turn.ms)} · ${usd(t.turn.usd, 2)} · ended ${stamp(t.turn.at_ms)}`} · <Link to={`/session/${t.turn.session_id}/turn/${id}`}>what it was shown</Link></small></span>
+      </header>
+      <HeldTalk sid={t.turn.session_id} />
+    </aside>
   )
 }
 

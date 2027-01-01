@@ -130,6 +130,10 @@ pub struct FleetNowParams {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<(String, Option<String>)>>", optional))]
     pub of: Vec<(String, Option<String>)>,
+    /// How many of the newest turns to tell of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub turns: Option<usize>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -139,6 +143,30 @@ pub struct FleetNowResult {
     pub at_work: Vec<FleetAtWork>,
     /// What each of `of` was for, in its order: its key and its name.
     pub names: Vec<(String, String)>,
+    /// The newest turns of every place and task, the newest first, those that go on among them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<FleetTurn>>", optional))]
+    pub turns: Vec<FleetTurn>,
+}
+
+/// One turn, where it was, and what came of it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FleetTurn {
+    /// As its row books it; of one that goes on, when it began.
+    pub turn: crate::ship::DeckTurn,
+    /// As in `FleetRow`.
+    pub key: String,
+    pub name: String,
+    /// `place`, `task`, `routine`, or `own`: work that Theseus gave himself.
+    pub what: String,
+    /// The first line of the last thing he said in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub said: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub runs: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

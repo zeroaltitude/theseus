@@ -58,8 +58,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'One bar is one hour and its height is how many turns ended in it; the lighter bars at the ends are parts of an hour. The table view has the figures.',
     'An empty stretch when work was due means something was held or waiting. A busy one beside a cheap one on the spend chart means many small turns.'),
   'simple.telemetry.newest': e(
-    'List the turns that ended last, so you can open the one you are wondering about.',
-    'One row is one turn, the newest first: a tile that says whether it was in a conversation or in a run of some work, that one\u2019s name (and \u201cfailed\u201d when the turn did), the model that answered, how long it took, what it cost and how long ago it ended. Press a row to see that turn whole. The table view has the exact times.',
+    'A turn is one time that Theseus was woken by a message, a task or a clock, worked, and stopped. This lists the newest, with what came of each.',
+    'One row is one turn. First comes what came of it: the first line of what he said in it, or what he did where he said nothing. Under it stands where it was: a place where you talk with him, a task, a routine, or work he gave himself. Then how long it took, what it cost and how long ago it ended. Several turns of one task in a row are one row with a count; press the count to lay them out. Press a row to read that very turn at the right. The table view has the exact times.',
     'Numbers above say that something was slow or costly; this is the way to the turn that was.'),
   'simple.telemetry.latency': e(
     'Show how long each model takes to answer, so a slow model is noticed.',

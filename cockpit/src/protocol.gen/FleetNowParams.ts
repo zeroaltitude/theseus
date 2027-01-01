@@ -7,4 +7,8 @@ export type FleetNowParams = {
 /**
  * What to name: a session, and its turn where one is known.
  */
-of?: Array<[string, string | null]>, };
+of?: Array<[string, string | null]>, 
+/**
+ * How many of the newest turns to tell of.
+ */
+turns?: number, };

@@ -65,3 +65,15 @@ test('a press on the ship’s log goes to the turns of then, and a drag stays on
   await slide(300)
   await b.until(`location.pathname === '/ship' && /[?&]t=\\d+/.test(location.search)`)
 })
+
+test('a press on one of the newest turns opens that very turn at the right, and its words are not the talk’s first', { skip }, async () => {
+  await b.size(1440, 900)
+  await b.go(`http://127.0.0.1:${s.port}/telemetry`, '.sf-turn')
+  assert.match(await b.eval<string>(`document.querySelector('.sf-turn b').textContent`), /^Still working$/)
+  await b.eval(`[...document.querySelectorAll('.sf-turn')].find((x) => x.textContent.includes('two staples') || x.textContent.includes('Two staples')).click()`)
+  await b.until(`document.querySelector('.sf-turnside [data-turn][data-linked="1"]')`)
+  const [id, shown] = await b.eval<string[]>(`[new URLSearchParams(location.search).get('turn'), document.querySelector('.sf-turnside [data-linked="1"]').dataset.turn]`)
+  assert.equal(shown, id)
+  await b.eval(`document.querySelector('.sf-turnside-x').click()`)
+  await b.until(`!document.querySelector('.sf-turnside') && !location.search.includes('turn=')`)
+})

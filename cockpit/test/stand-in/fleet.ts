@@ -1,5 +1,5 @@
 // The made-up world's fleet (343), in `fleet.list`'s shape: the decks of the drawing it was built from.
-import type { FleetDeck, FleetListResult, FleetNowResult, FleetRow, FleetState } from '../../src/protocol.gen/index.ts'
+import type { FleetDeck, FleetListResult, FleetNowResult, FleetRow, FleetState, FleetTurn, LedgerEntry } from '../../src/protocol.gen/index.ts'
 import type { Made } from './data.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -38,11 +38,17 @@ export function fleetOf(w: Made, now: number, p: { older?: boolean; at_ms?: numb
 }
 
 /** Who is at work, off the same rows, and each session's name: a task by itself, a conversation by where it is. */
-export function nowOf(w: Made, now: number, p: { of?: [string, string | null][] }): FleetNowResult {
+export function nowOf(w: Made, now: number, rows: readonly LedgerEntry[], p: { of?: [string, string | null][]; turns?: number }): FleetNowResult {
   const at = fleetOf(w, now, {}).rows.filter((r) => r.state === 'talking' && r.deck === 'port' || r.deck === 'out' && r.state === 'working')
   const named = (sid: string): [string, string] => {
     const s = w.sessions.find((x) => x.session_id === sid)
     return s?.kind === 'task' ? [`work:${sid}`, s.title ?? sid] : s?.started_on === 'discord' ? ['place:discord:dm:1', 'DM @ana'] : ['place:cli', 'The terminal']
   }
-  return { at_work: at.map((r) => ({ key: r.key, name: r.name, open: r.open!, since_ms: r.at_ms })), names: (p.of ?? []).map(([s]) => named(s)) }
+  // What came of each: every third turn said nothing.
+  const SAID = ['The table is printed, and the heights read from two metres.', 'Two staples do not hold in that wind; four do.', undefined, 'High water comes first, its height second.']
+  const turns = rows.filter((r) => r.kind === 'turn.ended' && r.turn_id && r.session_id).reverse().map((r, i): FleetTurn => {
+    const [key, name] = named(r.session_id!), d = r.data as { elapsed_ms?: number; cost_usd?: number; model?: string; tool_calls?: number }
+    return { key, name, what: key.startsWith('place:') ? 'place' : i % 5 === 4 ? 'own' : 'task', said: i ? SAID[i % 4] : undefined, runs: i === 0 || undefined, turn: { turn_id: r.turn_id!, session_id: r.session_id!, position: r.position, at_ms: r.at_unix_ms, ms: d.elapsed_ms ?? 0, usd: d.cost_usd ?? 0, loops: 3, calls: d.tool_calls ?? 14, model: d.model } }
+  })
+  return { at_work: at.map((r) => ({ key: r.key, name: r.name, open: r.open!, since_ms: r.at_ms })), names: (p.of ?? []).map(([s]) => named(s)), turns: p.turns ? turns.slice(0, p.turns) : undefined }
 }

@@ -1,9 +1,9 @@
 // The telemetry board's numbers (issue 17): what each pane says, over invented health, calls and ledger rows.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { FleetAtWork, Health, LedgerEntry } from '../src/protocol.gen/index.ts'
+import type { FleetAtWork, FleetTurn, Health, LedgerEntry } from '../src/protocol.gen/index.ts'
 import type { ProviderCall } from '../src/lib/calls.ts'
-import { autoRange, countedOf, failuresOf, headroomOf, headroomWord, hoursOf, latencyOf, machineOf, newestTurns, quantile, rangeStart, runningOf, spendOf } from '../src/simple/telemetry/board.ts'
+import { autoRange, cameOf, countedOf, failuresOf, foldTurns, headroomOf, headroomWord, hoursOf, latencyOf, machineOf, quantile, rangeStart, runningOf, spendOf } from '../src/simple/telemetry/board.ts'
 
 const NOW = Date.parse('2026-11-14T15:00:00')
 const MIN = 60_000
@@ -147,10 +147,18 @@ test('the last day by the hour is the last 24 hours: the oldest part of an hour 
   assert.equal(hoursOf([{ at: sharp - 24 * H, cost: 1 }, { at: sharp, cost: 1 }], [], sharp).reduce((n, h) => n + h.cost, 0), 2)
 })
 
-test('the newest turns are the last to end, a failed one among them, and rows that are no turn are passed over', () => {
-  const row = (position: number, kind: string, turn: string | null) => ({ position, at_unix_ms: position, kind, session_id: 'ses_a', turn_id: turn, data: { elapsed_ms: 5, cost_usd: 0.1, model: 'm' } }) as LedgerEntry
-  const rows = [row(1, 'turn.ended', 'a'), row(2, 'provider.call', 'b'), row(3, 'turn.failed', 'b'), row(4, 'turn.ended', null), row(5, 'turn.ended', 'c')]
-  assert.deepEqual(newestTurns(rows, 2).map((t) => [t.id, t.failed]), [['c', false], ['b', true]])
+const turn = (id: string, key: string, over: Partial<FleetTurn> = {}, calls = 0): FleetTurn => ({ key, name: key, what: key.startsWith('place:') ? 'place' : 'task', turn: { turn_id: id, session_id: 's', position: 1, at_ms: 1, ms: 5, usd: 0.1, loops: 1, calls }, ...over })
+
+test('a turn says what came of it: his words, else what he did', () => {
+  const failed = turn('a', 'work:x', {}, 2)
+  failed.turn.failed = true
+  assert.deepEqual([turn('a', 'work:x', { said: 'Done.' }, 3), turn('a', 'work:x', {}, 14), turn('a', 'work:x'), turn('a', 'work:x', { runs: true }, 1), failed].map(cameOf),
+    ['Done.', 'Made 14 tool calls and said nothing', 'Said nothing', 'Still working', 'It failed after 2 tool calls'])
+})
+
+test('turns of one task in a row are one row, the newest first; two words in one place are two', () => {
+  const rows = foldTurns([turn('1', 'work:x'), turn('2', 'work:x'), turn('3', 'place:dm'), turn('4', 'place:dm'), turn('5', 'work:x')])
+  assert.deepEqual(rows.map((r) => r.map((t) => t.turn.turn_id)), [['1', '2'], ['3'], ['4'], ['5']])
 })
 
 test('behind each figure is the list of what it counts, and none is made up for a count Theseus does not list', () => {

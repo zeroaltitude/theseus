@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use theseus_kernel::ExecState;
-use theseus_protocol::fleet::{FleetAtWork, FleetNowParams, FleetNowResult};
+use theseus_protocol::fleet::{FleetAtWork, FleetNowParams, FleetNowResult, FleetTurn};
 use theseus_protocol::ship::{DeckBoat, DeckTurn, ShipDeckParams, ShipDeckResult};
+use theseus_protocol::work::card::StartedBy;
 use theseus_protocol::{
     error_code, method, now_unix_ms, sent_back, LedgerEntry, LedgerTailParams, Level, SessionKind,
     SessionListParams,
@@ -22,6 +23,8 @@ use crate::part::{Belongs, Sorter};
 const BENCHES: usize = 40;
 const BOATS: usize = 20;
 const BOAT_BENCHES: usize = 12;
+/// How much of a turn's last words a row shows.
+const SAID: usize = 200;
 /// The kinds of row that book a turn.
 const BOOKED: [&str; 2] = ["turn.ended", "turn.failed"];
 /// The turns read back at a time, and how many times: a stretch of work longer than this hides her older turns.
@@ -109,11 +112,15 @@ impl Core {
     pub(super) fn fleet_now(&self, p: &FleetNowParams) -> Result<FleetNowResult, RpcFailure> {
         let mut sorter = Sorter::new(self);
         let mut out = FleetNowResult::default();
+        let mut runs = HashSet::new();
         for v in self.push.snapshot(0).1 {
             // A talk that waits for its task is not one he talks in now.
             let talks = matches!(v.state.as_str(), "running" | "queued");
             if v.attention.level != Level::Working || !(talks || v.kind == SessionKind::Task) {
                 continue;
+            }
+            if talks {
+                runs.insert(v.session_id.clone());
             }
             let (key, name) = self.works_for(&mut sorter, &v.session_id, now_unix_ms())?;
             let since_ms = v.attention.since_ms;
@@ -129,7 +136,65 @@ impl Core {
         }
         let named = p.of.iter().map(|(s, t)| sorter.of(s, t.as_deref()));
         out.names = named.collect();
+        if let Some(n) = p.turns {
+            out.turns = self.newest_turns(&mut sorter, n.min(BENCHES), &runs)?;
+        }
         Ok(out)
+    }
+
+    /// The newest `n` turns, whoever's they are: `runs` are the sessions whose turn goes on.
+    fn newest_turns(
+        &self,
+        sorter: &mut Sorter<'_>,
+        n: usize,
+        runs: &HashSet<String>,
+    ) -> Result<Vec<FleetTurn>, RpcFailure> {
+        let kinds = [BOOKED[0], BOOKED[1], "turn.started"];
+        let (rows, _) = self.newest_rows(&kinds, None, None, 3 * n, now_unix_ms())?;
+        let (mut seen, mut out) = (HashSet::new(), Vec::new());
+        for r in rows.into_iter().rev() {
+            let goes_on = r.kind == "turn.started";
+            let Some(turn) = turn_of(r, None) else {
+                continue;
+            };
+            // The start of a turn whose end was read, or of one that a stop of the daemon cut off.
+            if !seen.insert(turn.turn_id.clone()) || goes_on && !runs.contains(&turn.session_id) {
+                continue;
+            }
+            let (key, name) = sorter.of(&turn.session_id, Some(&turn.turn_id));
+            let reply = crate::exchange::exchange(&self.store, &turn.turn_id)?
+                .and_then(|x| x.reply)
+                .map(|id| self.store.get_node(&id));
+            let text = (reply.transpose()?.flatten())
+                .and_then(|(_, node)| crate::ladder::did::words(&node))
+                .unwrap_or_default();
+            let said = crate::scrub::safe::first_line(&text, SAID, SAID).0;
+            out.push(FleetTurn {
+                what: self.what_is(&key)?.into(),
+                key,
+                name,
+                said: Some(said.to_string()).filter(|s| !s.is_empty()),
+                runs: goes_on,
+                turn,
+            });
+            if out.len() == n {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The small word for what `key` names.
+    fn what_is(&self, key: &str) -> Result<&'static str, RpcFailure> {
+        let Some(its) = key.strip_prefix("work:") else {
+            return Ok("place");
+        };
+        if crate::routine::spec_of(&self.store, its).is_some() {
+            return Ok("routine");
+        }
+        let by = (self.run_of(Some(its))?).and_then(|e| crate::started::of(self, &e));
+        let own = its == "self-before" || by.is_some_and(|s| s.by == StartedBy::Theseus);
+        Ok(if own { "own" } else { "task" })
     }
 
     /// What a session at work works for: its running turn's own place, which need not be where the session was opened.

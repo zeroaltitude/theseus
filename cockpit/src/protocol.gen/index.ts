@@ -246,6 +246,7 @@ export type * from './FleetNowParams';
 export type * from './FleetNowResult';
 export type * from './FleetRow';
 export type * from './FleetState';
+export type * from './FleetTurn';
 export type * from './ForecastCalibrationParams';
 export type * from './ForecastCalibrationResult';
 export type * from './ForkOrigin';

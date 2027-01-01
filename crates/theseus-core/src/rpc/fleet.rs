@@ -142,7 +142,7 @@ impl Core {
         session.map_or(Ok(None), |s| self.store.get_session(s))
     }
 
-    fn run_of(&self, session: Option<&str>) -> anyhow::Result<Option<Execution>> {
+    pub(super) fn run_of(&self, session: Option<&str>) -> anyhow::Result<Option<Execution>> {
         let id = self.record(session)?.and_then(|r| r.execution_id);
         id.map_or(Ok(None), |id| self.kernel.execution(&id))
     }

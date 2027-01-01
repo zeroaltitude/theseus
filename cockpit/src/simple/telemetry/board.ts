@@ -2,7 +2,7 @@
 // reads already return (`health`, `fleet.now`, `ledger.spend` by part, `confirm.list`) and the ledger's `provider.call`
 // rows, which `lib/calls.ts` already reads. Pure, so `npm test` runs it; the panes draw these and their table views
 // list the same rows.
-import type { ConfirmRequest, FleetAtWork, Health, LedgerEntry, MachineStatus } from '@protocol'
+import type { ConfirmRequest, FleetAtWork, FleetTurn, Health, LedgerEntry, MachineStatus } from '@protocol'
 import { partWords } from '../../lib/atwork.ts'
 import type { Kind } from '../../lib/kinds.ts'
 import type { ProviderCall } from '../../lib/calls.ts'
@@ -145,16 +145,22 @@ export function hoursOf(calls: readonly Pick<ProviderCall, 'at' | 'cost'>[], row
 
 // ---------------------------------------------------------------- the newest turns
 
-export interface NewestTurn { id: string; session: string | null; at: number; took?: number; cost?: number; model?: string; failed: boolean }
+/** What came of a turn: the first line of what he said in it, or what he did where he said nothing. */
+export function cameOf({ said, runs, turn }: FleetTurn): string {
+  const did = turn.calls > 0 ? `${turn.calls} tool call${turn.calls === 1 ? '' : 's'}` : ''
+  if (runs) return 'Still working'
+  return said ?? (turn.failed ? `It failed${did && ` after ${did}`}` : did ? `Made ${did} and said nothing` : 'Said nothing')
+}
 
-/** The last `n` turns that ended or failed, the newest first. */
-export function newestTurns(rows: readonly LedgerEntry[], n = 12): NewestTurn[] {
-  const out: NewestTurn[] = []
-  for (let i = rows.length - 1; i >= 0 && out.length < n; i--) {
-    const r = rows[i]
-    if ((r.kind !== 'turn.ended' && r.kind !== 'turn.failed') || !r.turn_id) continue
-    const d = (r.data ?? {}) as { elapsed_ms?: number; cost_usd?: number; model?: string }
-    out.push({ id: r.turn_id, session: r.session_id, at: r.at_unix_ms, took: d.elapsed_ms, cost: d.cost_usd, model: d.model, failed: r.kind === 'turn.failed' })
+export const WHAT_WORD: Record<string, string> = { place: 'place', task: 'task', routine: 'routine', own: 'his own work' }
+
+/** The turns as rows: several of one task in a row are one, the newest of them first. Each word in a place is its own. */
+export function foldTurns(turns: readonly FleetTurn[]): FleetTurn[][] {
+  const out: FleetTurn[][] = []
+  for (const t of turns) {
+    const last = out[out.length - 1]
+    if (t.what !== 'place' && last?.[0].key === t.key) last.push(t)
+    else out.push([t])
   }
   return out
 }

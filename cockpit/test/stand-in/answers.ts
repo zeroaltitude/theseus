@@ -91,7 +91,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       case 'execution.list': return { executions }
       // What it was for (342): each conversation a place, each task work, and what judging cost.
       case 'fleet.list': return fleetOf(w, now, p ?? {})
-      case 'fleet.now': return nowOf(w, now, p ?? {})
+      case 'fleet.now': return nowOf(w, now, rows, p ?? {})
       case 'ledger.spend': {
         const of = (key: string, label: string, usd: number, turns: number, model: string, open?: string) => ({
           key, label, usd, turns, sessions: 1, part: key.split(':')[0], open,
