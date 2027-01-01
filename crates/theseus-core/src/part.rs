@@ -21,6 +21,15 @@ pub(crate) fn belongs(part: &str, which: &str, name: &str) -> Belongs {
     (format!("{part}:{which}"), name.into())
 }
 
+/// What a bound place is called; none for one that is bound no more.
+pub(crate) fn bound_name(core: &Core, place: &str) -> Option<String> {
+    let places = crate::places::Places {
+        rule: &core.runner.place_rule,
+        cfg: &core.cfg,
+    };
+    Some(places.name_of(Some(place))).filter(|name| name != place)
+}
+
 /// The rule over one read's turns, with what a session's turns share read once.
 pub(crate) struct Sorter<'a> {
     core: &'a Core,
@@ -89,21 +98,9 @@ impl<'a> Sorter<'a> {
         let here = at.as_ref().map(|p| p.split(':').next() == Some("local"));
         match at.filter(|_| here == Some(false)) {
             Some(p) if !p.starts_with("thread:") => {
-                let places = crate::places::Places {
-                    rule: &core.runner.place_rule,
-                    cfg: &core.cfg,
-                };
-                let name = places.name_of(Some(&p));
-                let gone = name == p;
-                belongs(
-                    "place",
-                    &p,
-                    if gone {
-                        "A place no longer bound"
-                    } else {
-                        &name
-                    },
-                )
+                let name = bound_name(core, &p);
+                let name = name.as_deref().unwrap_or("A place no longer bound");
+                belongs("place", &p, name)
             }
             None if here.is_some() || turn.is_none() => {
                 // A wake's or a report's turn has no message of its own: it is where its session was opened.
