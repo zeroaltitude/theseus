@@ -18,15 +18,15 @@ use crate::session::SessionRecord;
 use crate::store::Store;
 use crate::Config;
 
-struct Rig {
-    core: Arc<Core>,
+pub(super) struct Rig {
+    pub(super) core: Arc<Core>,
     _dir: tempfile::TempDir,
-    now: u64,
+    pub(super) now: u64,
     n: u64,
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mut cfg = Config::example();
         cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
@@ -47,13 +47,13 @@ impl Rig {
         }
     }
 
-    fn put(&self, key: &str, kind: u16, v: &impl serde::Serialize) {
+    pub(super) fn put(&self, key: &str, kind: u16, v: &impl serde::Serialize) {
         let r = NewRecord::json(kind, Some(key), v).unwrap();
         self.core.store.append(&[r]).unwrap();
     }
 
     /// A session of `who`'s with its execution, under `parent`.
-    fn open(
+    pub(super) fn open(
         &self,
         kind: SessionKind,
         who: &str,
@@ -77,13 +77,20 @@ impl Rig {
         e
     }
 
-    fn row(&self, at: u64, kind: &str, session: Option<&str>, turn: Option<&str>, data: Value) {
+    pub(super) fn row(
+        &self,
+        at: u64,
+        kind: &str,
+        session: Option<&str>,
+        turn: Option<&str>,
+        data: Value,
+    ) {
         let row = json!({"at_unix_ms": at, "kind": kind, "session_id": session, "turn_id": turn, "data": data});
         self.core.store.append_ledger(&row).unwrap();
     }
 
     /// A turn of `e`'s at `place`, opened by a message on `surface`, that cost `usd`.
-    fn turn(&mut self, e: &Execution, place: &str, surface: Option<&str>, usd: f64) {
+    pub(super) fn turn(&mut self, e: &Execution, place: &str, surface: Option<&str>, usd: f64) {
         self.n += 1;
         let (turn, ask) = (format!("trn_{}", self.n), format!("nod_{}", self.n));
         if let Some(s) = surface {

@@ -48,6 +48,7 @@ impl Core {
         match name {
             method::LEDGER_WINDOW => reply(self.ledger_window(parse(params)?)?),
             method::LEDGER_SPEND => reply(self.ledger_spend(parse(params)?)?),
+            method::SHIP_DECK => reply(self.ship_deck(&parse(params)?)?),
             _ => reply(self.ledger_tail(parse(params)?)?),
         }
     }
