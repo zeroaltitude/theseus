@@ -95,7 +95,8 @@ test('a budget’s sheet that is opened again shows the project as it is now, no
     gone.owner = 'owner'
     tide.version += 1
     await press(ACTS, 'Have Theseus take the next…')
-    await b.until(`document.querySelectorAll('[data-testid="take-next"] .pl-names li').length === ${was.length - 1} || (${was.length} === 1 && document.querySelector('[data-testid="take-next"] button[data-lead]:not([disabled])'))`)
+    // No name is also what a sheet shows before it has read: only then can it be pressed.
+    await b.until(`document.querySelector('[data-testid="take-next"] button[data-lead]:not([disabled])') && document.querySelectorAll('[data-testid="take-next"] .pl-names li').length === ${was.length - 1}`)
     await press('[data-testid="take-next"]', 'Go ahead, $20.00')
     await b.until(`document.querySelector('${ACTS} .pl-said')`)
     const [act] = sent()
