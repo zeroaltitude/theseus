@@ -174,7 +174,7 @@ async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
     // Installing is off in this yard, and that is what came of the landing.
     let landed = told
         .iter()
-        .filter(|t| t.starts_with("notice: ") && t.contains(": Trim the sails ("));
+        .filter(|t| t.starts_with("notice: ") && t.contains(": Trim the sails. "));
     assert_eq!(landed.count(), 1, "{told:?}");
     assert_eq!(got(&dm), Vec::<String>::new());
     let his = got(crate::outbox::OPERATOR_TARGET);
@@ -214,11 +214,16 @@ async fn his_own_work_that_does_not_go_live_is_told_to_the_owner() {
         let all = book::read(&core.store).unwrap();
         all.into_iter().find(|l| l.step == book::Step::Merged)
     };
-    until_book(&y, "landing on main", |_| merged().is_some()).await;
-    // What serves in the yard names no commit, so nothing ended by itself. This one cannot be found.
+    // What serves in the yard names no commit. Where nothing ended by that, this one ends it: it cannot be found.
+    let over = || {
+        let all = book::read(&core.store).unwrap();
+        all.iter().any(|l| matches!(l.step, book::Step::NotLive(_)))
+    };
+    until_book(&y, "landing on main", |_| merged().is_some() || over()).await;
     let gone = "0123456789abcdef0123456789abcdef01234567";
-    let l = merged().unwrap();
-    core.landings_go_live(&[l], Some(gone)).await.unwrap();
+    if let Some(l) = merged() {
+        core.landings_go_live(&[l], Some(gone)).await.unwrap();
+    }
     let said = |target: &str| {
         let open = core.outbox.open_for(target);
         let text = |a: &theseus_kernel::Action| {
