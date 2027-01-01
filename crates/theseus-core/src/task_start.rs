@@ -107,6 +107,12 @@ pub fn starts_at(e: &Execution) -> Option<u64> {
     }
 }
 
+/// Whether nothing of the task `e` has run: it waits for a free place, or in line for another to end.
+pub(crate) fn waits_its_turn(e: &Execution) -> bool {
+    let in_line = |w: &Wake| matches!(w, Wake::DueAt { at_ms } if *at_ms == theseus_protocol::task_pause::IN_LINE_AT_MS);
+    e.turns == 0 && (e.state == ExecState::Queued || e.wake.as_ref().is_some_and(in_line))
+}
+
 /// `Fri 09:00` on the daemon's clock.
 pub(crate) fn day_hm(ms: u64) -> String {
     let l = local(ms);

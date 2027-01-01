@@ -551,3 +551,15 @@ test('Working is the daemon’s word: a run with its phase, a conversation that 
   assert.equal(finishedOf(b).length, 0, 'what lands has not finished')
   assert.equal(b.byId.get('act_1')!.talk, 'ses_talk', 'its way on leads to the conversation')
 })
+
+test('a run that has not begun reads Not started: one that waits for a place, and one in line, which has no time', () => {
+  const w = new World(NOW)
+  w.task('place', 'Cut the wick', { state: 'queued', turns: 0, cost: 0, ago: MIN, record: {} })
+  w.task('line', 'Hang the bell', { state: 'waiting', turns: 0, cost: 0, ago: MIN, record: {} })
+  w.task('dated', 'Paint the buoy', { state: 'waiting', turns: 0, cost: 0, ago: MIN, record: {} })
+  const m = w.done()
+  const shelf = { ses_line: 'scheduled', ses_dated: 'scheduled' } as const
+  const at = <T extends { shelf?: unknown }>(x: T, id: string | undefined): T => ({ ...x, shelf: shelf[id as keyof typeof shelf] ?? x.shelf })
+  const b = bookOf({ ...m, tasks: m.tasks.map((t) => ({ ...at(t, t.task_id), ...(t.task_id === 'ses_dated' ? { starts_at_ms: NOW + DAY } : {}) })), views: m.views.map((v) => at(v, v.session_id)), working: [{ id: 'ses_place', session: 'ses_place', pill: 'not_started' }], now: NOW })
+  assert.deepEqual(['ses_place', 'ses_line', 'ses_dated'].map((id) => b.byId.get(id)?.pill), ['not_started', 'not_started', 'waits_for'])
+})

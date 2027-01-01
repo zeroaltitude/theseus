@@ -190,7 +190,7 @@ impl Reads<'_> {
         }
         let sleeps = |ms: u64| RunAt::Asleep(at(ms, self.now_ms));
         Some(match (e.state, &e.wake) {
-            (ExecState::Queued, _) if e.turns == 0 => RunAt::Queued,
+            _ if crate::task_start::waits_its_turn(e) => RunAt::Queued,
             (ExecState::Queued | ExecState::Running, _) => RunAt::Works,
             // Nothing says why it waits, or it says that it cannot go on.
             (ExecState::Blocked, _) | (_, None) => RunAt::Asks,

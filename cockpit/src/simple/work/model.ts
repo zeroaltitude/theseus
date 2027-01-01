@@ -119,7 +119,7 @@ function standOfTask(t: TaskInfo, v: WorkView | undefined): Stand {
   if (asks) return 'needs'
   if (over) return over
   if (v?.paused) return 'paused'
-  if (t.starts_at_ms != null && t.turns === 0) return 'scheduled'
+  if (t.turns === 0 && (t.starts_at_ms != null || (v?.shelf ?? t.shelf) === 'scheduled')) return 'scheduled'
   if ((v?.state ?? t.state) === 'queued') return 'ready'
   return 'working'
 }
@@ -195,7 +195,7 @@ export function bookOf({ tasks, records, views, projects = [], involved = [], sh
     const pill = far.get(t.task_id)
     const stand = pill === 'landing' ? 'working' : standOfTask(t, v)
     add({
-      id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, pill: ((stand === 'working' || stand === 'ready') && pill) || PILL_OF[stand], kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), place: r?.parent && records_.has(r.parent) ? placeOf(r.parent, records_) : undefined, line: lineOf(stand, t, v),
+      id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, pill: ((stand === 'working' || stand === 'ready') && pill) || (stand === 'scheduled' && t.starts_at_ms == null ? 'not_started' : PILL_OF[stand]), kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), place: r?.parent && records_.has(r.parent) ? placeOf(r.parent, records_) : undefined, line: lineOf(stand, t, v),
       ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms ?? ends.get(t.task_id) : undefined,
       updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && asked(r, open) ? CHANGE : undefined, shelf: v?.shelf ?? t.shelf, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
