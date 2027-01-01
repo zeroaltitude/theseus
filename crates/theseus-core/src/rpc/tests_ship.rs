@@ -198,7 +198,7 @@ async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
         [
             ("trn_check", "Chart the harbour", "task", None, true),
             (&told, "Count the gulls", "task", gulls, false),
-            (&turn, "DM @ada", "place", None, false),
+            (&turn, "DM @ada", "place", None, true),
         ],
         "each turn once, with what came of it; not the one a stop cut off"
     );
