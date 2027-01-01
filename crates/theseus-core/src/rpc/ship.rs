@@ -221,8 +221,8 @@ impl Core {
         Ok(())
     }
 
-    /// The project the work's record hangs under.
-    fn project_over(&self, session: &str) -> anyhow::Result<Option<String>> {
+    /// The project the work's record hangs under, read by its parents alone.
+    pub(super) fn project_over(&self, session: &str) -> anyhow::Result<Option<String>> {
         let mut id = Some(crate::task_graph::of_session(session));
         for _ in 0..32 {
             let Some(at) = id else { break };

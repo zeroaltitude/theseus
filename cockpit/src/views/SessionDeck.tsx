@@ -80,8 +80,8 @@ function DraftDeck() {
       <div className="panel flex items-center gap-3 px-4 py-3">
         <button onClick={() => nav('/fleet')} className="rounded-md p-1 text-ink-faint hover:bg-white/5 hover:text-ink"><ArrowLeft size={16} /></button>
         <div>
-          <h1 className="text-[17px] font-semibold text-ink">A new session{label ? ` · ${label}` : ''}</h1>
-          <div className="text-[11.5px] text-ink-faint">Nothing is opened yet: your first message opens the session, and its deck takes over.</div>
+          <h1 className="text-[17px] font-semibold text-ink">A new talk{label ? ` · ${label}` : ''}</h1>
+          <div className="text-[11.5px] text-ink-faint">Nothing is opened yet: your first message starts it, and its page takes over.</div>
         </div>
       </div>
       <Panel help="deck.draft" title="draft" className="min-h-0 flex-1" bodyClassName="flex min-h-0 flex-col justify-end">

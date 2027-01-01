@@ -5,7 +5,7 @@ import type { Made } from './data.ts'
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
 const ROWS: readonly [FleetDeck, string, FleetState, string, string, turns: number, usd: number, ago: number, left?: number][] = [
   ['ship', 'ship', 'talking', 'Theseus', 'talking in DM @ana · deep', 3942, 260.18, 12 * MIN],
-  ['out', 'ses_paper', 'asks', 'Choose the paper for salt air', 'A tide table anyone can read · asked in DM @ana · matt or gloss?', 4, 2.79, 41 * MIN, 22.21],
+  ['out', 'ses_paper', 'waiting', 'Choose the paper for salt air', 'A tide table anyone can read · asked in DM @ana', 4, 2.79, 41 * MIN, 22.21],
   ['out', 'ses_typeface', 'working', 'Set the figures so they read from two metres', 'A tide table anyone can read · asked in DM @ana', 4, 7.56, 2 * MIN, 17.44],
   ['out', 'ses_loads', 'working', 'Add up what each circuit carries', 'The lamp room, rewired · asked in DM @ana', 4, 4.68, MIN, 20.32],
   ['out', 'ses_buoysrun', 'waiting', 'Look into who may service the outer buoys', 'started by Theseus', 4, 7.56, 9 * MIN, 17.44],

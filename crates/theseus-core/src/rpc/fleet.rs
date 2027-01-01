@@ -23,16 +23,6 @@ fn count(n: usize, one: &str) -> Option<String> {
     (n > 0).then(|| format!("{n} {one}{s}"))
 }
 
-/// `in DM @ada`, `at the terminal`: a place, as a sentence says it.
-fn whereabouts(key: &str, name: &str) -> String {
-    match key {
-        "place:cli" => "at the terminal".into(),
-        "place:web" => "on the web".into(),
-        "place:mcp" => "with another program".into(),
-        _ => format!("in {name}"),
-    }
-}
-
 /// Who a boat is, before its sums: its own execution and its hands'.
 #[derive(Default)]
 struct Boat {
@@ -165,7 +155,7 @@ impl Core {
         let word = if talks { "talking" } else { "last" };
         let info = self.record(at.open.as_deref())?.map(|r| r.info());
         let on = info.and_then(|i| i.profile.or(i.model));
-        let mut said = vec![format!("{word} {}", whereabouts(&at.key, &at.name))];
+        let mut said = vec![format!("{word} in {}", at.name.replacen("The ", "the ", 1))];
         said.extend(on);
         sum.label = "Theseus".into();
         (sum.key, sum.open) = ("ship".into(), at.open.clone());
@@ -273,22 +263,6 @@ impl Core {
         r.limit_usd = r.left_usd.map(|_| micros_to_usd(e.budget.limit_micros));
     }
 
-    /// The project the run's record hangs under, by its parents alone.
-    fn project_over(&self, session: &str) -> anyhow::Result<Option<String>> {
-        let mut id = Some(crate::task_graph::of_session(session));
-        for _ in 0..32 {
-            let Some(at) = id else { break };
-            let Some(t) = crate::task_graph::get(&self.store, &at)? else {
-                break;
-            };
-            if crate::project::is_project(&t) {
-                return Ok(Some(t.title));
-            }
-            id = t.parent;
-        }
-        Ok(None)
-    }
-
     /// `asked in DM @ada`, or who started it; nothing where the place is bound no more or was never written down.
     fn asked_for(&self, e: &Execution, routine: bool) -> Option<String> {
         if routine {
@@ -350,7 +324,13 @@ fn ended(e: &Execution, at: Option<u64>) -> bool {
 
 fn stands(e: &Execution, at: Option<u64>) -> FleetState {
     match e.state {
-        ExecState::Complete if ended(e, at) => FleetState::Reported,
+        // A review that did not pass did its work, and the work is not done.
+        ExecState::Complete if ended(e, at) => {
+            match theseus_protocol::sent_back(e.ended_reason.as_deref()) {
+                true => FleetState::SentBack,
+                false => FleetState::Reported,
+            }
+        }
         ExecState::Cancelled if ended(e, at) => FleetState::Stopped,
         _ if ended(e, at) => FleetState::Failed,
         _ if at.is_some() => FleetState::Out,

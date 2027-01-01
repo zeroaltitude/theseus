@@ -35,4 +35,4 @@ at_ms: number,
 /**
  * Its helpers and its checks: their turns and dollars are in its own.
  */
-hands?: Array<FleetHand>, };
+hands?: Array<FleetHand>, asks?: Array<string>, };

@@ -6,6 +6,8 @@ import type { PanelPart, Shelf, TaskCard, WorkView } from '@protocol'
 import { usd } from './figures.ts'
 
 export const MARK = '⧉'
+/** A title where the sign is only between two words: not every font has it. */
+export const plainTitle = (t: string): string => t.replaceAll(` ${MARK} `, ' · ')
 
 /** What the rule reads of a task: a work view, or a page's own row of one the board no longer holds. */
 export interface PanelTask {

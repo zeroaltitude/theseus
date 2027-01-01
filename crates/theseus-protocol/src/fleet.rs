@@ -43,6 +43,8 @@ pub enum FleetState {
     /// At a moment of the past, where only that it had not ended is known.
     Out,
     Reported,
+    /// A review that did not pass the work.
+    SentBack,
     Failed,
     Stopped,
     Talking,

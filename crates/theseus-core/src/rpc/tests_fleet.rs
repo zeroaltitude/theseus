@@ -1,7 +1,7 @@
 //! `fleet.list` (343) over the made-up world of `tests_spend_part.rs`: every row once, on its deck, and the sums the Money
 //! river's own. Every name is invented.
 
-use theseus_kernel::{ExecState, Execution};
+use theseus_kernel::{ExecState, Execution, Proposal, RetryClass};
 use theseus_protocol::fleet::*;
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::work::card::{Started, StartedBy};
@@ -9,6 +9,7 @@ use theseus_protocol::{LedgerSpendParams, SessionKind};
 use theseus_store::kinds;
 
 use super::tests_spend_part::{world, Rig};
+use crate::session::SessionRecord;
 
 fn fleet(r: &Rig, p: FleetListParams) -> FleetListResult {
     r.core.fleet_list(p).unwrap()
@@ -63,6 +64,14 @@ fn every_place_and_task_has_one_row_and_the_sums_are_the_rivers() {
     let started = Started::new(StartedBy::Conversation, None);
     let started = crate::started::record(its, &started).unwrap();
     r.core.store.append(&[started]).unwrap();
+    // Where its conversation speaks is not known, so nothing is said of it.
+    let l = fleet(&r, FleetListParams::default());
+    assert_eq!(of(&l, "Chart the harbour").line, "The harbour · 1 helper");
+    let bound = r
+        .core
+        .outbox
+        .bind_place("discord:dm:7", &by["talk"].session_id);
+    bound.unwrap();
     let l = fleet(&r, FleetListParams::default());
 
     let names = |deck| -> Vec<&str> {
@@ -114,7 +123,7 @@ fn every_place_and_task_has_one_row_and_the_sums_are_the_rivers() {
     assert_eq!(micros(of(&l, "Theseus").usd), micros(l.parts["place"]));
 
     let task = of(&l, "Chart the harbour");
-    assert_eq!(task.line, "The harbour · asked at the terminal · 1 helper");
+    assert_eq!(task.line, "The harbour · asked in DM @ada · 1 helper");
     assert_eq!(task.open.as_deref(), Some(by["task"].session_id.as_str()));
     assert_eq!((task.tokens_in, task.tokens_out), (30, 3));
     let hand = &task.hands[0];
@@ -127,6 +136,34 @@ fn every_place_and_task_has_one_row_and_the_sums_are_the_rivers() {
         let said = format!("{} {}", row.name, row.line).to_lowercase();
         assert!(!said.contains("session"), "{said}");
     }
+}
+
+/// A question is on the place its turn was in, and the place opens there, though another talk was there since.
+#[test]
+fn a_question_stands_where_it_was_asked() {
+    let (r, by) = world();
+    let (k, talk) = (&r.core.kernel, &by["talk"]);
+    let mut rec: SessionRecord = r.core.store.get_session(&talk.session_id).unwrap().unwrap();
+    rec.last_turn_id = Some("trn_1".into());
+    r.core.store.put_session(&talk.session_id, &rec).unwrap();
+    let port = |l: &FleetListResult| (of(l, "DM @ada").asks.clone(), of(l, "DM @ada").open.clone());
+    let before = port(&fleet(&r, FleetListParams::default()));
+    assert_eq!(before, (vec![], Some(by["fork"].session_id.clone())));
+    let p = Proposal {
+        tool: "proc.run".into(),
+        args: serde_json::json!({"argv": ["true"]}),
+        resource: None,
+        policy_context: serde_json::Value::Null,
+    };
+    let guard = k.admit(&talk.id).unwrap();
+    let a = k.plan_confirm(&guard, &p, RetryClass::SafeToRepeat, None);
+    let asked = a.unwrap().correlation_id;
+    let l = fleet(&r, FleetListParams::default());
+    assert_eq!(port(&l), (vec![asked], Some(talk.session_id.clone())));
+    assert!(l
+        .rows
+        .iter()
+        .all(|r| r.asks.is_empty() || r.name == "DM @ada"));
 }
 
 #[test]
@@ -152,6 +189,18 @@ fn a_boat_comes_back_grows_old_and_was_out_before() {
         (l.older, l.rows.iter().any(|r| r.name == "Old")),
         (1, false)
     );
+    // A review that did not pass has reported, and the work is not done.
+    let sent = Execution {
+        state: ExecState::Complete,
+        ended_reason: Some(format!(
+            "{}1: 2 things to mend",
+            theseus_protocol::SENT_BACK
+        )),
+        ..lost.clone()
+    };
+    r.put(&sent.id, kinds::EXECUTION, &sent);
+    let l = fleet(&r, FleetListParams::default());
+    assert_eq!(at(&l, "Lost"), (FleetDeck::Back, FleetState::SentBack));
     let older = FleetListParams {
         older: true,
         ..Default::default()

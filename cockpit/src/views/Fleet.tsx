@@ -2,12 +2,12 @@
 // before; beside them who launched whom. The daemon says all of it in one read (`fleet.list`), the past too. A press opens
 // the row in the right panel, where the tree was. The executions, one a session, stand behind "inner records".
 import { Fragment, useMemo, useState, useSyncExternalStore } from 'react'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { ReactFlow, Background, Controls, Handle, Position, type Edge, type Node, type NodeProps } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { Group, Panel as RPanel, Separator } from 'react-resizable-panels'
-import { ArrowDownUp, ArrowLeft, Layers, Network, Sailboat, Search, Wrench, X } from 'lucide-react'
-import type { ExecutionInfo, FleetListResult, FleetRow, FleetState, PlaceSaid, SessionInfo, SessionListResult } from '@protocol'
+import { ArrowDownUp, ArrowLeft, Layers, Network, Plus, Sailboat, Search, Wrench, X } from 'lucide-react'
+import type { ConfirmRequest, ExecutionInfo, FleetListResult, FleetRow, PlaceSaid, SessionInfo, SessionListResult, TaskListResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useSettled, useTick } from '@/lib/hooks'
 import { useAsOf } from '@/lib/timemachine'
@@ -18,12 +18,13 @@ import { useMode } from '@/lib/mode'
 import { CATEGORICAL } from '@/lib/viz'
 import { toTheCent } from '@/lib/river'
 import { lineWords } from '@/lib/places'
-import { counted, decksOf, headWords, openedOf, SHOW_WORD, SHOWS, STANDS, treeOf, type Key, type Leaf, type Show, type Sort } from '@/lib/fleet'
+import { plainTitle } from '@/lib/panel'
+import { counted, decksOf, headWords, openedOf, SHOW_WORD, SHOWS, STANDS, treeOf, withWaits, type Key, type Leaf, type Show, type Sort, type Stand } from '@/lib/fleet'
 import { Empty, LiveDot, Meter, Panel, Pill, Segmented } from '@/components/ui'
 import { ExecutionTable } from '@/components/ExecutionTable'
 import { FIT, useFullGraph, type Fitter } from '@/components/FullGraph'
-import { JoinPane } from '@/ops/JoinPane'
-import { ModeMenu, ModelMenu } from '@/ops/ModelMenu'
+import { HeldTalk } from '@/ops/HeldTalk'
+import { waitingIds } from '@/ops/waits'
 import { usePlaces } from '@/ops/usePlaces'
 
 const NONE: never[] = []
@@ -33,7 +34,7 @@ const VIEWS = ['fleet', 'tree', 'inner records'] as const
 const phone = window.matchMedia('(max-width: 899px)')
 const usePhone = () => useSyncExternalStore((f) => { phone.addEventListener('change', f); return () => phone.removeEventListener('change', f) }, () => phone.matches)
 
-const State = ({ state }: { state: FleetState }) => <Pill tone={STANDS[state][1]}>{STANDS[state][0]}</Pill>
+const State = ({ state }: { state: Stand }) => <Pill tone={STANDS[state][1]}>{STANDS[state][0]}</Pill>
 
 export default function Fleet() {
   const tick = useTick(5000)
@@ -47,14 +48,22 @@ export default function Fleet() {
   const show = SHOWS.find((s) => s === params.get('show')) ?? null
   const view = VIEWS.find((v) => v === params.get('view')) ?? 'fleet'
   const open = params.get('open')
-  const pick = (id: string | null) => put('open', id, !narrow)
+  // A row pressed again opens what is newest there now.
+  const [press, setPress] = useState(0)
+  const pick = (id: string | null) => { setPress((n) => n + 1); put('open', id, !narrow) }
+  const nav = useNavigate()
+  const newTalk = () => { const label = window.prompt('What to call the new talk (or leave it empty):', ''); if (label !== null) nav(`/session/new${label.trim() && `?label=${encodeURIComponent(label.trim())}`}`) }
   const [sort, setSort] = useState<Sort>({ k: 'at_ms', desc: true })
   const fg = useFullGraph('Who launched whom')
 
   const older = show === 'older' || !!q.trim()
   const { data, error } = useRpc<FleetListResult>('fleet.list', { ...(t ? { at_ms: t } : {}), ...(older ? { older } : {}) }, 0, { placeholderData: (was) => was })
   const said = usePlaces().data?.places ?? NONE
-  const rows = data?.rows ?? NONE
+  // What waits for him is the one count of every page; of a moment that is past nothing waits.
+  const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 0)
+  const { data: tl } = useRpc<TaskListResult>('task.list', { needs: true, bare: true }, 0)
+  const waiting = useMemo(() => (t ? NONE : waitingIds(tl?.needs, cl?.confirms ?? NONE)), [t, tl, cl])
+  const rows = useMemo(() => withWaits(data?.rows ?? NONE, waiting, tl?.needs), [data, waiting, tl])
   const n = counted(rows, data?.older ?? 0)
   const decks = useMemo(() => decksOf(rows, { show, q, sort }), [rows, show, q, sort])
   const drawn = useMemo(() => decks.flatMap((d) => d.rows), [decks])
@@ -69,7 +78,7 @@ export default function Fleet() {
         : <Empty>{error ? `It could not be read: ${error.message}` : !data || data.building ? 'Reading…' : rows.length ? 'nothing matches' : 'nothing has sailed yet'}</Empty>}
     </Panel>
   )
-  const side = open ? <Opened key={open} {...openedOf(rows, open)} now={now} onPick={pick} narrow={narrow} />
+  const side = open ? <Opened key={`${open} ${press}`} {...openedOf(rows, open)} now={now} onPick={pick} narrow={narrow} />
     : (
       <Panel help="fleet.graph" title="Who launched whom" icon={<Network size={13} />} actions={fg.button} className={fg.full ? fg.panel.className : 'h-full'} dialog={fg.panel.dialog} bodyClassName="min-h-0">
         <Tree leaves={tree} onOpen={pick} onInit={fg.onInit} />
@@ -85,11 +94,12 @@ export default function Fleet() {
         </div>
         <button onClick={() => put('show', null)} className={cn('rounded-md px-2 py-1 text-[11.5px] ring-1 ring-inset', !show ? 'bg-live/10 text-live ring-live/30' : 'text-ink-faint ring-line')}>all</button>
         {SHOWS.filter((s) => n[s] > 0 || s === show).map((s) => (
-          <button key={s} aria-pressed={show === s} onClick={() => put('show', show === s ? null : s)} className={cn('rounded-md', show === s && 'ring-1 ring-live/50')}>
+          <button key={s} title={s === 'asks' ? `${n.asks} of the ${waiting.length} that wait for you; the others are work with no boat yet` : undefined} aria-pressed={show === s} onClick={() => put('show', show === s ? null : s)} className={cn('rounded-md', show === s && 'ring-1 ring-live/50')}>
             <Pill tone={TONE[s]}>{SHOW_WORD[s]} <span className="num font-semibold">{n[s]}</span></Pill>
           </button>
         ))}
         {t && <Pill tone="wait">as of {stamp(t)}</Pill>}
+        {!t && <button onClick={newTalk} title="A talk of its own: your first message starts it" className="flex items-center gap-1 text-[11.5px] text-ink-faint hover:text-live"><Plus size={12} /> New talk</button>}
         {data && !data.building && <span className="num ml-auto text-[11px] text-ink-faint">places {usd(places)} · work {usd(work)} · {data.parts.upkeep === undefined ? 'upkeep is still being counted' : `upkeep ${usd(upkeep)}`}</span>}
       </div>}
       {narrow ? <div className="min-h-0 flex-1">{open ? side : list}</div> : (
@@ -136,7 +146,7 @@ function Table({ decks, said, now, sort, setSort, open, pick, more }: { decks: R
               {rest > 0 && <button onClick={more} className="num text-[11px] text-live hover:underline">&nbsp;· {rest} more</button>}
             </td></tr>
             {d.rows.map((r) => {
-              const place = r.deck === 'port' ? said.find((p) => `place:${p.place}` === r.key) : undefined
+              const place = r.deck === 'port' && !r.waits ? said.find((p) => `place:${p.place}` === r.key) : undefined
               const opens = r.deck !== 'before'
               return (
                 <tr key={r.key} aria-current={open === r.key ? 'true' : undefined} onClick={opens ? () => pick(r.key) : undefined}
@@ -178,7 +188,7 @@ function InnerRecords({ now, onOpen }: { now: number; onOpen: (sid: string) => v
   const world = useWorld()
   const { data: sl } = useRpc<SessionListResult>('session.list', undefined, 0)
   const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 0)
-  const names = useMemo(() => new Map((world?.sessions ?? sl?.sessions ?? NONE).map((s: SessionInfo) => [s.session_id, s.title || s.label])), [world, sl])
+  const names = useMemo(() => new Map((world?.sessions ?? sl?.sessions ?? NONE).map((s: SessionInfo) => [s.session_id, plainTitle(s.title || s.label || '')])), [world, sl])
   return <ExecutionTable executions={world?.executions ?? el?.executions ?? NONE} title={(sid) => names.get(sid) || short(sid)} now={now} past={!!world} onOpen={onOpen} />
 }
 
@@ -186,21 +196,16 @@ function InnerRecords({ now, onOpen }: { now: number; onOpen: (sid: string) => v
 
 /** A boat, a hand of one, or a port: how it stands, who is aboard, and what was said there, to go on with. */
 function Opened({ sid, row, hand, now, onPick, narrow }: ReturnType<typeof openedOf> & { now: number; onPick: (id: string | null) => void; narrow: boolean }) {
-  const { data } = useRpc<SessionListResult>('session.list', { ids: [sid] }, 0, { enabled: !!sid })
-  const session = data?.sessions[0]
-  const [menu, setMenu] = useState<'model' | 'mode' | null>(null)
-  const Menu = menu === 'model' ? ModelMenu : ModeMenu
   const at = hand ?? row
   return (
-    <Panel help="fleet.open" className="h-full" title={<span className="normal-case">{at?.name ?? session?.title ?? 'Reading…'}</span>} icon={narrow ? <button aria-label="Back to the fleet" onClick={() => onPick(null)}><ArrowLeft size={15} /></button> : <Sailboat size={13} />} bodyClassName="flex min-h-0 flex-col overflow-hidden"
+    <Panel help="fleet.open" className="h-full" title={<span className="normal-case">{at?.name ?? 'What was said'}</span>} icon={narrow ? <button aria-label="Back to the fleet" onClick={() => onPick(null)}><ArrowLeft size={15} /></button> : <Sailboat size={13} />} bodyClassName="flex min-h-0 flex-col overflow-hidden"
       actions={!narrow && <button aria-label="Close" title="Close: who launched whom" onClick={() => onPick(null)} className="rounded p-1 text-ink-faint hover:text-ink"><X size={14} /></button>}>
       {at && row && <div className="flex flex-col gap-1.5 border-b border-line px-3 py-2 text-[12px]">
         <div className="flex flex-wrap items-center gap-2"><State state={at.state} /><span className="num text-ink-faint">{at.turns} turns · {at.tools} tools · <span className="text-money">{usd(at.usd)}</span>{!hand && row.at_ms > 0 && ` · ${ago(row.at_ms, now)}`}</span></div>
         {hand ? <button className="text-left text-live hover:underline" onClick={() => onPick(row.key)}>{hand.check ? 'a check' : 'a helper'} of {row.name}</button> : <p className="text-ink-dim">{row.line}</p>}
         {!hand && !!row.hands?.length && <div className="flex flex-wrap gap-1.5">{row.hands.map((h) => <button key={h.session} onClick={() => onPick(h.session)} className="max-w-full truncate" title={h.name}><Pill tone={STANDS[h.state][1]} className="max-w-full"><span className="truncate">{h.name}</span> {usd(h.usd)}</Pill></button>)}</div>}
       </div>}
-      <div className="op-talk min-h-0 flex-1"><JoinPane sessionId={sid} session={session} onMenu={setMenu} /></div>
-      {menu && session && <Menu session={session} onClose={() => setMenu(null)} />}
+      <HeldTalk sid={sid} />
     </Panel>
   )
 }
