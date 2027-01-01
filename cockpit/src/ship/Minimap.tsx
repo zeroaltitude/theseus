@@ -47,7 +47,10 @@ export function Minimap({ engine, model, selected, size = 156, ref }: { engine: 
       g.beginPath(); g.moveTo(0, p); g.lineTo(size, p); g.stroke()
     }
     g.strokeStyle = 'rgba(214,165,72,0.28)'
+    g.fillStyle = 'rgba(214,165,72,0.55)'
+    for (const s of model.sails) g.fillRect(X(s.x), Y(s.z), 1.2, 1.2)
     for (const f of model.formations) {
+      if (f.day) continue
       g.beginPath(); g.arc(X(f.x), Y(f.z), Math.max(2, f.radius * scale), 0, Math.PI * 2); g.stroke()
     }
     for (const t of model.tethers) {
