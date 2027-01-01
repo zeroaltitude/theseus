@@ -108,6 +108,17 @@ impl TurnRunner {
         t.record(&fact::turn::Stopped { by });
     }
 
+    /// What came in while the turn ran (build 325): the reports of its tasks and its wakes that are due, read at this loop
+    /// boundary and not once the turn has ended.
+    pub(super) fn news_in(&self, t: &mut Turn<'_>) -> Result<()> {
+        let steer = self.tools.job_waits.steers.get(t.tc.session_id);
+        if steer.is_some_and(|s| s.take_news()) {
+            self.read_reports(t)?;
+            Self::read_wakes(t)?;
+        }
+        Ok(())
+    }
+
     /// The session's wakes that are due (DD8): each becomes a node the model
     /// reads as the user's, `⏰ wake (set 13:05): <note>`, written in the one
     /// frame that removes them from the execution, so none runs twice. None

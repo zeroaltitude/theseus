@@ -513,7 +513,7 @@ async fn wait(core: Arc<Core>, f: Found, secs: u64, asked: u64) -> AsyncMediaRes
     let until = Instant::now() + Duration::from_secs(secs);
     // A message queued behind this turn ends the wait at once, the job
     // untouched (theseus-qu1lc).
-    let steer = rt.job_waits.steers.watch(&f.action.session_id);
+    let steer = rt.job_waits.steers.watch_all(&f.action.session_id);
     // `[tools] job_wait_beat_secs`: a job whose output stands still that long
     // returns the wait with what it saw. 0 watches nothing.
     let beat = Duration::from_secs(core.cfg.tools.job_wait_beat_secs);
@@ -538,9 +538,10 @@ async fn wait(core: Arc<Core>, f: Found, secs: u64, asked: u64) -> AsyncMediaRes
         }
         if steer.pending() {
             let text = format!(
-                "Job {} is still running. A message arrived, so this wait returned early; its \
-                 result also arrives by itself when it ends.",
-                f.called()
+                "Job {} is still running; {}, so this wait returned early. Its result also \
+                 arrives by itself when it ends.",
+                f.called(),
+                steer.came()
             );
             let meta = json!({KEY: f.name, "correlation_id": f.corr, "state": "running",
                 INTERRUPTED_BY: "message"});

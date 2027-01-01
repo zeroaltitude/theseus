@@ -549,16 +549,21 @@ fn unread_in(
 
 /// `task.message`'s run: judged and written now, in the calling turn.
 pub(crate) fn run(
-    _core: Arc<Core>,
+    core: Arc<Core>,
     tc: &TurnCtx<'_>,
     call_id: &str,
     input: &Value,
 ) -> AsyncMediaRun {
-    let out = send(tc, call_id, input).map(|o| (o, None, None));
+    let out = send(&core, tc, call_id, input).map(|o| (o, None, None));
     Box::pin(std::future::ready(out))
 }
 
-fn send(tc: &TurnCtx<'_>, call_id: &str, input: &Value) -> Result<ToolOutput, ToolFailure> {
+fn send(
+    core: &Core,
+    tc: &TurnCtx<'_>,
+    call_id: &str,
+    input: &Value,
+) -> Result<ToolOutput, ToolFailure> {
     let a = input_of(input).map_err(ToolFailure::refusal)?;
     if sent_this_turn(tc) >= MESSAGES_PER_TURN {
         return Err(ToolFailure::refusal(format!(
@@ -600,6 +605,7 @@ fn send(tc: &TurnCtx<'_>, call_id: &str, input: &Value) -> Result<ToolOutput, To
             .map_err(|e| format!("Not sent: {e:#}"))?;
         now = put_or_refuse(tc.kernel, &r.execution.id, &m, vec![row])?;
         tc.rec().announce(&fact);
+        core.tools.job_waits.steers.tell(&to);
     }
     let when = match now.state {
         theseus_kernel::ExecState::Running => "at its next step",

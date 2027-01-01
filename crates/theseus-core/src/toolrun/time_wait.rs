@@ -26,7 +26,7 @@ impl ToolRuntime {
         };
         let asked = a.secs;
         let secs = asked.min(self.job_wait_max_secs.max(self.proc_sync_secs).max(1));
-        let steer = self.job_waits.steers.watch(tc.session_id);
+        let steer = self.job_waits.steers.watch_all(tc.session_id);
         Box::pin(async move {
             let t0 = Instant::now();
             let interrupted = tokio::select! {
@@ -35,12 +35,13 @@ impl ToolRuntime {
             };
             let waited = t0.elapsed();
             let mut meta = json!({"waited_ms": u64::try_from(waited.as_millis()).unwrap_or(u64::MAX), "asked": asked, "secs": secs});
+            let came = interrupted.then(|| steer.came());
             if interrupted {
                 meta[INTERRUPTED_BY] = json!("message");
             }
             Ok((
                 ToolOutput {
-                    text: said(waited, secs, asked, interrupted),
+                    text: said(waited, secs, asked, came),
                     meta,
                 },
                 None,
@@ -55,14 +56,14 @@ fn fail(why: String) -> AsyncMediaRun {
 }
 
 /// What the wait says of itself.
-fn said(waited: Duration, secs: u64, asked: u64, interrupted: bool) -> String {
-    match (interrupted, asked > secs) {
-        (true, _) => format!(
-            "Waited {:.1} s of {secs}: a message arrived, so the wait returned early.",
+fn said(waited: Duration, secs: u64, asked: u64, came: Option<&str>) -> String {
+    match (came, asked > secs) {
+        (Some(came), _) => format!(
+            "Waited {:.1} s of {secs}: {came}, so the wait returned early.",
             waited.as_secs_f64()
         ),
-        (false, false) => format!("Waited {secs} s."),
-        (false, true) => {
+        (None, false) => format!("Waited {secs} s."),
+        (None, true) => {
             format!("Waited {secs} s (the longest one wait lasts; {asked} s was asked).")
         }
     }
@@ -74,7 +75,14 @@ mod tests {
 
     #[test]
     fn the_wait_says_how_it_ended() {
-        let s = |w, secs, asked, i| said(Duration::from_millis(w), secs, asked, i);
+        let s = |w, secs, asked, i: bool| {
+            said(
+                Duration::from_millis(w),
+                secs,
+                asked,
+                i.then_some("a message arrived"),
+            )
+        };
         assert_eq!(s(30_000, 30, 30, false), "Waited 30 s.");
         assert_eq!(
             s(1_800_000, 1800, 5000, false),
