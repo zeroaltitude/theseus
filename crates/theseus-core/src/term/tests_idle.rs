@@ -409,7 +409,7 @@ async fn until_idle_with_quiet_ends_at_the_quiet() {
 }
 
 /// A person's message queued behind the turn ends a terminal's wait at once,
-/// the program untouched (theseus-qu1lc): the read says a message arrived,
+/// the program untouched (theseus-qu1lc): the read says something came in,
 /// its meta names it, and the terminal still runs what was typed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_queued_behind_the_turn_ends_a_terminals_wait() {
@@ -466,7 +466,7 @@ async fn a_message_queued_behind_the_turn_ends_a_terminals_wait() {
         "{took:?}: {}",
         o.text
     );
-    assert!(o.text.contains("a message arrived"), "{}", o.text);
+    assert!(o.text.contains("something came in"), "{}", o.text);
     assert_eq!(o.meta["interrupted_by"], "message");
     // The program was left alone: still not back at its prompt, once the
     // message is no longer waiting.

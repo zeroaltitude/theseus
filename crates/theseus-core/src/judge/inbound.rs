@@ -58,10 +58,11 @@ use crate::trace::Trace;
 /// judgments still read.
 pub const CLASSIFY_PACK: &str = "classify.v6";
 /// The classify version [`CLASSIFY_PACK`] replaced (issue 101, part 2; `classify.v4` before it, issue 46). A message judged
-/// by it just before the upgrade keeps its answers: [`reads_as_classify`].
+/// by it just before the upgrade keeps its answers: [`classify_reads`].
 pub const CLASSIFY_BEFORE: &str = "classify.v5";
 
-/// [`reads_as_classify`] for a judgment: also a learned or drafted version in classify's place that the ladder made
+/// Whether `j` is the classify judgment a reader takes a message's answers from: the wired version's, or the one it
+/// replaced, for a message judged just before the upgrade; also a learned or drafted version in classify's place that the ladder made
 /// act (`judge::reads_as`; bundle 246).
 pub fn classify_reads(j: &theseus_judge::Judgment) -> bool {
     super::reads_as(j, CLASSIFY_PACK) || j.pack == CLASSIFY_BEFORE
@@ -375,7 +376,7 @@ pub fn slash_command(text: &str) -> bool {
 }
 
 impl JudgeService {
-    /// `at_inbound`, begun before its turn has a trace: the same asks, in the
+    /// A message's asks, begun before its turn has a trace: the same asks, in the
     /// same requests, and the marks the turn will take (theseus-rha2: the
     /// router waits on the thread answer before it knows which session's turn
     /// this is).

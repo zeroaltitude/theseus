@@ -188,7 +188,7 @@ fn text_of(r: &Read, most: usize) -> String {
         };
         let _ = writeln!(
             out,
-            "**Everything is paused since {at}**: nothing goes on or begins until you say `resume`"
+            "**Everything is paused since {at}**: nothing new begins; what had begun may still finish. `resume` lets it all go on"
         );
     }
     let by: HashMap<&str, &WorkView> = r.views.iter().map(|v| (v.id.as_str(), v)).collect();

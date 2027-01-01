@@ -88,12 +88,16 @@ async fn he_asks_for_a_change_pauses_it_asks_lets_it_go_on_and_it_serves() {
     .await;
     let asked = model.requests.lock().unwrap().len();
     turn(core, &dm, "What are you doing?").await;
+    let asks = model.requests.lock().unwrap().clone();
+    let asks: Vec<_> = (asks.iter().filter(|q| !first_user(q).contains("CHILD:")))
+        .map(|q| json!(q.messages).to_string())
+        .collect();
     let text = (posts(core, "notice").iter())
         .map(|a| body_of(a).clone())
         .filter(|b| b["status"].is_string() && b[NOW_KEY] == true)
         .map(|b| b["text"].as_str().unwrap().to_string())
         .next_back()
-        .expect("the daemon's own text, out while all is paused");
+        .unwrap_or_else(|| panic!("no text of the daemon's own: {}", asks.last().unwrap()));
     assert!(text.starts_with("**Everything is paused since "), "{text}");
     assert!(
         text.contains("**Held or blocked: 1**\n- Trim the sails"),
@@ -119,7 +123,8 @@ async fn he_asks_for_a_change_pauses_it_asks_lets_it_go_on_and_it_serves() {
     assert_eq!(git(&d.r.f.upstream, &["show", "main:sails.txt"]), "trimmed");
 
     // The program that serves holds it: he is told in one line, and the task ends.
-    super::tests_asked::serves(core, &landed);
+    super::tests_asked::started(core, &landed);
+    *core.rsi.pipeline.running.lock().unwrap() = Some(landed);
     core.land_pass(&seams, &mut 0).await.unwrap();
     until("the task ends", || {
         exec(core, &task.id).state == ExecState::Complete

@@ -23,7 +23,7 @@ use theseus_protocol::method;
 
 use crate::cmd::output;
 
-/// Where the runner lives on a host, under the login's home (`hosts::RUNNER_HOME_PATH` in the core).
+/// Where the runner lives on a host, under the login's home.
 const RUNNER_DIR: &str = ".theseus-runner";
 
 #[derive(Subcommand, Debug)]

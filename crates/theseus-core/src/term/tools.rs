@@ -457,7 +457,7 @@ async fn wait_for(
         if steer.over() {
             *interrupted = true;
             return format!(
-                "a message arrived, so the wait ended after {} ms",
+                "something came in, so the wait ended after {} ms",
                 t0.elapsed().as_millis()
             );
         }

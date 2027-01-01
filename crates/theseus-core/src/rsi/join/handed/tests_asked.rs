@@ -17,9 +17,8 @@ use crate::rsi::tree::Place;
 
 const CALL: &str = "act_landing";
 
-/// A daemon whose build is `commit` started.
-pub(super) fn serves(core: &crate::rpc::Core, commit: &str) {
-    *core.rsi.pipeline.running.lock().unwrap() = Some(commit.into());
+/// The row of a daemon that started with the build `commit`.
+pub(super) fn started(core: &crate::rpc::Core, commit: &str) {
     let build = serde_json::json!({"build": {"version": "t", "commit": commit}});
     let kind = theseus_protocol::LedgerKind::ServerStarted;
     let row = crate::ledger::LedgerRow::new(kind, None, None, build);
@@ -98,7 +97,7 @@ async fn what_he_asked_for_lands_with_no_card_also_while_the_loop_is_halted() {
     assert_eq!(d.goes_on(0).await, 1, "merged, and not said yet");
     assert_eq!(git(&d.r.f.upstream, &["rev-parse", "main^2"]), c);
     assert_eq!(stands(&old), [ChangeStage::Merged]);
-    serves(&d.r.core, &d.main());
+    started(&d.r.core, &d.main());
     assert_eq!(stands(&d.main()), [ChangeStage::Live]);
     assert!(d.r.posts().is_empty(), "{:?}", d.r.posts());
     assert_eq!(d.goes_on(0).await, 0);
@@ -375,5 +374,6 @@ async fn a_hold_stops_it_before_the_push_and_the_resume_lets_it_land() {
     // Main has moved: what is left of it ends, whatever is held now.
     d.r.core.kernel.hold_all(Some(2));
     assert_eq!(d.goes_on(0).await, 0);
-    assert_eq!(d.r.posts().len(), 1);
+    assert!(Book::read(&d.r.core.store).unwrap().handed[0].live);
+    assert!(d.r.posts().is_empty(), "it is in the resume's summary");
 }

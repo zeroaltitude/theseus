@@ -170,8 +170,8 @@ impl Core {
             self.handed_kept(o, vec![], |h| h.step = Step::Refused(why.to_string()))?;
             let words = format!("\"{}\" is not landed, and main is as it was: {why}. Land it again once that is mended.", o.title);
             if !self.land_heard(o, &words) {
-                let told = json!({"kind": "self_join", "text": words});
-                self.outbox.to_operator(None, told)?;
+                self.outbox
+                    .to_operator(None, json!({"kind": "self_join", "text": words}))?;
             }
             return Ok(());
         }

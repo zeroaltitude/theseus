@@ -194,7 +194,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   - **The layered request** (theseus-h4a7; `compiler/layers.rs`): the system is three layers with a breakpoint each, then the messages'
     automatic one, the provider's four: `header` (the header text), `persona` (the persona in
     play's files), `project` (the system-level files, then the guidance of the session's categories, a thread's
-    `topics` among them: `Walk::with_topics`), and an unmarked `session` block (its directory). Nothing per request
+    `topics` among them), and an unmarked `session` block (its directory). Nothing per request
     goes inside the three, so two sessions on a profile and a place class send them byte for byte; `layers.rs` is the
     one place they are rendered, and `context.compiled`'s `cache.layers`
     holds each one's digest (the stored manifest is unchanged: no store format). A thread's session gets no card

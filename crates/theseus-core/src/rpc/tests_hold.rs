@@ -213,7 +213,9 @@ async fn while_it_holds_he_hears_how_it_stands_and_gets_the_card_he_asks_for() {
     assert!(now.starts_with("**Everything is paused since "), "{now}");
     assert!(now.contains("**Running: no task**"), "{now}");
     assert!(now.contains("**Waits for you: 1 "), "{now}");
-    assert!(r.core.outbox.bring_card(&q, &target, 0).unwrap());
+    assert!(now.contains("may still finish"), "{now}");
+    // As `/needs` asks: a card posted in the last two minutes is at the bottom still, and this one is not out.
+    assert!(r.core.outbox.bring_card(&q, &target, 120_000).unwrap());
     assert_eq!(out(), before + 1, "the card he asked for is out");
 
     r.core.steer_words("resume", &him()).await.unwrap();

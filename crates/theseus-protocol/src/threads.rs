@@ -8,6 +8,8 @@ use crate::DiscordOrigin;
 
 /// A slug's longest length, and the most topics and card lines a thread holds.
 pub const SLUG_MAX: usize = 40;
+pub const MAX_TOPICS: usize = 3;
+pub const MAX_CARD: usize = 12;
 /// A card line, a title or a goal is a line or two of words, not a document.
 pub const MAX_LINE_CHARS: usize = 300;
 

@@ -1259,7 +1259,10 @@ impl Outbox {
             "card" => dm,
             _ => return Ok(false),
         };
-        let low = self.kernel.now_ms().saturating_sub(was.planned_at_ms) < low_ms;
+        // One that waits for the resume is at no bottom: it is posted now.
+        let waits =
+            !was.state.is_settled() && self.kernel.held_since().is_some() && self.waits(&was);
+        let low = !waits && self.kernel.now_ms().saturating_sub(was.planned_at_ms) < low_ms;
         if low && (kind_of(&was) == "needs_you" || card.target == dm) {
             return Ok(true);
         }
