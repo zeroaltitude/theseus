@@ -1024,6 +1024,21 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
                 more: Vec::new(),
             };
         }
+        if theseus_protocol::answer::paused(&req.input) {
+            return CardText {
+                content: format!(
+                    "{BUDGET_ASK}{}\n-# {asked_for}Approve resumes it; its spend and limit stay as \
+                     they are. Decline, or send a new message, and it stays paused.{also}",
+                    clip(&req.reason, 400)
+                ),
+                line: format!(
+                    "{task}resume after the burn-rate pause (spend {}, unchanged)",
+                    dollars(b.spent_usd)
+                ),
+                budget: true,
+                more: Vec::new(),
+            };
+        }
         return CardText {
             content: format!(
                 "{BUDGET_ASK}{}\n-# {asked_for}Approve resets its spend to $0 and the waiting \

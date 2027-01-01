@@ -514,7 +514,11 @@ fn budget_answers(out: &mut Vec<Line>, c: &ConfirmRequest) {
         out,
         Tag::Dim,
         &format!(
-            "      reset and continue: theseus answer {} reset",
+            "      {}: theseus answer {} reset",
+            match theseus_protocol::answer::paused(&c.input) {
+                true => "go on, spend unchanged",
+                false => "reset and continue",
+            },
             c.correlation_id
         ),
     );

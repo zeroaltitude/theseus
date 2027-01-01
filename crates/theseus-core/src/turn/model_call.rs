@@ -413,6 +413,9 @@ impl TurnRunner {
         if let Some(r) = &raise {
             input["call"] = json!({"raise": r});
         }
+        if !call["brake"].is_null() {
+            input["paused"] = json!(true);
+        }
         let req = crate::rpc::offer(ConfirmRequest {
             correlation_id: q.correlation_id.clone(),
             session_id: t.tc.session_id.into(),
