@@ -33,7 +33,9 @@ async fn a_line_that_only_tells_leaves_plain_and_comes_back_whole() {
     let notify = up(&r).await;
     connected(&r, 1).await;
     for (place, at, tag) in [(None, ANA_DM, "dm"), (Some(REEL), REEL, "reel")] {
-        post(&r, place, line(&format!("{tag} began"), true));
+        let mut began = line(&format!("{tag} began"), true);
+        began["beside"] = format!("exe_{tag}").into();
+        post(&r, place, began);
         landed(&r, notify, &format!("{tag} began")).await;
         post(&r, place, line(&format!("{tag} waits on you"), false));
         landed(&r, at, &format!("{tag} waits on you")).await;
@@ -56,7 +58,7 @@ async fn a_line_that_only_tells_leaves_plain_and_comes_back_whole() {
 #[tokio::test]
 async fn each_line_goes_only_where_he_alone_reads() {
     let r = lab_rig(closed_lab()).await;
-    let note = |text: &str| json!({"kind": "notice", "text": text, "beside": "exe_tide"});
+    let note = |text: &str| json!({"kind": "notice", "text": text, "beside": "exe_ebb"});
     post(&r, None, line("the first line", true));
     landed(&r, LAB, "the first line").await;
     stage(&r, note("the first note"));
@@ -278,5 +280,40 @@ async fn his_reply_to_a_change_reaches_its_conversation() {
     .await;
     landed(&r, ANA_DM, "The oars are twelve.").await;
     assert!(dm_holds(&r, "make it the twelve oars"));
+    r.stop();
+}
+
+/// Build 325: what is told of one piece of work is one message, written over, whichever lane tells it; it never pings. What
+/// waits on him is a message of its own.
+#[tokio::test]
+async fn a_piece_of_work_has_one_message() {
+    let r = super::rig().await;
+    let notify = up(&r).await;
+    connected(&r, 1).await;
+    let now = |text: &str| r.posted(notify).iter().any(|m| m.content.contains(text));
+    post(&r, None, line("the tide began", true));
+    landed(&r, notify, "the tide began").await;
+    let first = found(&r, notify, "the tide began");
+    assert!(first.silent(), "{first:?}");
+    post(&r, None, line("two of five charted", true));
+    until(&r, "the second word", || now("two of five charted")).await;
+    stage(
+        &r,
+        json!({"kind": "notice", "text": "three of five charted", "quiet": true, "beside": "exe_tide"}),
+    );
+    until(&r, "the third word", || now("three of five charted")).await;
+    assert_eq!(
+        found(&r, notify, "three of five charted").id,
+        first.id,
+        "one message"
+    );
+    assert!(!now("the tide began"));
+    // What he is told of for his safety is not passing: it stays, and pings.
+    stage(
+        &r,
+        json!({"kind": "notice", "text": "it used a key", "beside": "exe_tide"}),
+    );
+    landed(&r, notify, "it used a key").await;
+    assert!(!found(&r, notify, "it used a key").silent() && now("three of five charted"));
     r.stop();
 }

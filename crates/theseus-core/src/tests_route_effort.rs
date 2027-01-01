@@ -155,7 +155,7 @@ async fn a_pick_on_haiku_runs_at_jevs_effort() {
     let jev = FakeJev::start().unwrap();
     mode(&jev, "quick", 0.95);
     effort(&jev, "max", 0.95);
-    let r = rig(Some(&jev), 1, |_| {});
+    let r = rig(Some(&jev), 1, |c| c.model.live = "haiku".into());
     let res = turn(&r.core, None, "which port is the cockpit on?", None).await;
     assert_eq!(res.profile, "haiku");
     let req = &r.claude.requests()[0];

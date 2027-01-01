@@ -523,10 +523,15 @@ impl Board {
                 })
             }
             WORK => {
-                let ask = match work::ask_of(input) {
+                let mut ask = match work::ask_of(input) {
                     Ok(a) => a,
                     Err(e) => return fail(e),
                 };
+                ask.answers = tc.owners_doing().then(|| work::Answers {
+                    session: tc.session_id.to_string(),
+                    execution: tc.execution_id.to_string(),
+                    turn: tc.turn_id.to_string(),
+                });
                 let session = tc.session_id.to_string();
                 // One snapshot of the values the runtime's scrubber knows, for every cut of this call.
                 let cuts = tc.scrubber.cuts();

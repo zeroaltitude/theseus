@@ -37,9 +37,7 @@ pub(crate) struct Prefix {
 /// the shortest TTL of the profiles that run it (`[cache] ttl`, or a profile's
 /// own), else `[cache] ttl`. The shortest, because a cache the facts call cold
 /// when it is warm costs at most a switch it would have saved, while one they
-/// call warm when it is cold keeps light work on a dear model, and the turn's
-/// warm-cache guard, which reads the same rule at its decision
-/// (`TurnRunner::warm_now`), holds it there.
+/// call warm when it is cold keeps light work on a dear model.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CacheTtls {
     pub(crate) global_ms: u64,

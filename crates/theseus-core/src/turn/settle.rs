@@ -367,7 +367,10 @@ impl TurnRunner {
         t.close_books(session);
         // A quick reply's detour ran on another model for this turn alone: the session's record keeps its own
         // (issue 131, part 3), which a continuation, a persona and a task started from it read.
-        session.last_target = Some(Self::detoured_from(&t).unwrap_or_else(|| Self::ran_on(&t)));
+        // And so does a turn that no message of his opened (`route_to` left the record alone).
+        let kept = session.last_target.take().filter(|_| t.unasked());
+        let kept = Self::detoured_from(&t).or(kept);
+        session.last_target = Some(kept.unwrap_or_else(|| Self::ran_on(&t)));
         let w0 = t.trace.now_us();
         // Only the turn's own fields: a change written meanwhile stays
         // (theseus-xeo). The record rides in the turn's last frame, where

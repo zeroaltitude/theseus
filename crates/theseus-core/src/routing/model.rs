@@ -50,12 +50,9 @@
 //!   (theseus-h66v4.1: the owner's 22:50 answers); what a switch costs is the
 //!   state's `switch_cost`, which Jev reads.
 //!
-//! - **The warm-cache guard** ([`warm_guard`], route.v13): a move to the cheap
-//!   tier while the session's cache is warm on another model, where the next
-//!   request costs more there than staying, stays. It holds back only that
-//!   false economy (the routing review's P3, 2026-12-01): a move up, or one
-//!   that costs no more, is never its business.
-//! - **An unsure answer leans up** ([`unsure_up`], route.v14; the owner,
+//! - **The floor** ([`floor`], build 325): in a conversation nobody is answered by a model below [`MODE`], save a
+//!   greeting or a thank-you; an answer that is late, missing or unsure means the floor, never the model before it.
+//! - **A task's unsure answer leans up** ([`unsure_up`], route.v14; the owner,
 //!   2026-12-02 15:43: "unsure would bias towards a higher model, so i'd have
 //!   it gravitate to the mode-model, sonnet"): an answer that names no model,
 //!   on a session routing moved below [`MODE`], runs as a pick of it. Sonnet
@@ -145,81 +142,6 @@ pub fn offered(pack: &theseus_judge::Pack) -> Vec<(&'static str, &'static str)> 
         .collect()
 }
 
-/// The cheap tier: the options [`warm_guard`] holds back on a session whose
-/// cache is warm on another model. `gpt_oss` is one (issue 131): its cache
-/// hit has no published price and is priced as input, so a move to it from a
-/// warm cache nearly always costs more than staying, and the guard says so.
-pub const CHEAP_TIER: [&str; 3] = ["haiku", "deepseek_flash", "gpt_oss"];
-
-/// What [`warm_guard`] knows of the turn: the model the session's prompt cache
-/// is warm on, while it lives, and the whole prefix this turn's request
-/// carries (its first compile's estimate), at `period`'s prices. The caller
-/// gives one only where staying reads that cache: the turn's own model, at the
-/// effort level staying would send (a model that takes its level at the top
-/// rewrites the messages' cache when the level changes).
-#[derive(Debug, Clone, Copy)]
-pub struct Warm<'a> {
-    pub model: &'a str,
-    pub prefix_tokens: u64,
-    pub period: theseus_judge::builders::PricePeriod,
-    pub catalog: &'a crate::catalog::Catalog,
-}
-
-/// The warm-cache guard (route.v13; the routing review's P3 and its
-/// `est_tokens` finding, 2026-12-01). A decision that moves the session to a
-/// cheap-tier option ([`CHEAP_TIER`]), or holds such a move for an agreeing
-/// turn, while `warm` says the session's cache lives on another model, stays on
-/// `base` when the next request costs more on the pick than staying
-/// (`catalog::costs_more_to_switch`, on this turn's own compile): the reason is
-/// `cache_hold` with nothing held, which `theseus why` words "held to keep the
-/// cache". The state says the same thing to Jev (`switch_cost =
-/// cheaper_to_stay`), and the pack's text keeps light work there; this is the
-/// arithmetic kept in code, as Jev's guide asks.
-///
-/// What it leaves alone: a pick that is not cheap-tier (a move up is quality's
-/// business, and the cache hold already waits one agreeing turn), a cold cache
-/// (`warm` none: a cold prefix is written whichever model answers), a move that
-/// costs no more than staying, and every decision that neither moves nor holds.
-pub fn warm_guard(
-    d: Decision,
-    choice: &str,
-    base: &str,
-    profiles: &Profiles,
-    warm: Option<&Warm<'_>>,
-) -> Decision {
-    let Some(w) = warm else {
-        return d;
-    };
-    if !CHEAP_TIER.contains(&choice) {
-        return d;
-    }
-    let to = match (&d.hold, d.switch) {
-        (_, true) => d.profile.as_str(),
-        (HoldNext::Set(h), false) => h.profile.as_str(),
-        _ => return d,
-    };
-    let Some(model) = profiles.get(to).map(|p| p.model.as_str()) else {
-        return d;
-    };
-    if model == w.model
-        || !crate::catalog::costs_more_to_switch(
-            w.catalog,
-            w.model,
-            model,
-            w.prefix_tokens,
-            w.period,
-        )
-    {
-        return d;
-    }
-    Decision {
-        profile: base.to_string(),
-        reason: Reason::CacheHold,
-        switch: false,
-        hold: HoldNext::Clear,
-    }
-}
-
 /// A quick reply's one-turn detour (issue 131, part 3; the owner, 2026-12-16 22:27: trivial messages such as "hi"
 /// should go to Cerebras, not Haiku). Where the turn's shape says quick (no tool, little or no history:
 /// `judge::quick`) and Jev's sure answer names a model that can run the turn and is not the session's, the reply goes
@@ -228,8 +150,6 @@ pub fn warm_guard(
 /// - **No cache hold.** The hold waits one agreeing turn so that one turn's opinion does not write the session's
 ///   whole context cold; a quick reply carries no tools and little or no history (`turn::route_step::quick`), so
 ///   there is nothing of the session's to write, and a "hi" never has an agreeing turn after it.
-/// - **No warm-cache guard.** The guard prices a move as the whole prefix written cold on the pick; a detour writes
-///   only its small request there, and the session's own cache is left as warm as it was, for its next turn.
 /// - **The session is not moved** (the turn's `detour`, read by `route_to`): its routing record and last target stay,
 ///   so the next message starts on the session's own model, a hold it carried is kept ([`HoldNext::Keep`]), and a
 ///   `429` on the detour is answered there (`quick_rate_limited`).
@@ -238,10 +158,6 @@ pub fn warm_guard(
 ///
 /// None where it is no detour: an answer that names no model (`parent`, or any answer under its bar), a pick of the
 /// session's own model, or a pick the floor refuses; the usual path decides those.
-///
-/// **A sure pick of a [`ONE_TURN`] option is a detour whatever the shape** (issue 131, build 259): the caller asks
-/// this for it even when the turn's shape is not quick (an answer about history under its bar, say), and the reply is
-/// then compiled whole for that model.
 pub fn detour(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>) -> Option<Decision> {
     if names_no_model(a.verdict) {
         return None;
@@ -272,24 +188,6 @@ pub fn detour(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>) -> Option<D
     })
 }
 
-/// The options whose sure pick is always a one-turn detour ([`detour`]), whatever the turn's shape (issue 131, build
-/// 259; the owner, 2026-12-17: "a quick reply to a model this cheap should not wait"). A switch is held one agreeing
-/// turn so that one turn's opinion does not write the session's whole context cold on another model and leave the
-/// session's own cache to die; a detour leaves the session where it was, so its own cache is not lost, and what the
-/// detour writes on the pick is its own request alone. Where that request costs less than the cache a switch would
-/// lose, there is nothing to wait for. gpt-oss-120b is the first such option ($0.35 a million tokens in: the whole
-/// request of a 65,000-token conversation is about two cents there). The other cheap options are not on the list:
-/// Haiku and DeepSeek Flash keep the hold and the warm-cache guard, and a pick of them moves the session.
-pub const ONE_TURN: [&str; 1] = ["gpt_oss"];
-
-/// Whether the verdict's `model` answer is a sure pick of a [`ONE_TURN`] option: one the turn runs as a one-turn
-/// detour whatever its shape. An answer under its bar is not one: what it runs is the question's default.
-pub fn one_turn(v: &super::Verdict) -> bool {
-    v.model
-        .as_ref()
-        .is_some_and(|m| m.sure && ONE_TURN.contains(&m.choice.as_str()))
-}
-
 /// The mode model (route.v14): the option the owner named as the one an unsure
 /// answer gravitates to, "the mode-model, sonnet" (2026-12-02 15:43), the
 /// middle tier of [`OPTIONS`]. [`unsure_up`] takes a session routing moved
@@ -316,6 +214,49 @@ fn names_no_model(v: &super::Verdict) -> bool {
 fn below_mode(profiles: &Profiles, name: &str, mode: &str) -> bool {
     let cost = |n: &str| profiles.get(n).and_then(|p| p.short_cost);
     matches!((cost(name), cost(mode)), (Some(x), Some(m)) if x < m)
+}
+
+/// The least that answers in a conversation (build 325; the owner, 2026-12-31: a wake's turn had moved his direct messages to
+/// Haiku on an answer of 0.54, and seven hours of his questions were answered there, each late answer of Jev keeping it).
+/// `d` is what the rules above made of Jev's answer, or a stay where there was none in time; `named`, whether Jev named a
+/// model. The decision, and whether it is this turn's alone.
+///
+/// - **No model named** (late, missing, unsure) runs on [`MODE`], for this turn: the session stays where it was.
+/// - **A model below it** runs on it too. A session that stands below it, moved there before this rule, leaves for good; a
+///   move up that the cache hold would make wait goes at once.
+/// - **What the owner set stands**: a place whose own profile (`own`) is below it, and a pin, which never comes here.
+/// - A profile for [`MODE`] that cannot run the turn leaves `d` as it was.
+pub fn floor(
+    d: Decision,
+    (base, own): (&str, &str),
+    named: bool,
+    images: bool,
+    profiles: &Profiles,
+) -> (Decision, bool) {
+    let Some(mode) = profile_for(MODE, profiles).filter(|m| profiles[*m].runs(images)) else {
+        return (d, false);
+    };
+    let low = |name: &str| below_mode(profiles, name, mode);
+    // A move that a rule above made already, off Fable or back to the session's own base, stands too.
+    if low(own) || (!low(&d.profile) && (named || d.switch)) {
+        return (d, false);
+    }
+    let up = match &d.hold {
+        HoldNext::Set(h) if named && !low(&h.profile) => h.profile.clone(),
+        _ => mode.to_string(),
+    };
+    let alone = up != base && !low(base);
+    let d = Decision {
+        switch: up != base,
+        profile: up,
+        reason: d.reason,
+        hold: match d.hold {
+            _ if low(base) => HoldNext::Clear,
+            HoldNext::Set(h) if low(&h.profile) => HoldNext::Keep,
+            hold => hold,
+        },
+    };
+    (d, alone)
 }
 
 /// route.v14's unsure rule (the owner's decision of 2026-12-02 15:43, item
@@ -465,26 +406,6 @@ pub fn fresh(cfg: &RoutingConfig, profiles: &Profiles, a: &Ask<'_>, own: &str) -
         },
         _ => d,
     }
-}
-
-/// Whether `d` moves the session now to the mode model or to its own base
-/// (`own`) while that model's prompt cache lives: the move [`warm_return`]
-/// lets go at once. Such a move reads a warm cache, so it is not the cold
-/// write of the whole prefix that [`warm_guard`] prices a cheap-tier move as,
-/// and the turn does not weigh it there (the first review of route.v14, B3:
-/// a session whose own base is Haiku, moved up to Sonnet, was held off its
-/// own warm base on a long prompt, its Haiku cache priced as cold). A
-/// cheap-tier move to a cold model, or to one that is neither, is still the
-/// guard's.
-pub fn returns_warm(
-    d: &Decision,
-    own: &str,
-    profiles: &Profiles,
-    warm: &dyn Fn(&str) -> bool,
-) -> bool {
-    d.switch
-        && (d.profile == own || Some(d.profile.as_str()) == profile_for(MODE, profiles))
-        && profiles.get(&d.profile).is_some_and(|p| warm(&p.model))
 }
 
 /// The dearest option, which runs only while Jev asks for it by name, and the one the work goes back to

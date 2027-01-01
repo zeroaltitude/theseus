@@ -25,7 +25,7 @@ const READ_WIRES: [&str; 3] = ["fs_grep", "fs_list", "fs_read"];
 async fn a_reply_that_only_reads_is_offered_the_read_set_on_a_switch() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "haiku", "reads", "none");
-    let (r, _) = rig(&jev, Some("paygo"), vec![]);
+    let (r, _) = super::tests::rig_on(&jev, Some("paygo"), vec![], "gpt_oss");
     let res = turn(&r.core, None, "What's in the docs folder?", None).await;
     let sent = r.claude.requests();
     assert_eq!(sent.len(), 1, "one call");

@@ -101,6 +101,8 @@ pub(super) struct RouteState {
     /// Where the owner's correction, or the layer, steers the turn ahead of
     /// the verdict (theseus-q31l).
     pub(super) steer: Option<Steering>,
+    /// The message's node: what Jev's other answers about it are found by (`detour`).
+    pub(super) node: Option<String>,
     /// The message's text, its first characters: what a model without tool
     /// search is given the tools for (theseus-jpjcd).
     pub(super) ask: String,
@@ -761,7 +763,12 @@ impl TurnRunner {
             own,
             takes: self.catalog.get(model).is_some_and(|e| e.effort),
         };
-        let decided = effort::decide_open(runs, answer, at.acts, carried);
+        let mut decided = effort::decide_open(runs, answer, at.acts, carried);
+        // In a conversation the least is medium, as the least model is the mode model (`floored`), save for small talk.
+        let small = |n: &str| self.judge.is_social(t.tc.session_id, n);
+        if t.tc.task.is_none() && !t.route.node.as_deref().is_some_and(small) {
+            decided.ran = decided.ran.map(|e| e.max(crate::config::Effort::Medium));
+        }
         Some(self.stick(t, spec, decided, answer, (model, tokens), at.checkpoint))
     }
 
@@ -839,26 +846,12 @@ impl TurnRunner {
         );
         let ask = (&steering, &verdict, reason);
         let at = EffortAt::inbound(reason.is_none());
-        // The cache the warm-cache guard weighs, read now (`warm_now`), so a
-        // verdict carried from an earlier message is weighed against the cache
-        // as it is: the turn's own model's, and only where staying keeps it
-        // (`stay_keeps_cache`). Read for a cheap-tier pick alone, the one pick
-        // the guard weighs.
-        let cheap = verdict
-            .as_ref()
-            .and_then(|v| v.model.as_ref())
-            .and_then(|m| m.ran())
-            .is_some_and(|c| routing::model::CHEAP_TIER.contains(&c));
-        let warm = cheap.then(|| self.warm_now(t)).flatten().filter(|m| {
-            *m == t.target.model
-                && self.stay_keeps_cache(t, spec, verdict.as_ref(), compiled.est_tokens, at)
-        });
         // The fit weighs a pick by the request as it would be compiled for it (issue 131, `quick`).
         self.shaped(t, shape, (&steering, verdict.as_ref(), reason), &compiled);
         // Jev's tool picks (issue 137), where the route's wait ends (`picks_after_route`).
         // A turn that asked no route waits for them itself.
         self.picks_after_route(t, wait && routes).await;
-        let (decision, cold, detour) = self.decide(t, session, ask, &compiled, warm.as_deref());
+        let (decision, cold, detour) = self.decide(t, session, ask, &compiled);
         t.route.cold = cold;
         t.route.detour = detour;
         t.route.quick = decision
@@ -1058,7 +1051,6 @@ impl TurnRunner {
         session: &SessionRecord,
         (steering, verdict, reason): (&Option<Steering>, &Option<Verdict>, Option<Reason>),
         compiled: &Compiled,
-        warm: Option<&str>,
     ) -> (Option<Decision>, Option<Cold>, bool) {
         let fixed = self.fixed_prefix_tokens(&t.target.model, compiled);
         let context = compiled.est_tokens.saturating_sub(fixed);
@@ -1067,30 +1059,66 @@ impl TurnRunner {
             (None, Some(v), None) => match self.detour(t, v) {
                 Some(d) => (Some(d), None, true),
                 None => {
-                    let (d, cold) =
-                        self.decide_route(t, session, v, (context, compiled.est_tokens), warm);
-                    (Some(d), cold, false)
+                    let (d, cold) = self.decide_route(t, session, v, context);
+                    let model = v.model.as_ref();
+                    let named = model
+                        .and_then(|m| m.ran().filter(|c| m.sure || *c != routing::model::PARENT))
+                        .is_some();
+                    let (d, alone) = self.floored(t, session, d, named);
+                    (Some(d), cold, alone)
                 }
             },
+            // Jev had no word for this message in time: the floor, and never simply the model before it.
+            (None, None, Some(reason)) if t.route.live() && t.target.chosen.is_none() => {
+                let stay = Decision {
+                    profile: t.target.profile.clone(),
+                    reason,
+                    switch: false,
+                    hold: HoldNext::Keep,
+                };
+                let (d, alone) = self.floored(t, session, stay, false);
+                (d.switch.then_some(d), None, alone)
+            }
             _ => (None, None, false),
         }
     }
 
+    /// The floor under what answers in a conversation (`routing::model::floor`), and whether the decision is this turn's
+    /// alone. A task runs where its brief and its checkpoints put it. A turn that a wake opened answers on a model of its own
+    /// and never sets the session's: the next message is his, and is weighed by itself.
+    fn floored(
+        &self,
+        t: &Turn<'_>,
+        session: &SessionRecord,
+        d: Decision,
+        named: bool,
+    ) -> (Decision, bool) {
+        if t.tc.task.is_some() {
+            return (d, false);
+        }
+        let profiles = self.route_profiles_for(t.route.request);
+        let bases = (t.target.profile.as_str(), Self::own_base(session, t));
+        let (mut d, alone) = routing::model::floor(d, bases, named, t.route.images, &profiles);
+        if t.unasked() {
+            d.hold = HoldNext::Keep;
+        }
+        (d, alone)
+    }
+
     /// A quick reply's one-turn detour (issue 131, part 3; the owner, 2026-12-16 22:27: trivial messages should go
     /// to Cerebras), where the turn's shape says quick and Jev's sure pick names another model that can run it
-    /// (`routing::model::detour`): the move goes at once, past the cache hold and the warm-cache guard, and leaves
+    /// (`routing::model::detour`): the move goes at once, past the cache hold, and leaves
     /// the session where it was. Not for a task's brief, which picks the task's base.
     ///
-    /// A sure pick of a `routing::model::ONE_TURN` option (gpt_oss) is a detour whatever the shape (build 259): on
-    /// 2026-12-17 a quick message on a long DM had `history` under its bar (`recent` at 0.40), so its shape was not
-    /// quick, and the cache hold kept a 0.96 pick of gpt_oss waiting for an agreeing turn. Such a reply is compiled
-    /// whole for the pick (tools and history), where the fit weighs it so.
+    /// Only for a message that Jev's `classify` calls a greeting, thanks or small talk (build 325): any other is answered by
+    /// the floor or better ([`Self::floored`]), however short the answer. An answer not there yet is a no.
     fn detour(&self, t: &Turn<'_>, v: &Verdict) -> Option<Decision> {
         if t.route.brief {
             return None;
         }
-        let quick = t.route.shape.and_then(|s| s.quick()).is_some();
-        if !quick && !routing::model::one_turn(v) {
+        t.route.shape.and_then(|s| s.quick())?;
+        let node = t.route.node.as_deref()?;
+        if !self.judge.is_social(t.tc.session_id, node) {
             return None;
         }
         let profiles = self.route_profiles_for(t.route.request);
@@ -1127,15 +1155,10 @@ impl TurnRunner {
     }
 
     /// The switch rule over the usable profiles: Jev's pick, under the data
-    /// rule's floor, the cache hold and the warm-cache guard. `context` is the
+    /// rule's floor and the cache hold. `context` is the
     /// session's own, the estimate less the universal prefix
-    /// ([`Self::fixed_prefix_tokens`]); `prefix` is the whole estimate, what a
-    /// switch would write cold. The profiles are weighed against the turn's
-    /// request ([`Self::route_profiles_for`], issue 131). `warm` is the model the session's cache is warm
-    /// on ([`Self::warm_now`]: its last reply's, while the cache lives), never
-    /// read from the session record, whose target the turn's start already
-    /// moved; the caller gives it only where it is the turn's own model and
-    /// staying keeps that cache (`stay_keeps_cache`).
+    /// ([`Self::fixed_prefix_tokens`]). The profiles are weighed against the turn's
+    /// request ([`Self::route_profiles_for`], issue 131).
     ///
     /// On a conversation whose cache has gone cold ([`Self::cold`]) the turn is
     /// routed fresh instead (issue 106, `routing::model::fresh`), and the
@@ -1146,13 +1169,12 @@ impl TurnRunner {
         t: &Turn<'_>,
         session: &SessionRecord,
         v: &Verdict,
-        (context, prefix): (u64, u64),
-        warm: Option<&str>,
+        context: u64,
     ) -> (Decision, Option<Cold>) {
         if t.route.brief {
             return (self.decide_brief(t, v), None);
         }
-        let usual = self.decide_warm(t, session, v, (context, prefix), warm);
+        let usual = self.decide_warm(t, session, v, context);
         let Some(cold) = self.cold(t) else {
             return (usual, None);
         };
@@ -1212,8 +1234,7 @@ impl TurnRunner {
         t: &Turn<'_>,
         session: &SessionRecord,
         v: &Verdict,
-        (context, prefix): (u64, u64),
-        warm: Option<&str>,
+        context: u64,
     ) -> Decision {
         let profiles = self.route_profiles_for(t.route.request);
         let hold = session.routed.as_ref().and_then(|r| r.hold.clone());
@@ -1225,28 +1246,12 @@ impl TurnRunner {
             images: t.route.images,
         };
         let d = routing::decide(&self.cfg.routing, &profiles, &ask);
-        // route.v14: an unsure answer leans up to the mode model from a session
-        // routing moved below it, and a held move back to it, or to the
-        // session's own base, goes at once while that model's cache lives.
+        // A held move back to the mode model, or to the session's own base, goes at once while that model's cache lives.
         let own = Self::own_base(session, t);
         let lives = |model: &str| self.warm_on(t, model);
         let d =
             routing::model::leave_dear(&self.cfg.routing, d, &ask, Some(own), &profiles, &lives);
-        let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives);
-        let d = routing::model::warm_return(d, own, &profiles, &lives);
-        // A move back to a model whose cache lives reads that cache: the guard
-        // below prices a cheap-tier move as a cold one, so it does not weigh it.
-        if routing::model::returns_warm(&d, own, &profiles, &lives) {
-            return d;
-        }
-        let choice = v.model.as_ref().and_then(|m| m.ran()).unwrap_or_default();
-        let warm = warm.map(|model| routing::model::Warm {
-            model,
-            prefix_tokens: prefix,
-            period: crate::catalog::price_period_at(theseus_protocol::now_unix_ms()),
-            catalog: &self.catalog,
-        });
-        routing::model::warm_guard(d, choice, &t.target.profile, &profiles, warm.as_ref())
+        routing::model::warm_return(d, own, &profiles, &lives)
     }
 
     /// The profile the session runs on without routing (route.v14's `own`): the
@@ -1453,13 +1458,7 @@ impl TurnRunner {
             Reason::Fallback => m.map(|m| self.fallback_words(t, &m.choice)),
             Reason::CacheHold => d.and_then(|d| match &d.hold {
                 HoldNext::Set(h) => Some(format!("waits one agreeing turn for {}", h.mode)),
-                // The warm-cache guard's stay (route.v13): it holds nothing.
-                _ => m.map(|m| {
-                    format!(
-                        "{} costs more than {}'s warm cache for this message",
-                        m.choice, t.target.model
-                    )
-                }),
+                _ => None,
             }),
             _ => None,
         });
@@ -1687,8 +1686,9 @@ impl TurnRunner {
             "model": target.model,
         }));
         *spec = self.spec_for(t, target);
-        // A quick reply's detour moves this turn alone: the session's model, routing record and last target stay.
-        if d.switch && !t.route.detour {
+        // A quick reply's detour moves this turn alone: the session's model, routing record and last target stay. So does a
+        // turn that no message of his opened, at a checkpoint too: his next message is weighed by itself.
+        if d.switch && !t.route.detour && !t.unasked() {
             session.last_target = Some(TargetRef::from(target));
             if t.route.brief {
                 // The class's profile is the task's base, not a move from

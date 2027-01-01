@@ -67,6 +67,21 @@ task's own thread have them always. No press or reaction in the announcement pla
   message, and sends a second one. His reply to the first is then an ordinary message of the channel, which answers with
   its own line.
 
+## One message a piece of work (build 325)
+
+A day of 2026-12-30/31 put 366 messages in his DM, 220 with a ping. Now:
+
+- **What only tells him of a task** (`beside`, and a report that informs) is one message for the whole piece of work, the top
+  task with all under it: written over by the next word, with a line of how the whole stands, and no ping
+  (`courier/work_note.rs`, key `work:<top task>`). What fails or asks is a message of its own, as ever.
+- **A turn that no message of his began** (a wake's, a report's) streams no words into his DM. Its fold shows its steps, and its
+  reply's post says what it has to say, once (`runtime/show.rs`). Folds and footers never ping.
+- **The builds of one self item** are one message. Disk room that came back is written over the warning.
+- **A question that stopped mattering goes by itself**: one whether a wake may be set, once that wake's own time has passed
+  (`wake::moot_at`).
+- **A count leads to what it counts**: "what needs me" or `/needs` brings each waiting question's card to the bottom of his DM,
+  once, with its buttons, and the copy far up points there (`Outbox::bring_card`, `runtime/needs_me.rs`).
+
 ## What a note says (issue 163)
 
 The owner pasted seven notices and asked "Can you explain these?" A notice that needs explaining has failed at its one job. The

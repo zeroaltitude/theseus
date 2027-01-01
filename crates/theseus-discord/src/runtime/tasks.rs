@@ -166,8 +166,8 @@ fn counted(v: &WorkView) -> bool {
 fn counts_of(m: &Model) -> Counts {
     let mut c = Counts::default();
     for v in m.views.values().filter(|v| counted(v)) {
-        if v.state.working() && !crate::render::task_view::waits_to_start(v) {
-            // A task set to start later is scheduled, not running.
+        // The daemon's one rule: a waiting task is in flight, one set to start later is not.
+        if v.in_flight() && !crate::render::task_view::waits_to_start(v) {
             c.running += 1;
         }
     }

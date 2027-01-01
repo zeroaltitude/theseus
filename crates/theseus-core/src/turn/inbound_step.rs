@@ -32,6 +32,7 @@ impl TurnRunner {
         }
         // What the turn's tools are chosen by, with the judge off too.
         if !steered {
+            t.route.node = Some(node.id.clone());
             t.route.ask = crate::scrub::safe::head(text, crate::tools_defer::want::ASK_CHARS)
                 .0
                 .to_string();

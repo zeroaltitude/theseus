@@ -45,8 +45,8 @@ async fn an_idle_session_moved_to_opus_goes_back_to_its_own_base_on_an_unsure_an
     let two = turn(&r.core, Some(&sid), "Where is that set?", None).await;
     assert_eq!(
         (two.profile.as_str(), reason(&two)),
-        ("opus", "unsure"),
-        "warm: today's rule"
+        ("sonnet", "unsure"),
+        "warm: this turn alone"
     );
     go_cold(&r).await;
     let three = turn(&r.core, Some(&sid), "Thanks, and good morning.", None).await;
@@ -82,7 +82,7 @@ async fn an_idle_session_moved_to_opus_goes_back_to_its_own_base_on_an_unsure_an
         .iter()
         .map(|q| q.model.clone())
         .collect();
-    assert_eq!(models, [OPUS, OPUS, SONNET]);
+    assert_eq!(models, [OPUS, SONNET, SONNET]);
 }
 
 /// A cold cache waits for no agreeing turn. Every switch holds here (`cold_switch_tokens = 1`): warm, a pick of
@@ -105,18 +105,18 @@ async fn a_confident_pick_on_a_cold_cache_switches_with_no_hold() {
     let hold = session(&r.core, &sid).routed.and_then(|x| x.hold);
     assert_eq!(hold.map(|h| h.profile), Some("opus".to_string()));
     go_cold(&r).await;
-    says(&jev, "haiku", "low", 0.95);
+    says(&jev, "fable", "low", 0.95);
     let three = turn(&r.core, Some(&sid), "Thanks. Is that all?", None).await;
     assert_eq!(
         (three.profile.as_str(), reason(&three)),
-        ("haiku", "cold"),
+        ("fable", "cold"),
         "{:?}",
         three.route
     );
     let routed = session(&r.core, &sid).routed.unwrap();
     assert_eq!(
         (routed.profile.as_deref(), routed.hold),
-        (Some("haiku"), None)
+        (Some("fable"), None)
     );
 }
 

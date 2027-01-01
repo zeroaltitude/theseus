@@ -62,6 +62,7 @@ fn rig_with_records(jev: &FakeJev) -> (Rig, Arc<Mutex<Vec<String>>>) {
         c.memory.mode = crate::config::MemoryMode::Live;
         c.routing.max_wait_ms = 5_000;
         glm_placements(c);
+        c.model.live = "haiku".into();
     });
     let notes = crate::tests_recall::session(&r.core, None, &[RSI_NOTE, OTHER_NOTE]);
     let index = crate::tests_recall::index_of(&r.core, vec![notes]);

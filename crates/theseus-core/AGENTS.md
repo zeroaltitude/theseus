@@ -1964,7 +1964,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     embedded packs' text is checked against the list (`Core::check_pack_text_after_serving`, a `privacy.packs` startup phase
     naming pack and count, never a name). Tests: `judge/tests_content.rs`.
     **route.v14** is the acting route pack (no default model, no Flash option, `objective` and `previous_turn` in its state, a
-    warm-cache guard, unsure leans up: `routing::model`; v10 to v13 retired); route.v8's `data` question is in none.
+    floor in conversations, `routing::model::floor`: no small model answers but small talk, and no word from Jev is never the
+    model before; v10 to v13 retired); route.v8's `data` question is in none.
   - **Content flags** (theseus-9ymz0; `content.rs`, `item_labels.rs`, `judge/content.rs`, `rpc/content.rs`,
     `config/content_based_security.rs`; `docs/design/item-labels.md`): every item that enters a session is classified once, by
     itself, and what is found is a durable label **on that item** (`labels.<node>`), never on the session (build 316;
@@ -3236,6 +3237,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
 
 - **Kernel transitions and frames**: `crates/theseus-kernel/src/kernel.rs`, `kernel/` and `tx.rs`. Every mutating method writes one frame.
 - **The store's WAL and index**: `crates/theseus-store/src/wal.rs`, `index.rs`, and `store.rs`.
+- **How the work stands**: `crates/theseus-core/src/work_now.rs`, the one text of it, made from the records; a task is in flight
+  by `WorkView::in_flight` and nothing else. A surface that counts or tells it asks these.
 - **The turn loop**: `crates/theseus-core/src/turn.rs`, with `advancer.rs`; the harness loop in `harness.rs`, and
   what it drives (continuations, the heartbeat) in `rpc/driver.rs`.
 - **The compiler**: `crates/theseus-core/src/compiler.rs` and `context_files.rs`.

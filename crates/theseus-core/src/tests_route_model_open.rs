@@ -81,7 +81,10 @@ async fn a_routed_turns_metrics_name_the_model_it_ran_on() {
     let r = rig_parts(
         Some(&jev),
         2,
-        |c| c.serve_deepseek_flash(),
+        |c| {
+            c.serve_deepseek_flash();
+            c.model.live = "haiku".into();
+        },
         move |p| {
             p.providers.insert("deepseek".into(), ds);
             p.telemetry = Some(Telemetry::from_config(&tel, None).unwrap())

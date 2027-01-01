@@ -529,3 +529,45 @@ async fn an_expired_card_offers_ask_again_and_the_owners_press_asks_it() {
         "{wakes:?}"
     );
 }
+
+/// Seen live on 2026-12-31: the bot's line said that five things need him, and their cards were 12 to 21 hours up. Each is
+/// brought to the bottom once, with its buttons, and the copy far up points there and has none; the press on the new one
+/// counts. Asked again at once, nothing is posted twice.
+#[tokio::test]
+async fn what_needs_me_brings_each_card_down_once_with_its_buttons() {
+    let r = rig("ww", |_| {}).await;
+    let (ids, at) = asked(&r, 2).await;
+    assert_eq!(r.core.escalate_questions(at + 61_000), 2);
+    r.until("two cards", || dm(&r, "Needs you").len() == 2)
+        .await;
+    let old: Vec<String> = dm(&r, "Needs you").into_iter().map(|m| m.id).collect();
+    let place = format!("discord:dm:{ANA}");
+    for q in &ids {
+        assert!(r.core.outbox.bring_card(q, &place, 0).unwrap());
+    }
+    r.until("two more, and the old ones point there", || {
+        let all = dm(&r, "Needs you");
+        all.len() == 4 && all.iter().filter(|m| m.content.contains("Moved")).count() == 2
+    })
+    .await;
+    let all = dm(&r, "Needs you");
+    for m in &all {
+        assert_eq!(m.buttons.is_empty(), old.contains(&m.id), "{m:#?}");
+    }
+    r.say((ANA, "ana"), None, "what needs me?");
+    r.until("the answer", || {
+        !dm(&r, "2 questions wait for you").is_empty()
+    })
+    .await;
+    assert_eq!(
+        dm(&r, "Needs you").len(),
+        4,
+        "they are at the bottom already"
+    );
+    let card = all.iter().find(|m| !m.buttons.is_empty()).unwrap();
+    r.press(&card.id, "Decline", (ANA, "ana"));
+    r.until("the press counts", || {
+        r.core.confirm_list().unwrap().len() == 1
+    })
+    .await;
+}

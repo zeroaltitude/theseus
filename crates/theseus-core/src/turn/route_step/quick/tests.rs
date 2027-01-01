@@ -15,9 +15,15 @@ use crate::routing::model::{PER_MINUTE, TOO_BIG};
 use crate::tests_route::{decided, rig_parts, turn, Rig};
 use crate::turn::route_step::Weight;
 
-/// Jev's answers: the model, and the reply's shape, each at 0.95.
+/// Jev's answers: the model, and the reply's shape, each at 0.95; a reply that needs neither tool nor history is to small
+/// talk.
 pub(super) fn says(jev: &FakeJev, model: &str, tools: &str, history: &str) {
+    let kind = match (tools, history) {
+        ("no_tools", "none" | "recent") => "social",
+        _ => "follow_up",
+    };
     for (q, option) in [
+        ("kind", kind),
         ("model", model),
         ("effort", "low"),
         ("tools", tools),
@@ -39,12 +45,25 @@ pub(super) fn rig(
     plan: Option<&str>,
     cerebras: Vec<Scripted>,
 ) -> (Rig, Arc<FakeProvider>) {
+    rig_on(jev, plan, cerebras, "sonnet")
+}
+
+/// [`rig`] with `live` as the live profile: a small one, and the floor leaves a place's turns on small models.
+pub(super) fn rig_on(
+    jev: &FakeJev,
+    plan: Option<&str>,
+    cerebras: Vec<Scripted>,
+    live: &str,
+) -> (Rig, Arc<FakeProvider>) {
     let fake = Arc::new(FakeProvider::scripted(cerebras));
     let f = fake.clone();
     let r = rig_parts(
         Some(jev),
         2,
-        |c| c.serve_cerebras(plan),
+        |c| {
+            c.serve_cerebras(plan);
+            c.model.live = live.into();
+        },
         |p| {
             p.providers.insert("cerebras".into(), f);
         },
@@ -157,7 +176,10 @@ async fn a_quick_reply_leaves_the_tools_menu_out() {
         let r = rig_parts(
             Some(&jev),
             2,
-            |c| c.serve_cerebras(Some("paygo")),
+            |c| {
+                c.serve_cerebras(Some("paygo"));
+                c.model.live = "haiku".into();
+            },
             |p| {
                 p.cfg.tools.defer.enabled = true;
                 p.providers.insert("cerebras".into(), f);
@@ -180,7 +202,7 @@ async fn a_quick_reply_leaves_the_tools_menu_out() {
 async fn a_reply_that_needs_a_tool_keeps_its_tools() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "gpt_oss", "needs_tools", "none");
-    let (r, cerebras) = rig(&jev, Some("paygo"), vec![Scripted::text("Done.")]);
+    let (r, cerebras) = rig_on(&jev, Some("paygo"), vec![Scripted::text("Done.")], "haiku");
     turn(&r.core, None, "What's on my calendar today?", None).await;
     let sent = cerebras.requests();
     assert_eq!(sent[0].model, "gpt-oss-120b");

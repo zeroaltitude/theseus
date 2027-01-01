@@ -86,7 +86,7 @@ async fn the_effort_question_is_told_a_failed_turn_and_its_effort() {
     assert!(states[0].get("previous_turn").is_none(), "{}", states[0]);
     assert_eq!(
         states[1]["previous_turn"],
-        json!({"effort": "low", "failed": true}),
+        json!({"effort": "medium", "failed": true}),
         "{}",
         states[1]
     );
@@ -95,7 +95,7 @@ async fn the_effort_question_is_told_a_failed_turn_and_its_effort() {
         .iter()
         .map(|d| d["effort_ran"].clone())
         .collect();
-    assert_eq!(ran, [json!("low"), json!("low")]);
+    assert_eq!(ran, [json!("medium"), json!("medium")]);
 }
 
 /// A turn that finished is told as not failed, and one that a spending limit ended is not a failed
@@ -109,7 +109,7 @@ async fn a_finished_turn_and_a_refusal_no_effort_could_address_are_not_told_as_f
     let states = effort_states(&jev);
     assert_eq!(
         states[1]["previous_turn"],
-        json!({"effort": "low", "failed": false})
+        json!({"effort": "medium", "failed": false})
     );
     let (rig, jev) = rig_with(vec![
         Scripted::Fail(ProviderError::Auth {
@@ -124,7 +124,7 @@ async fn a_finished_turn_and_a_refusal_no_effort_could_address_are_not_told_as_f
     let states = effort_states(&jev);
     assert_eq!(
         states[1]["previous_turn"],
-        json!({"effort": "low", "failed": false}),
+        json!({"effort": "medium", "failed": false}),
         "a refused credential is no failed attempt: {}",
         states[1]
     );

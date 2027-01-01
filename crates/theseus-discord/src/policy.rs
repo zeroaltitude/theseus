@@ -250,9 +250,9 @@ pub(crate) fn of_reply(body: &Value) -> Event {
 }
 
 /// A live message, by its key: a turn's text part (`<turn>:L<loop>:p<part>`,
-/// the stream's and the reply's, the answer's when `owed`), a loop's process
-/// message that holds its thinking (`content`), or its tool line and
-/// anything else live (a notice embed).
+/// the stream's and the reply's, the answer's when `owed`), a turn's fold or a
+/// loop's process message that holds its thinking (`content`), which never ping,
+/// or its tool line and anything else live (a notice embed).
 pub(crate) fn of_live(key: &str, owed: bool, content: &str) -> Event {
     if key.starts_with("subagent:") {
         Event::ReplyPart
@@ -262,8 +262,8 @@ pub(crate) fn of_live(key: &str, owed: bool, content: &str) -> Event {
         } else {
             Event::ReplyPart
         }
-    } else if (key.ends_with(":tools") || key.ends_with(crate::render::fold::SUFFIX))
-        && crate::render::process::holds_thinking(content)
+    } else if key.ends_with(crate::render::fold::SUFFIX)
+        || key.ends_with(":tools") && crate::render::process::holds_thinking(content)
     {
         Event::Thinking
     } else {

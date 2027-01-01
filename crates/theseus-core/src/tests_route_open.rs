@@ -292,7 +292,7 @@ async fn an_effort_under_the_bar_is_the_packs_no_match_medium_for_every_model() 
     ] {
         let jev = FakeJev::start().unwrap();
         says_at(&jev, (pick, 0.95), ("high", 0.40));
-        let o = open(&jev, 1, |_| {});
+        let o = open(&jev, 1, |c| c.model.live = "haiku".into());
         if pick == "deepseek_flash" {
             // route.v14 offers no Flash: a pack that does stands in for this case.
             crate::tests_route::offering_flash(&o.r);
@@ -362,7 +362,7 @@ async fn a_pick_under_the_confirm_bar_runs_the_live_profile() {
 async fn a_flash_pick_runs_on_deepseek_when_the_session_may_use_it() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "deepseek_flash", "low", 0.95);
-    let o = open(&jev, 1, |_| {});
+    let o = open(&jev, 1, |c| c.model.live = "haiku".into());
     crate::tests_route::offering_flash(&o.r);
     let res = turn(
         &o.r.core,

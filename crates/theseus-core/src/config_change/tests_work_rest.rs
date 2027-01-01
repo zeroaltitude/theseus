@@ -84,7 +84,7 @@ async fn running_names_the_conversations_that_are_working_now() {
     let (here, other) = (conversation(&r).await, conversation(&r).await);
     let text = said(&r, &here, json!({"what": ["running"]})).await;
     assert!(
-        text.starts_with("Running: conversations working now ("),
+        text.contains("\nRunning: conversations working now ("),
         "{text}"
     );
     let mine = text

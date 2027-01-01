@@ -214,6 +214,7 @@ pub mod watch;
 pub mod watch_tool;
 pub mod web;
 pub mod webui;
+mod work_now;
 mod wrapper_lost;
 /// What the harness did with the owner's yes, for the turn it starts (theseus-2yowd).
 pub mod yes_fact;

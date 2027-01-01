@@ -86,6 +86,19 @@ impl JudgeService {
         Some((j, clipped))
     }
 
+    /// Whether Jev's classify calls the message `node` a greeting, thanks or small talk: the one message a small model may
+    /// answer (`turn::route_step`). No answer yet is a no.
+    pub(crate) fn is_social(&self, session: &str, node: &str) -> bool {
+        let landed = self
+            .queue
+            .find(|j| super::inbound::classify_reads(j) && j.context["node"] == node);
+        let kind = match landed {
+            Some(j) => (j.answer("kind")).and_then(|a| a.ran().map(|v| v.to_string())),
+            None => crate::exchange::ledger::judged(&self.store, &[session], node).remove("kind"),
+        };
+        kind.as_deref() == Some("social")
+    }
+
     /// The classify pack's `addressed_task` answer for the message `node`: from
     /// the judgments landed and not yet written, else from the ledger. None
     /// when neither holds one, which is the card.

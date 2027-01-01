@@ -316,6 +316,19 @@ pub struct WorkView {
     pub cleared_at_ms: Option<u64>,
 }
 
+impl WorkView {
+    /// Whether it is a task in flight: it runs, or waits on its own calls and helpers. The one rule behind every count of
+    /// running work (the bot's line, `/status`, the model's look): the daemon's shelf, which the Ops page draws by. A view
+    /// with no shelf is an older daemon's, and is read by its state.
+    pub fn in_flight(&self) -> bool {
+        self.kind == WorkKind::Task
+            && match self.shelf {
+                Some(s) => s == shelf::Shelf::InFlight,
+                None => self.state.working(),
+            }
+    }
+}
+
 /// What a conversation or a task is doing now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]

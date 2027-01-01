@@ -37,6 +37,7 @@ pub(crate) use press::{NoteAsk, NotePress, Press, Told};
 mod recall;
 mod subagent;
 pub(crate) mod v2;
+mod work_note;
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -45,7 +46,7 @@ use theseus_protocol::LedgerKind;
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use theseus_core::outbox::{body_of, kind_of, Closed};
+use theseus_core::outbox::{self, body_of, kind_of, Closed};
 use theseus_core::places::PlaceClass;
 use theseus_kernel::{Action, ActionState, Outcome};
 use theseus_protocol::outbox::Receipt;
@@ -334,6 +335,8 @@ pub(crate) struct Lane {
     pub msgs: HashMap<String, (u64, u64)>,
     /// key → what Discord last got for it.
     pub sent: HashMap<String, String>,
+    /// key → the post from which on its message is a new one (`write_anew`).
+    anew: HashMap<String, String>,
     /// Keys a post made final: the stream's later states of them are dropped.
     pub sealed: HashSet<String>,
     /// key → when it was last named, by `clock`: written, sealed, or a live
@@ -424,6 +427,7 @@ impl Lane {
             last_author: None,
             msgs: HashMap::new(),
             sent: HashMap::new(),
+            anew: HashMap::new(),
             sealed: HashSet::new(),
             touched: HashMap::new(),
             recalled: None,
@@ -616,6 +620,7 @@ impl Lane {
             if i < forget {
                 self.msgs.remove(&k);
                 self.sent.remove(&k);
+                self.anew.remove(&k);
                 self.sealed.remove(&k);
             } else {
                 self.touched.insert(k, at);
@@ -876,6 +881,26 @@ impl Lane {
         self.settle(a, Outcome::Succeeded, Receipt::Posted, messages, extra)
     }
 
+    /// The message `key` is a new one from post `post` on: a card posted again is not written over the one far up. Once a
+    /// post: what it is tried again with is its own message.
+    fn write_anew(&mut self, key: &str, post: &str) {
+        if self.anew.get(key).is_some_and(|p| p == post) {
+            return;
+        }
+        self.msgs.remove(key);
+        self.sent.remove(key);
+        self.anew.insert(key.to_string(), post.to_string());
+    }
+
+    /// The nonce of a create of `key`: its own, and another for each time it is written anew, or Discord would answer with
+    /// the message of before.
+    fn nonce_of(&self, key: &str) -> String {
+        match self.anew.get(key) {
+            Some(post) => nonce(&format!("{key}@{post}")),
+            None => nonce(key),
+        }
+    }
+
     /// Record how a post went, with its delivery receipt (theseus-vug): this
     /// lane is the surface that tried, so it is the one that says whether
     /// anything reached the channel, and no reader rebuilds that afterwards.
@@ -1013,6 +1038,7 @@ impl Lane {
                     w.key = format!("waits:{q}");
                     self.find_reminder(&w.key, body["waits"].as_str());
                 }
+                self.note_key(&body, &mut w);
                 if met {
                     let answers = crate::runtime::horizon_answers(&body);
                     if !answers.is_empty() {
@@ -1177,7 +1203,10 @@ impl Lane {
             .map(|(key, content)| {
                 self.seal(&key);
                 // A footer alone (a turn that only asked) is no answer.
-                let part = if std::mem::take(&mut answers) && policy::is_text_part(&key) {
+                let part = if !policy::is_text_part(&key) {
+                    // The footer, where it is a message of its own: what it stands under has pinged.
+                    Event::Thinking
+                } else if std::mem::take(&mut answers) {
                     Event::Answer
                 } else if event == Event::Woken {
                     Event::Woken
@@ -1633,8 +1662,9 @@ impl Lane {
             _ => Event::TaskFailed,
         };
         Ok(Plan {
+            // An item's builds are one message: each says what became of the last.
             writes: vec![lone(
-                format!("self_build:{corr}"),
+                format!("self_build:{}", body["item"].as_str().unwrap_or(corr)),
                 channel,
                 body["text"].as_str().unwrap_or("").to_string(),
                 self.pings(event),
@@ -1706,9 +1736,19 @@ impl Lane {
         );
         let content =
             routine.unwrap_or_else(|| render::report(body, said.as_deref(), guests, place));
-        let key = format!("report:{}", body["task"].as_str().unwrap_or(corr));
-        let ping = self.pings(policy::of_report(body));
-        let mut post = lone(key, channel, content, ping);
+        let mut post = lone(
+            format!("report:{}", body["task"].as_str().unwrap_or(corr)),
+            channel,
+            content,
+            self.pings(policy::of_report(body)),
+        );
+        // One of a task under another, that asks nothing, is a word of the whole's (`work_note.rs`).
+        let informs = body["execution_id"]
+            .as_str()
+            .filter(|_| outbox::announces(body));
+        if let Some(work) = informs.filter(|w| self.piece_of(w).is_some()) {
+            (post.key, post.content) = self.work_note(work, &post.content);
+        }
         // A routine's run is its routine's to run again.
         if let Some((id, usd)) = offer.filter(|_| !of_routine) {
             post.buttons = Buttons::FailedTask(id, usd);
@@ -1725,9 +1765,13 @@ impl Lane {
         let ping = self.pings(policy::of_disk(body));
         let dm = self.operator_channel(body).await?;
         let (channel, place) = self.informed("disk", body, &t, dm);
+        // Room again is written over the warning, which goes with it; a warning is a message of its own, and pings.
+        if body["state"] != "ok" && body["left"] != "below_floor" {
+            self.write_anew("disk", corr);
+        }
         Ok(Plan {
             writes: vec![Write {
-                key: format!("note:{corr}"),
+                key: "disk".into(),
                 channel,
                 content: t,
                 buttons: Buttons::Keep,
@@ -2103,7 +2147,7 @@ impl Lane {
         // Discord may answer a nonce it has seen with the first message, wherever that is.
         let nonce = match self.is_aside(channel) {
             true => nonce(&format!("{key}@{channel}")),
-            false => nonce(key),
+            false => self.nonce_of(key),
         };
         let mut allowed = json!({"parse": [], "replied_user": false});
         if !mentions.is_empty() {

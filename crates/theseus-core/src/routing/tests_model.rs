@@ -551,104 +551,6 @@ fn the_packs_fable_description_names_the_model_the_option_runs_at_its_catalog_pr
     assert!(means.starts_with(&want), "{means}\n   wants {want}");
 }
 
-// ---- the warm-cache guard (route.v13; the routing review's P3)
-
-fn warm_on<'a>(model: &'a str, prefix: u64, c: &'a crate::catalog::Catalog) -> model::Warm<'a> {
-    model::Warm {
-        model,
-        prefix_tokens: prefix,
-        period: theseus_judge::builders::PricePeriod::Peak,
-        catalog: c,
-    }
-}
-
-/// A move to Haiku from a warm 150K Sonnet session is a false economy: Haiku's input past 100K ($0.50)
-/// is five times Sonnet's cache read ($0.10), so the turn stays, `cache_hold` with nothing held. Under
-/// 100K Haiku's $0.10 costs what the cache read does, and the move stands; with nothing warm there is
-/// no cache to keep, and it stands too.
-#[test]
-fn a_move_to_the_cheap_tier_on_a_warm_long_session_stays() {
-    let c = crate::catalog::Catalog::builtin();
-    let ps = five_options();
-    let v = open("haiku");
-    // Under cold_switch_tokens the move is at once: the guard reads that decision.
-    let moved = d(&v, "sonnet", 10);
-    assert!(moved.switch && moved.profile == "haiku");
-    let warm = warm_on("claude-sonnet-5-6", 150_000, &c);
-    let g = model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, Some(&warm));
-    assert_eq!(
-        (g.profile.as_str(), g.reason, g.switch, &g.hold),
-        ("sonnet", Reason::CacheHold, false, &HoldNext::Clear)
-    );
-    let short = warm_on("claude-sonnet-5-6", 80_000, &c);
-    assert_eq!(
-        model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, Some(&short)),
-        moved,
-        "no dearer than staying"
-    );
-    assert_eq!(
-        model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, None),
-        moved,
-        "nothing warm"
-    );
-}
-
-/// A move the cache hold set aside for an agreeing turn is the same move: the guard clears it, so the
-/// next agreeing pick does not take it either while staying stays cheaper.
-#[test]
-fn a_held_move_to_the_cheap_tier_is_cleared() {
-    let c = crate::catalog::Catalog::builtin();
-    let ps = five_options();
-    let v = open("haiku");
-    let held = d(&v, "sonnet", 150_000);
-    assert_eq!(held.reason, Reason::CacheHold);
-    assert!(matches!(held.hold, HoldNext::Set(_)));
-    let warm = warm_on("claude-sonnet-5-6", 150_000, &c);
-    let g = model::warm_guard(held, "haiku", "sonnet", &ps, Some(&warm));
-    assert_eq!(
-        (g.profile.as_str(), g.reason, g.switch, &g.hold),
-        ("sonnet", Reason::CacheHold, false, &HoldNext::Clear)
-    );
-}
-
-/// What the guard leaves alone: a move up (quality decides first; the cache hold already waits), a
-/// move down that is no cheap-tier option (Opus back to Sonnet), a pick of the warm model itself, and a
-/// decision that neither moves nor holds.
-#[test]
-fn the_guard_holds_only_the_cheap_tiers_false_economy() {
-    let c = crate::catalog::Catalog::builtin();
-    let ps = five_options();
-    let warm = warm_on("claude-sonnet-5-6", 150_000, &c);
-    let up = d(&open("opus"), "sonnet", 10);
-    assert!(up.switch);
-    assert_eq!(
-        model::warm_guard(up.clone(), "opus", "sonnet", &ps, Some(&warm)),
-        up
-    );
-    let warm_opus = warm_on("claude-opus-5-6", 150_000, &c);
-    let down = d(&open("sonnet"), "opus", 10);
-    assert!(down.switch);
-    assert_eq!(
-        model::warm_guard(down.clone(), "sonnet", "opus", &ps, Some(&warm_opus)),
-        down,
-        "Sonnet is no cheap-tier option"
-    );
-    let stay = d(&open("sonnet"), "sonnet", 150_000);
-    assert!(!stay.switch);
-    assert_eq!(
-        model::warm_guard(stay.clone(), "sonnet", "sonnet", &ps, Some(&warm)),
-        stay
-    );
-    // Warm on Haiku already: a Haiku pick keeps nothing from it.
-    let on_haiku = warm_on("claude-haiku-5-5", 150_000, &c);
-    let moved = d(&open("haiku"), "sonnet", 10);
-    assert_eq!(
-        model::warm_guard(moved.clone(), "haiku", "sonnet", &ps, Some(&on_haiku)),
-        moved
-    );
-    assert_eq!(model::CHEAP_TIER, ["haiku", "deepseek_flash", "gpt_oss"]);
-}
-
 /// `offered` is the rows of the table a pack's `model` question names, in the table's order: route.v13's
 /// four Claude options, and every row for a pack that asks no `model`.
 #[test]
@@ -834,35 +736,6 @@ fn the_acting_packs_parent_block_names_the_mode_model() {
         "{means}"
     );
     assert!(model::model_of(model::MODE).is_some());
-}
-
-/// `returns_warm`: a switch, now, to the mode model or to the session's own base while that model's cache lives;
-/// the turn does not weigh such a move in the warm-cache guard (the first review's B3).
-#[test]
-fn a_switch_back_to_a_warm_base_or_the_mode_model_is_a_warm_return() {
-    let ps = five_options();
-    let to = |p: &str| Decision {
-        profile: p.into(),
-        reason: Reason::Verdict,
-        switch: true,
-        hold: HoldNext::Clear,
-    };
-    let lives = |m: &str| m == "claude-haiku-5-5" || m == "claude-sonnet-5-6";
-    assert!(model::returns_warm(&to("haiku"), "haiku", &ps, &lives));
-    assert!(model::returns_warm(&to("sonnet"), "opus", &ps, &lives));
-    assert!(
-        !model::returns_warm(&to("haiku"), "sonnet", &ps, &lives),
-        "neither"
-    );
-    assert!(
-        !model::returns_warm(&to("opus"), "opus", &ps, &lives),
-        "cold"
-    );
-    let held = Decision {
-        switch: false,
-        ..to("haiku")
-    };
-    assert!(!model::returns_warm(&held, "haiku", &ps, &lives), "no move");
 }
 
 // ---- issue 106: a cold cache routes fresh
@@ -1080,4 +953,94 @@ fn the_replay_grades_what_a_task_on_any_model_runs() {
             }
         }
     }
+}
+
+// ---- build 325: the floor
+
+fn stay(at: &str, reason: Reason) -> Decision {
+    Decision {
+        profile: at.into(),
+        reason,
+        switch: false,
+        hold: HoldNext::Keep,
+    }
+}
+
+/// Seen live on 2026-12-31: a wake moved the owner's direct messages to Haiku, and each late answer of Jev kept them there
+/// for seven hours. No word in time means the mode model, for this turn, whatever ran before; and a session that stands below
+/// it leaves for good.
+#[test]
+fn no_word_from_jev_in_time_means_the_floor_and_never_the_model_before_it() {
+    let ps = five_options();
+    for why in [
+        Reason::Late,
+        Reason::NoVerdict,
+        Reason::Unreachable,
+        Reason::Unsure,
+    ] {
+        let (d, alone) = model::floor(stay("haiku", why), ("haiku", "opus"), false, false, &ps);
+        assert_eq!(
+            (d.profile.as_str(), d.switch, d.reason, alone),
+            ("sonnet", true, why, false)
+        );
+        let (d, alone) = model::floor(stay("opus", why), ("opus", "opus"), false, false, &ps);
+        assert_eq!(
+            (d.profile.as_str(), d.switch, alone),
+            ("sonnet", true, true),
+            "this turn's alone"
+        );
+        assert_eq!(d.hold, HoldNext::Keep);
+        let (d, alone) = model::floor(stay("sonnet", why), ("sonnet", "sonnet"), false, false, &ps);
+        assert_eq!((d, alone), (stay("sonnet", why), false), "there already");
+    }
+}
+
+/// A sure pick of a model below it runs on it; one of it or above stands, and is not held on a model below it.
+#[test]
+fn a_sure_pick_below_the_floor_runs_on_it_and_one_above_stands() {
+    let ps = five_options();
+    let to = |p: &str| Decision {
+        switch: true,
+        hold: HoldNext::Clear,
+        ..stay(p, Reason::Verdict)
+    };
+    let (d, alone) = model::floor(to("haiku"), ("opus", "opus"), true, false, &ps);
+    assert_eq!((d.profile.as_str(), alone), ("sonnet", true));
+    assert_eq!(
+        model::floor(to("opus"), ("sonnet", "sonnet"), true, false, &ps),
+        (to("opus"), false)
+    );
+    let held = Decision {
+        hold: HoldNext::Set(Hold {
+            mode: "opus".into(),
+            profile: "opus".into(),
+            turn: "trn_1".into(),
+        }),
+        ..stay("haiku", Reason::CacheHold)
+    };
+    let (d, alone) = model::floor(held, ("haiku", "sonnet"), true, false, &ps);
+    assert_eq!((d.profile.as_str(), d.switch, alone), ("opus", true, false));
+}
+
+/// What the owner set by hand stands: a place whose own profile is below the floor.
+#[test]
+fn a_place_he_set_on_a_small_model_is_left_there() {
+    let ps = five_options();
+    let d = stay("haiku", Reason::Late);
+    assert_eq!(
+        model::floor(d.clone(), ("haiku", "haiku"), false, false, &ps),
+        (d, false)
+    );
+}
+
+/// Build 324's way off Fable stays: an unsure answer there is a move to Opus, for good, and the floor leaves it.
+#[test]
+fn a_move_off_fable_stands() {
+    let d = Decision {
+        switch: true,
+        hold: HoldNext::Clear,
+        ..stay("opus", Reason::Unsure)
+    };
+    let got = model::floor(d.clone(), ("fable", "opus"), false, false, &five_options());
+    assert_eq!(got, (d, false));
 }

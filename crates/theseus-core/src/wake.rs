@@ -330,6 +330,17 @@ pub fn due_from(
     Ok(due)
 }
 
+/// When the question whether `a` may set its wake stops mattering: the time the wake itself was for. Past it a yes would set
+/// nothing of use, and the question goes by itself (`rpc::confirms`). None for any other call, and for a repeating wake.
+pub(crate) fn moot_at(a: &theseus_kernel::Action) -> Option<u64> {
+    let input = a.proposal.as_ref().filter(|_| a.tool == AT)?;
+    let i = input_of(&input.args).ok().filter(|i| i.every.is_none())?;
+    match (&i.after, &i.at) {
+        (Some(after), _) => Some(a.planned_at_ms.saturating_add(parse_after(after).ok()?)),
+        (None, at) => parse_at(at.as_deref()?).ok(),
+    }
+}
+
 /// The toollet side of `wake.at`: its name, description, and schema, and the
 /// plan the gate reads. The harness runs it (`set`).
 pub struct WakeAt;

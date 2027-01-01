@@ -185,7 +185,7 @@ impl Place {
             ),
             None => String::new(),
         };
-        s.say_beside(
+        s.say_beside_apart(
             &format!("discord:channel:{}", made.parent),
             format!(
                 "-# 💬 {} on “{}”: {}{link}",

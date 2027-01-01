@@ -1,5 +1,11 @@
-//! `look.work`'s conversations that are running now: what `theseus status` lists besides the tasks and
-//! what waits. Read from the board the command reads (`Push::snapshot`: every execution that needs you
+//! `look.work`'s `running`: how the work stands, in the daemon's one text (`work_now`: the tasks in flight with those under
+//! them, what waits for the owner, what landed, what today cost), and then the conversations that work now. Until build 325
+//! it was the conversations alone, and a model that read it told him that nothing was in flight with two tasks active.
+//!
+//! **Where he asked, the daemon answers** ([`told`]): the same text is written in his place by code, and the model is told
+//! that he has it, so that it may add to it and cannot put another number in its stead.
+//!
+//! The conversations are read from the board the command reads (`Push::snapshot`: every execution that needs you
 //! or works), no subscription made: where each runs, what it is doing, since when, and its turns and
 //! spend. Names and counts; a conversation's title is not given. A conversation that needs the owner is
 //! under `needs_you`, and a task is under `tasks`.
@@ -7,14 +13,44 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
+use serde_json::json;
 use theseus_protocol::{Level, SessionKind};
 
 use super::reader::Reader;
-use super::RUNNING_MAX;
+use super::{Answers, Ask, RUNNING_MAX};
 use crate::Core;
 
+/// How the work stands, and the conversations that work now.
+pub(super) async fn running(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> String {
+    if ask.here {
+        return conversations(core, r, true).await;
+    }
+    let now = core.work_now().await;
+    let told = ask.answers.as_ref().is_some_and(|a| told(core, a, &now));
+    let head = match told {
+        true => "How the work stands. The daemon has just written this to the owner, word for word, above your reply: add only \
+                 what it does not say, and give no other number.",
+        false => "How the work stands, made by the daemon from its records: give it as it is, and add to it if you must.",
+    };
+    let talks = conversations(core, r, false).await;
+    format!("{head} {}:\n{now}\n{talks}", super::tasks::OTHERS)
+}
+
+/// Write `now` in the place he asked from, silently: the reply that follows is what pings. One message a turn, written over
+/// when he is told again (`status:<turn>`). False where his place is no chat's.
+fn told(core: &Core, a: &Answers, now: &str) -> bool {
+    let body = json!({"kind": "notice", "text": now, "status": a.turn, "quiet": true, crate::outbox::ANNOUNCE_KEY: false});
+    match core.outbox.post_for(&a.session, &a.execution, body) {
+        Ok(p) => p.is_some(),
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "how the work stands was not written to the owner");
+            false
+        }
+    }
+}
+
 /// The conversations that work now, newest change last.
-pub(super) async fn running(core: &Arc<Core>, r: &Reader<'_>, here: bool) -> String {
+async fn conversations(core: &Arc<Core>, r: &Reader<'_>, here: bool) -> String {
     if core.push.ensure(core).await.is_err() {
         return "Running: it could not be read just now.\n".into();
     }

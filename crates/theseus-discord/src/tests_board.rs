@@ -558,7 +558,7 @@ async fn the_status_line_counts_what_waits_elsewhere_with_every_place_quiet() {
     };
     set(TaskState::Blocked);
     r.until("it is counted", || {
-        last().as_deref() == Some("🔴 1 needs you")
+        last().as_deref() == Some("🔴 1 needs you (/needs)")
     })
     .await;
     set(TaskState::Done);

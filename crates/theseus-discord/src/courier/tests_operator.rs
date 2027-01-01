@@ -279,9 +279,8 @@ async fn a_self_build_post_on_a_threads_own_lane_carries_the_key_the_item_and_th
     let w = &plan.writes[0];
     assert_eq!(w.channel, CHANNEL, "the item's own thread, not a DM");
     assert_eq!(
-        w.key,
-        format!("self_build:{}", green.correlation_id),
-        "one post per build: a retry edits it rather than making a second"
+        w.key, "self_build:trim-the-sails",
+        "an item's builds are one message, and so is a retry"
     );
     assert_eq!(
         w.content, "Trim the sails ended red in suite (exit 101, 467 s).",
@@ -305,9 +304,8 @@ async fn a_self_build_post_on_a_threads_own_lane_carries_the_key_the_item_and_th
     let plan = lane.plan(&red).await.unwrap();
     let w = &plan.writes[0];
     assert_eq!(
-        w.key,
-        format!("self_build:{}", red.correlation_id),
-        "both kinds post under the one key prefix"
+        w.key, "self_build:trim-the-sails",
+        "both kinds are the item's one message"
     );
     assert_ne!(red.correlation_id, green.correlation_id, "two builds");
     assert_eq!(plan.extra["item"], "trim-the-sails");
@@ -344,7 +342,7 @@ async fn a_self_build_post_to_the_operator_names_its_place_and_its_item() {
     assert_eq!(plan.writes.len(), 1);
     let w = &plan.writes[0];
     assert_eq!(w.channel, DM, "where approvals go");
-    assert_eq!(w.key, format!("self_build:{}", a.correlation_id));
+    assert_eq!(w.key, "self_build:trim-the-sails");
     assert_eq!(
         w.content,
         "Trim the sails ended red in suite (exit 101, 467 s)."
