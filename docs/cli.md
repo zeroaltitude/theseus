@@ -3,7 +3,7 @@
 `theseus` is a thin client of the `theseusd` daemon. It speaks the protocol over the daemon's Unix socket (or, with
 `--spawn`, over a `theseusd --stdio` it starts for one command), prints the reply on stdout and diagnostics on stderr,
 and gives `--json` to machines. This page lists every command, grouped by the job it does; `theseus help` shows the everyday ones and `theseus help all` every one. The crate guide,
-[`crates/theseus/AGENTS.md`](../crates/theseus/AGENTS.md), says how each is built; [glossary.md](glossary.md) says what
+[`crates/theseus/AGENTS.md`](../crates/theseus/AGENTS.md), has the rules they are built by; [glossary.md](glossary.md) says what
 the words mean.
 
 ## Getting help
