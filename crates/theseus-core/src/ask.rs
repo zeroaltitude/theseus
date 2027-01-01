@@ -14,6 +14,11 @@
 //!   `ask.answer.<id>`, holding the choice. The continuation then "runs" the
 //!   call, which only reads that record back as its result (`result`):
 //!   `The owner chose 2, "Ship it behind the flag"; note: …`.
+//! - **One who has others at work goes on** (build 325, `goes_on`): while tasks of the asker run, or a report of theirs is
+//!   unread, or a wake of a task's is set, the call is answered at once with [`WENT_ON`], so the reports that come before
+//!   the owner's answer are read when they come. The question stands as before, on its card. Its answer, or its expiry,
+//!   comes as a wake ([`reaches`]): set with the question for after its expiry, so the asker does not end meanwhile, and
+//!   brought to now by the answer.
 //! - **Expiry is the driver's tick, not a timer.** A question's life is its
 //!   plan's time plus its own (`expiry_of`), read by the same tick that
 //!   expires approvals (`expire_questions`); the default applies, or the
@@ -28,11 +33,12 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use theseus_kernel::Action;
+use theseus_kernel::{wake_id, Action, Completion, Kernel, NewWake, Outcome};
 use theseus_protocol::work::ask::{self as words, AskInput, Choice};
 use theseus_store::{kinds, NewRecord};
 use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
+use crate::exchange::cause;
 use crate::toolrun::TurnCtx;
 
 pub use theseus_protocol::work::ask::OWNER_ASK;
@@ -40,6 +46,79 @@ pub use theseus_protocol::work::ask::OWNER_ASK;
 /// The META record that holds an `owner_ask`'s answer, by the call's
 /// correlation id.
 pub const ANSWER_PREFIX: &str = "ask.answer.";
+
+/// What the asker reads who goes on without the answer.
+pub const WENT_ON: &str = "Asked; he has not answered yet. His answer comes to you by itself, in this turn or in one it \
+                           starts. Until then do only what does not depend on it, and do not ask again.";
+
+/// Ask the question `a` and go on, when others are at work for the asker: the words its call is answered with. None: the
+/// turn waits for the owner, who is all it waits for.
+pub fn goes_on(tc: &TurnCtx<'_>, a: &Action) -> Result<Option<&'static str>> {
+    let Some(e) = tc.kernel.execution(tc.execution_id)? else {
+        return Ok(None);
+    };
+    let others = !e.reports.is_empty()
+        || (tc.task.is_some() && !e.wakes.is_empty())
+        || (tc.kernel.tasks(Some(tc.execution_id))?.iter()).any(|t| !t.state.is_terminal());
+    let Some(ask) = input_of(a).filter(|_| others) else {
+        return Ok(None);
+    };
+    let wake = NewWake {
+        due_at_ms: expiry_of(a, tc.confirm_ttl_ms) + 300_000,
+        note: format!(
+            "no answer came to your question \"{}\"",
+            ask.question.trim()
+        ),
+        ..NewWake::default()
+    };
+    let cause = cause::Cause::Call(a.correlation_id.clone());
+    match cause::set_wake(tc, &a.correlation_id, wake, cause) {
+        Ok(_) => Ok(Some(WENT_ON)),
+        // It holds as many wakes as it may: the question is waited for, as any other.
+        Err(why) => {
+            tracing::info!(error = %format!("{why:#}"), "an asker waits for its answer: no wake could be set for it");
+            Ok(None)
+        }
+    }
+}
+
+/// In the frame of an answer to `a`, whose record is `answer`: bring it to an asker who went on. False for one who waits for it.
+pub fn reaches(k: &Kernel, a: &Action, answer: &NewRecord) -> Result<bool> {
+    let Some(ask) = input_of(a) else {
+        return Ok(false);
+    };
+    let answer: AskAnswer = serde_json::from_slice(&answer.payload)?;
+    let note = format!(
+        "about your question \"{}\": {}",
+        ask.question.trim(),
+        read_back(&ask, Some(&answer)).0
+    );
+    let wake = wake_id(&a.correlation_id);
+    k.word_wake(&a.execution_id, &wake, &note, &answer.by)
+}
+
+/// The question `a` of an asker who went on is answered: no call of its turn is left to settle it, so this does, or else the
+/// asker's end.
+pub fn settled(k: &Kernel, a: &Action, proposal: &theseus_kernel::Proposal) {
+    let (now, by) = (k.now_ms(), Some(crate::turn::OPERATOR));
+    let c = Completion {
+        correlation_id: a.correlation_id.clone(),
+        outcome: Outcome::Succeeded,
+        result_ref: None,
+        external_op_id: None,
+        started_at_ms: now,
+        finished_at_ms: now,
+        producer: "harness:owner_ask".into(),
+        signature: None,
+        cost_micros: None,
+        detail: None,
+    };
+    let run = k.authorize_and_dispatch(&a.correlation_id, proposal, by, None);
+    let done = run.and_then(|r| r.and_then(|_| k.accept_completion_with(&c, vec![])));
+    if let Err(e) = done {
+        tracing::warn!(error = %format!("{e:#}"), question = %a.correlation_id, "an answered question was not settled");
+    }
+}
 
 /// How an `owner_ask` was answered: by the owner, or by its life running out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

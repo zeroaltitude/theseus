@@ -219,3 +219,73 @@ async fn a_waiting_owner_ask_is_its_tasks_own_question_with_its_choices() {
         .expect("the question's own view");
     assert_eq!((own.kind, own.choices), (q.kind, q.choices));
 }
+
+/// A conversation with a task at work asks and goes on: its call is answered at once, the question stands on its card, and the
+/// answer, or the end of its life, comes to it as a wake that is due. Nothing of the call is left open.
+#[tokio::test]
+async fn who_has_others_at_work_asks_and_goes_on() {
+    for answered in [true, false] {
+        let r = crate::tests_tasks::rig(
+            |req| {
+                if first_user(req).contains("CHILD:") {
+                    return Scripted::text("Charted.");
+                }
+                let done = Value::Array(req.messages.clone()).to_string();
+                match done.matches("\"tool_result\"").count() {
+                    _ if done.contains("about your question") => Scripted::text("Heard him."),
+                    0 => Scripted::tools(
+                        "",
+                        &[(
+                            "t_task",
+                            "task_create",
+                            json!({"brief": "CHILD: chart", "budget_usd": 1.0, "arrangement": arranged()}),
+                        )],
+                    ),
+                    1 => Scripted::tools(
+                        "",
+                        &[(
+                            "t_ask",
+                            "owner_ask",
+                            json!({"question": "Which plan?",
+                            "options": [{"label": "Careful"}, {"label": "Fast"}], "default": 1}),
+                        )],
+                    ),
+                    _ => Scripted::text("Going on."),
+                }
+            },
+            |_| {},
+        );
+        *r.model.hold.lock().unwrap() = Some("CHILD: chart".into());
+        let parent = crate::tests_tasks::parent_session(&r.core);
+        let res = crate::test_support::turn(&r.core, &parent, ASK).await;
+        assert_eq!(res.awaiting_confirm, None, "it goes on: {res:?}");
+        let open = r.core.kernel.pending_confirms().unwrap();
+        assert_eq!(open.len(), 1, "the question stands");
+        let id = open[0].correlation_id.clone();
+        let want = match answered {
+            true => {
+                answer_from_cli(&r.core, &id, "2").await;
+                "The owner chose 2"
+            }
+            false => {
+                assert_eq!(r.core.expire_questions(u64::MAX / 2), 1);
+                "the default applied"
+            }
+        };
+        let a = r.core.kernel.action(&id).unwrap().unwrap();
+        assert_eq!(a.state, theseus_kernel::ActionState::Succeeded);
+        let said = || {
+            let nodes = r.core.store.session_nodes(&parent).unwrap();
+            format!(
+                "{:?}",
+                nodes.iter().map(|(_, n)| &n.body).collect::<Vec<_>>()
+            )
+        };
+        until("the answer is read", || said().contains("Heard him.")).await;
+        assert!(
+            said().contains("about your question") && said().contains(want),
+            "{}",
+            said()
+        );
+    }
+}
