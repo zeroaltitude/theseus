@@ -29,7 +29,7 @@ pub(crate) const COMMIT: &str = "commit:0a1b2c3d";
 /// The task's brief, which its turns are known by.
 const BRIEF: &str = "TASKBRIEF Build the tide card for the Wrenfield lane, item by item.";
 
-fn cli() -> Answerer {
+pub(crate) fn cli() -> Answerer {
     Answerer {
         label: "the CLI".into(),
         surface: Surface::Cli,

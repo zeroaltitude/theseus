@@ -973,13 +973,28 @@ impl crate::rpc::Core {
         }
     }
 
-    /// The task `id` was cancelled, which wakes no parent: a pursuit that sleeps until its report takes its turn now, and reads
-    /// what became of it. Not one that asks, is held, or is in a turn, whose end sees it.
+    /// The task `id` was cancelled, which wakes no parent: a pursuit that sleeps until its report is woken ([`Self::unread_wakes`]).
     pub(crate) fn pursuit_lost_a_task(&self, id: &str) {
+        let parent = self
+            .kernel
+            .execution(id)
+            .ok()
+            .flatten()
+            .and_then(|e| e.parent);
+        if let Some(p) = parent {
+            self.unread_wakes(&p);
+        }
+    }
+
+    /// The pursuit of execution `id` takes its turn now where it sleeps beside what became of a task of its that it has not read.
+    /// Not one that asks, is held, or is in a turn, whose end sees it.
+    fn unread_wakes(&self, id: &str) {
         let wake = || -> anyhow::Result<()> {
-            let parent = self.kernel.execution(id)?.and_then(|e| e.parent);
-            let parent = parent.map(|p| self.kernel.execution(&p)).transpose()?;
-            let Some(e) = parent.flatten().filter(theseus_kernel::wakes::free) else {
+            let e = self.kernel.execution(id)?;
+            let sleeps = |e: &theseus_kernel::Execution| {
+                theseus_kernel::wakes::free(e) && !e.reports.is_empty()
+            };
+            let Some(e) = e.filter(sleeps) else {
                 return Ok(());
             };
             let works =
@@ -991,11 +1006,11 @@ impl crate::rpc::Core {
             Ok(())
         };
         if let Err(e) = wake() {
-            tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a cancelled task's pursuit was not woken");
+            tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a pursuit with an unread end of a task was not woken");
         }
     }
 
-    /// [`next_in_line`], unless he holds everything.
+    /// [`next_in_line`], and what ended unread while he held it ([`Self::unread_wakes`]), unless he holds everything.
     pub(crate) fn pursuits_in_line(&self) {
         if self.kernel.held_since().is_some() {
             return;
@@ -1006,6 +1021,9 @@ impl crate::rpc::Core {
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "the pursuits in line were not read")
             }
+        }
+        for p in open(&self.store).unwrap_or_default() {
+            self.unread_wakes(&p.execution);
         }
     }
 

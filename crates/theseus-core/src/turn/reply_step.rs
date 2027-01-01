@@ -243,8 +243,11 @@ impl TurnRunner {
                     if matches!(n.origin, crate::node::Origin::Harness) =>
                 {
                     let author = n.author.as_deref().unwrap_or_default();
-                    if author.starts_with("wake:") {
-                        wakes.push(json!({"text": text}));
+                    if let Some(short) = author.strip_prefix("wake:") {
+                        wakes.push(match crate::landing::book::woke(t.tc.store, short) {
+                            true => json!({}),
+                            false => json!({"text": text}),
+                        });
                     } else if let Some(short) = author.strip_prefix("task:") {
                         reports
                             .push(json!({"short": short, "text": crate::task::woke_line(short)}));

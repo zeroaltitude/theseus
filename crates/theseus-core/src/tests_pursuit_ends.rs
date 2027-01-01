@@ -12,7 +12,7 @@ use crate::pursuit::{self, Pursuit, State, LOOK_MS};
 use crate::task_graph::TaskState;
 use crate::test_support::{until_within, ClockPin};
 use crate::tests_promise_guard::{answered, first_user, last_user, rig_parts, Rig};
-use crate::tests_pursuit::{landed, pursuits, said_yes, view_lines, COMMIT, YES};
+use crate::tests_pursuit::{cli, landed, pursuits, said_yes, view_lines, COMMIT, YES};
 
 const BRIEF: &str = "TASKBRIEF Build the tide card for the Wrenfield lane, and see it landed.";
 const QUOTE: &str = "the tide card for the Wrenfield lane in four items";
@@ -329,9 +329,15 @@ async fn a_cancelled_builder_wakes_its_pursuit_unless_it_is_held_or_goes_too() {
                 continue;
             }
             "held" => {
-                r.core.kernel.hold_all(Some(1));
+                let said = r.core.steer_words("pause everything", &cli()).await;
+                assert!(said.unwrap().contains("Everything is paused"));
                 r.core.cancel_execution(&builder, "him").await.unwrap();
                 assert_eq!(exec(&p.execution).state, ExecState::Waiting);
+                assert_eq!(exec(&p.execution).turns, 1);
+                // He lets everything go on: it reads at once what ended meanwhile.
+                r.core.steer_words("resume", &cli()).await.unwrap();
+                until_within("its turn", 30, || exec(&p.execution).turns > 1).await;
+                continue;
             }
             _ => {
                 let mut ended = vec![];

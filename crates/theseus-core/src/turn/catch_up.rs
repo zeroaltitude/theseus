@@ -169,7 +169,10 @@ impl TurnRunner {
         t.promise.took(&fired);
         t.wakes.extend(fired
             .iter()
-            .map(|f| json!({"wake_id": f.wake.id, "text": crate::wake::fired_text(f), "late_ms": f.late_ms})));
+            .map(|f| match crate::landing::book::woke(tc.store, &f.wake.id) {
+                true => json!({"wake_id": f.wake.id, "late_ms": f.late_ms}),
+                false => json!({"wake_id": f.wake.id, "text": crate::wake::fired_text(f), "late_ms": f.late_ms}),
+            }));
         // The newest, which a conversation's wake turn is routed by (`wake_step`, issue 79).
         t.wake_node = nodes.last().and_then(|n| match &n.body {
             Body::UserMessage { text, .. } => Some((n.id.clone(), text.clone())),
