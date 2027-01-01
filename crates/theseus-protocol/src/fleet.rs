@@ -121,3 +121,33 @@ pub struct FleetListResult {
     /// The ledger's index is being rebuilt: nothing was read, ask again.
     pub building: bool,
 }
+
+/// `fleet.now` (348): what goes on now, for a bar or a board that wants no more, and the names of what it shows.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FleetNowParams {
+    /// What to name: a session, and its turn where one is known.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<(String, Option<String>)>>", optional))]
+    pub of: Vec<(String, Option<String>)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FleetNowResult {
+    /// Each place he talks in now and each task at work, once. One that waits for the owner is not at work.
+    pub at_work: Vec<AtWork>,
+    /// What each of `of` was for, in its order: its key and its name.
+    pub names: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AtWork {
+    /// As in `FleetRow`.
+    pub key: String,
+    pub name: String,
+    /// What a click opens: the talk, or the task's own session.
+    pub open: String,
+    pub since_ms: u64,
+}

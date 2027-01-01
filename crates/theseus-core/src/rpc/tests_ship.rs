@@ -2,6 +2,7 @@
 
 use serde_json::json;
 use theseus_kernel::ExecState;
+use theseus_protocol::fleet::FleetNowParams;
 use theseus_protocol::ship::ShipDeckParams;
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::SessionKind::{Conversation, Task};
@@ -107,4 +108,53 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
     };
     let d = r.core.ship_deck(&then).unwrap();
     assert!(d.turns.is_empty() && d.boats.is_empty());
+}
+
+/// `fleet.now` (348): a place once, a task once with who helps it, and nothing that rests or waits for him.
+#[tokio::test(flavor = "multi_thread")]
+async fn at_work_is_each_place_and_task_once_and_a_turn_has_its_name() {
+    let mut r = Rig::new();
+    let dm = r.open(Conversation, "operator", "How is it going?", None);
+    let web = r.open(Conversation, "operator", "A look at the tides", None);
+    let task = r.open(Task, "operator", "Chart the harbour", Some(&dm));
+    let check = r.open(Task, "operator", "Check the chart", Some(&task));
+    let back = r.open(Task, "operator", "Count the gulls", Some(&dm));
+    for (e, state) in [
+        (&web, ExecState::Running),
+        (&check, ExecState::Running),
+        (&back, ExecState::Complete),
+    ] {
+        let e = theseus_kernel::Execution { state, ..e.clone() };
+        r.put(&e.id, kinds::EXECUTION, &e);
+    }
+    // The web's talk answers a word that came from the DM.
+    r.turn(&web, "discord:dm:7", Some("discord"), 0.5);
+    let turn = format!("trn_{}", r.n);
+    let web_id = Some(web.session_id.as_str());
+    r.row(r.now, "turn.started", web_id, Some(&turn), json!({}));
+    r.core.push.ensure(&r.core).await.unwrap();
+    let of = vec![
+        (check.session_id.clone(), None),
+        (web.session_id.clone(), Some(turn)),
+    ];
+    let now = r.core.fleet_now(&FleetNowParams { of }).unwrap();
+
+    let boat = format!("work:{}", task.session_id);
+    let mut at: Vec<_> = (now.at_work.iter())
+        .map(|w| (w.key.as_str(), w.name.as_str(), &w.open))
+        .collect();
+    at.sort();
+    let want = [
+        ("place:discord:dm:7", "DM @ada", &web.session_id),
+        (&boat, "Chart the harbour", &task.session_id),
+    ];
+    assert_eq!(at, want, "the check is its task's, and what ended is over");
+    let names: Vec<_> = now.names.iter().map(|(k, n)| (&k[..], &n[..])).collect();
+    assert_eq!(
+        names,
+        [
+            (&boat[..], "Chart the harbour"),
+            ("place:discord:dm:7", "DM @ada")
+        ]
+    );
 }

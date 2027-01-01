@@ -6,13 +6,15 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use theseus_kernel::ExecState;
+use theseus_protocol::fleet::{AtWork, FleetNowParams, FleetNowResult};
 use theseus_protocol::ship::{DeckBoat, DeckTurn, ShipDeckParams, ShipDeckResult};
 use theseus_protocol::{
-    error_code, now_unix_ms, sent_back, LedgerEntry, LedgerTailParams, SessionListParams,
+    error_code, method, now_unix_ms, sent_back, LedgerEntry, LedgerTailParams, Level, SessionKind,
+    SessionListParams,
 };
 
 use super::boats::Boat;
-use super::server::{parse, reply, Conn, RpcFailure};
+use super::server::{or_empty, parse, reply, Conn, RpcFailure};
 use super::Core;
 use crate::part::{Belongs, Sorter};
 
@@ -48,12 +50,18 @@ impl Core {
     /// Her places are his private ones too, so only his own surfaces read it, as `place.list` leaves them out.
     pub(super) async fn rpc_ship(
         self: Arc<Self>,
+        name: &str,
         params: Value,
         conn: Conn<'_>,
     ) -> Result<Value, RpcFailure> {
         if !conn.surface.reads_private() {
             let why = "the Ship is read from your own terminal or the web UI";
             return Err(RpcFailure::new(error_code::REFUSED, why));
+        }
+        if name == method::FLEET_NOW {
+            self.push.ensure(&self).await?;
+            let p: FleetNowParams = parse(or_empty(params))?;
+            return reply(super::import::blocking(move || Ok(self.fleet_now(&p))).await??);
         }
         let p: ShipDeckParams = parse(params)?;
         let read = super::import::blocking(move || Ok(self.ship_deck(&p)));
@@ -94,6 +102,33 @@ impl Core {
             ..Default::default()
         };
         out.sessions = self.session_list_of(asked)?.sessions;
+        Ok(out)
+    }
+
+    /// Who is at work, from what the board keeps in memory, and what each of `p.of` was for. Nothing at rest is read.
+    pub(super) fn fleet_now(&self, p: &FleetNowParams) -> Result<FleetNowResult, RpcFailure> {
+        let mut sorter = Sorter::new(self);
+        let mut out = FleetNowResult::default();
+        for v in self.push.snapshot(0).1 {
+            // A talk that waits for its task is not one he talks in now.
+            let talks = matches!(v.state.as_str(), "running" | "queued");
+            if v.attention.level != Level::Working || !(talks || v.kind == SessionKind::Task) {
+                continue;
+            }
+            let (key, name) = self.works_for(&mut sorter, &v.session_id, now_unix_ms())?;
+            let since_ms = v.attention.since_ms;
+            match out.at_work.iter_mut().find(|w| w.key == key) {
+                Some(w) => w.since_ms = w.since_ms.min(since_ms),
+                None => out.at_work.push(AtWork {
+                    open: key.strip_prefix("work:").unwrap_or(&v.session_id).into(),
+                    key,
+                    name,
+                    since_ms,
+                }),
+            }
+        }
+        let named = p.of.iter().map(|(s, t)| sorter.of(s, t.as_deref()));
+        out.names = named.collect();
         Ok(out)
     }
 
