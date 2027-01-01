@@ -56,7 +56,19 @@ impl TurnRunner {
         let above = || crate::named_sum::chain(&self.kernel, &e);
         e.kind == SessionKind::Task
             && (self.kernel.held_since().is_some()
-                || above().iter().any(|x| pauses.is(&x.session_id)))
+                || above()
+                    .iter()
+                    .any(|x| pauses.is(&x.session_id) && self.holds_below(x)))
+    }
+
+    /// Whether the hold of `e` is one of all below it: not once it has ended, nor where a pursuit waits on a question that is
+    /// not about what all of it may spend.
+    fn holds_below(&self, e: &Execution) -> bool {
+        let p = crate::pursuit::read(&self.store, &e.session_id);
+        let waits = (p.ok().flatten()).filter(|p| p.state == crate::pursuit::State::WaitingHuman);
+        let of_all =
+            |p: crate::pursuit::Pursuit| !p.is_his() && p.asked_for.as_deref() == Some("budget");
+        !e.state.is_terminal() && waits.is_none_or(of_all)
     }
 
     /// Whether the task session `session` is held by itself. One atomic load while no
@@ -349,4 +361,4 @@ impl Core {
 
 #[cfg(test)]
 #[path = "tests_task_pause.rs"]
-mod tests;
+pub(super) mod tests;

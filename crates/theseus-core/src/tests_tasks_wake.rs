@@ -417,7 +417,8 @@ const DM_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // And 11686 until proc.run no longer said that a variable is refused for its name (issue 174): 12 fewer.
 // And 11674 until fs.grep took `timeout_secs`, the time after which it answers with what it found: 60 more, the
 // one property in the files family's schema, which every person's turn loads.
-const DM_PERSON_TOKENS: u64 = 11734;
+// And 11734 until `task_hold` joined the menu and `task_resume` and `self_pause` left it (issue 325).
+const DM_PERSON_TOKENS: u64 = 11737;
 const CLI_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one
 // token more at the terminal, where the tool itself is deferred.
@@ -441,7 +442,7 @@ const CLI_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // And 11676 until the menu said what the task tools are for (issue 167), as in the DM.
 // And 11686 until proc.run said less of a variable (issue 174), as in the DM.
 // And 11674 until fs.grep took `timeout_secs`, as in the DM.
-const CLI_PERSON_TOKENS: u64 = 11734;
+const CLI_PERSON_TOKENS: u64 = 11737;
 
 /// The shipped default. Until issue 137 a person's turn in a private place carried the tasks family without
 /// asking for one (theseus-6su0y), which the rigs above turned off; since, `always_admitted_private` is empty, so

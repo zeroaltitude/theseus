@@ -43,4 +43,4 @@ joined, a task, a shared channel: refused; his DM and the terminal: allowed as b
 - **Every other user of `owner_words::owner_alone`** keeps its meaning (the terminal and an owner's DM; a guild channel is
   never "alone"). Each acts on the owner's words or shows what is private to him, and a trusted channel has other
   writers whose words can be mixed into a turn: the observer's cards,
-  `self.file` and `self.pause` (each with a wall of its own), the secret's typed value and the reply hold. The owner can revisit them one by one. The wall alone changed.
+  `self.file` (with a wall of its own), the secret's typed value and the reply hold. The owner can revisit them one by one. The wall alone changed.

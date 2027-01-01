@@ -88,7 +88,7 @@ fn child_calls(r: &Rig) -> usize {
 }
 
 /// A copy of `c`'s store taken now, opened by a second core.
-fn restarted(c: &Core) -> Arc<Core> {
+pub(crate) fn restarted(c: &Core) -> Arc<Core> {
     let from = std::path::Path::new(&c.cfg.server.state_dir).join("store");
     let to = std::path::Path::new(&c.cfg.server.state_dir).join("store-restarted");
     assert!(std::process::Command::new("cp")

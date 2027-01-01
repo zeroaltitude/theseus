@@ -756,7 +756,7 @@ async fn a_budget_he_did_not_name_tells_him_once_and_the_work_goes_on() {
         "{text}"
     );
     assert!(
-        text.contains("and goes on.") && text.contains("it stops and asks you at $40.00"),
+        text.contains("and goes on.") && text.contains("It stops and asks you at $8.00"),
         "{text}"
     );
     assert!(!r.core.runner.task_paused(&p.session), "not held");
@@ -775,16 +775,19 @@ async fn a_budget_he_did_not_name_tells_him_once_and_the_work_goes_on() {
         "{:?}",
         lines(&r)
     );
-    // The next turn spends as much again: the next multiple, one more notice.
+    // The next turn spends as much again: twice its budget is spent, and it asks (issue 325).
     r.fire(exec(&r, &p).wakes[0].due_at_ms).await;
-    until_or_dump(&r, &p, "the second notice", || told(&r).len() == 2).await;
-    assert!(read().told > multiple, "{:?}", read());
+    until_or_dump(&r, &p, "its question", || {
+        read().state == State::WaitingHuman
+    })
+    .await;
+    assert_eq!(told(&r).len(), 1, "told once, then asked");
 }
 
-/// Build 304: at ten times its budget it stops and asks, before the kernel's own stop would end the task. The line says
+/// At twice its budget it stops and asks (issue 325; ten times since build 304). The line says
 /// what it may spend and what Go on gives; Go on raises the task's own limit with the budget, so the kernel lets it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn at_ten_times_its_budget_it_stops_and_asks() {
+async fn at_twice_its_budget_it_stops_and_asks() {
     let r = rig(true, |_| {});
     let p = went_ahead(&r, "tenfold").await;
     assert_eq!(p.budget_micros, 700_000);
@@ -793,9 +796,9 @@ async fn at_ten_times_its_budget_it_stops_and_asks() {
         read().state == State::WaitingHuman
     })
     .await;
-    said(&r, "of the $7.00 it may spend, 10 times its budget").await;
+    said(&r, "of the $1.40 it may spend, 2 times its budget").await;
     assert_eq!(read().asked_for.as_deref(), Some("budget"));
-    assert_eq!(task_calls(&r), 1, "the next call could have passed it");
+    assert_eq!(task_calls(&r), 1, "it had spent more");
     assert!(
         rows(&r.core, "task.ended").is_empty(),
         "the kernel ended nothing"
@@ -805,7 +808,7 @@ async fn at_ten_times_its_budget_it_stops_and_asks() {
         .unwrap()
         .to_string();
     assert!(
-        text.contains("Go on lets it spend up to $107; Stop ends it."),
+        text.contains("Go on lets it spend up to $21.40; Stop ends it."),
         "{text}"
     );
     let spent = exec(&r, &p).budget.spent_micros;
@@ -1099,7 +1102,7 @@ async fn a_small_budget_far_down_only_notifies_and_the_work_goes_on() {
         "{text}"
     );
     assert!(
-        text.contains("the most it can cost") && text.contains("It stops by itself at $5.00."),
+        text.contains("the most it can cost") && text.contains("It stops and asks you at $1.00."),
         "{text}"
     );
     assert_eq!(

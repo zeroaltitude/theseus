@@ -1317,7 +1317,7 @@ impl Outbox {
                 None => false,
             };
             let kind = kind_of(&a);
-            if asks || a.state != ActionState::Planned || matches!(kind, "report" | "defcon") {
+            if asks || a.state == ActionState::Dispatched || matches!(kind, "report" | "defcon") {
                 continue;
             }
             let said = json!({"summed_up": "at the resume"});

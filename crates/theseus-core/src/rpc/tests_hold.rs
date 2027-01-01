@@ -1,7 +1,6 @@
 //! The owner steers the work from chat (`hold.rs`), through whole cores with the driver running: everything held and let
 //! go in one act of the daemon's, whatever wakes a task meanwhile; quiet while it holds; through a restart; his alone.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -9,13 +8,13 @@ use theseus_kernel::{ExecState, Execution};
 
 use super::{words, Act, ALL};
 use crate::approval::{Answerer, Surface};
-use crate::provider::{FakeProvider, Scripted};
-use crate::rpc::Parts;
+use crate::outbox::OPERATOR_TARGET;
+use crate::provider::Scripted;
+use crate::rpc::task_pause::tests::restarted;
 use crate::tests_tasks::{
     answers_a_call, arranged, exec, first_user, last_user, only_task, parent_session, posts, rig,
     turn, until, Rig, ASK,
 };
-use crate::Core;
 
 fn him() -> Answerer {
     Answerer {
@@ -164,24 +163,6 @@ async fn everything_is_held_without_a_model_and_resume_lets_it_go() {
     );
 }
 
-fn restarted(c: &Core) -> Arc<Core> {
-    let state = std::path::Path::new(&c.cfg.server.state_dir);
-    let to = state.join("store-again");
-    let copied = std::process::Command::new("cp")
-        .arg("-r")
-        .args([&state.join("store"), &to])
-        .status();
-    assert!(copied.unwrap().success());
-    let store = crate::store::Store::open(&to).unwrap();
-    let cfg = (*c.cfg).clone();
-    Core::build(Parts::for_tests(
-        cfg,
-        Arc::new(FakeProvider::default()),
-        store,
-    ))
-    .unwrap()
-}
-
 /// Seen live on 2026-12-31: three declined cards woke three tasks during the pause.
 #[tokio::test]
 async fn an_answered_card_wakes_no_held_task() {
@@ -216,7 +197,7 @@ async fn nothing_is_posted_while_it_holds_and_the_resume_says_it_once() {
     let out = |t: &str| r.core.outbox.open_for(t).len();
     r.core
         .outbox
-        .to_operator(None, note("ℹ️ FYI · the tide turned"))
+        .post("", "", OPERATOR_TARGET, note("ℹ️ FYI · the tide turned"))
         .unwrap();
     let before = out(&target);
     r.core
@@ -225,13 +206,13 @@ async fn nothing_is_posted_while_it_holds_and_the_resume_says_it_once() {
         .unwrap();
     r.core
         .outbox
-        .to_operator(None, note("ℹ️ FYI · the tide turned"))
+        .post("", "", OPERATOR_TARGET, note("ℹ️ FYI · the tide turned"))
         .unwrap();
     r.core
         .outbox
         .post(&task.session_id, &task.id, &target, note("a reef was seen"))
         .unwrap();
-    assert_eq!(out(crate::outbox::OPERATOR_TARGET), 0);
+    assert_eq!(out(OPERATOR_TARGET), 0);
     // A conversation's answer, and words under his own message, go out.
     let mut mine = note("here");
     mine["reply_to"] = json!("1");
@@ -242,11 +223,7 @@ async fn nothing_is_posted_while_it_holds_and_the_resume_says_it_once() {
         said.ends_with("While it was paused:\n- ℹ️ FYI · the tide turned\n- a reef was seen"),
         "{said}"
     );
-    assert_eq!(
-        out(crate::outbox::OPERATOR_TARGET),
-        0,
-        "said once, never posted"
-    );
+    assert_eq!(out(OPERATOR_TARGET), 0, "said once, never posted");
     r.model.gate.add_permits(2);
     ends(&r, &task).await;
 }
@@ -340,8 +317,8 @@ async fn a_tasks_own_model_cannot_hold_or_let_go() {
 /// Seen live on 2026-12-31: a task of $12 spent $50, told of at each multiple.
 #[tokio::test]
 async fn at_twice_its_budget_a_task_is_held_with_one_question() {
-    // About $0.30 a call, of a budget of ten cents.
-    let mut r = rig_of(("proc_run", json!({"argv": ["true"]})), 0.1, 30_000);
+    // About $0.45 a call, of a budget of twenty cents.
+    let mut r = rig_of(("proc_run", json!({"argv": ["true"]})), 0.2, 45_000);
     let (_, task) = started(&mut r).await;
     r.model.gate.add_permits(1);
     let asked = || exec(&r.core, &task.id).budget.question;
