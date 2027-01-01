@@ -46,7 +46,8 @@ impl TurnRunner {
         }
         let pauses = &self.tools.job_waits.steers.pauses;
         let asks = || !pauses.asks.lock().unwrap().is_empty();
-        if !pauses.any() && self.kernel.held_since().is_none() && !asks() {
+        let day_spent = pauses.day_spent.load(std::sync::atomic::Ordering::SeqCst);
+        if !pauses.any() && self.kernel.held_since().is_none() && !asks() && !day_spent {
             return false;
         }
         let rec = self.store.get_session::<SessionRecord>(session);
@@ -57,6 +58,8 @@ impl TurnRunner {
         let above = || crate::named_sum::chain(&self.kernel, &e);
         e.kind == SessionKind::Task
             && (self.kernel.held_since().is_some()
+                || (day_spent
+                    && crate::improve::is_its(&self.store, &self.kernel, &e).is_ok_and(|is| is))
                 || above().iter().any(|x| {
                     self.asks_twice(&x.id) || (pauses.is(&x.session_id) && self.holds_below(x))
                 }))

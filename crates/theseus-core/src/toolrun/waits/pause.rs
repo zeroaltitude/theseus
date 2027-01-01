@@ -12,6 +12,8 @@ pub struct Pauses {
     held: Mutex<HashSet<String>>,
     count: AtomicUsize,
     warmed: AtomicBool,
+    /// The day's money for the work on Theseus himself is spent: all of that rests until the next (`improve`).
+    pub day_spent: AtomicBool,
     /// The question about twice its budget, by the execution it is about: while it is open, that one is held with all below it.
     pub asks: Mutex<std::collections::HashMap<String, String>>,
 }

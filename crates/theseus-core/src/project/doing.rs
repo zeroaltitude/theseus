@@ -96,12 +96,12 @@ pub struct Taken {
 }
 
 impl Doing {
-    /// Whose word it stands on: his own press, or the turn whose words asked for it. None where Theseus took it by itself.
+    /// Whose word it stands on: his own press, the turn whose words asked for it, or the project he gave.
     pub fn cause(&self) -> Option<Cause> {
         match (self.pressed, &self.asked_in, &self.turn) {
             (true, ..) => Some(Cause::His),
             (_, Some(session), Some(turn)) => Some(Cause::Sent(session.clone(), turn.clone())),
-            _ => None,
+            _ => self.taken.as_ref().map(|_| Cause::Given),
         }
     }
 

@@ -70,6 +70,7 @@ impl Core {
             build: crate::build(),
             own_file: self.own_file_health(),
             held_files: self.held_health(),
+            improves: self.improves_health(),
             uptime_secs: self.started.elapsed().as_secs(),
             sessions: totals.sessions,
             imported: self.imported_now(totals.imported),

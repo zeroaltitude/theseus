@@ -19,6 +19,7 @@ Six other documents go deeper, and this page links to them rather than repeating
 - [`scripts/GATE.md`](../scripts/GATE.md): running the gate on a busy machine — the disk floor, the shared lock,
   the bench busy allowance, and how long it takes — moved out of the same file on the same day, the same way;
 - [`design/landing.md`](design/landing.md): how finished work goes from a commit to the running program with `work.land`.
+- [`design/improve.md`](design/improve.md): how Theseus finds what to mend in himself, once a day.
 
 ## Contents
 

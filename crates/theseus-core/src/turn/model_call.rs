@@ -60,6 +60,9 @@ impl TurnRunner {
         let one = Self::sum_turn(t)?;
         // A pursuit asks before it goes past its budget: a call that could is not made (issue 73). So does a task under a
         // sum of his (build 306).
+        if t.tc.task.is_some() && self.rests_today(&t.tc, reserve)? {
+            return Ok(Called::DaySpent);
+        }
         if Self::pursuit_would_pass(t, reserve) {
             return Ok(Called::PursuitSpent);
         }

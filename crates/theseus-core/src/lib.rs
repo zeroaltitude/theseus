@@ -74,6 +74,7 @@ pub mod harness;
 pub mod history_tool;
 pub mod hosts;
 pub mod import;
+pub mod improve;
 pub mod initiative;
 pub mod item_labels;
 pub(crate) mod job_model;
