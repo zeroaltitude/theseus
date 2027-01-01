@@ -48,6 +48,8 @@ pub struct Landing {
     pub unsure: Vec<String>,
     /// Whoever called in his DM was told that it gets no turn once this is live.
     pub quiet: bool,
+    /// The worktree it was called from; empty in what was written before 2027-01.
+    pub tree: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

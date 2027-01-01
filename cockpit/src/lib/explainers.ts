@@ -26,6 +26,7 @@ export const PILL_SAYS: Readonly<Record<Pill, string>> = {
   in_review: 'a check reads it',
   landing: 'merged, tested whole and installed',
   live: 'the running Theseus has it',
+  not_landed: 'finished, and nobody landed it',
   waiting_for_you: 'it asks you something',
   waits_for: 'another task or a time comes first',
   paused: 'held until you let it go on',

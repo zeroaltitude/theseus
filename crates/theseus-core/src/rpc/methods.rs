@@ -968,9 +968,14 @@ impl Core {
         let needs = (whole.then(|| self.needs_rows(&records, &tasks, &shelves, &stages)))
             .transpose()?
             .map(told);
+        let not_landed = match whole {
+            true => self.not_landed(&tasks, &records),
+            false => Vec::new(),
+        };
         if whole && p.bare {
             return Ok(theseus_protocol::TaskListResult {
                 needs,
+                not_landed,
                 ..Default::default()
             });
         }
@@ -978,9 +983,18 @@ impl Core {
             true => self.at_work(&tasks, &records, &mut stages),
             false => Vec::new(),
         };
+        // The task that such a run carried says so too.
+        for w in &not_landed {
+            let id = crate::task_graph::of_session(&w.session);
+            let of = records.iter().find(|r| r.id == id);
+            if let Some(s) = of.and_then(|r| stages.get_mut(r.parent.as_ref()?)) {
+                s.pill = w.pill;
+            }
+        }
         Ok(theseus_protocol::TaskListResult {
             needs,
             at_work,
+            not_landed,
             more: beside.more,
             next: beside.next,
             late: beside.late,

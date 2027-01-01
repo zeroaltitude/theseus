@@ -108,7 +108,7 @@ pub(crate) fn future(
     p.coming = copy(exits, &p.coming).unwrap_or_default();
     p.routines = copy(exits, &p.routines).unwrap_or_default();
     p.projects = copy(exits, &p.projects).unwrap_or_default();
-    for name in p.names.values_mut() {
+    for name in p.names.values_mut().chain(&mut p.not_landed) {
         *name = exits.text(name).0.into_owned();
     }
     p

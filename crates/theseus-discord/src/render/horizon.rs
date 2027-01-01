@@ -46,11 +46,16 @@ pub struct FutureParts {
     /// The name of each conversation that may have set a wake, by session
     /// (`#pier`, `DM @name`).
     pub names: std::collections::HashMap<String, String>,
+    /// Finished work on Theseus himself that nobody landed, by title: on the owner's own board alone.
+    pub not_landed: Vec<String>,
 }
 
 impl FutureParts {
     pub fn is_empty(&self) -> bool {
-        self.coming.is_empty() && self.routines.is_empty() && self.projects.is_empty()
+        self.coming.is_empty()
+            && self.routines.is_empty()
+            && self.projects.is_empty()
+            && self.not_landed.is_empty()
     }
 }
 

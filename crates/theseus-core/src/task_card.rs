@@ -164,7 +164,7 @@ impl Core {
     }
 
     /// The files the session's edits left other than they were, by path: one put back as it was is not among them.
-    fn files_changed(&self, session: &str) -> Vec<String> {
+    pub(crate) fn files_changed(&self, session: &str) -> Vec<String> {
         let mut by: BTreeMap<String, (Option<Before>, Option<String>)> = BTreeMap::new();
         for (_, p) in crate::rewind::rows(&self.store, session).unwrap_or_default() {
             let at = by.entry(p.path).or_default();

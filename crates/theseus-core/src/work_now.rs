@@ -36,6 +36,8 @@ pub(crate) struct Read {
     pub views: Vec<WorkView>,
     /// What waits for him, in words; none when it could not be read.
     pub needs: Option<Vec<String>>,
+    /// Finished work that nobody landed, each with its worktree.
+    pub not_landed: Vec<String>,
     /// The landings' book; none when it could not be read.
     pub landings: Option<Vec<Landing>>,
     pub spent_usd: f64,
@@ -63,10 +65,23 @@ impl Core {
                 bare: true,
                 ..Default::default()
             });
-            let needs = needs.ok().and_then(|r| r.needs);
+            let list = needs.unwrap_or_default();
+            let not_landed = list.not_landed.iter();
+            let (needs, title) = (list.needs, |t: &Option<String>| {
+                cut(t.as_deref().unwrap_or_default())
+            });
+            let not_landed = not_landed.map(|w| {
+                format!(
+                    "- {} · in {}",
+                    title(&w.title),
+                    w.beside.as_deref().unwrap_or_default()
+                )
+            });
+            let not_landed = not_landed.collect();
             text(&Read {
                 now_ms,
                 held_ms: core.kernel.held_since(),
+                not_landed,
                 day_ms: ceiling.day_of(now_ms).1,
                 views,
                 needs: needs.map(|n| {
@@ -253,6 +268,13 @@ fn text_of(r: &Read, most: usize) -> String {
                 );
             }
         }
+    }
+    if !r.not_landed.is_empty() {
+        let head = format!(
+            "Finished, not landed: {} (say \"land it\" and it goes)",
+            r.not_landed.len()
+        );
+        list(&mut out, most, &head, &r.not_landed);
     }
     let _ = writeln!(out, "**Today cost {}**", usd(r.spent_usd));
     out

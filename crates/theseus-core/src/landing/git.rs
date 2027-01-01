@@ -13,15 +13,20 @@ use super::{said, tree_git, Place};
 /// The longest one git may take that talks to the remote, or signs.
 const WITHIN: Duration = Duration::from_secs(180);
 
-/// `c` to its end, or killed past [`WITHIN`] with every helper it started: a remote that stops answering holds no lock.
-pub(crate) fn within(mut c: Command) -> Result<Output> {
+/// `c` to its end, or killed past [`WITHIN`]: a remote that stops answering holds no lock.
+pub(crate) fn within(c: Command) -> Result<Output> {
+    limited(c, WITHIN)
+}
+
+/// `c` to its end, or killed past `limit` with every helper it started.
+pub(crate) fn limited(mut c: Command, limit: Duration) -> Result<Output> {
     c.process_group(0);
     let child = children::spawn(Kind::Owned, || c.spawn(), |c| Some(c.id()))
         .context("git could not start")?;
     let pid = child.id() as i32;
     let (done, finished) = mpsc::channel::<()>();
     let watcher = std::thread::spawn(move || {
-        if finished.recv_timeout(WITHIN) == Err(mpsc::RecvTimeoutError::Timeout) {
+        if finished.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
             // SAFETY: a plain signal to the group this child leads; the child is not reaped before `done`.
             unsafe { libc::killpg(pid, libc::SIGKILL) };
         }

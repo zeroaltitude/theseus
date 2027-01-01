@@ -217,13 +217,16 @@ fn mark_shown(board: &Board) {
 /// daemon's to say too.
 async fn count_needs(conn: &mut Conn, short: bool, sum: &mut Summary) {
     if !short {
-        sum.needs_you = needs_counted(conn).await.unwrap_or(sum.needs_you);
+        if let Some(l) = needs_listed(conn).await {
+            sum.needs_you = l.needs_count().unwrap_or(sum.needs_you);
+            sum.not_landed = l.not_landed.len() as u32;
+        }
         sum.landings = landings(conn).await;
     }
 }
 
-/// How many rows of the daemon's "Needs you" list need him (a failure is listed and not counted).
-async fn needs_counted(conn: &mut Conn) -> Option<u32> {
+/// The daemon's "Needs you" list, and what is finished and not landed.
+async fn needs_listed(conn: &mut Conn) -> Option<theseus_protocol::TaskListResult> {
     let p = theseus_protocol::TaskListParams {
         needs: true,
         bare: true,
@@ -231,9 +234,7 @@ async fn needs_counted(conn: &mut Conn) -> Option<u32> {
     };
     let ask = conn.request(method::TASK_LIST, serde_json::to_value(p).ok()?);
     let v = tokio::time::timeout(ANSWER_WITHIN, ask).await.ok()?.ok()?;
-    serde_json::from_value::<theseus_protocol::TaskListResult>(v)
-        .ok()?
-        .needs_count()
+    serde_json::from_value(v).ok()
 }
 
 /// The daemon's own jobs running (`⚙ importing 41/120`), from the work board,
@@ -307,6 +308,7 @@ fn short_summary_with(r: &StatusShortResult, new: u32, shown: &HashMap<String, u
         needs_you: r.needs_you,
         working: r.working,
         landings: r.landings.clone(),
+        not_landed: 0,
         failed: unseen,
         failed_seen: r.failed.len() as u32 - unseen,
         new,
@@ -459,6 +461,7 @@ impl Board {
                 .map(|v| v.execution_id.clone()),
             system: None,
             landings: Vec::new(),
+            not_landed: 0,
             next_due_ms: self.due.0,
             routines_failed: self.due.1,
             promises_unkept: 0,
@@ -510,6 +513,8 @@ pub struct Summary {
     /// What is landing, by title: work, though the turn that called for it has ended.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub landings: Vec<String>,
+    /// Finished work on Theseus himself that nobody landed.
+    pub not_landed: u32,
     /// Failures not shown since they failed: the ✗.
     pub failed: u32,
     /// Failures a client has shown since (theseus-lweh's review): still on the
@@ -584,6 +589,7 @@ pub fn header_line(s: &Summary, now_ms: u64, hm: &dyn Fn(u64) -> String) -> Stri
         ("◐ {} working", s.at_work()),
         ("▶ {} pursuing", s.pursuing),
         ("✗ {} failed", s.failed),
+        ("⚓ {} not landed", s.not_landed),
         ("◆ {} new", s.new),
     ] {
         if n > 0 {

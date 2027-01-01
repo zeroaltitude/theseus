@@ -119,7 +119,7 @@ export default function SimpleWork() {
   useEffect(() => keepsWords(() => Object.values(written.current).some((t) => t.trim() !== '')), [])
   const answering: Answering = { needs, stages: tl.data?.stages, records: tl.data?.records ?? NONE, notes, onNote: (key, text) => setNotes(({ [key]: _was, ...rest }) => (text === null ? rest : { ...rest, [key]: text })) }
 
-  const book = useMemo(() => bookOf({ tasks: list_?.tasks ?? NONE, records, views, projects, involved: shown?.tasks, shelves, stages, more: list_?.more, late: list_?.late, working: list_?.at_work, talksBy, open: openCards, now }), [list_, shelves, stages, records, views, projects, shown, talksBy, openCards, now])
+  const book = useMemo(() => bookOf({ tasks: list_?.tasks ?? NONE, records, views, projects, involved: shown?.tasks, shelves, stages, more: list_?.more, late: list_?.late, working: list_?.at_work, notLanded: list_?.not_landed, talksBy, open: openCards, now }), [list_, shelves, stages, records, views, projects, shown, talksBy, openCards, now])
 
   // ---- the lists
   const [q, setQ] = useState('')
@@ -137,7 +137,7 @@ export default function SimpleWork() {
   const inbox = useMemo(() => inboxOf(book, records, (id) => id in touched && !led.ids.has(id) && view === 'inbox', rank), [book, records, touched, view, led, rank])
   const once = useMemo(() => panelsOnce(finished, book), [finished, book])
   const unmarked = useMemo(() => once.filter((e) => !isReviewed(e, book)), [once, book])
-  const lately = useMemo(() => lastWeek(once, now).length, [once, now])
+  const lately = useMemo(() => lastWeek(once.filter((e) => e.pill !== 'not_landed'), now).length, [once, now])
   // The finished list leaves out what is marked reviewed until it is asked for; its number says what it will show.
   const [hide, setHide] = usePref<'yes' | 'no'>('work.reviewed.hide', (r) => (r === 'no' ? 'no' : 'yes'))
   const over = hide === 'yes' ? unmarked : once

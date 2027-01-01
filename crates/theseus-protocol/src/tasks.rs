@@ -454,6 +454,10 @@ pub struct TaskListResult {
     /// landing. Told where `needs` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub at_work: Vec<crate::stage::AtWork>,
+    /// Finished work on Theseus himself that nobody landed, newest first: each run with its worktree (`beside`). Told where `needs` is,
+    /// and nothing that waits for him.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_landed: Vec<crate::stage::AtWork>,
     /// The budget "Have Theseus do it" gives where he says nothing else, in dollars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

@@ -370,6 +370,8 @@ pub struct Core {
     pub landing: crate::landing::Board,
     /// What it has of its work on itself.
     pub improve: crate::improve::Board,
+    /// What it has of finished work that nobody landed.
+    pub unlanded: crate::unlanded::Board,
     /// The morning note's day (theseus-slvl.9).
     pub initiative: crate::initiative::State,
     /// The day what is late or stuck was looked at last (`project/told.rs`).
@@ -1114,6 +1116,7 @@ impl Core {
             resident: Default::default(),
             landing: Default::default(),
             improve: Default::default(),
+            unlanded: Default::default(),
             initiative: Default::default(),
             told_day: Default::default(),
             links: Default::default(),

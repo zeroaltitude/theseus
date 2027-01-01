@@ -563,7 +563,7 @@ impl Core {
             _ if stopped => State::Stopped("its task was stopped".into()),
             _ if steered => {
                 let text = format!(
-                    "Shall this land? I mended \u{201c}{}\u{201d}, and something I read for it seems to be trying to steer me. Say \u{201c}land it\u{201d} \
+                    "Shall this land? I mended \u{201c}{}\u{201d}, and something I read for it may be trying to steer me, or could not be judged. Say \u{201c}land it\u{201d} \
                      here if it shall. {}",
                     c.title,
                     one_line(&said, 400)

@@ -150,6 +150,7 @@ impl Future {
             projects: s.projects,
             records: s.records,
             names,
+            not_landed: vec![],
         };
         (!p.is_empty()).then_some(p)
     }
@@ -594,6 +595,14 @@ impl Shared {
 /// drawn by) a place shows the reminders and check-ins of its own
 /// conversations, and the routines and projects as before.
 pub(super) fn parts_for(shared: &Shared, target: &str, session: &str) -> Option<FutureParts> {
+    let mut p = future_for(shared, target, session).unwrap_or_default();
+    if shared.owner_dm_place().as_deref() == Some(target) {
+        p.not_landed = shared.tasks.not_landed.lock().unwrap().clone();
+    }
+    (!p.is_empty()).then_some(p)
+}
+
+fn future_for(shared: &Shared, target: &str, session: &str) -> Option<FutureParts> {
     let names = shared.conversation_names();
     if shared.task_posts.home.expected() && shared.owner_dm_place().is_some() {
         let mut parts = (shared.owner_dm_place().as_deref() == Some(target))
