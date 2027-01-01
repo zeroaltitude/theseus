@@ -1,7 +1,7 @@
 // The Log (352), "The Ship's Log" in the brass frame: everything he heard, said and did, every place in one line of time. It
 // opens at now, at the foot, as a chat does. What a talk is and what is drawn of a day is `lib/log.ts`'s; each number is
 // counted from what is shown, and the dollars of a day are the Money river's.
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { Anchor, ArrowUp, ChevronRight, HeartPulse, X } from 'lucide-react'
 import type { Health, LedgerSpendResult, PlaceListResult } from '@protocol'
@@ -130,7 +130,8 @@ function useFoot(mark: string, go: string | null) {
     w.height = el.scrollHeight
     w.mark = mark
   })
-  return { box, leave: () => { was.current.near = false }, onScroll: () => { const el = box.current; if (el) was.current.near = el.scrollHeight - el.scrollTop - el.clientHeight < 40 } }
+  const leave = useCallback(() => { was.current.near = false }, [])
+  return { box, leave, onScroll: () => { const el = box.current; if (el) was.current.near = el.scrollHeight - el.scrollTop - el.clientHeight < 40 } }
 }
 
 function Body({ brass, then }: { brass: boolean; then?: number }) {
@@ -161,12 +162,13 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const places = [...new Map(talks.map((t) => [t.key, t.name]))].map(([key, name]) => ({ key, name, n: talks.filter((t) => t.key === key).length })).sort((a, b) => b.n - a.n)
   const asked = params.get('turn')
   const open = asked ? talks.find((t) => t.turns.some((x) => x.turn.turn_id === asked))?.id : undefined
-  const press = useMemo(() => (t: Talk | null) => put({ turn: t?.id ?? null, at: t ? String(t.at) : null }), [put])
   const pick = useMemo(() => (task: string) => put({ task }), [put])
-  const near = at && !asked ? talks.find((t) => t.at >= at)?.at : undefined
+  const near = at && !asked ? days.flatMap((d) => d.rows).map((r) => (r.k === 'work' ? r.block.at : r.at)).find((x) => x >= at) : undefined
   // A link goes where it points, once; a press on a talk leaves the page where it is.
   const [link] = useState(!!asked)
-  const { box, leave, onScroll } = useFoot(`${log.since} ${days.length}`, link ? '#log-open' : near ? `[data-at="${near}"]` : null)
+  const { box, leave, onScroll } = useFoot(String(log.since), link ? '#log-open' : near ? `[data-at="${near}"]` : null)
+  // What he opens stays where it is.
+  const press = useMemo(() => (t: Talk | null) => { leave(); put({ turn: t?.id ?? null, at: t ? String(t.at) : null }) }, [leave, put])
   const atWork = useAtWork()
   const working = atWork.filter((a) => a.key.startsWith('work:')).length
   const talking = atWork.filter((a) => a.key.startsWith('place:')).map((a) => a.name.replace(/^The /, 'the '))
