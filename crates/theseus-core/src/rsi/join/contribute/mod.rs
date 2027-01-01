@@ -102,6 +102,10 @@ impl Core {
     /// What a pass does before it looks at any change: where nothing is built, a fault at a time is offered to the
     /// root, and that is the whole pass (true); else the open pull requests are followed.
     pub(super) async fn contribute_first(self: &Arc<Self>, seams: &Seams) -> Result<bool> {
+        // Nothing of a pass begins while he holds everything.
+        if self.kernel.held_since().is_some() {
+            return Ok(true);
+        }
         if self.cfg.contribute.only_report {
             self.contribute_reports(seams).await;
             return Ok(true);

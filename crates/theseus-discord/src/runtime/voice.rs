@@ -2294,7 +2294,7 @@ mod tests {
         assert_eq!(
             (all.len(), last),
             (
-                26,
+                28,
                 vec![
                     "join",
                     "leave",
@@ -2303,7 +2303,9 @@ mod tests {
                     "task",
                     "answer",
                     "quiet",
-                    "Make this a task"
+                    "Make this a task",
+                    "pause",
+                    "resume"
                 ]
             )
         );
