@@ -282,8 +282,10 @@ impl Core {
         let mut summary = None;
         if !lines.is_empty() {
             let text = format!("While everything was paused:\n- {}", lines.join("\n- "));
-            let body = json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false});
-            let (post, more) = self.outbox.stage_to_operator(None, body)?;
+            let (post, more) = self.outbox.stage_to_operator(
+                None,
+                json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
+            )?;
             frame.extend(more);
             summary = Some(post);
         }
