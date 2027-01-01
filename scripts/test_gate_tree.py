@@ -70,6 +70,9 @@ case "$what" in
     # On request fmt reds, as it does in a throwaway repository with no workspace.
     if [ "${STUB_FMT_FAIL:-}" = 1 ]; then echo "error: a stub fmt failure" >&2; exit 1; fi
     ;;
+  clippy)
+    [ -z "${STUB_CLIPPY_FAIL:-}" ] || { echo "error: a stub lint" >&2; exit 1; }
+    ;;
   deny)
     # On request only advisories fail: the bare `check` reds, and `check bans licenses sources` passes.
     if [ "${STUB_DENY:-}" = advisories ] && [ "${*: -1}" = check ]; then echo "error[vulnerability]: a stub advisory" >&2; exit 1; fi
@@ -105,7 +108,13 @@ exit 0
 """
 
 NODE = "#!/bin/sh\necho v1.2.3\n"
-NPM = "#!/bin/sh\n[ \"$2\" != test ] || echo 'ℹ tests 1'\nexit 0\n"
+NPM = """#!/bin/sh
+what=${*: -1}
+[ "$what" != "${STUB_NPM_FAIL:-}" ] || { echo "a stub npm failure"; exit 1; }
+[ -z "${STUB_NPM_SLEEP:-}" ] || { sleep 2; touch "$STUB_NPM_SLEEP"; }
+[ "$what" != test ] || echo 'ℹ tests 1'
+exit 0
+""".replace("#!/bin/sh", "#!/bin/bash")
 PASSES = "#!/bin/sh\nexit 0\n"
 # The same, for a phase the gate invokes through `python3` rather than as a program of its own.
 PASSES_PY = "import sys\n\nsys.exit(0)\n"
@@ -242,7 +251,7 @@ class GateTree(unittest.TestCase):
         # gate tests, for a variable the fixture never set. A test about what a gate does with a variable must be
         # the only thing that sets it.
         outer = ("CARGO_TARGET_DIR", "CARGO_INCREMENTAL", "THESEUS_GATE_ROOT", "THESEUS_GATE_DOOR", "THESEUS_KEEL_BASE",
-                 "THESEUS_GATE_MIN_FREE_GB", "THESEUS_VIEW_WITHHELD", "THESEUS_VIEW_GRANTS")
+                 "THESEUS_GATE_MIN_FREE_GB", "THESEUS_VIEW_WITHHELD", "THESEUS_VIEW_GRANTS", "NEXTEST_TEST_THREADS")
         base = {k: v for k, v in self.git_env.items() if k not in outer}
         # The stand-in df has 500 GB free unless a test says otherwise, so the floor is no part of a test about the tree.
         e = {**base, "THESEUS_GATE_NO_BENCH": "1", "THESEUS_GATE_NO_SCRUB": "1", "STUB_LOG": str(self.log),
@@ -795,15 +804,45 @@ class GateTree(unittest.TestCase):
         p = run(["python3", "scripts/line-pressure.py"], self.root, self.git_env)
         self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
 
-    def test_the_warning_phases_run_between_the_file_ceiling_and_clippys_function_ceiling(self):
+    def test_the_line_warning_runs_between_the_file_ceiling_and_clippys_function_ceiling(self):
         """`shape` holds the file ceiling and `clippy` the function one; the warning about approaching the
         latter is only useful above the failure it predicts, so it runs before clippy and after shape."""
         names = re.findall(r'\nphase\s+(?:"([^"]+)"|(\S+))', (HERE / "gate.sh").read_text())
         order = [a or b for a, b in names]
-        for warn in ("line pressure", "script tests"):
-            self.assertEqual(order.count(warn), 1, order)
-            self.assertLess(order.index("shape"), order.index(warn), f"`{warn}` after `shape`: {order}")
-            self.assertLess(order.index(warn), order.index("clippy"), f"`{warn}` before `clippy`: {order}")
+        warn = "line pressure"
+        self.assertEqual(order.count(warn), 1, order)
+        self.assertLess(order.index("shape"), order.index(warn), f"`{warn}` after `shape`: {order}")
+        self.assertLess(order.index(warn), order.index("clippy"), f"`{warn}` before `clippy`: {order}")
+
+    def test_what_runs_beside_the_compiles_is_waited_for_before_the_lock_and_fails_the_gate_as_before(self):
+        rc, out, calls = self.gate()
+        self.assertEqual(rc, 0, out)
+        before, after = out.split("gate: taking", 1) if "gate: taking" in out else out.split("taking the shared gate lock", 1)
+        self.assertIn("gate: cockpit test: ℹ tests 1", before)
+        for name in ("script tests", "cockpit", "test build", "suite"):
+            self.assertRegex(after, rf"\n  {name} +\d+\n", "in the one table")
+        rc, out, calls = self.gate(STUB_NPM_FAIL="build")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("gate: `npm run build` failed in cockpit/", out)
+        self.assertTrue(self.verdict(out).startswith("gate: FAILED in cockpit"), out)
+        self.assertNotIn("taking the shared gate lock", out, "and the suite is not run")
+
+    def test_a_gate_that_ends_early_leaves_nothing_running_beside_it(self):
+        mark = self.root / "target" / "aside-lives"
+        rc, out, _ = self.gate(STUB_CLIPPY_FAIL="1", STUB_NPM_SLEEP=str(mark))
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(self.verdict(out).startswith("gate: FAILED in clippy"), out)
+        time.sleep(3)
+        self.assertFalse(mark.exists(), "the cockpit went on after the gate had ended")
+
+    def test_the_suite_takes_half_the_cores_and_never_fewer_than_the_profile_says(self):
+        for cores, want in ((4, 8), (16, 8), (32, 16), (64, 32)):
+            self.put(self.home / ".cargo" / "bin" / "nproc", f"#!/bin/sh\necho {cores}\n")
+            rc, out, _ = self.gate()
+            self.assertEqual(rc, 0, out)
+            self.assertIn(f"gate: the suite runs {want} tests at a time, on {cores} cores", out)
+        rc, out, _ = self.gate(NEXTEST_TEST_THREADS="4")
+        self.assertIn("gate: the suite runs 4 tests at a time", out, "the caller's own")
 
     def script_test(self, name, body):
         self.put(self.root / "scripts" / "tests" / name, "import unittest\n\nclass T(unittest.TestCase):\n"
@@ -1352,9 +1391,9 @@ class SkipRegistry(unittest.TestCase):
         # down, so a list that did not cross the lock would miss nearly everything this exists to report, and
         # it would do it silently -- the parent's array would simply be shorter. The channel is locked.rec.
         funcs = self.functions()
-        self.assertRegex(funcs["save_locked_record"], r"printf 'skipped 0 %s\\n'",
+        self.assertRegex(funcs["save_part_record"], r"printf 'skipped 0 %s\\n'",
                          "the locked part must write its stand-downs into the record it hands back")
-        self.assertRegex(funcs["locked_checks"], r"skipped\)\s*\n\s*skip \"\$name\"",
+        self.assertRegex(funcs["read_part_record"], r"skipped\)\s*\n\s*skip \"\$name\"",
                          "the gate above must read them back into its own list")
         for site in ("lifecycle_bench", "jobs_bench", "turn_step", "herdr_bench", "size_step", "suite_filters"):
             self.assertTrue(self.registers(funcs[site]) or "ran_or_skipped" in funcs[site],
@@ -1395,10 +1434,11 @@ class SkipRegistry(unittest.TestCase):
             # registers nothing here (theseus-1eemp).
             "summary": 1,             # THESEUS_VIEW_WITHHELD: what a self build's view withholds
             "turn_step": 1,           # the burst and the history entry, not the bench
-            # One of these two is not a site: the replay of the locked part's own registrations, read back across
-            # the lock. The other is a real site and the only one that is not a check standing itself down -- the
-            # lock was never taken, so the suite and the benches never ran and no site inside them was reached.
-            "locked_checks": 2,
+            # Not a site: the replay of a part's own registrations, read back from its record.
+            "read_part_record": 1,
+            # The only one that is not a check standing itself down: the lock was never taken, so the suite and the
+            # benches never ran and no site inside them was reached.
+            "locked_checks": 1,
         }
         found = {n: len(self.CALL.findall(b)) for n, b in self.functions().items() if self.registers(b)}
         self.assertEqual(found, expected,
