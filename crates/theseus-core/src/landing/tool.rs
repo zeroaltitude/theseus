@@ -270,7 +270,8 @@ impl Core {
             Some(_) => "All work is paused, so it begins when he lets it go on. ",
             None => "",
         };
-        let end = match self.landing_in_his_dm(&l) {
+        l.quiet = self.landing_in_his_dm(&l);
+        let end = match l.quiet {
             true => "He reads here in one line when it serves, and you get no turn for that; you get one where it does not. \
                      If something is left to do once it serves, set a wake for it.",
             false => "He is told in one line when it serves, and its end comes to you by itself.",

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde_json::json;
-use theseus_kernel::{wake_id, ExecState, SessionKind};
+use theseus_kernel::{wake_id, wakes, ExecState, SessionKind};
 
 use super::book::{self, Landing, Step};
 use super::gate::{self, Judged};
@@ -476,15 +476,18 @@ impl Core {
             Step::Waits | Step::Merged => return Ok(()),
         };
         // In his own DM the line and the caller's turn would be the same said twice. Live, the line is enough, and no model is
-        // asked; not live, there is more to say than the line, so the turn says it.
-        let (here, live) = (his && self.landing_in_his_dm(l), step == Step::Live);
+        // asked; not live, there is more to say than the line, so the turn says it, where there can be one: behind an open card
+        // it would wait for his answer, and the line must not.
+        let here = his && self.landing_in_his_dm(l);
+        let alone = here && step == Step::Live && l.quiet;
+        let turn = here && !alone && self.landing_gets_a_turn(l);
         let wake = wake_id(&l.call);
-        let words = match (his, here) {
+        let words = match (his, turn) {
             (true, false) => format!("{line} Main holds it as {merge}. He has been told."),
             (true, true) => format!("{line} Main holds it as {merge}. He has not been told: your message is the one he reads. Say it in plain words, with what comes next."),
             _ => line.clone(),
         };
-        let heard = match here && live {
+        let heard = match alone {
             true => false,
             false => (self.kernel.word_wake(&l.execution, &wake, &words, LAND)).unwrap_or(false),
         };
@@ -493,14 +496,14 @@ impl Core {
             (l.step, l.waits) = (step, None);
             l.ended_ms = self.kernel.now_ms();
             // A landing that failed after its task had ended is told to him: nobody else is there to hear it.
-            if heard && (!his || here) {
+            if heard && (!his || turn) {
                 return Ok(vec![]);
             }
             let (post, mut records) = self
                 .outbox
                 .stage_to_operator(Some(&l.session), json!({"kind": "landed", "text": line}))?;
             told = Some(post);
-            if here && live {
+            if alone {
                 let text = format!("{line} Main holds it as {merge}. He read this line here.");
                 let by = format!("landing:{}", l.call);
                 let note = Node::relayed(&l.session, None, Origin::Harness, &by, &text);
@@ -511,7 +514,7 @@ impl Core {
         if let Some(post) = told {
             self.outbox.posted(&post);
         }
-        if here && live {
+        if alone {
             self.kernel.cancel_wake(&l.execution, &wake, LAND)?;
         }
         Ok(())
@@ -524,6 +527,14 @@ impl Core {
         e.is_some_and(|e| e.kind == SessionKind::Conversation)
             && crate::owner_words::owner_alone(PlaceClass::Private, place.as_deref())
             && place.is_some()
+    }
+
+    /// Whether whoever called for `l` can take a turn now: at work, or waiting on nothing of his.
+    fn landing_gets_a_turn(&self, l: &Landing) -> bool {
+        let e = self.kernel.execution(&l.execution).ok().flatten();
+        e.is_some_and(|e| {
+            matches!(e.state, ExecState::Running | ExecState::Queued) || wakes::free(&e)
+        })
     }
 
     /// Whether `l` was called off: whoever called for it was cancelled or stopped, or goes on without the wake that the call set.
