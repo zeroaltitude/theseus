@@ -10,6 +10,7 @@ import { call } from '@/lib/rpc'
 import { clock, ms, short, tokens, usd } from '@/lib/format'
 import { toneHex, type Tone } from '@/lib/taxonomy'
 import { currentMode } from '@/lib/mode'
+import type { TurnRow } from '@/lib/turns'
 import { THEME } from '@/lib/daylight'
 import { JsonView } from './JsonView'
 import { Empty } from './ui'
@@ -93,7 +94,7 @@ function build(nodes: NodeInfo[]) {
   return { list, edges, turnOf }
 }
 
-export function SessionGraph({ nodes }: { nodes: NodeInfo[] }) {
+export function SessionGraph({ nodes, turns }: { nodes: NodeInfo[]; turns: readonly TurnRow[] }) {
   // One turn at a time reads best (a turn is about ten nodes); "all" shows the session's newest 400.
   const turnIds = useMemo(() => [...new Set(nodes.map((n) => n.turn_id ?? ''))], [nodes])
   const [turn, setTurn] = useState<string | 'all' | null>(null)
@@ -123,7 +124,7 @@ export function SessionGraph({ nodes }: { nodes: NodeInfo[] }) {
         {turnIds.map((t, i) => (
           <button key={t || i} onClick={() => setTurn(t)}
             className={`num shrink-0 rounded-md px-2 py-1 text-[10.5px] ring-1 ring-inset ${t === shown ? 'bg-live/10 text-live ring-live/30' : 'text-ink-faint ring-line hover:text-ink'}`}>
-            turn {i + 1}
+            turn {turns.find((x) => x.turn_id === t)?.n ?? ''}
           </button>
         ))}
         <button onClick={() => setTurn('all')}

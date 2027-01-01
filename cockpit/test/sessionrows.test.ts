@@ -1,38 +1,20 @@
-// The session deck's rows (`src/lib/sessionrows.ts`, theseus-kuzw), run by `npm test`.
+// A long session's page (`src/lib/sessionrows.ts`, theseus-kuzw), run by `npm test`.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deckRows, wholeHistory } from '../src/lib/sessionrows.ts'
+import { readFileSync } from 'node:fs'
+import { turnsBefore } from '../src/lib/sessionrows.ts'
 
-const row = (position: number, session: string | null, kind = 'tool.called') =>
-  ({ position, kind, at_unix_ms: 1_000 + position, session_id: session, turn_id: null, data: {} }) as any
-
-// A long session: 1,500 of its rows among 600 of another's and 30 with no session, the order the ledger wrote them.
-const rows = Array.from({ length: 2_130 }, (_, i) => row(i + 1, i % 71 === 0 ? null : i % 7 < 2 ? 'ses_b' : 'ses_a',
-  i % 50 === 0 ? 'turn.ended' : 'tool.called'))
-const mine = rows.filter((r) => r.session_id === 'ses_a')
-
-test('a long session keeps every row: past the 1,000 a tail read gives, and its first turn first', () => {
-  assert.ok(mine.length > 1_000, `the fixture is long: ${mine.length}`)
-  const tail = mine.slice(-1_000)
-  const got = deckRows({ rows, ready: true, partial: false }, 'ses_a', tail)!
-  assert.equal(got.length, mine.length)
-  assert.deepEqual(got.map((r) => r.position), mine.map((r) => r.position))
-  assert.ok(got.every((r) => r.session_id === 'ses_a'))
-  // The turns are numbered over all of them: the deck's "turn 1" is the session's first turn, not the tail's first.
-  const turns = got.filter((r) => r.kind === 'turn.ended')
-  assert.equal(turns[0].position, mine.find((r) => r.kind === 'turn.ended')!.position)
-  assert.ok(turns.length > tail.filter((r) => r.kind === 'turn.ended').length)
+test('a turn of a long session keeps its own number when only the newest turns are here', () => {
+  const held = [...Array.from({ length: 19 }, () => ({ end: 1 })), {}]
+  const older = turnsBefore(held, 636, false)
+  assert.deepEqual([older + 1, older + held.length], [618, 637], 'the newest ended turn is 636, and the one that runs is the next')
+  assert.equal(turnsBefore(held, 12, true), 0, 'a session whose every row is here starts at one')
+  assert.equal(turnsBefore(held, 0, false), 0, 'its count not read yet')
 })
 
-test('the tail read stands in while the history is read, or when the daemon cannot page', () => {
-  const tail = mine.slice(-1_000)
-  assert.equal(deckRows({ rows: rows.slice(0, 900), ready: false, partial: false }, 'ses_a', tail)!.length, 1_000)
-  assert.equal(deckRows({ rows: rows.slice(-1_000), ready: true, partial: true }, 'ses_a', tail)!.length, 1_000)
-  assert.equal(deckRows({ rows: [], ready: false, partial: false }, 'ses_a', undefined), undefined)
-  assert.equal(wholeHistory({ rows: [], ready: true, partial: false }), true)
-  assert.equal(wholeHistory({ rows: [], ready: true, partial: true }), false)
-})
-
-test('a session with no rows yet has none, not another session\'s', () => {
-  assert.deepEqual(deckRows({ rows, ready: true, partial: false }, 'ses_new', undefined), [])
+test('the page says the session’s own spend, says what is only of its newest calls, and asks for no rows on a clock', () => {
+  const deck = readFileSync(new URL('../src/views/SessionDeck.tsx', import.meta.url), 'utf8')
+  assert.match(deck, /spent=\{whole \|\| past \? undefined : session\.cost_usd\}/)
+  assert.match(deck, /of the newest \{calls\.length\} model calls/)
+  for (const f of ['views/SessionDeck.tsx', 'ops/JoinPane.tsx']) assert.doesNotMatch(readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), /useLedger\(|useHistoryRows\(/, f)
 })

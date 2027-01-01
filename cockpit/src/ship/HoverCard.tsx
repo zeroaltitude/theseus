@@ -3,6 +3,7 @@
 // faint, so the metaphor is learned while it is read. Every word is `words.ts`'s, as the key and the labels say it.
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Hit } from './engine'
+import { didOf } from './benches'
 import type { Bench, Light, ShipModel, Vessel } from './model'
 import { authorWord, benchLine, benchState, count, LIGHT_NOUN, LIGHT_SEA, outcome, rawState, recentLine, SHAPES, span, stateWord, type Tone, usdShort, vesselNoun, vesselSea } from './words'
 import { placeCard } from './placement'
@@ -32,9 +33,7 @@ function VesselBody({ v, model }: { v: Vessel; model: ShipModel }) {
   const st = stateWord(v)
   const tasks = model.vessels.filter((x) => x.parentId === v.id)
   const parent = v.parentId ? model.vessels[model.byId.get(v.parentId) ?? -1] : undefined
-  const calls = v.benches.reduce((a, b) => a + model.benches[b].calls, 0)
-  const failed = v.benches.reduce((a, b) => a + model.benches[b].failed, 0)
-  const messages = v.benches.reduce((a, b) => a + model.benches[b].lights.filter((k) => model.lights[k].kind === 'user').length, 0)
+  const { calls, messages, failed } = didOf(v, model)
   const recent = recentLine(v.goldPlanks, v.turns)
   const raw = rawState(v)
   return (
@@ -48,7 +47,7 @@ function VesselBody({ v, model }: { v: Vessel; model: ShipModel }) {
       {v.supersededBy && <div className="num text-[11px] text-brass">⚑ Replaced by {titleOf(model, v.supersededBy.session_id)} on {stamp(v.supersededBy.at_ms)}</div>}
       {v.supersedes && <div className="num text-[11px] text-ink-dim">Replaces {titleOf(model, v.supersedes.session_id)}</div>}
       <div className="num mt-1 text-[11px] text-ink-dim">
-        {count(v.turns, 'turn')} · {count(messages, 'message')} · {count(calls, 'tool call')}{failed ? `, ${failed} failed` : ''} · {usdShort(v.cost)}{v.limit ? ` of ${usdShort(v.limit)}` : ''}
+        {count(v.turns, 'turn')} · {messages === undefined ? '' : `${count(messages, 'message')} · `}{count(calls, 'tool call')}{failed ? `, ${failed} failed` : ''} · {usdShort(v.cost)}{v.limit ? ` of ${usdShort(v.limit)}` : ''}
       </div>
       {recent && <div className="num text-[11px] text-ink-dim">{recent} <span className="text-ink-faint">· its gold planks</span></div>}
       <div className="num text-[11px] text-ink-faint">
@@ -63,7 +62,7 @@ function VesselBody({ v, model }: { v: Vessel; model: ShipModel }) {
 
 function BenchBody({ b, model }: { b: Bench; model: ShipModel }) {
   const v = model.vessels[b.vessel]
-  const total = v.benches.length
+  const total = Math.max(v.turns, b.n)
   const state = benchState(b)
   return (
     <>

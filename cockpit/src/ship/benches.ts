@@ -4,7 +4,7 @@
 // lights. Until they do, a lamp and an oar are plain: they open nothing, and say only what they are. Pure, so `npm
 // test` runs it (test/benches.test.ts).
 import type { LedgerEntry, NodeInfo } from '@protocol'
-import type { ShipModel } from './model'
+import type { ShipModel, Vessel } from './model'
 
 export const TURN_ROWS = ['turn.ended', 'turn.failed']
 
@@ -74,5 +74,20 @@ export function tellPlain(m: ShipModel, rows: readonly LedgerEntry[]): ShipModel
     const d = dataOf(r)
     Object.assign(b, { models: num(d.loops), calls: num(d.tool_calls), cost: num(d.cost_usd), at: r.at_unix_ms - num(d.elapsed_ms), failed: r.kind === 'turn.failed' ? 1 : 0 })
   }
+  // A bench's number is its turn's in the session, whose own count has every turn that ended.
+  for (const v of m.vessels) {
+    const older = Math.max(0, v.turns - v.benches.filter((b) => by.has(m.benches[b].turnId)).length)
+    for (const b of v.benches) m.benches[b].n += older
+  }
   return m
+}
+
+/** What a ship's card says it did: its tool calls by its own count, and the rest only where every turn's nodes are here. */
+export function didOf(v: Vessel, m: ShipModel): { calls: number; messages?: number; models?: number; failed?: number } {
+  const benches = v.benches.map((b) => m.benches[b])
+  const lights = benches.flatMap((b) => b.lights.map((l) => m.lights[l]))
+  const calls = Math.max(v.toolCalls, benches.reduce((n, b) => n + b.calls, 0))
+  if (benches.length < v.turns || lights.some((l) => l.id.startsWith(PLAIN))) return { calls }
+  const of = (kind: string) => lights.filter((l) => l.kind === kind).length
+  return { calls, messages: of('user'), models: of('model'), failed: benches.reduce((n, b) => n + b.failed, 0) }
 }

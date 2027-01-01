@@ -3,7 +3,7 @@
 //
 // - The fleet: session.list, execution.list, task.list, and confirm.list, which the push keeps fresh
 //   (executions.watch, bound in rpc.ts).
-// - The benches: the turns' own rows of the last week (`benches.ts`), for the ships the page shows and no others: the
+// - The benches: the turns' own rows (`benches.ts`), for the ships the page shows and no others: the
 //   newest twenty of the state chosen, the rest on "Load all" (`readplan.ts`, GitHub issue 37). The lights: node.list,
 //   for a session that works, waits for him or is selected. A session that works is watched (session.watch) while it works, and each
 //   node.written reads its nodes again.
@@ -24,7 +24,7 @@ import type {
   ActionInfo, ConfirmRequest, ExecutionInfo, ExecutionView, Health, NodeInfo, NodeReachResult, ProfileListResult,
   SessionInfo, TaskInfo,
 } from '@protocol'
-import { backTo, onNewRows, useKindRows, useLedgerHistory } from '@/lib/history'
+import { onNewRows, useKindRows, useLedgerHistory } from '@/lib/history'
 import { call, client, useConn, useRpc } from '@/lib/rpc'
 import type { ShipFilter } from '@/lib/sessionState'
 import type { World } from '@/lib/timemachine'
@@ -72,7 +72,6 @@ const NONE = new Map<string, number>()
 /** How often the calls are read when no push says to, and how many of a read session's newest nodes a push reads
  *  again. */
 const ACTIONS_MS = 10_000
-const WEEK_MS = 604_800_000
 const NEW_NODES_N = 200
 
 /** The nodes of the selected vessel whose reach is read (`node.reach` is one call a node): the newest. */
@@ -211,7 +210,7 @@ export function useShipLive(selected: string | undefined, world: World | null, f
   const plan = useMemo(() => (planned ? readPlan(planned, filter, all) : null), [planned, filter, all])
   const near = useMemo(() => new Set(working.split(',')), [working])
   const planKey = plan ? plan.ids.filter((id) => near.has(id)).join(',') : null
-  const turns = useKindRows(TURN_ROWS, WEEK_MS + (world ? backTo(world.t) : 0), 300)
+  const turns = useKindRows(TURN_ROWS, Infinity, 300)
   const reader = useRef<Reader | null>(null)
   const freshReader = useRef(false)
   const [epoch, setEpoch] = useState(0)

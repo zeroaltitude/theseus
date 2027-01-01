@@ -9,7 +9,7 @@
 // - Following: every few seconds the rows after the last one. A copy of some kinds reads when the whole copy gained a
 //   row of them. A page out of sight reads nothing, unless its sound is on.
 // - Rows of the kinds in `BRIEF` come without their large fields: a third of a day's bytes, which no view of the whole
-//   copy reads. A turn's trace comes whole in a copy of traces, and the Ledger reads the one row it opens.
+//   copy reads. A copy of traces or of one session has its rows whole, and the Ledger reads the one it opens.
 import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import type { LedgerEntry, LedgerTailResult } from '@protocol'
@@ -38,8 +38,6 @@ interface Rows {
 export interface LedgerHistory extends Rows {
   /** What this view asked for is read. */
   ready: boolean
-  /** The copy is not the ledger itself: it may begin later, and some rows lack their large fields. */
-  partial: true
 }
 
 class Copy {
@@ -59,7 +57,7 @@ class Copy {
     // As many as a reader wants at least, when it says: a turn's trace is about 80 KB, and the daemon closes a connection
     // that has too much to send.
     const n = this.part ? Math.min(1000, Math.max(...[...this.asks].map((a) => a.least)) || 1000) : 1000
-    return call<LedgerTailResult>('ledger.tail', { n, ...at, ...this.of, ...(!this.of.kinds?.includes('turn.trace') && { brief: BRIEF }) })
+    return call<LedgerTailResult>('ledger.tail', { n, ...at, ...this.of, ...(!this.of.session_id && !this.of.kinds?.includes('turn.trace') && { brief: BRIEF }) })
   }
 
   /** Read one way at a time each: back from the oldest row, and on from the last. */
@@ -167,13 +165,16 @@ const useAsk = (c: Copy, back: number, least: number, later = 0): Ask => {
 const useCopy = (c: Copy, back: number, least: number, later = 0): LedgerHistory => {
   const ask = useAsk(c, back, least, later)
   const st = c.store()
-  return useMemo(() => ({ ...st, partial: true, ready: st.whole || (st.rows.length > 0 && enough([ask], st.rows.length, st.rows[0].at_unix_ms)) }), [st, ask])
+  return useMemo(() => ({ ...st, ready: st.whole || (st.rows.length > 0 && enough([ask], st.rows.length, st.rows[0].at_unix_ms)) }), [st, ask])
 }
 
 /** The ledger's newest rows, kept fresh while mounted: those of the last `back` ms (Infinity is every row). Every caller
  *  shares one copy and one follower. `unhurried` (the ship's log, on every page) starts the first read only after the
  *  page has landed, unless a view needs it sooner. */
 export const useHistoryRows = (unhurried = false, back = DAY_MS): LedgerHistory => useCopy(whole, back, LEAST, unhurried ? UNHURRIED_MS : 0)
+
+/** With a session: its rows of every kind. */
+export const NO_KINDS: readonly string[] = []
 
 /** The rows of some kinds, kept fresh while mounted: those of the last `back` ms (Infinity is every one), and
  *  at least the newest `least` however old; of one session, when it is named. With neither, the whole copy. */

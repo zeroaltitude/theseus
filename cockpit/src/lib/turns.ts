@@ -6,6 +6,8 @@ import { endedRoute, routedOf, type TurnRouted } from './route.ts'
 
 export interface TurnRow {
   turn_id: string; session_id: string | null; start: number; end?: number; elapsed_ms?: number; first_token_ms?: number
+  /** Its number in the session, where the page knows it. */
+  n?: number
   loops?: number; tool_calls?: number; cost?: number; model?: string; stop?: string; failed?: boolean
   /** The thinking level the call that wrote the reply was sent with (`turn.ended`'s `level`, issue 147). */
   level?: string

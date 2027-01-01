@@ -40,6 +40,7 @@ import { useWorld } from '@/lib/world'
 import { ago, cn, short, stamp } from '@/lib/format'
 import { contextHref } from '@/lib/explorer'
 import { countsOf, FILTERS, filterOf, paramOf, shownIds, type Counts, type ShipFilter } from '@/lib/sessionState'
+import { didOf } from '@/ship/benches'
 import { drawnIds, openAddress, readLine } from '@/ship/readplan'
 import { hiddenOf, viewOf, type Hidden } from '@/ship/states'
 import { RetireButton, SessionLinks, StateBadge } from '@/components/SessionLife'
@@ -482,7 +483,7 @@ function Cartouche({ model, synthetic, live, error, asOf, hidden, filter, reads 
       <div className="mt-0.5 flex flex-wrap gap-x-3 text-[12px] text-ink-dim">
         <span><b className="num text-ink">{s ? s.sessions - s.tasks : '…'}</b> {s && s.sessions - s.tasks === 1 ? 'session' : 'sessions'}</span>
         {!!s?.tasks && <span><b className="num text-ink">{s.tasks}</b> {s.tasks === 1 ? 'task' : 'tasks'}</span>}
-        <span><b className="num text-ink">{model ? model.benches.length : '…'}</b> turns</span>
+        <span><b className="num text-ink">{model ? model.vessels.reduce((n, v) => n + v.turns, 0) : '…'}</b> turns</span>
         <span className={s?.running ? 'text-live' : ''}><b className="num">{s?.running ?? 0}</b> working</span>
         {!!s?.waiting && <span className="text-wait"><b className="num">{s.waiting}</b> waiting for you</span>}
         {!!failed && <span className="text-fault"><b className="num">{failed}</b> failed</span>}
@@ -521,15 +522,12 @@ function StateBar({ filter, counts, onPick, reads }: { filter: ShipFilter; count
 
 function VesselCard({ v, model, whole, bench, onClose, now, reachCap, ref }: { v: Vessel; model: ShipModel; whole: ShipModel; bench?: ShipModel['benches'][number]; onClose: () => void; now?: number; reachCap?: ShipData['reachCap']; ref?: React.Ref<HTMLElement> }) {
   const lights = useMemo(() => model.lights.filter((l) => l.sessionId === v.id), [model, v.id])
-  const kinds = { user: 0, model: 0, call: 0, result: 0 } as Record<string, number>
-  for (const l of lights) kinds[l.kind]++
   const tasks = model.vessels.filter((x) => x.parentId === v.id)
   const parent = v.parentId ? model.vessels[model.byId.get(v.parentId) ?? -1] : undefined
   const l1 = lights.filter((l) => l.l1 && l.kind === 'call').length
   const ext = lights.filter((l) => l.external).length
-  const failed = v.benches.reduce((a, b) => a + model.benches[b].failed, 0)
   const st = stateWord(v)
-  const card = cardLines(v, { user: kinds.user, model: kinds.model, call: kinds.call }, failed, ago(v.lastActive, now))
+  const card = cardLines(v, didOf(v, model), ago(v.lastActive, now))
   const tone = st.tone === 'live' ? 'text-live' : st.tone === 'wait' ? 'text-wait' : st.tone === 'fault' ? 'text-fault' : 'text-ink-dim'
   return (
     <aside ref={ref} data-ship-ui className="brass-card pointer-events-auto absolute left-4 top-[138px] w-[310px]">
@@ -559,7 +557,7 @@ function VesselCard({ v, model, whole, bench, onClose, now, reachCap, ref }: { v
       </dl>
       {bench && (
         <div className="mt-2 rounded-md border border-line px-2 py-1.5">
-          <div className="ship-engraved text-[9.5px]">turn {bench.n} of {v.benches.length}</div>
+          <div className="ship-engraved text-[9.5px]">turn {bench.n} of {Math.max(v.turns, bench.n)}</div>
           {bench.preview && <div className="line-clamp-2 text-[11.5px] text-ink">“{bench.preview}”</div>}
           <div className="num text-[10.5px] text-ink-dim">{benchLine(bench, usdShort)}</div>
         </div>

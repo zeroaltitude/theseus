@@ -149,7 +149,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
         return (
           <section key={`${g.turn_id}-${gi}`} className="relative" data-turn={g.turn_id ?? undefined}>
             <div className="sticky top-0 z-10 -mx-4 mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-nowrap border-y border-line bg-hull px-4 py-1 shadow-[0_6px_12px_-8px_rgba(0,0,0,0.8)]">
-              <span className="panel-title">{partial ? 'turn' : `turn ${gi + 1}`}</span>
+              <span className="panel-title">{t?.n ? `turn ${t.n}` : partial ? 'turn' : `turn ${gi + 1}`}</span>
               {g.turn_id && sessionId && <Link to={`/session/${sessionId}/turn/${g.turn_id}`} className="rounded px-1.5 py-0.5 text-[11px] text-live ring-1 ring-inset ring-live/30 hover:bg-live/10">Inspect</Link>}
               {t && <>
                 <span className="num text-[11px] text-ink-faint">{stamp(t.start)}</span>

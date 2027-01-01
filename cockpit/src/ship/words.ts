@@ -99,15 +99,14 @@ export function recentLine(gold: number, turns: number): string | null {
  *  The card draws these words and a test holds every datum, so a later trim of the card cannot drop one unseen. */
 export function cardLines(
   v: VesselLike & { turns: number; goldPlanks: number },
-  kinds: { user: number; model: number; call: number },
-  failed: number,
+  did: { calls: number; messages?: number; models?: number; failed?: number },
   last: string,
 ): { state: string; turns: string; calls: string; failed: string | null } {
   return {
     state: rawState(v),
     turns: `${v.turns}${v.goldPlanks ? ` · ${v.goldPlanks} in the last hour` : ''} · last ${last}`,
-    calls: `${count(kinds.user, 'message')} · ${count(kinds.model, 'model call')} · ${count(kinds.call, 'tool call')}`,
-    failed: failed ? `, ${failed} failed` : null,
+    calls: [did.messages !== undefined && count(did.messages, 'message'), did.models !== undefined && count(did.models, 'model call'), count(did.calls, 'tool call')].filter(Boolean).join(' · '),
+    failed: did.failed ? `, ${did.failed} failed` : null,
   }
 }
 
