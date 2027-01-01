@@ -38,7 +38,7 @@ use theseus_tools::{
     parse, AsyncMediaRun, Backend, Plan, Retry, Tool, ToolClass, ToolCtx, ToolFailure,
 };
 
-use super::{refusal, Board};
+use super::{refusal, walled, Board};
 use crate::node::Origin;
 use crate::session::TargetRef;
 use crate::store::Store;
@@ -392,7 +392,7 @@ impl Board {
     /// The call, behind the wall: open the task now on the profile, then wait for its report.
     pub fn run_work(&self, tc: &TurnCtx<'_>, call_id: &str, input: &Value) -> AsyncMediaRun {
         if let Some(why) = refusal(tc, RUN) {
-            return fail(why);
+            return walled(why);
         }
         let Some(core) = self.core() else {
             return fail("profile.run is not ready: the core is not built");

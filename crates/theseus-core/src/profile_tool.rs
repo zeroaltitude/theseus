@@ -93,6 +93,13 @@ pub(crate) fn worded(why: Option<&'static str>, tool: &str) -> Option<String> {
     Some(wall::words(why?, tool, about(tool)))
 }
 
+/// The end of a call the wall refused. The wall's "no" is the tool's own answer, and no fault of ours:
+/// its ledger row is marked `refused`, so the nightly read files no cause for a task that asked for
+/// what it may not do.
+fn walled(why: String) -> AsyncMediaRun {
+    Box::pin(std::future::ready(Err(ToolFailure::refusal(why))))
+}
+
 /// The gate's hold on a call that is not free: when the turn has read text from outside since
 /// the owner's last message, the call is put to the owner as any call that asks is.
 pub(crate) fn ask_if_outside(tc: &TurnCtx<'_>, name: &str, plan: Plan) -> Plan {
@@ -553,7 +560,7 @@ impl Board {
             Box::pin(std::future::ready(Err(ToolFailure::new(why))))
         };
         if let Some(why) = refusal(tc, name) {
-            return fail(why);
+            return walled(why);
         }
         let Some(core) = self.core() else {
             return fail(format!("{name} is not ready: the core is not built"));
