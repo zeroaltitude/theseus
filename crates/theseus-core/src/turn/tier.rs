@@ -281,6 +281,7 @@ impl TurnRunner {
     /// reopened: a tier the pack read from a verdict of its own is the turn's,
     /// and a config whose two ceilings are equal still raises nothing.
     pub(super) fn raise_tools(&self, t: &mut Turn<'_>, verdict: Option<&Verdict>) {
+        t.route.code_work |= verdict.is_some_and(is_coding);
         let deep = self.cfg.tools.defer.admit_ceiling_deep;
         let folds_deep = verdict.is_some_and(|v| tier_of(Seen::Verdict(v)).0 == Tier::Deep);
         let Some(b) = t.route.injection.as_mut() else {

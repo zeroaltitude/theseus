@@ -51,6 +51,8 @@ mod tests_fold_press;
 #[cfg(test)]
 mod tests_forum_archive;
 #[cfg(test)]
+mod tests_gate_rig;
+#[cfg(test)]
 mod tests_gateway;
 #[cfg(test)]
 mod tests_live;
@@ -60,6 +62,8 @@ mod tests_notify_channel;
 mod tests_outbox;
 #[cfg(test)]
 mod tests_owner_note;
+#[cfg(test)]
+mod tests_places_awaited;
 #[cfg(test)]
 mod tests_planning;
 #[cfg(test)]

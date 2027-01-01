@@ -141,7 +141,21 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
         );
     }
     if i.contains.is_some() && !log && !onto {
-        return Err("`match` is for the `log` and `ontology` parts: name one in `what`".into());
+        // What narrows the parts the call did name. `kind` is the ledger's alone: `spend` refuses it
+        // (`spend::ask`), also when both are named, so it is said only for the ledger asked without the spend.
+        let narrowed = match (led, spnd) {
+            (false, false) => {
+                return Err(
+                    "`match` is for the `log` and `ontology` parts: name one in `what`".into(),
+                )
+            }
+            (true, false) => "the `ledger` part is narrowed by `kind`, `session`, `since` and `until`",
+            (false, true) => "the `spend` part is narrowed by `session`, `since` and `until`",
+            (true, true) => "the `ledger` and `spend` parts asked together are narrowed by `session`, `since` and `until`",
+        };
+        return Err(format!(
+            "`match` is for the `log` and `ontology` parts; {narrowed}"
+        ));
     }
     if i.contains.is_some() && log && onto {
         return Err("`match` filters log lines or the ontology, and this call asks for both: ask for them in two calls".into());
@@ -706,13 +720,13 @@ pub(super) fn schema() -> Value {
             },
             "match": {
                 "type": "string",
-                "description": "log: only lines that hold this text (case matters). ontology: only categories whose name or id holds it."
+                "description": "log: only lines that hold this text (case matters). ontology: only categories whose name or id holds it. Not for ledger or spend."
             },
             "name": {"type": "string"},
             "id": {"type": "string"},
             "before": {"type": "integer"},
             "until": {"type": "string"},
-            "kind": {"type": "string"},
+            "kind": {"type": "string", "description": "ledger: a kind, a family (action. or action.*), or several, comma-separated."},
             "session": {"type": "string"},
             "by": {"type": "string"}
         },
@@ -728,3 +742,5 @@ mod tests_ledger;
 mod tests_parts;
 #[cfg(test)]
 mod tests_person;
+#[cfg(test)]
+mod tests_refused_shapes;

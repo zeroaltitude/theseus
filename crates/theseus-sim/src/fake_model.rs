@@ -56,6 +56,8 @@ pub(crate) fn dump(body: &[u8]) -> Result<()> {
 mod serve;
 mod steps;
 #[cfg(test)]
+mod tests_gate;
+#[cfg(test)]
 mod tests_paced;
 
 use serve::Shared;
@@ -164,6 +166,10 @@ pub struct Step {
     pub calls: Vec<Call>,
     #[serde(default)]
     pub text: Option<String>,
+    /// A file: the step's answer is held until it exists, and `<gate>.up` says a call is held
+    /// there, so a test can act while a turn waits on the model with no clock between them.
+    #[serde(default)]
+    pub gate: Option<PathBuf>,
 }
 
 /// A tool call a rule asks for: the tool's wire name (`task_create`) and its
@@ -350,6 +356,9 @@ fn answer_events(
                     steps::marker(&opening),
                 );
                 let s = steps::fill_word(&s, "{item}", steps::item(&opening));
+                if let Some(gate) = &r.steps[step.min(r.steps.len() - 1)].gate {
+                    steps::hold_at(gate);
+                }
                 return step_turn(&s);
             }
             if result {

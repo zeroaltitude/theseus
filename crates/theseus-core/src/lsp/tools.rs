@@ -669,6 +669,21 @@ fn listed(path: &Path, item: &theseus_lsp::types::Diagnostic, lines: &[String]) 
 /// The most diagnostics shown.
 const MAX_DIAGNOSTICS: usize = 200;
 
+/// The answer for a file the server cannot be given: it has no reports, which is no failed call. The file is listed in
+/// no `files`, since nothing was said of it. Any other `why`, or a file that is not there, stays an error.
+fn unanswered(path: &Path, why: String) -> Result<ToolOutput, String> {
+    if !super::mirror::not_given(&why) || !path.is_file() {
+        return Err(why);
+    }
+    Ok(ToolOutput {
+        text: format!(
+            "{}: errors not known, no error reports for this file: {why}",
+            path.display()
+        ),
+        meta: json!({"files": [], "unanswered": true}),
+    })
+}
+
 struct Diagnostics(Arc<Board>);
 
 impl Tool for Diagnostics {
@@ -734,7 +749,10 @@ impl Tool for Diagnostics {
             match a.path {
                 Some(p) => {
                     let path = ctx.resolve(&p);
-                    let at = board.asked(&path).await?;
+                    let at = match board.asked(&path).await {
+                        Ok(at) => at,
+                        Err(why) => return Ok((unanswered(&path, why)?, None)),
+                    };
                     at.live.opened(&at.ask);
                     files.push((at.live.clone(), at.ask.clone(), at.path.clone()));
                     note = Some(at.answer(String::new()).await?);

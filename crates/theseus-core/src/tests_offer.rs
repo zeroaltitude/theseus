@@ -90,7 +90,8 @@ async fn reply(r: &Rig, place: &str, text: &str) -> Value {
     let sid = bound(&r.core, place);
     crate::tests_route::turn(&r.core, Some(&sid), text, None).await;
     let posts = r.core.outbox.open_for(&format!("discord:{place}"));
-    assert_eq!(posts.len(), 1, "one reply post");
+    let bodies: Vec<&Value> = posts.iter().map(crate::outbox::body_of).collect();
+    assert_eq!(posts.len(), 1, "one reply post: {bodies:?}");
     let body = crate::outbox::body_of(&posts[0]).clone();
     assert_eq!(body["kind"], "reply");
     body
@@ -209,39 +210,53 @@ fn posts_of(r: &Rig, place: &str, kind: &str) -> Vec<Value> {
         .collect()
 }
 
-/// theseus-ypnxt.5: the reply goes out without its chip while the batch is
-/// slow (Jev's batch answers after the reply, its route question before it);
-/// when the batch lands, the core posts the offer to the same place for the
-/// binding to add by an edit.
+/// theseus-ypnxt.5: the reply goes out without its chip while Jev has not
+/// answered; when the answer lands, the core posts the offer to the same place
+/// for the binding to add by an edit.
 ///
-/// The batch is held until the reply has been read, then released (issue 112),
-/// never late by a fixed time: a 2.5 s batch lost the race to a reply that a
-/// loaded gate slowed past 2.5 s (2026-12-13 08:3x), and
-/// then the chip rode the reply. Held, the batch cannot land first on any host.
+/// Every call is held until the reply has been read, never late by a fixed
+/// time. `hold_batches` is not enough here: `classify.v3` is the one pack this
+/// rig asks in its request, so the request is no batch, and its 850 ms latency
+/// lost the race to a reply a loaded gate slowed past it.
+///
+/// `release` frees only what the fake already holds, so it waits for the offer
+/// question to have arrived.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_batch_that_lands_after_the_reply_posts_the_offer_late() {
     let jev = FakeJev::start().unwrap();
     offer(&jev, 0.95);
-    jev.set_latency(SLOW_BATCH, std::time::Duration::ZERO);
-    jev.hold_batches();
+    jev.set_mode(FakeMode::Held);
+    // A hang guard: the held call must not be abandoned on a slow host.
     let r = rig_with(&jev, crate::tests_judge::texts(1), false, |c| {
-        c.judge.total_secs = 5;
+        c.judge.total_secs = 60;
     });
     let body = reply(&r, "dm:42", LATER).await;
     assert!(body.get("offer").is_none(), "{body}");
     assert!(posts_of(&r, "dm:42", "offer").is_empty(), "nothing yet");
+    until("the offer question reaches Jev", || {
+        jev.seen()
+            .iter()
+            .any(|s| s.body["questions"].to_string().contains("offer_task"))
+    })
+    .await;
     jev.release();
-    let turn = body["turn_id"].as_str().unwrap().to_string();
-    for _ in 0..400 {
-        if !posts_of(&r, "dm:42", "offer").is_empty() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
+    until("the late offer is posted", || {
+        !posts_of(&r, "dm:42", "offer").is_empty()
+    })
+    .await;
     let late = posts_of(&r, "dm:42", "offer");
     assert_eq!(late.len(), 1, "one late offer: {late:?}");
-    assert_eq!(late[0]["turn_id"], json!(turn));
+    assert_eq!(late[0]["turn_id"], body["turn_id"]);
     assert_eq!(late[0]["brief"], json!(LATER));
+}
+
+/// Waits for `ready`, for at most 30 s.
+async fn until(what: &str, ready: impl Fn() -> bool) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !ready() {
+        assert!(std::time::Instant::now() < end, "timed out: {what}");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }
 
 /// A turn that made a task itself gets no late offer.

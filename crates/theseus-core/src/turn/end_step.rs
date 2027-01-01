@@ -9,8 +9,15 @@
 
 use super::*;
 
+/// Why an end wakes its execution: a result landed that its model has not read.
+pub(super) const LATE_RESULT: &str = "late_result";
+/// Why an end wakes its execution: the daemon's stop cut a task's turn short,
+/// and the next start's driver takes it up.
+pub(super) const STOPPING: &str = crate::provider::STOPPING_CLASS;
+
 /// End the turn held by `guard` with `end` and `extra` (`end_turn_with`), and
-/// when `rewake`, wake its execution for the late result in the same frame.
+/// when `rewake` says why, wake its execution in the same frame: for a late
+/// result ([`LATE_RESULT`]), or for the next start ([`STOPPING`]).
 /// Returns the execution as the frame left it, and whether the wake was
 /// staged.
 ///
@@ -35,7 +42,7 @@ pub(super) fn end_and_wake(
     kernel: &Kernel,
     guard: TurnGuard,
     end: TurnEnd,
-    rewake: bool,
+    rewake: Option<&'static str>,
     hold_gone: impl FnOnce() -> bool,
     unread: impl FnOnce() -> bool,
     extra: impl FnOnce(&Execution) -> Result<Vec<NewRecord>>,
@@ -58,7 +65,7 @@ pub(super) fn end_and_wake(
         let ended = k.end_turn_with(guard, end, extra)?;
         let why = match (rewake, stopped) {
             (_, true) => return Ok((ended, false)),
-            (true, _) => "late_result",
+            (Some(why), _) => why,
             _ if message => "message",
             _ if crate::task::parked_on_hold(&ended) && hold_gone() => "resumed",
             _ => return Ok((ended, false)),
@@ -66,7 +73,7 @@ pub(super) fn end_and_wake(
         match k.frame(&[&id], |k| k.wake(&id, why)) {
             Ok(woken) => Ok((woken, true)),
             Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a late result's wake was not written with the turn's end");
+                tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a wake (its late result's, or the next start's) was not written with the turn's end");
                 Ok((ended, false))
             }
         }
@@ -254,7 +261,7 @@ mod tests {
             &core.kernel,
             g,
             wait_input(),
-            true,
+            Some(LATE_RESULT),
             || false,
             || false,
             |_| Ok(vec![]),
@@ -290,7 +297,7 @@ mod tests {
         let before = core.store.stats().unwrap().frames_appended;
         let none = |_: &Execution| Ok(vec![]);
         let (e, woke) =
-            end_and_wake(&core.kernel, g, reported(), false, || false, || true, none).unwrap();
+            end_and_wake(&core.kernel, g, reported(), None, || false, || true, none).unwrap();
         assert_eq!(core.store.stats().unwrap().frames_appended - before, 1);
         assert!(woke);
         assert_eq!((e.state, e.resume_pending), (ExecState::Queued, true));
@@ -315,7 +322,7 @@ mod tests {
             let (core, _dir) = self::core();
             let g = held(&core);
             let (e, woke) =
-                end_and_wake(&core.kernel, g, end, false, || false, || unread, none).unwrap();
+                end_and_wake(&core.kernel, g, end, None, || false, || unread, none).unwrap();
             assert!(!woke);
             assert_eq!(e.state, ExecState::Complete);
         }
@@ -342,7 +349,7 @@ mod tests {
             &core.kernel,
             g,
             park_on_hold(),
-            false,
+            None,
             || true,
             || false,
             |_| Ok(vec![]),
@@ -371,7 +378,7 @@ mod tests {
             &core.kernel,
             g,
             park_on_hold(),
-            false,
+            None,
             || false,
             || false,
             |_| Ok(vec![]),
@@ -390,7 +397,7 @@ mod tests {
             &core.kernel,
             g,
             wait_input(),
-            false,
+            None,
             || true,
             || false,
             |_| Ok(vec![]),
@@ -412,7 +419,7 @@ mod tests {
             &core.kernel,
             g,
             wait_input(),
-            true,
+            Some(LATE_RESULT),
             || false,
             || false,
             |_| Ok(vec![]),
@@ -443,7 +450,7 @@ mod tests {
             &core.kernel,
             g,
             wait_input(),
-            true,
+            Some(LATE_RESULT),
             || false,
             || false,
             |_| Ok(vec![]),

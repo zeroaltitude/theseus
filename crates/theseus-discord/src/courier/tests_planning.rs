@@ -151,6 +151,29 @@ async fn a_restart_before_the_post_folds_what_the_stream_wrote() {
     assert!(all[1].content.starts_with(REPLY), "{all:#?}");
 }
 
+/// The lane took a state of the turn's fold, and the reply's post came before
+/// it was written: that state has no planning, and is older than the fold the
+/// post writes. Once the planning is folded no version of the fold is without
+/// it: written, the older state would take the button away with the planning
+/// already deleted, until the place's next state gave it back.
+#[tokio::test]
+async fn a_waiting_older_state_never_takes_the_planning_out_of_its_fold() {
+    let d = tempfile::tempdir().unwrap();
+    let fake = FakeDiscord::start();
+    let mut l = lane(d.path(), &fake);
+    let made = "-# 💭 thinking";
+    streamed(&mut l, &[("L0:p0", PLANNING), ("fold", made)]).await;
+    l.take(upsert(&format!("{TURN}:fold"), "-# 1 step: 1 read"));
+    turn_over(&l.shared.core, &l.target);
+    // The lane's own order: the posts, then what waits of the stream.
+    assert!(l.deliver_posts().await);
+    l.apply_live().await;
+    let all = fake.messages(CHANNEL);
+    assert_eq!(all.len(), 2, "{all:#?}");
+    assert_eq!(all[0].versions, [made, CLOSED], "{all:#?}");
+    assert_eq!(buttons(&all[0]), BOTH);
+}
+
 /// Stopped once the fold was written and the planning not yet deleted, and
 /// again once it was: each time the post is sent again and ends the same.
 #[tokio::test]

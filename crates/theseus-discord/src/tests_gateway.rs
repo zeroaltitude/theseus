@@ -63,7 +63,25 @@ fn told(r: &Rig, pressed: &str, start: &str) -> impl Fn() -> bool {
     }
 }
 
+/// The empty directory in a rig's directory that its gated jobs wait beside
+/// (`tests_task_threads::gate`).
+pub(crate) const GATE_ALIVE: &str = "gate.alive";
+
+/// Removes [`GATE_ALIVE`] when its rig drops, which ends the rig's gated jobs.
+/// One `rmdir` of a directory nothing writes into, where removing the whole
+/// rig directory can fail.
+struct GateLease(PathBuf);
+
+impl Drop for GateLease {
+    fn drop(&mut self) {
+        // A rig with no gate has no such directory.
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
 pub(crate) struct Rig {
+    /// Before `dir`, so that it drops first.
+    _gates: GateLease,
     pub(crate) dir: tempfile::TempDir,
     pub(crate) fake: Arc<FakeDiscord>,
     pub(crate) core: Arc<Core>,
@@ -214,6 +232,7 @@ impl Rig {
             fake.gateway_state()
         );
         let r = Self {
+            _gates: GateLease(dir.path().join(GATE_ALIVE)),
             dir,
             fake,
             core,

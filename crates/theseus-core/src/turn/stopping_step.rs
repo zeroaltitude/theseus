@@ -16,6 +16,12 @@
 //! connection (`network`), it had a place's "Turn failed" notice written
 //! during the stop and dispatched at the next start, before the retry's
 //! answer.
+//!
+//! A task goes on at the next start too. No one waits on a task's input, so a
+//! failed turn ends it (DD7); a turn that failed only because the daemon was
+//! stopping ended it the same way, reported failed over work that was never
+//! refused. Its turn's end now queues it, in the end's own frame, and the next
+//! start's driver takes it up as it does a turn a crash cut.
 
 use super::*;
 
@@ -29,6 +35,14 @@ impl TurnRunner {
             }
             .into()
         })
+    }
+
+    /// Whether a task's turn that failed with `e` is taken up by the next
+    /// start: the daemon is stopping, and the failure is one that passes with
+    /// time. That is the call the stop kept back, and one whose retry inside
+    /// the turn the stop kept back (`retry_after`).
+    pub(super) fn left_to_the_next_start(&self, e: &anyhow::Error) -> bool {
+        self.stopping() && e.downcast_ref::<TurnError>().is_some_and(|te| te.transient)
     }
 
     /// Whether the daemon's stop has begun.

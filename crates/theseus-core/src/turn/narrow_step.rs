@@ -29,10 +29,15 @@ impl TurnRunner {
     pub(super) fn narrow_tools(&self, t: &mut Turn<'_>, spec: &mut RequestSpec) -> bool {
         let profile = t.target.profile.clone();
         t.route.allowed = self.allowed_for(t, &profile);
-        let Some(a) = &t.route.allowed else {
+        t.route.narrowed.clear();
+        let Some(a) = t.route.allowed.take() else {
             return false;
         };
         spec.tools = a.narrow(&spec.tools, |w| self.canonical_of(w));
+        t.route.allowed = Some(a.held(&spec.tools, |w| self.canonical_of(w)));
+        t.route.narrowed = (spec.tools.iter())
+            .filter_map(|d| d["name"].as_str().map(str::to_string))
+            .collect();
         spec.defer = None;
         true
     }

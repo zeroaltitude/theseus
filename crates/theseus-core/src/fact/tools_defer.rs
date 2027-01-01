@@ -14,6 +14,9 @@ use crate::tools_defer::PlaceKind;
 /// A turn's use of its tools, once at its end.
 pub struct ToolsUsed<'a> {
     pub turn: &'a TurnUse,
+    /// The whole set the turn's request offered, by wire name, where something narrowed it (`tool_allow`); empty
+    /// where nothing did.
+    pub narrowed: &'a [String],
 }
 
 impl Fact for ToolsUsed<'_> {
@@ -42,6 +45,8 @@ impl Fact for ToolsUsed<'_> {
             ("already", json!(t.already)),
             ("called", json!(t.called)),
             ("described", json!(t.described)),
+            // A narrowed turn defers and loads nothing, so without this its row would not say what it was offered.
+            ("narrowed", json!(self.narrowed)),
         ] {
             if v.as_array().is_some_and(|a| !a.is_empty()) {
                 row[key] = v;

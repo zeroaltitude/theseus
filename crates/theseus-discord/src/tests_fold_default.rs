@@ -156,12 +156,20 @@ async fn each_half_of_a_fold_shows_only_under_its_word() {
     })
     .await;
     let lab = r.posted(LAB);
-    assert!(has(&lab, "Reading the lab chart."), "{lab:#?}");
     // What it said before its call is planning (issue 153), and no step.
     let planning = folds(&r, LAB).remove(0);
     assert_eq!(planning.content, "-# 1 planning note", "{lab:#?}");
     assert_eq!(labels(&planning), ["Show planning"], "no steps' fold");
     assert!(!has(&lab, "fs.read") && !has(&lab, "💭") && !has(&lab, " step"));
+    // Its words are behind the button. Whether they were in sight first is the
+    // load's to say: a reply that is there before they are sent folds them
+    // unsent.
+    r.press(&planning.id, "Show planning", (ANA, "ana"));
+    r.until("the planning open", || {
+        let m = message(&r, LAB, &planning.id);
+        m.content.contains("Reading the lab chart.")
+    })
+    .await;
 
     exchange(&r, None, "dm").await;
     r.until("the DM's fold", || {

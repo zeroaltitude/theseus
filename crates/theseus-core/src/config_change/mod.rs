@@ -951,6 +951,8 @@ mod tests_profile_names;
 #[cfg(test)]
 mod tests_profile_notes;
 #[cfg(test)]
+mod tests_profile_refused;
+#[cfg(test)]
 mod tests_profile_run;
 #[cfg(test)]
 mod tests_profile_run_more;

@@ -8,7 +8,8 @@
 //!   not a tool is a config error (`Config::validate`).
 //! - **a task's own list**, `profile.run`'s `tools`: the task handed to the profile is offered those tools, within
 //!   the profile's own allowlist. It is kept under [`task_key`] in the frame that opens the task.
-//! - **Jev's `tools` answer**: `reads` (route.v23) is a reply that only reads, and is offered [`READS`].
+//! - **Jev's `tools` answer**: `reads` (route.v23) is a reply that only reads, and is offered [`READS`]: the files,
+//!   the code and the conversation's own past, each read and never written.
 //!
 //! Each narrows the one before: the set a turn is offered is the place's, less what any of them leaves out. A
 //! narrowed turn's tools are offered whole (no deferral: a small set has nothing to hide behind a search), and a
@@ -24,8 +25,24 @@ use crate::store::Store;
 use crate::tool_set::Tools;
 
 /// The small read-only set a reply Jev judged to read only is offered (issue 132, line 3): read a file, list a
-/// folder, search files' text. A shell is not in it, even for a listing: it runs anything (the owner's call to add).
-pub const READS: &[&str] = &["fs.grep", "fs.list", "fs.read"];
+/// folder, search files' text; the code tools that only read (`crate::lsp::READS`), since a question about code is
+/// answered by reading; and the conversation's history, since a question about what was said is too. The place still
+/// decides which of them exist there. A shell is not in it, even for a listing: it runs anything (the owner's call to
+/// add).
+pub const READS: &[&str] = &[
+    "code.read",
+    crate::view::history::HISTORY_TOOL,
+    "fs.grep",
+    "fs.list",
+    "fs.read",
+    "lsp.calls",
+    "lsp.definition",
+    "lsp.diagnostics",
+    "lsp.hover",
+    "lsp.implementations",
+    "lsp.references",
+    "lsp.symbols",
+];
 
 /// The tools the daemon registers that the config's catalog of `[policy.tools]` names does not list (issue 132): a
 /// profile's `tools` may name them too. `config_change::tests_profile_run_tools` holds that every registered tool is a
@@ -97,6 +114,16 @@ impl Allowed {
         // the built-ins until a chat act sorts the list): the same set is the same bytes every turn.
         kept.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
         Tools::from(kept)
+    }
+
+    /// This set without the names `tools` (what [`Self::narrow`] kept) does not hold, so that a refusal's words name
+    /// what the turn was really offered: a place may have no language servers, or be one the history is not read in.
+    pub fn held(mut self, tools: &Tools, canonical: impl Fn(&str) -> Option<String>) -> Self {
+        let there: BTreeSet<String> = (tools.iter())
+            .filter_map(|d| d["name"].as_str().and_then(&canonical))
+            .collect();
+        self.names.retain(|n| there.contains(n));
+        self
     }
 
     /// What narrowed the set, in words: "the profile gpt_oss's `tools`", "this task's own list", "a reply judged to

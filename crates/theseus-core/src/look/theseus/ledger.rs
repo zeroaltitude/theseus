@@ -2,8 +2,9 @@
 //! where it could read only `self.evidence` before. It reads what `theseus ledger` and the cockpit's Ledger view
 //! read, through the store's indexes, never a scan of the whole ledger.
 //!
-//! - **Rows** (`kind`, a kind's name or a family ending in a dot such as `action.`; `session`; `since` and `until`;
-//!   `limit`, 1 to 100, 20): the newest first, one line each.
+//! - **Rows** (`kind`, a kind's name, a family ending in a dot such as `action.` or written as a glob, `action.*`, or
+//!   several of them separated by commas; `session`; `since` and `until`; `limit`, 1 to 100, 20): the newest first,
+//!   one line each. `match` is not for this part or for `spend`: it filters the `log` and the `ontology`.
 //! - **`by`** (`kind`, `tool` or `day`): the rows counted instead of listed, over a window the call names (a
 //!   kind, a session or a `since`, so no call reads the whole ledger). With `by: tool` over `action.failed` and
 //!   `action.declined` this is the tool-failure report: which tool fails most, and the newest cause of each.
@@ -206,43 +207,73 @@ pub(super) fn ask(i: &Input, now_ms: u64) -> Result<Ask, String> {
     })
 }
 
+/// The most kinds one `kind` may list (`action.failed, turn.failed`).
+const KINDS_LISTED: usize = 8;
+
+/// The words for a `kind` of the wrong shape.
+const KIND_SHAPE: &str = "`kind` is a ledger kind such as `action.failed`, a family ending in a dot such as `action.` (or `action.*`), or several of them separated by commas";
+
 /// The names rows of `kind` are stored under: a kind itself (and what it was called before a rename), or every
-/// kind of a family (`action.`).
+/// kind of a family (`action.`). A model writes a family as a glob as often as with its dot (`action.*`), and asks
+/// for two kinds at once as a list (`turn.failed, turn.refused`): both are read as what they plainly mean.
 fn kinds_of(kind: &str) -> Result<Vec<String>, String> {
-    let k = kind.trim();
-    if k.is_empty()
-        || k.len() > NAME_CHARS
-        || !k
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c == '_' || c == '.')
-    {
-        return Err("`kind` is a ledger kind such as `action.failed`, or a family ending in a dot such as `action.`".into());
+    let pieces: Vec<&str> = kind
+        .split(|c: char| c == ',' || c == '|' || c.is_whitespace())
+        .filter(|p| !p.is_empty())
+        .collect();
+    if pieces.is_empty() || pieces.len() > KINDS_LISTED {
+        return Err(KIND_SHAPE.into());
     }
-    let mut out: Vec<String> = if k.ends_with('.') {
-        let found: Vec<String> = LedgerKind::ALL
-            .iter()
-            .map(|n| n.as_str())
-            .chain(LedgerKind::GONE.iter().copied())
-            .filter(|n| n.starts_with(k))
-            .map(String::from)
-            .collect();
-        if found.is_empty() {
-            return Err(format!("no kind begins with `{k}`: {}", families()));
+    let mut out: Vec<String> = Vec::new();
+    for piece in pieces {
+        for k in one_kind(piece)? {
+            if !out.contains(&k) {
+                out.push(k);
+            }
         }
-        found
-    } else {
-        match LedgerKind::parse(k) {
-            Some(kind) => vec![kind.as_str().to_string()],
-            None if LedgerKind::GONE.contains(&k) => vec![k.to_string()],
-            None => return Err(format!("no kind is named `{k}`: {}", families())),
-        }
-    };
+    }
     for &(now, before) in LedgerKind::RENAMED {
         if out.iter().any(|n| n == now.as_str()) && !out.iter().any(|n| n == before) {
             out.push(before.to_string());
         }
     }
     Ok(out)
+}
+
+/// One kind of a `kind`'s list: a kind's name, a family ending in a dot, or either ending in a glob's star, which
+/// asks for every kind whose name begins with what comes before it, as a family does. Its letters are checked as
+/// before: lowercase, `_` and `.`. A kind this build writes no more is read by its name and in its family too.
+fn one_kind(piece: &str) -> Result<Vec<String>, String> {
+    let (k, family) = match piece.strip_suffix('*') {
+        Some(head) => (head, true),
+        None => (piece, piece.ends_with('.')),
+    };
+    if k.is_empty()
+        || k.len() > NAME_CHARS
+        || !k
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c == '_' || c == '.')
+    {
+        return Err(KIND_SHAPE.into());
+    }
+    if !family {
+        return match LedgerKind::parse(k) {
+            Some(kind) => Ok(vec![kind.as_str().to_string()]),
+            None if LedgerKind::GONE.contains(&k) => Ok(vec![k.to_string()]),
+            None => Err(format!("no kind is named `{k}`: {}", families())),
+        };
+    }
+    let found: Vec<String> = LedgerKind::ALL
+        .iter()
+        .map(|n| n.as_str())
+        .chain(LedgerKind::GONE.iter().copied())
+        .filter(|n| n.starts_with(k))
+        .map(String::from)
+        .collect();
+    if found.is_empty() {
+        return Err(format!("no kind begins with `{k}`: {}", families()));
+    }
+    Ok(found)
 }
 
 /// The kinds' families, as a hint.

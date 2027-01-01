@@ -312,6 +312,8 @@ mod tests_call_ids;
 #[cfg(test)]
 mod tests_cancel;
 #[cfg(test)]
+mod tests_cancelled_turn;
+#[cfg(test)]
 mod tests_ceilings;
 #[cfg(test)]
 mod tests_census;
@@ -339,6 +341,8 @@ mod tests_code_by_name;
 mod tests_code_pointers;
 #[cfg(test)]
 mod tests_code_read_gap;
+#[cfg(test)]
+mod tests_code_read_offer;
 #[cfg(test)]
 mod tests_code_unoutlined;
 #[cfg(test)]
@@ -529,6 +533,8 @@ mod tests_lsp_mirror;
 mod tests_lsp_nav;
 #[cfg(test)]
 mod tests_lsp_overlay;
+#[cfg(test)]
+mod tests_lsp_unanswered;
 #[cfg(test)]
 mod tests_lsp_view;
 #[cfg(test)]
@@ -827,6 +833,8 @@ mod tests_task_claims;
 #[cfg(test)]
 mod tests_task_close;
 #[cfg(test)]
+mod tests_task_create_refusal;
+#[cfg(test)]
 mod tests_task_fan_out;
 #[cfg(test)]
 mod tests_task_graph;
@@ -848,6 +856,8 @@ mod tests_task_search;
 mod tests_task_self;
 #[cfg(test)]
 mod tests_task_start;
+#[cfg(test)]
+mod tests_task_stopping;
 #[cfg(test)]
 mod tests_task_view;
 #[cfg(test)]
@@ -932,6 +942,8 @@ mod tests_view_unread;
 mod tests_wait_cost;
 #[cfg(test)]
 mod tests_waiting_split;
+#[cfg(test)]
+mod tests_wake_note;
 #[cfg(test)]
 mod tests_wake_route;
 #[cfg(test)]

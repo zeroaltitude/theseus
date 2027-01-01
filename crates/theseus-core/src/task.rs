@@ -555,6 +555,39 @@ pub(crate) fn holder_of(nodes: &crate::store::Transcript, correlation_id: &str) 
     })
 }
 
+/// What opens the error of a `task.create` that the harness itself failed.
+/// Every other error of the call is its answer to the model: a refusal.
+const FAULT: &str = "Not started, the harness failed: ";
+
+/// A fault of the harness's own inside `task.create`, as the model reads it.
+pub(crate) fn fault(e: impl std::fmt::Display) -> String {
+    format!("{FAULT}{e:#}")
+}
+
+/// A harness call's completion detail. A task tool's `Err` is the tool's own answer to the model (a
+/// held claim, a stale version, a quote that matches no message), as an in-process tool's refusal
+/// is: the detail says so, and the nightly read files no cause for it. `task.create`'s faults are
+/// not refusals, and keep their words for whoever reads the cause.
+pub(crate) fn completion_detail(
+    tool: &str,
+    duration_ms: u64,
+    done: &Result<(String, Value), String>,
+) -> Value {
+    let why = match done {
+        Ok((_, meta)) => return json!({"duration_ms": duration_ms, "meta": meta}),
+        Err(why) => why,
+    };
+    let refused = crate::task_graph::tools::NAMES.contains(&tool)
+        || (tool == CREATE && !why.starts_with(FAULT));
+    if refused {
+        json!({"duration_ms": duration_ms, "error": why, "meta": {"refusal": true}})
+    } else if tool == CREATE {
+        json!({"duration_ms": duration_ms, "error": why, "meta": null})
+    } else {
+        json!({"duration_ms": duration_ms, "meta": null})
+    }
+}
+
 /// `task.create`'s run for its own call: the call's id is the task's.
 pub fn create_call<'a>(
     tc: &TurnCtx<'a>,
@@ -650,8 +683,8 @@ pub fn create<'a>(
     let parent = tc
         .kernel
         .execution(tc.execution_id)
-        .map_err(|e| format!("{e:#}"))?
-        .ok_or("this session has no execution")?;
+        .map_err(fault)?
+        .ok_or_else(|| fault("this session has no execution"))?;
     let lineage = crate::task_lineage::Lineage::of(tc.kernel, tc.store, &parent)?;
     if let Some((twin, depth)) = lineage.repeat_of(brief) {
         return Err(crate::task_lineage::cycle_refusal(twin, depth));
@@ -919,7 +952,7 @@ pub fn create<'a>(
                 Some(KernelError::NothingToCarve { .. }) => {
                     format!("Not started: {e}. Finish the work here instead.")
                 }
-                _ => format!("Not started: {e:#}"),
+                _ => fault(e),
             });
         }
     };

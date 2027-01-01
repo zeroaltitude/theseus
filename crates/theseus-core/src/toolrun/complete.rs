@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use anyhow::Result;
-use serde_json::{json, Value};
+use serde_json::Value;
 use theseus_kernel::{Accepted, Completion};
 use theseus_tools::Tool;
 
@@ -321,14 +321,7 @@ impl ToolRuntime {
         late: bool,
     ) -> (Node, ResultStatus, Completion) {
         let dur = t0.elapsed().as_millis() as u64;
-        // A task tool's `Err` is the tool's own answer to the model (a held claim, a stale
-        // version, a closed task), as an in-process tool's refusal is: the completion's detail
-        // says so, and the nightly read files no cause for it.
-        let task_tool = crate::task_graph::tools::NAMES.contains(&tool);
-        let refusal = match &done {
-            Err(why) if task_tool => Some(why.clone()),
-            _ => None,
-        };
+        let detail = crate::task::completion_detail(tool, dur, &done);
         let (status, text, meta) = match done {
             Ok((text, meta)) => (ResultStatus::Ok, text, meta),
             Err(why) => (ResultStatus::Error, why, Value::Null),
@@ -349,7 +342,7 @@ impl ToolRuntime {
             ResultNode {
                 correlation_id: Some(correlation_id),
                 duration_ms: Some(dur),
-                meta: meta.clone(),
+                meta,
                 external,
                 ..ResultNode::new(&call.id, tool, status, text)
             },
@@ -364,12 +357,7 @@ impl ToolRuntime {
             producer: format!("harness:{}", tool),
             signature: None,
             cost_micros: None,
-            detail: Some(match refusal {
-                Some(why) => {
-                    json!({"duration_ms": dur, "error": why, "meta": {"refusal": true}})
-                }
-                None => json!({"duration_ms": dur, "meta": meta}),
-            }),
+            detail: Some(detail),
         };
         (node, status, c)
     }

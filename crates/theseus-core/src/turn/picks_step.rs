@@ -44,11 +44,12 @@ pub(super) struct Picked {
     probs: Option<Probs>,
     /// The tools settled with the picks taken: a later take that adds some settles them again.
     applied: bool,
-    /// The harness's `tools_find` call and result are written (once a turn).
-    pub(super) written: bool,
-    /// The `code` tools joined this turn at a later loop, after a call made the place a coding place (issue 142,
-    /// `defer_step::defer_coded`): their pair is written (once a turn).
-    pub(super) coded: bool,
+    /// The tools the harness's `tools_find` pairs of this turn surfaced: a later pair names only others, so a second
+    /// settle repeats none, and one that adds some is written.
+    surfaced: Vec<String>,
+    /// How many pairs it wrote where its tools settled, and at a later loop, after a call read code, or edited or built
+    /// it (issue 142, `defer_step::defer_coded`): a pair's id counts them.
+    pairs: (u32, u32),
 }
 
 impl TurnRunner {
@@ -189,7 +190,7 @@ impl TurnRunner {
     }
 
     /// With the provider's tool search, the harness's own `tools_find` call naming `picks` and its result, before the
-    /// turn's first request (once a turn): the result's `tool_reference`s surface them (issue 137).
+    /// turn's first request: the result's `tool_reference`s surface them (issue 137).
     ///
     /// The `code` tools coding work loads by rule (issue 142, `coding`) ride in the same pair, after the picks.
     pub(super) fn picks_written(
@@ -198,8 +199,13 @@ impl TurnRunner {
         picks: &[String],
         coding: &[String],
     ) -> anyhow::Result<()> {
-        let new: Vec<String> = picks.iter().chain(coding).cloned().collect();
-        if mechanism != Mechanism::Search || new.is_empty() || t.route.picks.written {
+        let fresh = |l: &[String]| -> Vec<String> {
+            let had = &t.route.picks.surfaced;
+            l.iter().filter(|w| !had.contains(w)).cloned().collect()
+        };
+        let (picks, coding) = (fresh(picks), fresh(coding));
+        let new: Vec<String> = picks.iter().chain(&coding).cloned().collect();
+        if mechanism != Mechanism::Search || new.is_empty() {
             return Ok(());
         }
         let (content, by) = match (picks.is_empty(), coding.is_empty()) {
@@ -227,13 +233,15 @@ impl TurnRunner {
                 "jev, coding",
             ),
         };
-        t.route.picks.written = true;
-        Self::loads_pair(t, ("picks", 0), &new, content, by)
+        Self::loads_pair(t, ("picks", t.route.picks.pairs.0, 0), &new, content, by)?;
+        t.route.picks.pairs.0 += 1;
+        t.route.picks.surfaced.extend(new);
+        Ok(())
     }
 
     /// With the provider's tool search, the harness's own `tools_find` call naming `coding` and its result, written
     /// after a loop's results and before the next request of the turn that made the place a coding place (issue
-    /// 142, `defer_step::defer_coded`), at loop `at`; once a turn. The render carries the result as the
+    /// 142, `defer_step::defer_coded`), or read code in it, at loop `at`. The render carries the result as the
     /// `tool_reference`s alone (its meta's `loads`), which surface them.
     pub(super) fn coding_written(
         t: &mut Turn<'_>,
@@ -241,29 +249,40 @@ impl TurnRunner {
         coding: &[String],
         at: u32,
     ) -> anyhow::Result<()> {
-        if mechanism != Mechanism::Search || coding.is_empty() || t.route.picks.coded {
+        if mechanism != Mechanism::Search || coding.is_empty() {
             return Ok(());
         }
         let content = format!(
             "Loaded for coding work (the harness's rule): {}. Call them as any other tool.",
             coding.join(", ")
         );
-        Self::loads_pair(t, ("coding", at), coding, content, "coding")?;
-        t.route.picks.coded = true;
+        Self::loads_pair(
+            t,
+            ("coding", t.route.picks.pairs.1, at),
+            coding,
+            content,
+            "coding",
+        )?;
+        t.route.picks.pairs.1 += 1;
+        t.route.picks.surfaced.extend(coding.iter().cloned());
         Ok(())
     }
 
     /// The harness's `tools_find` call naming `new` and its result, `content` with meta `loads` and `by`, at loop
-    /// `at` of the turn, its id `toolu_{what}_{turn}`.
+    /// `at` of the turn, its id `toolu_{what}_{turn}`, and `toolu_{what}_{turn}_{nth}` for one after the first (`nth`
+    /// 0): each names only tools not loaded before it, so each must be written for them to be surfaced.
     fn loads_pair(
         t: &Turn<'_>,
-        (what, at): (&str, u32),
+        (what, nth, at): (&str, u32, u32),
         new: &[String],
         content: String,
         by: &str,
     ) -> anyhow::Result<()> {
         let (sid, turn) = (t.tc.session_id, t.tc.turn_id);
-        let id = format!("toolu_{what}_{}", turn.trim_start_matches("turn_"));
+        let mut id = format!("toolu_{what}_{}", turn.trim_start_matches("turn_"));
+        if nth > 0 {
+            id.push_str(&format!("_{nth}"));
+        }
         let call = Node::assistant(
             sid,
             turn,

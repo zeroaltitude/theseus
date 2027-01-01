@@ -876,7 +876,7 @@ fn tuned(c: &mut theseus_core::Config) {
 }
 
 /// What a process that ended left on disk, but for the index, which a start builds from the log.
-fn left_on_disk(from: &std::path::Path, to: &std::path::Path) {
+pub(crate) fn left_on_disk(from: &std::path::Path, to: &std::path::Path) {
     for f in std::fs::read_dir(from).unwrap().flatten() {
         let (path, at) = (f.path(), to.join(f.file_name()));
         if path.is_dir() {

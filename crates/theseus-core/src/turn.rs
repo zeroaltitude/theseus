@@ -87,6 +87,7 @@ pub mod edit_errors_step;
 pub mod effort_step;
 pub mod end_note_step;
 mod end_step;
+mod ended_step;
 mod narrow_step;
 // For `env_tail::HEAD`, the block's opener, which `task_graph::view::is_head` reads.
 pub(crate) mod env_tail;
@@ -1292,8 +1293,15 @@ impl TurnRunner {
             Ok((res, end, rewake, hold)) => (Ok((res, end, rewake)), hold),
             Err(e) => (Err(e), None),
         };
+        // A task's turn the daemon's stop cut short: the next start goes on with it.
+        let next_start =
+            task_of.is_some() && r.as_ref().is_err_and(|e| self.left_to_the_next_start(e));
         let (end, rewake) = match &r {
-            Ok((_, end, rewake)) => (end.clone(), *rewake),
+            Ok((_, end, rewake)) => (end.clone(), rewake.then_some(end_step::LATE_RESULT)),
+            Err(_) if next_start => (
+                TurnEnd::Wait { wake: Wake::Input },
+                Some(end_step::STOPPING),
+            ),
             // No one waits on a task's input: a failed turn ends it, and it
             // reports that it failed; a pursuit's is tried again, or waits on
             // the owner (issue 73, Phase 2).
@@ -1302,9 +1310,9 @@ impl TurnRunner {
                     .unwrap_or_else(|| TurnEnd::Fail {
                         reason: failure_reason(e, &self.tools.scrubber.cuts()),
                     }),
-                false,
+                None,
             ),
-            Err(_) => (TurnEnd::Wait { wake: Wake::Input }, false),
+            Err(_) => (TurnEnd::Wait { wake: Wake::Input }, None),
         };
         let exec_id = guard.execution_id.clone();
         // A turn a `/stop` ended (W1): its end parks the execution on input,
@@ -1540,7 +1548,10 @@ impl TurnRunner {
                 },
                 // The class and the turn ride beside it: the cause, once.
                 error: te.map_or_else(|| format!("{e:#}"), |t| format!("{:#}", t.source)),
-                then: run.as_ref().map(|(_, then, _)| then.as_str().to_string()),
+                then: match &run {
+                    Some((_, then, _)) => Some(then.as_str().to_string()),
+                    None => (next_start && woke).then(|| Then::Backoff.as_str().to_string()),
+                },
             };
             // A failed turn must be seen where its reply would have gone, once
             // per run of failures (theseus-ljr): its first, if it retries with
@@ -1577,7 +1588,7 @@ impl TurnRunner {
         }
         // A background result landed while the turn ran, which the model
         // has not read: the end's frame queued it for the driver's next turn.
-        if woke {
+        if woke && !next_start {
             rec.record(&fact::turn::WokenAgain);
         }
         if let Some((f, then, _)) = &run {
@@ -1795,7 +1806,7 @@ impl TurnRunner {
         {
             Ok(Next::Finish) => self.finish_pursued(t, &mut session).await,
             Ok(Next::Fail(f)) => Err(Self::fail(t, &mut session, f)),
-            Err(e) => Err(Self::fault(t, &mut session, e)),
+            Err(e) => self.ended_or_fault(t, &mut session, e).await,
         }
     }
 
@@ -2000,8 +2011,8 @@ impl TurnRunner {
         let window = self.catalog.get(&target.model).map(|e| e.context_window);
         let mut routed_to: Option<Arc<dyn Provider>> = None;
         while run_model {
-            // A `/stop` that landed (W1): the turn plans nothing more.
-            if let Some(by) = stopped_by(&t.tc)? {
+            // A `/stop` or a cancel that landed (W1): the turn plans nothing more.
+            if let Some(by) = ended_step::ended_by(&t.tc)? {
                 Self::stopped(t, &by);
                 break;
             }

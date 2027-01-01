@@ -149,7 +149,11 @@ impl Lane {
             ping: false,
         };
         match self.write(&fold).await {
-            Ok(Some(_)) => {}
+            // A state of the fold that waits here is older than this one: the
+            // place sent this one to the lane before it answered, and the lane
+            // takes nothing in while it posts. Written after it, the older one
+            // would take the button away with the planning already gone.
+            Ok(Some(_)) => self.live.retain(|o| o.key() != Some(key.as_str())),
             Ok(None) => return Ok(false),
             Err(e) if e.away => return Err(e),
             Err(e) => {

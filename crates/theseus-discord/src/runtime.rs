@@ -236,7 +236,24 @@ impl Board {
 /// token comes from the secret board once it resolves (theseus-qa0). Nothing
 /// waits for the binding (theseus-q4v): what must reach its places is in the
 /// outbox, and it delivers that when it can.
-pub async fn run(core: Arc<Core>, cfg: DiscordConfig, path: PathBuf) {
+///
+/// The call itself, before its future is first polled, tells the core that
+/// places are to be named (`Core::await_places`), so the daemon makes it before
+/// it starts the continuation driver. `connect` says when they all are; a
+/// binding that ends sooner, for any reason, drops its word.
+pub fn run(
+    core: Arc<Core>,
+    cfg: DiscordConfig,
+    path: PathBuf,
+) -> impl std::future::Future<Output = ()> + Send + 'static {
+    let awaited = cfg.enabled.then(|| core.await_places());
+    async move {
+        let _awaited = awaited;
+        bind_and_serve(core, cfg, path).await;
+    }
+}
+
+async fn bind_and_serve(core: Arc<Core>, cfg: DiscordConfig, path: PathBuf) {
     let board = Board::new(core.clone());
     if !cfg.enabled {
         board.state("disabled", Some("[discord].enabled = false".into()));
@@ -439,6 +456,9 @@ async fn connect(
     // REST, so it goes out while the rest connects, or while the gateway is
     // down (theseus-q4v).
     shared.clone().start_lanes(bindings)?;
+    // With the file's places, told before the token came, that is every place:
+    // the threads and channels made for tasks came back with their lanes.
+    core.places_named();
     // A post for a place this file no longer names is refused, not kept
     // pending forever (theseus-l3m).
     shared.refuse_unbound();

@@ -96,8 +96,8 @@ impl TurnRunner {
                         limit: *limit,
                     });
                 }
-                if let Some(KernelError::Stopped { by, .. }) = e.downcast_ref::<KernelError>() {
-                    return Ok(Called::Stopped { by: by.clone() });
+                if let Some(by) = ended_step::refused_by(&t.tc, &e) {
+                    return Ok(Called::Stopped { by });
                 }
                 if let Some(KernelError::DayCeiling(r)) = e.downcast_ref::<KernelError>() {
                     return Ok(Called::Failed(self.day_ceiling_failed(t, r)));

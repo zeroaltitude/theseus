@@ -291,11 +291,12 @@ async fn a_cancel_during_a_group_of_programs_starts_none_that_waits() {
         cfg.policy.tools.insert("proc.run".into(), Posture::Open);
     });
     let (sid, exec, running) = start_and_cancel_when_dispatched(&r, "sleep three times", 2).await;
-    tokio::time::timeout(Duration::from_secs(20), running)
+    let res = tokio::time::timeout(Duration::from_secs(20), running)
         .await
         .expect("the turn ended")
         .unwrap()
-        .expect_err("the next provider call is refused");
+        .expect("a cancelled turn is no fault");
+    assert_eq!(res.stop_reason, "stopped");
     let (planned, mut got) = answers(&r.core, &sid);
     assert_eq!(planned, ["c1", "c2"], "the third was never planned");
     got.sort_by(|a, b| a.0.cmp(&b.0));
