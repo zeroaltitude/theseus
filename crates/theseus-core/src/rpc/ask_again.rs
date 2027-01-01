@@ -82,12 +82,12 @@ impl Core {
             run: WakeRun::Turn,
         };
         let id = theseus_kernel::wake_id(&format!("{}_again", a.correlation_id));
-        // His press made it.
-        let his = cause::record(&id, &[cause::Cause::His]);
-        let his = his.into_iter().collect();
+        // He asks to be asked: the turn has the rights of the one that asked him, and no more.
+        let asked = cause::record(&id, &[cause::Cause::Call(a.correlation_id.clone())]);
+        let asked = asked.into_iter().collect();
         let set = self
             .kernel
-            .create_wake_with(&a.execution_id, Some(id), new, &who.label, his)
+            .create_wake_with(&a.execution_id, Some(id), new, &who.label, asked)
             .map_err(|e| {
                 RpcFailure::new(
                     error_code::REFUSED,

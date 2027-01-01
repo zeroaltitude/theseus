@@ -241,10 +241,9 @@ impl Core {
         seams: &Seams,
         quiet: &mut u32,
     ) -> Result<usize> {
-        let his = |h: &Handed| h.offered.by_his_request.is_some() && h.under_way();
         let open = |c: &Self| -> Result<Vec<Handed>> {
             let mut all = Book::read(&c.store)?.handed;
-            all.retain(his);
+            all.retain(|h| h.offered.by_his_request.is_some() && h.under_way());
             Ok(all)
         };
         if open(self)?.is_empty() {
@@ -263,9 +262,6 @@ impl Core {
             let mut run = Run::of(self, seams, &place, &b, &seen, &mut pass);
             run.his = true;
             match &h.step {
-                Step::Agreed if self.land_called_off(&h.offered)? => {
-                    self.handed_refused(&h, "it was called off")?;
-                }
                 Step::Merged(m) if h.installs => run.handed_installs(&h, m).await?,
                 Step::Merged(m) => self.land_ends(&h, m, *quiet)?,
                 _ => {
@@ -334,10 +330,8 @@ impl Core {
 impl Handed {
     /// Something of it is still to do.
     fn under_way(&self) -> bool {
-        match self.step {
-            Step::Merged(_) => self.installs || !self.live,
-            _ => !self.step.over(),
-        }
+        let left = self.installs || !self.live;
+        !self.step.over() || matches!(self.step, Step::Merged(_)) && left
     }
 }
 

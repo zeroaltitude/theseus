@@ -252,6 +252,11 @@ impl Run<'_> {
             })?;
             return Ok(false);
         }
+        // Only what main does not hold can be called off.
+        if core.land_called_off(o)? {
+            core.handed_refused(h, "it was called off")?;
+            return Ok(false);
+        }
         let Some(own) = own else {
             core.handed_refused(
                 h,
