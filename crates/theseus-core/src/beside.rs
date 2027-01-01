@@ -21,7 +21,7 @@ use crate::store::Store;
 
 /// The record's key; a new one when [`of`] changes what a row counts, and the past is read again.
 const KEY: &str = "spend.beside.1";
-const STEP: u64 = 6 * 3_600_000;
+pub(crate) const STEP: u64 = 6 * 3_600_000;
 /// Rows read at a time, and the most a start reads again.
 const PAGE: usize = 512;
 

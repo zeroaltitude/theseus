@@ -11,13 +11,12 @@ use theseus_protocol::{LedgerSpendParams, LedgerSpendResult, SessionKind};
 use theseus_store::{kinds, NewRecord};
 
 use super::{Core, Parts};
+use crate::beside::STEP;
 use crate::exchange::{exchange_record, Exchange, Opener, OwnerMark, Peer};
 use crate::provider::FakeProvider;
 use crate::session::SessionRecord;
 use crate::store::Store;
 use crate::Config;
-
-const HOUR: u64 = 3_600_000;
 
 struct Rig {
     core: Arc<Core>,
@@ -132,9 +131,9 @@ impl Rig {
         );
     }
 
-    /// Yesterday, before today's turns.
+    /// Where a step of yesterday's began, before today's turns.
     fn day(&self) -> u64 {
-        self.now - 30 * HOUR
+        (self.now / STEP - 5) * STEP
     }
 
     fn spend(&self, p: LedgerSpendParams) -> LedgerSpendResult {
@@ -267,7 +266,7 @@ fn world() -> (Rig, HashMap<String, Execution>) {
             json!({"writer_usd": 0.02, "cost_usd": null}),
         ),
         (
-            r.now - HOUR,
+            r.now - 10,
             "people.extracted",
             "",
             json!({"cost_usd": 0.3, "model": "m-small"}),
@@ -345,12 +344,14 @@ fn every_hard_case_has_one_place_to_go_and_the_parts_add_up() {
             "every name is shown or counted"
         );
     }
-    // Every window: its ends inside a step, over several, and with nothing in it.
+    // Every window: whole steps, its ends inside one, and with nothing in it.
     for (since, until, beside) in [
-        (Some(day + 1), None, 0.867),
-        (Some(day + 1), Some(day + 2), 0.007),
-        (Some(day), Some(r.now - 1), 0.328),
-        (Some(r.now - HOUR), Some(r.now), 0.84),
+        (Some(day), None, 0.868),
+        (Some(day), Some(day + STEP - 1), 0.028),
+        (Some(day + STEP), None, 0.84),
+        (Some(r.now - 10), Some(r.now - 5), 0.3),
+        (Some(r.now - 5), None, 0.54),
+        (None, Some(r.now - 5), 0.328),
         (None, Some(day - 1), 0.0),
     ] {
         let w = r.spend(LedgerSpendParams {
