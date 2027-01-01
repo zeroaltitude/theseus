@@ -2,6 +2,7 @@
 //! commits and lands it; in the middle he pauses everything, asks what goes on, and lets it go on; and it serves.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::json;
 use theseus_kernel::ExecState;
@@ -11,9 +12,10 @@ use crate::approval::Answerer;
 use crate::config::self_improve::SelfInstall;
 use crate::outbox::{body_of, NOW_KEY};
 use crate::provider::{ProviderRequest, Scripted};
+use crate::rpc::Core;
 use crate::rsi::join::tests::git;
 use crate::rsi::join::tests_publish::cards;
-use crate::test_support::{turn, until};
+use crate::test_support::{turn, until, until_event};
 use crate::tests_tasks::{
     answers_a_call, arranged, exec, first_user, last_user, only_task, parent_session, posts, Model,
     ASK,
@@ -51,6 +53,13 @@ fn says(req: &ProviderRequest, at: &str) -> Scripted {
         }
         _ => Scripted::text("Fine."),
     }
+}
+
+/// The last of `session`, for a failure to say.
+fn last_said(core: &Core, session: &str) -> String {
+    let all = core.store.session_nodes(session).unwrap();
+    let last = (all.iter().rev().take(8)).map(|(_, n)| format!("{:.400}", format!("{:?}", n.body)));
+    last.collect::<Vec<_>>().join("\n")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -99,18 +108,7 @@ async fn he_asks_for_a_change_pauses_it_asks_lets_it_go_on_and_it_serves() {
         .filter(|b| b["status"].is_string() && b[NOW_KEY] == true)
         .map(|b| b["text"].as_str().unwrap().to_string())
         .next_back()
-        .unwrap_or_else(|| {
-            let said = core.store.session_nodes(&dm).unwrap();
-            let said = said
-                .iter()
-                .rev()
-                .take(6)
-                .map(|(_, n)| format!("{:.300}", format!("{:?}", n.body)));
-            panic!(
-                "no text of the daemon's own:\n{}",
-                said.collect::<Vec<_>>().join("\n")
-            )
-        });
+        .unwrap_or_else(|| panic!("no text of the daemon's own:\n{}", last_said(core, &dm)));
     assert!(text.starts_with("**Everything is paused since "), "{text}");
     assert!(
         text.contains("**Held or blocked: 1**\n- Trim the sails"),
@@ -127,10 +125,14 @@ async fn he_asks_for_a_change_pauses_it_asks_lets_it_go_on_and_it_serves() {
 
     core.steer_words("resume", &him).await.unwrap();
     model.gate.add_permits(20);
-    until("the landing is called", || {
+    let called = until_event("the landing to be called", || {
         !super::Book::read(&core.store).unwrap().handed.is_empty()
-    })
-    .await;
+    });
+    if (tokio::time::timeout(Duration::from_secs(20), called).await).is_err() {
+        let e = exec(core, &task.id);
+        let said = last_said(core, &e.session_id);
+        panic!("no landing, {:?} on {:?}:\n{said}", e.state, e.wake);
+    }
     core.land_pass(&seams, &mut 0).await.unwrap();
     let landed = d.main();
     assert_eq!(git(&d.r.f.upstream, &["show", "main:sails.txt"]), "trimmed");
