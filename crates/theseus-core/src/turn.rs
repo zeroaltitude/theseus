@@ -26,7 +26,7 @@ use theseus_kernel::{
     BUDGET_TOOL, PROVIDER_TOOL,
 };
 use theseus_protocol::{
-    BudgetAsk, CacheSummary, ConfirmRequest, ContextCompiled, SessionKind, TurnSubmitResult, Usage,
+    BudgetAsk, CacheSummary, ConfirmRequest, ContextCompiled, TurnSubmitResult, Usage,
 };
 use theseus_store::{frames_written_here, NewRecord};
 
@@ -1954,7 +1954,7 @@ impl TurnRunner {
         // recompiles the next turn, never between a tool call and its result.
         // So is the place's class (the place rule): a class that changes
         // mid-turn applies at the next turn's first loop.
-        let (mut spec, unreadable) = self.request_spec(target, session.kind, t.tc.place());
+        let (mut spec, unreadable) = self.request_spec(target, t.tc.place());
         (spec.session_text, t.own_file) = self.session_block_and_own(t.tc.dir, t.tc.place());
         spec.walk = self.walk(sid, t.tc.place().class);
         if self.input_alone(sid) {

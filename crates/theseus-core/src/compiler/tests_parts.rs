@@ -32,7 +32,6 @@ pub(crate) fn spec() -> RequestSpec {
         fallback: None,
         first_party: true,
         cache_ttl: CacheTtl::FiveMinutes,
-        conversation_ttl: CacheTtl::FiveMinutes,
         walk: None,
         memberships: vec![],
         guidance: vec![],

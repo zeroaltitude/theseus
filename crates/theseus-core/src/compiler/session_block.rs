@@ -6,7 +6,7 @@
 //! the session's own, and the same for its every request, goes here: its
 //! directory, `Directory: /work/harbour-tides`, the one `ToolRuntime::cwd_for`
 //! resolves for its tools, the CPUs its commands have, read once per
-//! process (`cpu::commands`, theseus-yct32), and the OS and architecture they
+//! process (`cpu::commands`, theseus-yct32), where its builds go ([`builds`]), and the OS and architecture they
 //! run on, read once per process too (`cpu::os`, theseus-wadu). Static for the
 //! session: it changes only when the session moves (`turn.submit` with another
 //! `dir`), which reaches the next turn, as an edited context file does.
@@ -38,6 +38,17 @@
 
 use crate::ceiling::PlaceView;
 use crate::turn::TurnRunner;
+
+/// How its builds are made, where the owner keeps build folders in one place (`[judge] build_root`): on 2026-12-31
+/// every try, fix and review of a branch had its own, 2.6 TB of them, and ran the whole suite. The stages are
+/// `docs/working-agreement.md` §8's.
+fn builds(root: &str) -> String {
+    format!(
+        "\nCargo builds: CARGO_TARGET_DIR={root}/<branch>, one folder for a branch and all that is done on it (each \
+         try, fix and review, in that branch's one worktree). On a branch, a fast build and the tests of what \
+         changed; the whole suite and a release build run once, where finished branches land together."
+    )
+}
 
 /// The block's name in a compilation's cache layout.
 pub const NAME: &str = "session";
@@ -71,6 +82,9 @@ impl TurnRunner {
             crate::cpu::commands::Cpus::of_commands().fact(),
             crate::cpu::os::Os::of_block().fact(),
         );
+        if let Some(root) = &self.cfg.judge.build_root {
+            text.push_str(&builds(root));
+        }
         let (part, own) = crate::project_context::block_and_own(
             &self.cfg,
             &self.store,

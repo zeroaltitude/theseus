@@ -88,7 +88,7 @@ impl TurnRunner {
             self.cfg
                 .context_paths(&self.personas(), target.persona.as_deref(), target.engages);
         let files = self.context_peek(&paths);
-        let mut spec = self.spec_of(target, kind, place, files.clone());
+        let mut spec = self.spec_of(target, place, files.clone());
         spec.session_text = self.session_block(rec.as_ref().and_then(|r| r.dir.as_deref()), place);
         self.helper_spec(&mut spec, session);
         spec.defer = self.deferral(session, kind == SessionKind::Task, &spec);

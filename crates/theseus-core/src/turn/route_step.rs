@@ -1177,7 +1177,7 @@ impl TurnRunner {
 
     /// Whether the session's prompt cache has gone cold (issue 106): a
     /// conversation that has replied before, whose newest reply is older than
-    /// its model's cache lifetime (`JudgeService::warm_ttl`, the lifetime the
+    /// its model's cache lifetime (`JudgeService::cache_ttl_for`, the lifetime the
     /// warm-cache rules read, from `[cache] ttl` and the profiles'). None for a
     /// task's session (its `parent` is its parent's model, which the cold rule
     /// leaves alone), and for a session's first message, which is routed as a
@@ -1200,7 +1200,7 @@ impl TurnRunner {
         let crate::node::Body::AssistantMessage { model, .. } = &reply.body else {
             return None;
         };
-        let ttl_ms = self.judge.warm_ttl(Some(model), false);
+        let ttl_ms = self.judge.cache_ttl_for(Some(model));
         let idle_ms = theseus_protocol::now_unix_ms().saturating_sub(reply.created_at_ms);
         (idle_ms > ttl_ms).then_some(Cold { idle_ms, ttl_ms })
     }
@@ -1263,14 +1263,14 @@ impl TurnRunner {
 
     /// Whether `model`'s prompt cache still lives for the session: its newest
     /// reply from that model is no older than the cache's life for it
-    /// (`JudgeService::warm_ttl`), the rule [`Self::warm_now`] reads for the
+    /// (`JudgeService::cache_ttl_for`), the rule [`Self::warm_now`] reads for the
     /// last reply alone. Replies are in order, so the walk back stops at the
     /// first one older than that life.
     pub(super) fn warm_on(&self, t: &Turn<'_>, model: &str) -> bool {
         let Ok(nodes) = t.tc.store.transcript(t.tc.session_id) else {
             return false;
         };
-        let ttl = self.judge.warm_ttl(Some(model), t.tc.task.is_some());
+        let ttl = self.judge.cache_ttl_for(Some(model));
         let now = theseus_protocol::now_unix_ms();
         for (_, s) in nodes.iter().rev() {
             if !s.is(crate::stub::Kind::AssistantMessage) {
@@ -1290,7 +1290,7 @@ impl TurnRunner {
 
     /// The model the session's prompt cache is warm on now: its last reply's,
     /// while that reply is no older than the cache's life for its model
-    /// (`JudgeService::warm_ttl`, at most five minutes in a task's session),
+    /// (`JudgeService::cache_ttl_for`),
     /// the rule the route facts read. Read from the turn's own transcript at
     /// the decision, so a verdict carried from an earlier message is weighed
     /// against the cache as it is now; a request that failed wrote no reply,
@@ -1310,7 +1310,7 @@ impl TurnRunner {
         let crate::node::Body::AssistantMessage { model, .. } = &reply.body else {
             return None;
         };
-        let ttl = self.judge.warm_ttl(Some(model), t.tc.task.is_some());
+        let ttl = self.judge.cache_ttl_for(Some(model));
         let age = theseus_protocol::now_unix_ms().saturating_sub(reply.created_at_ms);
         (age <= ttl).then(|| model.clone())
     }
@@ -1686,7 +1686,7 @@ impl TurnRunner {
             "provider": target.provider,
             "model": target.model,
         }));
-        *spec = self.spec_for(t, session, target);
+        *spec = self.spec_for(t, target);
         // A quick reply's detour moves this turn alone: the session's model, routing record and last target stay.
         if d.switch && !t.route.detour {
             session.last_target = Some(TargetRef::from(target));
@@ -1716,13 +1716,8 @@ impl TurnRunner {
     /// The spec a turn's request takes on `target`: its profile's, with the session's block, the walk,
     /// a helper's part and the tools settled for it (`route_to`, and a quick reply's way back,
     /// `quick_rate_limited`).
-    pub(super) fn spec_for(
-        &self,
-        t: &mut Turn<'_>,
-        session: &SessionRecord,
-        target: &Target,
-    ) -> RequestSpec {
-        let (mut s, _) = self.request_spec(target, session.kind, t.tc.place());
+    pub(super) fn spec_for(&self, t: &mut Turn<'_>, target: &Target) -> RequestSpec {
+        let (mut s, _) = self.request_spec(target, t.tc.place());
         (s.session_text, t.own_file) = self.session_block_and_own(t.tc.dir, t.tc.place());
         s.walk = self.walk(t.tc.session_id, t.tc.place().class);
         if self.input_alone(t.tc.session_id) {

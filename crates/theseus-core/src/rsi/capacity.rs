@@ -8,8 +8,12 @@
 //!    is one the loop opened (its mark) or an item owns (a worktree of the
 //!    repo): a directory that is neither is no build and counts for nothing
 //!    (`rsi::stray`, issue 89), whatever [`trees_open`] finds in the folder.
-//! 2. **Disk**: the build trees' filesystem keeps `[self] min_free_gb` free
-//!    (`statvfs`, as [`crate::disk`] reads the state dir's).
+//! 2. **Disk**: every filesystem a build writes to keeps `[self] min_free_gb`
+//!    free ([`places`]; `statvfs`, as [`crate::disk`] reads the state dir's).
+//!    The trees, the builders' folders, the gates' and the reviews' are
+//!    folders of `<state>/self`, and each may be a mount of another disk: on
+//!    2026-12-31 the trees' disk had room, theirs had 8 GB, and nine builds
+//!    started.
 //! 3. **Memory**: memory pressure (`some avg10` of `/proc/pressure/memory`)
 //!    under [`MEMORY_BUSY`].
 //! 4. **CPU**: the five-minute load average a core (`/proc/loadavg`) under
@@ -25,7 +29,7 @@
 //! self pipeline` and, when the reason changes, in a `self.pipeline.held`
 //! row.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -117,8 +121,10 @@ pub struct Room {
     pub building: usize,
     pub trees: usize,
     pub slots: usize,
-    /// Free GB on the trees' filesystem; none when it could not be read.
+    /// Free GB on the filesystem a build writes to that has the least; none when one could not be read.
     pub free_gb: Option<f64>,
+    /// The folder on that filesystem.
+    pub disk: PathBuf,
     pub min_free_gb: u64,
     pub memory: Option<f64>,
     /// CPU pressure, `some avg10` in %: shown, never held on.
@@ -156,10 +162,14 @@ impl Hold {
             ),
             Hold::Disk => match r.free_gb {
                 Some(gb) => format!(
-                    "the build trees' disk has {gb:.1} GB free, under [self] min_free_gb = {}",
+                    "the disk a build writes to at {} has {gb:.1} GB free, under [self] min_free_gb = {}",
+                    r.disk.display(),
                     r.min_free_gb
                 ),
-                None => "the build trees' disk could not be read, so no build starts".into(),
+                None => format!(
+                    "the disk a build writes to at {} could not be read, so no build starts",
+                    r.disk.display()
+                ),
             },
             Hold::Memory => format!(
                 "memory pressure is {:.1}% (some avg10), at or over {MEMORY_BUSY}%",
@@ -201,23 +211,41 @@ pub fn trees_named(trees: &Path) -> Vec<String> {
     names
 }
 
+/// A folder on each filesystem a self build may write to: `<state>/self` and every folder in it (the state dir
+/// before that exists).
+pub fn places(place: &super::tree::Place) -> Vec<PathBuf> {
+    let root = place.root();
+    if !root.exists() {
+        return vec![place.state.clone()];
+    }
+    let folders = (std::fs::read_dir(&root).into_iter().flatten().flatten())
+        .map(|e| e.path())
+        .filter(|p| p.is_dir());
+    let mut all: Vec<PathBuf> = folders.collect();
+    all.sort();
+    all.insert(0, root);
+    all
+}
+
 /// Whether a build may start: what was read, and the first hold, if any.
-/// `at` is a path on the build trees' filesystem (the state dir's `self`,
-/// or the state dir before it exists).
+/// `at` is a folder on each filesystem a build writes to ([`places`]).
 pub fn check(
     probe: &dyn Probe,
-    at: &Path,
+    at: &[PathBuf],
     building: usize,
     trees: usize,
     slots: u32,
     min_free_gb: u64,
 ) -> (Room, Option<Hold>) {
-    let free = probe.free_bytes(at).ok();
+    // One that cannot be read is less than any figure.
+    let least = (at.iter().map(|p| (probe.free_bytes(p).ok(), p))).min_by_key(|(free, _)| *free);
+    let free = least.and_then(|(free, _)| free);
     let room = Room {
         building,
         trees,
         slots: slots as usize,
         free_gb: free.map(|b| (b as f64 / GB as f64 * 10.0).floor() / 10.0),
+        disk: least.map(|(_, p)| p.clone()).unwrap_or_default(),
         min_free_gb,
         memory: probe.pressure("memory"),
         cpu: probe.pressure("cpu"),
@@ -294,7 +322,7 @@ pub(crate) mod tests {
     }
 
     fn held(s: &Stand, building: usize, trees: usize) -> Option<&'static str> {
-        check(s, Path::new("/"), building, trees, 2, 40)
+        check(s, &[PathBuf::from("/")], building, trees, 2, 40)
             .1
             .map(|h| h.name())
     }
@@ -321,16 +349,16 @@ pub(crate) mod tests {
         assert_eq!(held(&s, 0, 0), Some("cpu"));
         *s.load.lock().unwrap() = None;
         assert_eq!(held(&s, 0, 0), None, "no PSI, no load: nothing holds");
-        let (room, hold) = check(&s, Path::new("/"), 2, 3, 2, 40);
+        let (room, hold) = check(&s, &[PathBuf::from("/")], 2, 3, 2, 40);
         assert_eq!(
             hold.unwrap().why(&room),
             "every slot is taken: 2 building and 3 self trees open, of [self] pipeline_builds = 2"
         );
         *s.free_gb.lock().unwrap() = Some(3);
-        let (room, hold) = check(&s, Path::new("/"), 0, 0, 2, 40);
+        let (room, hold) = check(&s, &[PathBuf::from("/")], 0, 0, 2, 40);
         assert_eq!(
             hold.unwrap().why(&room),
-            "the build trees' disk has 3.0 GB free, under [self] min_free_gb = 40"
+            "the disk a build writes to at / has 3.0 GB free, under [self] min_free_gb = 40"
         );
     }
 
@@ -367,7 +395,7 @@ pub(crate) mod tests {
         *s.cpu.lock().unwrap() = Some(63.19);
         *s.load.lock().unwrap() = load_per_core("51.43 33.15 17.51 1/1 1\n", 16);
         assert_eq!(held(&s, 0, 0), Some("cpu"), "2.07 a core: hold");
-        let (room, hold) = check(&s, Path::new("/"), 0, 0, 2, 40);
+        let (room, hold) = check(&s, &[PathBuf::from("/")], 0, 0, 2, 40);
         assert_eq!(
             hold.unwrap().why(&room),
             "the host is saturated: 2.07 runnable tasks a core over five minutes \

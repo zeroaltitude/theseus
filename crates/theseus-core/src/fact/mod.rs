@@ -466,6 +466,7 @@ facts![
     disk::DiskLow<'static>,
     disk::DiskBelowFloor<'static>,
     disk::DiskOk<'static>,
+    disk::DiskCleared<'static>,
     hosts::HostReached<'static>,
     hosts::HostUnreachable<'static>,
     hosts::HostKeyMismatch<'static>,

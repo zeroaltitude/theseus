@@ -4,17 +4,18 @@ The reversibility layer (`undo.v4`; [undo-v1.md](undo-v1.md)) holds a removal th
 of. A cargo build folder loses nothing, but `undo_regen`'s closed table knows one only as `target` beside a
 `Cargo.toml`. Theseus keeps its own beside each other under one directory, so removing an old one was held each time.
 
-The owner, 2026-12-30: "1. yes", to "may I teach it to recognise my own unused build folders". On programs that cannot
-be looked into he chose, the same day, "Pass over a short named list" and "Ignore programs that can't open the folder".
+The owner, 2026-12-30: "1. yes", to "may I teach it to recognise my own unused build folders". On 2026-12-31 a full build
+disk stood for hours behind one open root shell, which could not be looked into and so held every folder; his rule since
+is that what can be built again needs nobody's yes, and the daemon removes finished folders by itself ("Room", below).
 
 The code is `crates/theseus-core/src/toolrun/own_builds.rs` (the call), `own_builds/shape.rs` (is it cargo's) and
-`own_builds/procs.rs` (is it used), called from `ToolRuntime::judge_reversibility` right after the judge's answer.
+`own_builds/procs.rs` (is it used), `own_builds/room.rs` (room), called from `ToolRuntime::judge_reversibility` right after the judge's answer.
 
 ## The setting
 
 `[judge] build_root` names the directory; unset, which is the default, nothing changes. No existing setting named such
-a place (`<state>/self/builder` is the self loop's, and `[tools] roots` are whole workspaces). It is in `[judge]` because
-it loosens a judgment, and a change to that table takes the owner's card and a code.
+a place (`<state>/self/builder` is the self loop's, and `[tools] roots` are whole workspaces). Every session is told it
+(`session_block::builds`): one folder for a branch and all that is done on it.
 
 ## What is recognised
 
@@ -34,20 +35,25 @@ the judge is asked as before. All of this must be found, by code, from the files
   inode, so another view of the disk is seen too), mounts, command line, and environment (any variable that names it, and
   cargo's own three resolved through links and from the program's directory).
 
-A program that cannot be looked into holds the folder and is named, with two exceptions, neither when its command line
-names the folder, something in it or a directory it is in:
+A program that cannot be looked into (root's, another user's) holds the folder where its command line names it. Otherwise
+it is passed over, and the decision's record and its notice say how many were: if it did use the folder, it builds again.
+A look that has not ended in 30 seconds, or in 35 where one read does not come back, leaves the hold.
 
-- the closed list in `procs.rs`, matched by name, user **and** control group, so a listed name in a container, under
-  another user, or as a job of `cron`'s does not pass. Two things about the daemon's own user, both found in review:
-  the kernel closes a program of the same user to a reader with fewer capabilities, so `systemd --user`, which holds
-  `CAP_WAKE_ALARM`, is passed over by its exact unit; and `gpg-agent`, `ssh-agent` and `op` are passed over inside a job
-  of Theseus's own too, whose user namespace maps that one user to itself (a test run starts such agents). A container
-  that maps anything else still holds;
-- a login's program with no privilege, in no container, whose user a directory on the way refuses, read from the
-  permissions at each look. An access list on that directory, or another mount of the disk, is a no.
+## Room
 
-The decision's record and its notice say how many of each were passed over. A look that has not ended in 30 seconds, or
-in 35 where one read does not come back, leaves the hold.
+`[self] min_free_gb` (40) is kept free on every disk a build writes to.
+
+- **A self build** starts only where `<state>/self` and every folder in it, each perhaps a mount of its own, have that
+  much (`rsi::capacity::places`). Only the trees' disk was read before: on 2026-12-31 nine builds started with 8 GB free
+  where they wrote.
+- **A conversation's build** that works on the build folders' disk, or names them, is not started under the line; the
+  answer says the figure and to try again.
+- **Under the line the daemon removes folders under `build_root`** (`Core::clear_old_builds`, from the heartbeat's timer,
+  on a thread of its own), the one written in longest ago first, until twice the line is free. Each must pass the same
+  look, and nothing may have been written in it for an hour, since a branch between two builds has no program running. A
+  folder is renamed `.removing-<name>` first, so that a build that starts meanwhile makes a new one and a removal a stop
+  cut off is finished by the next pass. The `disk.cleared` row says what went and why the others stayed; a pass that
+  could remove nothing is made again after ten minutes, and has no second row.
 
 ## What remains
 
@@ -56,11 +62,9 @@ in 35 where one read does not come back, leaves the hold.
   waits for the owner's approval, the gap is as long as his answer.
 - **In the gap a path may change.** A link put in the folder's place is removed as a link; another directory put there is
   removed whole. Only a program of the daemon's own user can do that.
-- **A listed program, or a login shut out only since it opened the folder, could be using it.** Nothing shows it.
+- **A program that cannot be looked into could be using it.** The count is all that shows it.
 - **A thread** that left its program's file table or directory (`unshare`) is not looked at apart.
-- **"In use" is a running program.** A lane between two builds has none, so its folder reads as unused.
+- **"In use" is a running program.** A lane between two builds has none, so its folder reads as unused; the daemon's own
+  removal waits an hour for it, a removal by hand does not.
 - **A file put by hand** in a unit's own output under a name cargo would give it, in `examples`, or in `incremental` is
   not told from cargo's.
-- **No look has yet been seen to pass on the installed daemon.** One cannot be made from a job: there every program
-  outside its user namespace is closed. The first removal after `build_root` is set is the live check, and a hold there
-  names the program that stopped it.

@@ -98,7 +98,9 @@ pub struct JudgeConfig {
     /// Where Theseus's own cargo build folders are, one directory each. A
     /// hold on the removal of one directly under it is lifted where code
     /// finds it to be cargo's output that no running program uses
-    /// (`toolrun::own_builds`). Unset: every such removal is judged alone.
+    /// (`toolrun::own_builds`), and the daemon removes such folders itself
+    /// where their disk is short (`own_builds::room`). Unset: every such
+    /// removal is judged alone, and none goes by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_root: Option<String>,
     /// `[judge.packs."<pack>"]`, by the pack's name (`loop.v1`).

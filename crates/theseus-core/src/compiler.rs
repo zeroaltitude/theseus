@@ -218,11 +218,8 @@ pub struct RequestSpec {
     pub fallback: Option<(String, Option<String>)>,
     /// The provider is Anthropic's own API (server-side fallbacks exist only there).
     pub first_party: bool,
-    /// The profile's cache TTL, on the system blocks' breakpoints.
+    /// The profile's cache TTL, on every breakpoint.
     pub cache_ttl: CacheTtl,
-    /// The conversation breakpoint's TTL: the profile's, or 5 minutes in a task;
-    /// never longer than `cache_ttl` (the provider requires it).
-    pub conversation_ttl: CacheTtl,
     /// The ontology's compile walk, fixed for the turn (theseus-8kk.1); none
     /// while the ontology holds no category. `compile` renders its guidance
     /// after the context files.
@@ -634,7 +631,6 @@ pub fn render_request(
             block
         })
         .collect();
-    let conversation_ttl = spec.conversation_ttl.min(spec.cache_ttl);
     let mut req = ProviderRequest {
         model: fallback.map_or(spec.model.as_str(), |f| f.0).to_string(),
         max_tokens: spec.max_tokens,
@@ -643,7 +639,7 @@ pub fn render_request(
         tools: spec.tools.to_vec(),
         thinking,
         output_config,
-        cache_control: layout.caches.then(|| conversation_ttl.marker()),
+        cache_control: layout.caches.then(|| spec.cache_ttl.marker()),
         betas,
         extra,
         image_tokens: rendered.image_tokens,

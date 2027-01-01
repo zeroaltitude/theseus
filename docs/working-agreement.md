@@ -91,8 +91,9 @@ self loop* is Theseus building its own `self/*` branches (see [Self-improvement]
   without holding the rest. Commit after each item, so a worker cut off loses little and a fresh one continues on the
   same branch. A live breakage is the exception: it goes alone.
 - **A lane is a worktree of your own, outside the main tree**, on a branch of your own, with its own build directory:
-  the worktree's own `target/`, or a `CARGO_TARGET_DIR` of its own with a `target` symlink to it (the gate runs
-  `target/debug/theseus-sim` by a relative path). A shared target directory poisons both trees.
+  the worktree's own `target/`, or a `CARGO_TARGET_DIR` named for the branch with a `target` symlink to it (the gate runs
+  `target/debug/theseus-sim` by a relative path). Each try, fix and review of the branch is built there, in that one
+  worktree: a directory for each filled a disk with 2.6 TB. One shared by two worktrees poisons both.
 - **Branch names** follow the issue's label: `fix/<slug>` for a bug, `feat/<slug>` for a feature or enhancement
   (a new pack version included, unless it fixes a wrong judgment), `docs/<slug>` for docs,
   `integrate/<date>-<n>` for an integration branch, `land/train-<date>` for a land train. Theseus's own branches are `self/<date>-<slug>`, and

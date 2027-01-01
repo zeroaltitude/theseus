@@ -43,7 +43,6 @@ fn spec(model: &str, fallback: Option<&str>) -> RequestSpec {
         fallback: fallback.map(|m| (m.to_string(), Some("cyber".to_string()))),
         first_party: true,
         cache_ttl: CacheTtl::FiveMinutes,
-        conversation_ttl: CacheTtl::FiveMinutes,
         walk: None,
         memberships: vec![],
         guidance: vec![],

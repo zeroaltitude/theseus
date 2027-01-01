@@ -763,10 +763,6 @@ impl Core {
         waiting: &[Entry],
     ) -> (capacity::Room, Option<(String, String)>) {
         let cfg = &self.cfg.self_improve;
-        let at = [place.root(), place.state.clone()]
-            .into_iter()
-            .find(|p| p.exists())
-            .unwrap_or_else(|| place.state.clone());
         // A slot is a tree the loop opened or an item owns (`stray`): a directory neither is no build, and
         // holds nothing (issue 89).
         let owned = theseus_store::blocking(|| stray::counted(place));
@@ -782,7 +778,7 @@ impl Core {
         let trees = owned.len().saturating_sub(waits);
         let (room, hold) = capacity::check(
             &*seams.probe,
-            &at,
+            &theseus_store::blocking(|| capacity::places(place)),
             building,
             trees,
             cfg.pipeline_builds,

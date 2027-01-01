@@ -17,9 +17,8 @@
 //!   model compiled never reaches a verdict.
 //! - **Not a slot.** It is beside `<state>/self/trees`, never under it: a
 //!   directory there counts as a tree in use (`capacity::trees_open`).
-//! - **On the disk the capacity check reads.** `capacity::check` is given a
-//!   path under `<state>/self`, so the free space it compares with
-//!   `[self] min_free_gb` is the space this folder's bytes were taken from.
+//! - **On a disk the capacity check reads.** `capacity::places` names every
+//!   folder of `<state>/self`, this one's among them, also where it is a mount.
 //! - **Removed with the tree.** `tree::close` removes it, and so does the
 //!   stale-item cleanup (`pipeline::clear`).
 //! - **Bounded** by [`MAX_BYTES`]: no command starts in a folder that is over

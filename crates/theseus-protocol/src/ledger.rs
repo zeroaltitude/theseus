@@ -123,6 +123,7 @@ ledger_kinds! {
     DiscordReady = "discord.ready",
     DiscordTighten = "discord.tighten",
     DiskBelowFloor = "disk.below_floor",
+    DiskCleared = "disk.cleared",
     DiskLow = "disk.low",
     DiskOk = "disk.ok",
     DriverStarted = "driver.started",
