@@ -79,8 +79,13 @@ Main is public, and it keeps every commit, also the lines that a later commit ta
 - **The values of the vault.** One that is found stops the landing. Take it out of every commit, and change that secret.
 - **One question to Jev** (`private.v1`): does this tell strangers something private about a person or an organization? A yes stops
   the landing and says where. If it is harmless, the caller asks the owner with `owner_ask`. That question names the commit and
-  has the answer "Publish it". After his yes the same commit lands with `agreed`.
-- **"Not sure" is no finding.** Measured on invented cases with Jev 1.16: 49 of 52 private texts were found, 2 were "not sure" and
+  has the answer "Publish it". After his yes the same commit lands with `agreed`. All of it is judged before he is asked, and every
+  finding is named, because his yes lets the whole commit go.
+- **"Not sure" stops nothing, and he is told.** The line that says it is live names where, never the words, and that he can have it taken
+  out again. Main's history keeps what was pushed.
+- **A file that is no text** (a picture, a database) cannot be read by Jev. It goes as well, and the same line names it. The vault's values
+  are looked for in it too, as far as they stand in it uncompressed.
+- **How often Jev is wrong.** Measured on invented cases with Jev 1.16: 49 of 52 private texts were found, 2 were "not sure" and
   1 was let through. Of 54 harmless ones none was called private. So it is a second look, and not a wall.
 - **Jev does not answer:** the landing waits and asks again each minute. With Jev turned off or without a key it stops and says so.
 - **Names** are the gate's to find (`scripts/scrub-added.sh`).
@@ -117,7 +122,7 @@ hand ([setup.md](../setup.md)).
 
 | How it ends | Who hears it |
 |---|---|
-| The new program serves | the owner, in one line: `✅ Live: …`, with the review and the guarded files. The caller too |
+| The new program serves | the owner, in one line: `✅ Live: …`, with the review, the guarded files and what nobody could say of it (above). The caller too |
 | It is on main and does not run | the owner: `⚠️ On main, not live: …`, with the reason. The caller too |
 | It conflicts, the gate is red, the guard says no, or something may be private | the caller, who mends it and lands again. Main is as it was |
 | The same, and the caller's task has ended | the owner, since nobody else is there to hear it |

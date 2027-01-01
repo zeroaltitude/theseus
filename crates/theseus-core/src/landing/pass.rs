@@ -12,7 +12,7 @@ use super::book::{self, Landing, Step};
 use super::gate::{self, Judged};
 use super::install::Stage;
 use super::public::Found;
-use super::{blocking, git, lock, remote_of, short, signers, Place, LAND};
+use super::{blocking, git, lock, public, remote_of, short, signers, Place, LAND};
 use crate::owner_proof::door::{self, Guarded};
 use crate::owner_proof::press::Pressed;
 use crate::rpc::Core;
@@ -272,8 +272,8 @@ impl Core {
             })?;
         }
         match self.landing_public(p, &m.main, &now).await? {
-            Found::Nothing => book::of(&self.store, &l.call, |l| {
-                (l.cleared, l.waits) = (Some(m.commit.clone()), None);
+            Found::Goes(unsure) => book::of(&self.store, &l.call, |l| {
+                (l.cleared, l.waits, l.unsure) = (Some(m.commit.clone()), None, unsure);
             })?,
             Found::Ask(why) => return Ok(Try::Stopped(why)),
             Found::Later(why) => {
@@ -433,9 +433,10 @@ impl Core {
             true => String::new(),
             false => format!(" Guarded: {}.", l.guarded.join(", ")),
         };
+        let unsure = public::told(&l.unsure);
         let (line, his) = match &step {
-            Step::Live => (format!("✅ Live: {} ({merge}). Review: {}.{guarded}", l.title, l.review.trim_end_matches('.')), true),
-            Step::NotLive(why) => (format!("⚠️ On main, not live: {} ({merge}). Why: {why}.{guarded}", l.title), true),
+            Step::Live => (format!("✅ Live: {} ({merge}). Review: {}.{guarded}{unsure}", l.title, l.review.trim_end_matches('.')), true),
+            Step::NotLive(why) => (format!("⚠️ On main, not live: {} ({merge}). Why: {why}.{guarded}{unsure}", l.title), true),
             Step::Stopped(why) => (
                 format!("\"{}\" is not landed, and main is as it was: {why}. Land it again once that is mended.", l.title),
                 false,

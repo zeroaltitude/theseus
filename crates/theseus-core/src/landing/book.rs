@@ -44,6 +44,8 @@ pub struct Landing {
     pub guarded: Vec<String>,
     /// The commit whose every line Jev found fit to be public, or that the owner said yes to in spite of a finding.
     pub cleared: Option<String>,
+    /// Where nobody could say whether it may be public: the owner hears them with its end.
+    pub unsure: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
