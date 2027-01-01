@@ -350,6 +350,29 @@ async fn the_guard_holds_on_low_disk_pressure_and_trees_with_the_slots_free() {
     );
 }
 
+/// KEY: each folder under `<state>/self` may be a disk of its own (a mount), and a build writes to several. One that
+/// is short holds the start and is named, however much room the trees' disk has: nine builds once started with 8 GB
+/// free where they wrote.
+#[tokio::test]
+async fn a_start_waits_for_every_disk_a_build_writes_to() {
+    for folder in ["builder", "target", "review"] {
+        let r = rig_with(2, 30.0);
+        let at = r.core.tools.self_pr.place("/nowhere").root().join(folder);
+        std::fs::create_dir_all(&at).unwrap();
+        *r.host.apart.lock().unwrap() = Some((at.clone(), 8));
+        let t = r.tick().await;
+        assert!(t.started.is_empty(), "{folder}: {t:?}");
+        assert_eq!(t.hold.as_deref(), Some("disk"), "{folder}");
+        let why = r.rows("self.pipeline.held")[0]["why"].to_string();
+        assert!(
+            why.contains(&at.display().to_string()) && why.contains("8.0 GB free"),
+            "{why}"
+        );
+        *r.host.apart.lock().unwrap() = Some((at, 40));
+        assert_eq!(r.tick().await.started.len(), 2, "{folder}: room again");
+    }
+}
+
 /// What `theseus self pipeline` is given is what the guard read: the load a
 /// core the CPU hold keys on, and the line it holds at, whatever CPU pressure
 /// says. The room once carried only pressure, which the guard had stopped

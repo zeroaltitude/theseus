@@ -313,6 +313,44 @@ fn report_nodes(core: &Core, sid: &str) -> Vec<Node> {
         .collect()
 }
 
+/// KEY: a task's conversation is cached as long as its profile says, its parent's the same. It kept five minutes
+/// whatever the profile said, and a build, a test run or a child it waits for takes longer: each such wait was then
+/// followed by a write of the whole conversation.
+#[tokio::test]
+async fn a_tasks_conversation_is_cached_as_long_as_its_profile_says() {
+    for (ttl, marker) in [
+        (crate::config::CacheTtl::OneHour, json!({"type": "ephemeral", "ttl": "1h"})),
+        (crate::config::CacheTtl::FiveMinutes, json!({"type": "ephemeral"})),
+    ] {
+        let r = rig(
+            |req| match (first_user(req), answers_a_call(req)) {
+                (f, _) if f.contains("CHILD: count") => Scripted::text("Three."),
+                (_, true) => Scripted::text("Started it."),
+                _ => start("CHILD: count to three", Some(1.5)),
+            },
+            |c| {
+                c.cache.ttl = ttl;
+                c.profiles.values_mut().for_each(|p| p.cache_ttl = None);
+            },
+        );
+        let parent = parent_session(&r.core);
+        turn(&r.core, &parent, ASK).await;
+        let task = only_task(&r.core, &parent);
+        until("task complete", || {
+            exec(&r.core, &task.id).state == ExecState::Complete
+        })
+        .await;
+        let sent = r.model.requests.lock().unwrap().clone();
+        let of = |child: bool| {
+            (sent.iter())
+                .find(|q| first_user(q).contains("CHILD: count") == child)
+                .unwrap()
+        };
+        assert_eq!(of(false).cache_control, Some(marker.clone()), "the parent's");
+        assert_eq!(of(true).cache_control, Some(marker), "the task's");
+    }
+}
+
 /// The whole path: a parent turn starts a task and ends at once; a second
 /// parent turn is answered while the child runs; the child's report lands
 /// once in the outbox and, at the parent's next turn, once in its session,

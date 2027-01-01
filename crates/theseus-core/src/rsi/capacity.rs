@@ -249,6 +249,8 @@ pub(crate) mod tests {
     #[derive(Debug)]
     pub(crate) struct Stand {
         pub(crate) free_gb: Mutex<Option<u64>>,
+        /// A folder on a disk of its own, and that disk's free GB.
+        pub(crate) apart: Mutex<Option<(std::path::PathBuf, u64)>>,
         pub(crate) memory: Mutex<Option<f64>>,
         pub(crate) cpu: Mutex<Option<f64>>,
         /// The five-minute load average a core.
@@ -259,6 +261,7 @@ pub(crate) mod tests {
         fn default() -> Self {
             Self {
                 free_gb: Mutex::new(Some(500)),
+                apart: Mutex::new(None),
                 memory: Mutex::new(Some(0.0)),
                 cpu: Mutex::new(Some(0.0)),
                 load: Mutex::new(Some(0.0)),
@@ -267,7 +270,12 @@ pub(crate) mod tests {
     }
 
     impl Probe for Stand {
-        fn free_bytes(&self, _path: &Path) -> std::io::Result<u64> {
+        fn free_bytes(&self, path: &Path) -> std::io::Result<u64> {
+            if let Some((at, gb)) = &*self.apart.lock().unwrap() {
+                if path.starts_with(at) {
+                    return Ok(gb * GB);
+                }
+            }
             self.free_gb
                 .lock()
                 .unwrap()

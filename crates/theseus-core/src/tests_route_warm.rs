@@ -364,11 +364,10 @@ async fn the_daemon_sets_the_facts_lifetimes_from_its_config() {
         judge.cache_ttl_for(Some(SONNET)),
         CacheTtl::FiveMinutes.ms()
     );
-    // A task's conversation is cached for five minutes whatever its profile
-    // says, so its warmth lasts no longer (the second review's B3).
+    // A task's conversation is cached as long as any other, so it stays warm as long.
     assert_eq!(
         judge.warm_ttl(Some("claude-haiku-5-5"), true),
-        CacheTtl::FiveMinutes.ms()
+        CacheTtl::OneHour.ms()
     );
     assert_eq!(
         judge.warm_ttl(Some("claude-haiku-5-5"), false),
