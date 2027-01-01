@@ -24,7 +24,7 @@ use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::band::{band, Banded};
+use crate::band::{band, confidence_band, Band, Banded, Thresholds};
 use crate::batch::{self, Batch, Part};
 use crate::breaker::{self, Breaker, BreakerConfig, Status, Transition};
 use crate::builders::Prepared;
@@ -592,6 +592,34 @@ impl JevJudge {
     }
 }
 
+/// An answer's band, and what runs where the band does not reach the bar: the question's `no_match`, except for a
+/// pick of an option with a bar of its own ([`crate::pack::OwnBar`]) that reached the question's bar and not its
+/// own, which runs what the option says. The one place both are read, for the live path and a replay alike.
+pub(crate) fn settled(
+    answer: &Answer,
+    t: Thresholds,
+    no_match: Option<&String>,
+    own: &crate::pack::OwnBars,
+) -> (Banded, Option<String>) {
+    let banded = band(answer, t);
+    if let (
+        Answer::Choice {
+            choice, confidence, ..
+        },
+        true,
+    ) = (answer, banded.band != Band::Escalate)
+    {
+        let bar = |c| Thresholds { act: c, confirm: c };
+        if let Some(own) = (own.get(choice))
+            .filter(|o| confidence_band(*confidence, bar(o.confirm)) == Band::Escalate)
+        {
+            let band = Band::Escalate;
+            return (Banded { band, ..banded }, Some(own.under.clone()));
+        }
+    }
+    (banded, no_match.cloned())
+}
+
 /// One judgment's answers, banded and carrying each question's own declared
 /// `no_match` (theseus-ig13o). An unanswered question records nothing.
 fn recorded(answered: &[(crate::pack::Asked, Option<Answer>)]) -> Vec<AnswerRecord> {
@@ -599,12 +627,18 @@ fn recorded(answered: &[(crate::pack::Asked, Option<Answer>)]) -> Vec<AnswerReco
         .iter()
         .filter_map(|(asked, answer)| {
             let answer = answer.clone()?;
+            let (band, no_match) = settled(
+                &answer,
+                asked.thresholds,
+                asked.no_match.as_ref(),
+                &asked.own_bars,
+            );
             Some(AnswerRecord {
                 question: asked.id.clone(),
                 def: asked.def.clone(),
                 about: asked.about.clone(),
-                band: band(&answer, asked.thresholds),
-                no_match: asked.no_match.clone(),
+                band,
+                no_match,
                 answer,
             })
         })

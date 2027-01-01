@@ -24,7 +24,7 @@
 //!   message is work that model should do.
 //! - **next_model_up** (issue 120, route.v19 on): the model one class above the one the task ran its loops on
 //!   (the newest of `task_models`), worked out here and not by Jev, which misreads such a lookup: a light model
-//!   (haiku, deepseek_flash, gpt_oss) steps up to sonnet, sonnet to opus, opus to fable; fable and a model of no class here
+//!   (haiku, deepseek_flash, gpt_oss) steps up to sonnet, sonnet to opus; opus, fable and a model of no class here
 //!   step up to none. Written only for a pack that reads it ([`reads_next_model_up`]), so every older version's
 //!   state is byte for byte the one before.
 
@@ -212,7 +212,8 @@ impl StepUp {
 }
 
 /// The option one class above `model` (a model id, `deepseek-flash`, `claude-sonnet-5-5`): a light model steps
-/// up to sonnet, sonnet to opus, opus to fable. None for fable, the top, and for a model of no class here (GLM, Gemini,
+/// up to sonnet, sonnet to opus. None for opus (build 324: a stalled Opus steps up to nothing; Fable takes what Opus
+/// failed at, which Jev reads in the work), for fable, and for a model of no class here (GLM, Gemini,
 /// a GPT model; GPT-6.3 Astra, which the router names since issue 149 as `astra`, is a second lab's view beside the
 /// top, and a task stalled on it takes no step). gpt-oss-120b, the router's `gpt_oss` (issue 131), is a light one.
 pub fn next_model_up(model: &str) -> Option<StepUp> {
@@ -220,7 +221,8 @@ pub fn next_model_up(model: &str) -> Option<StepUp> {
     if m.contains("fable") {
         None
     } else if m.contains("opus") {
-        Some(StepUp::Fable)
+        // A stall is no sign that Opus failed at the work, and Fable is for that alone (build 324).
+        None
     } else if m.contains("sonnet") {
         Some(StepUp::Opus)
     } else if m.contains("haiku") || m.contains("flash") || m.starts_with("gpt-oss") {

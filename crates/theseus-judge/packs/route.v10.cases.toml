@@ -1,3 +1,4 @@
+# VERSION 18 (2026-12-31, route.v26; build 324). The file declares `route.v26`; no case, label, effort or `must` moved.
 # VERSION 17 (2026-12-31, route.v25 and effort.v4; build 322). The file declares `route.v25`, and `effort.v4` grades its
 # efforts, on four levels: `medium` is the usual one, `high` hard work, `max` the few cases its option names. 29 efforts
 # moved, each with its reason in its `why`: 23 from `high` and one (W13) from `low` to `medium`, five from `max` to `high`
@@ -150,7 +151,7 @@
 # denominator. `model` and `effort` are 80% of the replay's own 62, rounded up, with no credit for W39 or W40. W26 and W27 (cyber and biology topics, Sonnet) rest on the ordinary rule only: the Fable
 # block does not name them, by the owner's edit of 2026-10-29 22:46. A miss on either is a finding about the
 # table's text, never a reason to edit the case. (VERSION 6: the owner moved W26 to Opus, 2026-12-02; W27 stays.)
-pack = "route.v25"
+pack = "route.v26"
 also = ["effort.v4"]
 derivation = "design §4.1 (L1 to L20, the owner's 2026-10-26 labels by the mapping rule) and §4.2 (W1 to W38)"
 

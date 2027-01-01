@@ -72,7 +72,7 @@ impl Rig {
             for p in [
                 "classify.v6",
                 "split.v1",
-                "route.v25",
+                "route.v26",
                 "onto.v2",
                 "content.v5",
             ] {
@@ -162,7 +162,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "security.v6: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md))",
             "classify.v6: off",
             "split.v1: off",
-            "route.v25: off (by the config; on the ladder: live (owner: decision of 2026-12-31 08:56 (build 322): a build is Sonnet's however long its order is or however much it touches, design and judgement are Opus's, and Fable is for where Opus failed or the person asks; route.v24's words are otherwise kept; measured before landing on the labelled cases and on 118 orders it was not tuned on (docs/design/model-and-effort.md); a new compiled version goes live on landing (docs/development.md)))",
+            "route.v26: off (by the config; on the ladder: live (owner: decision of 2026-12-31 08:56 (build 324): Fable is only for work Opus's own attempts failed at, or where the person asks, at a bar of 0.70, and under it the work is Opus's; a checkpoint's loops that succeed are work going on and no stall; route.v25's words are otherwise kept; measured before landing on the labelled cases, on the live checkpoints of that day and on invented ones (docs/design/model-and-effort.md); a new compiled version goes live on landing (docs/development.md)))",
             "effort.v4: live",
             "work.v1: live",
             "focus.v1: live",

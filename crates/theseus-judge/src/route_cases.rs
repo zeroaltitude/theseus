@@ -68,7 +68,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::band::{confidence_band, Band};
+use crate::band::Band;
 use crate::builders::{Input, Prepared};
 use crate::client::Answer;
 use crate::judge::{Ask, Judgment, Mode};
@@ -81,8 +81,13 @@ pub const V10: &str = include_str!("../packs/route.v10.cases.toml");
 /// five-case holdout, measured once before route.v16 went live (`docs/design/judge-focus.md`, section 8); the file
 /// declared route.v17 since issue 119, route.v19 since issue 120, route.v20 since issue 131, route.v21 since its
 /// second part (the reply's shape), route.v22 since its third (the trivial turns are gpt_oss's), and route.v23 since
-/// issue 132 (`tools` answers `reads`), route.v24 since issue 149 (the frontier models), and route.v25 since build 322.
+/// issue 132 (`tools` answers `reads`), route.v24 since issue 149 (the frontier models), route.v25 since build 322, and route.v26 since build 324.
 pub const MARKS: &str = include_str!("../packs/route.v16.marks.cases.toml");
+
+/// route.v26's checkpoints (build 324): invented tasks in the text a checkpoint sends (`routing::checkpoint`), in the
+/// shapes of the 28 live ones of 2026-12-31, where every quiet look read as a stall and one led to Fable, and of the
+/// few that are Fable's. `docs/design/model-and-effort.md` has their numbers.
+pub const CHECKPOINTS: &str = include_str!("../packs/route.v26.checkpoints.cases.toml");
 
 /// The work set and the split set, as the pack's directory holds them.
 pub const WORK: &str = include_str!("../packs/work.v1.cases.toml");
@@ -536,6 +541,7 @@ fn read_as(written: &str, pack: &str) -> bool {
             "route.v23",
             "route.v24",
             "route.v25",
+            "route.v26",
         ],
         &["effort.v1", "effort.v4"],
     ];
@@ -768,14 +774,19 @@ fn check(want: &str, j: Option<&Judgment>, pack: &Pack, q: &str, stays: Option<&
     let answered = top.is_some();
     let (raw, confidence) = top.unwrap_or_default();
     let def = pack.question(q);
-    let no_match = def.and_then(|d| d.no_match.clone());
+    let onto = answer.and_then(|a| {
+        crate::replay::reband(std::slice::from_ref(a), pack)
+            .into_iter()
+            .next()
+    });
     let sub_confirm = answered
-        && no_match.is_some()
-        && def.is_some_and(|d| confidence_band(confidence, d.thresholds) == Band::Escalate);
-    let got = answer
-        .map(|a| crate::replay::reband(std::slice::from_ref(a), pack))
-        .and_then(|onto| onto.first().and_then(|a| a.ran().map(str::to_string)))
+        && def.is_some_and(|d| d.no_match.is_some())
+        && onto.as_ref().is_some_and(|a| a.band.band == Band::Escalate);
+    let got = onto
+        .and_then(|a| a.ran().map(str::to_string))
         .unwrap_or_else(|| raw.clone());
+    // The bar the pick had to reach: its option's own, where it has one.
+    let own = def.and_then(|d| d.own_bars.get(&raw)).map(|o| o.confirm);
     let ran = match stays {
         Some(on) if q == "model" && got == "parent" => on,
         _ => &got,
@@ -789,7 +800,7 @@ fn check(want: &str, j: Option<&Judgment>, pack: &Pack, q: &str, stays: Option<&
         agrees,
         close,
         raw,
-        confirm: def.map_or(0.0, |d| d.thresholds.confirm),
+        confirm: own.unwrap_or_else(|| def.map_or(0.0, |d| d.thresholds.confirm)),
         sub_confirm,
         raw_agrees,
         raw_close,

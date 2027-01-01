@@ -309,14 +309,14 @@ async fn an_open_task_asks_the_work_question_at_its_brief_and_not_at_a_checkpoin
             .count()
     };
     let (model, effort, work) = (
-        asked("route.v25/model"),
+        asked("route.v26/model"),
         asked("effort.v4/effort"),
         asked("work.v1/work"),
     );
     assert!(model >= 2, "the brief and a checkpoint at least: {model}");
     assert!(effort >= 2, "the effort beside the model: {effort}");
     assert_eq!(work, 1, "the work label at the brief alone");
-    for shape in ["route.v25/tools", "route.v25/history"] {
+    for shape in ["route.v26/tools", "route.v26/history"] {
         assert_eq!(asked(shape), 0, "{shape}");
     }
     assert_eq!(

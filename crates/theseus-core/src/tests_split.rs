@@ -184,7 +184,7 @@ async fn a_place_that_cannot_start_helpers_is_not_asked_its_split() {
         .unwrap();
     turn(c, Some(&rec.session_id), OPEN, None).await;
     let asked = |q: &str| (jev.seen().iter()).any(|s| s.body["questions"].get(q).is_some());
-    assert!(asked("route.v25/model") && !asked("split.v1/split"));
+    assert!(asked("route.v26/model") && !asked("split.v1/split"));
     assert!(kinds(&c.store, "fan_out.cue").is_empty());
 }
 

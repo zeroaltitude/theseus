@@ -188,8 +188,8 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     assert_eq!(req.output_config, None, "and not at the top");
     assert_eq!(
         asked(&jev),
-        ["route.v25/history", "route.v25/model", "route.v25/tools"],
-        "the route pack asks the model and the reply's shape (route.v25): no `effort`, no `mode`, no \
+        ["route.v26/history", "route.v26/model", "route.v26/tools"],
+        "the route pack asks the model and the reply's shape (route.v26): no `effort`, no `mode`, no \
          `context`, no `personal`"
     );
     // The effort, the task type and the split are each asked of a pack of their own, in the batch.
@@ -203,7 +203,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
                 .unwrap_or_default()
         })
         .filter(|id| {
-            !id.starts_with("route.v25/")
+            !id.starts_with("route.v26/")
                 && !id.starts_with("classify.")
                 && !id.starts_with("role.")
         })
@@ -486,7 +486,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "haiku", "low", 0.97);
     let o = open(&jev, 1, |_| {});
-    // `route.v25/...` ids are read off the requests the fake Jev saw.
+    // `route.v26/...` ids are read off the requests the fake Jev saw.
     let res = turn(
         &o.r.core,
         None,
@@ -504,7 +504,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
         asked.is_empty(),
         "one persona and a pin: the route pack asks nothing: {asked:?}"
     );
-    for gone in ["route.v25/model", "route.v25/effort"] {
+    for gone in ["route.v26/model", "route.v26/effort"] {
         assert!(
             !asked.contains(&gone.to_string()),
             "{gone} is not asked of a pin: {asked:?}"
@@ -806,7 +806,7 @@ async fn the_daemons_state_has_the_fields_a_replay_case_is_held_to() {
         .seen()
         .iter()
         .rev()
-        .find(|s| s.body["questions"].get("route.v25/model").is_some())
+        .find(|s| s.body["questions"].get("route.v26/model").is_some())
         .map(|s| s.body["state"].clone())
         .expect("a route request");
     let dynamic = [

@@ -78,7 +78,8 @@ pub fn classify_reads(j: &theseus_judge::Judgment) -> bool {
 pub const OFFER_QUESTION: &str = "offer_task";
 /// ROUTE (25e), at `inbound`, in a request of its own beside the batch:
 /// live.
-/// The acting route pack: `route.v25` (build 322: route.v24 with a build Sonnet's however much it touches, design and
+/// The acting route pack: `route.v26` (build 324: route.v25 with Fable only for what Opus's own attempts failed at, at a
+/// bar of its own, and a checkpoint's loops that succeed no stall; route.v25, build 322: route.v24 with a build Sonnet's however much it touches, design and
 /// judgement Opus's, and Fable for where Opus failed; route.v24, issue 149: route.v23 with the frontier models, `sonnet` and `opus` on the 5.6
 /// models and a rarely picked `astra` on GPT-6.3 Astra; route.v23, issue 132: route.v22 with a third answer to `tools`, `reads`, a reply whose tools
 /// only read, `tool_allow`; route.v22, issue 131, part 3: route.v21 with the trivial and quick turns given to
@@ -98,7 +99,7 @@ pub const OFFER_QUESTION: &str = "offer_task";
 /// effort, and a `parent` that says an unsure answer leans up to Sonnet
 /// (`routing::model::unsure_up`). `route.v14` and earlier are retired (`pack::RETIRED`),
 /// their judgments still read, and the ladder never runs them again.
-pub const ROUTE_PACK: &str = "route.v25";
+pub const ROUTE_PACK: &str = "route.v26";
 /// SPLIT (theseus-z9mze.5), at `inbound`, in the route lane: whether the work a
 /// message asks for divides by area. Its answer is the fan-out cue
 /// (`turn/route_step/fan_out_cue.rs`), whether or not the route is asked
@@ -794,11 +795,13 @@ impl JudgeService {
             Body::AssistantMessage { model, .. } => Some(model.as_str()),
             _ => None,
         });
+        // A checkpoint (no node of its own) stands in the middle of a turn: what a switch would write cold is what its
+        // last request carried, not what the turn began with (build 324).
+        let begun = (!msg.node_id.is_empty()).then(|| {
+            crate::routing::effort::previous::previous_compile(&self.store, &msg.session_id)
+        });
         let prefix = super::route_facts::Prefix {
-            previous_compile: crate::routing::effort::previous::previous_compile(
-                &self.store,
-                &msg.session_id,
-            ),
+            previous_compile: begun.flatten(),
             ttl_ms: Some(self.warm_ttl(last_model, msg.task)),
         };
         let candidates = self.route_pack().map_or_else(
