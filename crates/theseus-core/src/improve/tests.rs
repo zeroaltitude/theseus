@@ -210,20 +210,12 @@ async fn his_own_work_that_does_not_go_live_is_told_to_the_owner() {
     let (y, ..) = day(Some(("sails.txt", "trimmed")), |c| c.landing.install = true);
     let core = &y.core;
     let (_, tasks) = task_home(core);
-    let merged = || {
-        let all = book::read(&core.store).unwrap();
-        all.into_iter().find(|l| l.step == book::Step::Merged)
-    };
-    // What serves in the yard names no commit. Where nothing ended by that, this one ends it: it cannot be found.
-    let over = || {
+    // What serves in the yard names no commit, so what it would install cannot be checked.
+    let over = |_: &Book| {
         let all = book::read(&core.store).unwrap();
         all.iter().any(|l| matches!(l.step, book::Step::NotLive(_)))
     };
-    until_book(&y, "landing on main", |_| merged().is_some() || over()).await;
-    let gone = "0123456789abcdef0123456789abcdef01234567";
-    if let Some(l) = merged() {
-        core.landings_go_live(&[l], Some(gone)).await.unwrap();
-    }
+    until_book(&y, "landing that is not live", over).await;
     let said = |target: &str| {
         let open = core.outbox.open_for(target);
         let text = |a: &theseus_kernel::Action| {
