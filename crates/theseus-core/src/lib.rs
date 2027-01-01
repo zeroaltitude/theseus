@@ -28,7 +28,6 @@ pub mod category_recall;
 pub mod ceiling;
 pub mod census;
 pub mod cgroup;
-pub(crate) mod changes;
 pub mod chat_acts;
 pub mod check;
 pub mod commitments;
@@ -216,6 +215,7 @@ pub mod watch_tool;
 pub mod web;
 pub mod webui;
 mod work_now;
+mod work_phase;
 mod wrapper_lost;
 /// What the harness did with the owner's yes, for the turn it starts (theseus-2yowd).
 pub mod yes_fact;

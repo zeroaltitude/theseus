@@ -247,6 +247,8 @@ mod tests {
             at: at.map(|a| format!("t{a}")),
             stage: Some(TaskStage {
                 stage,
+                pill: Default::default(),
+                beside: String::new(),
                 line: String::new(),
                 asks,
                 unsaid: false,

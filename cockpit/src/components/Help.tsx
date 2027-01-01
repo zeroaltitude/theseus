@@ -4,7 +4,9 @@
 import { CircleHelp, X } from 'lucide-react'
 import { KindLegend } from './KindTile'
 import { Popover } from 'radix-ui'
-import { explainerOf, PARTS } from '@/lib/explainers'
+import type { Pill } from '@protocol'
+import { explainerOf, PARTS, PILL_SAYS } from '@/lib/explainers'
+import { PILL_WORD } from '../protocol.gen/PlanWords.ts'
 
 export function HelpButton({ id, title }: { id: string; title?: string }) {
   const e = explainerOf(id)
@@ -33,6 +35,7 @@ export function HelpButton({ id, title }: { id: string; title?: string }) {
               </div>
             ))}
           </dl>
+          {e.pills && <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5" aria-label="What each pill says">{Object.entries(PILL_SAYS).map(([k, says]) => <div key={k} className="contents"><dt className="font-semibold text-ink">{PILL_WORD[k as Pill]}</dt><dd>{says}</dd></div>)}</dl>}
           {e.kinds && <KindLegend />}
         </Popover.Content>
       </Popover.Portal>

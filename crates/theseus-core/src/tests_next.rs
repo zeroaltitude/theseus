@@ -364,7 +364,7 @@ async fn what_is_late_or_stuck_is_said_once() {
     // What a conversation noted for itself rests, and is no news however long.
     let noted = add(&r, "inbox", "Chain", json!({})).await;
     put(&r, &noted, |t| t.origin.by_model = true);
-    assert!(stands(&r, &noted).line.contains("Theseus's own"));
+    assert_eq!(stands(&r, &noted).line, "Not started");
     assert!(!told::stands_blocked(&r.core, &noted) && told::stands_blocked(&r.core, &rope));
     let owed = || r.core.plan_owed_words().unwrap();
     let ids = |w: &[told::Word]| w.iter().map(|w| w.id.clone()).collect::<Vec<_>>();

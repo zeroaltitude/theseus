@@ -13,9 +13,9 @@ import { Quick } from '@/plan/Quick'
 import { Assumes } from '@/plan/Help'
 import { usePlan, usePlanSaid } from '@/plan/usePlan'
 import { Grip, useLine } from '@/plan/Drag'
-import { dayWords, isOver, nameOf, wordOf, type Entry, type InboxOf } from './model'
+import { besideOf, dayWords, isOver, nameOf, type Entry, type InboxOf } from './model'
 import { Shell } from './Lists'
-import { At, Empty, More, Soon, State, When } from './parts'
+import { At, Empty, More, Soon, Top, When } from './parts'
 
 export interface Choosing { chosen: ReadonlySet<string>; on: boolean; flip: (id: string) => void; start: () => void; clear: () => void }
 
@@ -38,7 +38,7 @@ export function Inbox({ of, drawer, asked, projects, records, now, sel, onPick, 
   const drawers = [{ id: 'done', label: 'Done', list: of.done }, { id: 'dropped', label: DROP.name, list: of.dropped }].filter((d) => d.list.length > 0)
   return (
     <Shell inbox onBack={onBack} icon={<InboxIcon size={14} />} title="Inbox" n={n} extra={n > 1 && <ChooseToggle c={c} />} foot={<Bulk chosen={chosen} projects={projects} records={records} onClear={c.clear} />}>
-      <p className="wk-lead">Tasks that are in no project yet. Move one into a project, or mark it done or {DROP.state}.</p>
+      <p className="wk-lead">Tasks written down for later that are in no project. Nothing happens to them until somebody takes one.</p>
       <AddLine to="inbox" label="Add a task" />
       <Said except={[sel]} className="wk-said" />
       {!of.rows.length && <Empty icon={InboxIcon}>Nothing is waiting here.</Empty>}
@@ -61,15 +61,17 @@ export function TaskLine({ e, says, depth = 0, now, current, onPick, c }: { e: E
   const did = usePlanSaid((s) => s.touched[e.id])
   const due = e.record?.due_at_ms
   const line = useLine(e.task ? undefined : e.record)
+  // What Theseus does about it, unless that is only how it stands, which its pill says.
+  const told = says && says !== e.stage?.line ? says : besideOf(e)
   return (
     <div className="wk-task" {...line} style={{ '--d': depth } as React.CSSProperties} data-did={did ? '' : undefined} data-stand={e.stand}>
       {c && <Tick e={e} c={c} />}
       <button type="button" className="simple-row wk-line" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} {...kindOf(e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
         <KindTile kind={e.kind} />
         <span className="min-w-0 flex-1">
-          <span className="simple-row-title block">{nameOf(e)}</span>
+          <Top of={e}>{nameOf(e)}</Top>
           <span className="simple-row-sub wk-line-f">
-            <State stand={e.stand} word={says || wordOf(e)} />
+            {told && <span>{told}</span>}
             <Soon e={e} now={now} said={!!says} />
             {e.place && e.place.id !== INBOX && depth === 0 && <At place={e.place} of={e.id} />}
             {e.had ? <span>{e.had.by} had it, {ago(e.had.at, now)}</span> : e.from && !says && <span>{e.from}</span>}

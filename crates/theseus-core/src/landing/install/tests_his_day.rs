@@ -162,8 +162,10 @@ async fn he_asks_for_a_change_pauses_it_asks_lets_it_go_on_and_it_serves() {
         lines.len() == 1 && lines[0].starts_with("✅ Live: Trim the sails"),
         "{lines:?}"
     );
-    // This test's program names no commit, so the list knows that main has it, and not that it runs.
     let now = core.work_now().await;
-    assert!(now.contains("\n- Trim the sails · on main"), "{now}");
+    assert!(
+        now.contains("**Landed today: 1**\n- Trim the sails\n"),
+        "{now}"
+    );
     assert!(!now.contains("paused"), "{now}");
 }

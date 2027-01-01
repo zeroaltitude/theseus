@@ -515,6 +515,7 @@ fn the_agenda_shapes() {
             first: None,
             next_due_ms: Some(AT + 60_000),
             routines_failed: 1,
+            landings: vec![],
         },
     );
 }

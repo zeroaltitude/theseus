@@ -1,10 +1,10 @@
 //! The one status text (build 325).
 
 use serde_json::json;
-use theseus_protocol::work::changes::{ChangeRow, ChangeStage, WorkChangesResult};
 use theseus_protocol::work::WorkView;
 
 use super::{text, Read};
+use crate::landing::book::{Landing, Step};
 
 const HOUR: u64 = 3_600_000;
 
@@ -25,20 +25,16 @@ fn task(
     .unwrap()
 }
 
-fn change(title: &str, stage: ChangeStage, since_ms: u64, waits_on: Option<&str>) -> ChangeRow {
-    ChangeRow {
-        id: title.into(),
+fn landing(title: &str, step: Step, at_ms: u64) -> Landing {
+    Landing {
         title: title.into(),
-        stage,
-        since_ms: Some(since_ms),
-        waits: None,
-        waits_on: waits_on.map(str::to_string),
-        ask: None,
-        round: None,
-        note: None,
-        session_id: None,
-        branch: None,
-        commit: None,
+        at_ms,
+        ended_ms: match step {
+            Step::Waits | Step::Merged => 0,
+            _ => at_ms,
+        },
+        step,
+        ..Landing::default()
     }
 }
 
@@ -82,7 +78,7 @@ fn a_waiting_task_and_the_one_under_it_are_both_in_flight() {
             ),
         ],
         needs: Some(vec![]),
-        changes: Some(WorkChangesResult::default()),
+        landings: Some(vec![]),
         ..Read::default()
     });
     assert!(
@@ -104,54 +100,33 @@ fn a_waiting_task_and_the_one_under_it_are_both_in_flight() {
     );
 }
 
-/// What landed is today's alone, and what is finished and not live says why.
+/// What landed is today's alone, what came back says why, and a landing under way is work (seen live 01-01: nothing worked,
+/// it was said, while a landing ran whose turn had ended).
 #[test]
-fn landed_is_today_and_not_live_says_why() {
+fn landed_is_today_and_a_landing_under_way_runs() {
     let said = text(&Read {
         now_ms: 40 * HOUR,
         day_ms: 30 * HOUR,
         needs: Some(vec!["May it delete the old charts?".into()]),
-        changes: Some(WorkChangesResult {
-            finished: vec![
-                change("The tide table", ChangeStage::Live, 31 * HOUR, None),
-                change("An older one", ChangeStage::Live, 20 * HOUR, None),
-                change("One that failed", ChangeStage::Failed, 32 * HOUR, None),
-            ],
-            in_flight: vec![
-                change(
-                    "The lamp",
-                    ChangeStage::Merged,
-                    33 * HOUR,
-                    Some("the install"),
-                ),
-                change("Still written", ChangeStage::Working, 33 * HOUR, None),
-            ],
-            ..Default::default()
-        }),
+        landings: Some(vec![
+            landing("An older one", Step::Live, 20 * HOUR),
+            landing("The tide table", Step::Live, 31 * HOUR),
+            landing("The bell", Step::Stopped("a red test".into()), 32 * HOUR),
+            landing("The lamp", Step::Merged, 38 * HOUR),
+        ]),
         spent_usd: 12.345,
         ..Read::default()
     });
-    assert!(said.contains("**Running: no task**"), "{said}");
-    assert!(said.contains("**Waits for you: 1 ("), "{said}");
-    assert!(
-        said.contains("**Landed today: 1**\n- The tide table\n"),
-        "{said}"
-    );
-    assert!(
-        !said.contains("An older one") && !said.contains("One that failed"),
-        "{said}"
-    );
-    assert!(
-        said.contains(
-            "**Finished, not live: 1**\n- The lamp · on main, not installed; waits on the install"
-        ),
-        "{said}"
-    );
-    assert!(!said.contains("Still written"), "{said}");
-    assert!(
-        said.contains("**Today cost $12.35**") || said.contains("**Today cost $12.34**"),
-        "{said}"
-    );
+    for has in [
+        "**Running: 1 task**\n- The lamp · landing, for 2 h\n",
+        "**Waits for you: 1 (",
+        "**Landed today: 1**\n- The tide table\n",
+        "**Did not land: 1**\n- The bell · a red test\n",
+        "**Today cost $12.3",
+    ] {
+        assert!(said.contains(has), "{has}: {said}");
+    }
+    assert!(!said.contains("An older one"), "{said}");
 }
 
 /// What was not read is said: never "nothing".
@@ -159,10 +134,7 @@ fn landed_is_today_and_not_live_says_why() {
 fn what_could_not_be_read_is_said() {
     let said = text(&Read::default());
     assert!(said.contains("Waits for you: could not be read"), "{said}");
-    assert!(
-        said.contains("Landed, and not live yet: could not be read"),
-        "{said}"
-    );
+    assert!(said.contains("Landed today: could not be read"), "{said}");
 }
 
 /// A busy day fits one message: a longer one would be refused by the chat, and he would have nothing.
@@ -184,11 +156,7 @@ fn a_busy_day_fits_one_message_and_counts_the_rest() {
             })
             .collect(),
         needs: Some(vec![long.into(); 30]),
-        changes: Some(WorkChangesResult {
-            finished: vec![change(long, ChangeStage::Live, HOUR, None); 30],
-            in_flight: vec![change(long, ChangeStage::Merged, HOUR, Some(long)); 30],
-            ..Default::default()
-        }),
+        landings: Some(vec![landing(long, Step::Live, HOUR); 30]),
         ..Read::default()
     });
     assert!(said.encode_utf16().count() <= super::FITS, "{}", said.len());

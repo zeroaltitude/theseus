@@ -1,21 +1,21 @@
 // The Work page's few small pieces: a state's mark, a project's ring, a line of facts, the four answers of finished work.
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Circle, CircleAlert, CircleCheck, CircleDot, CircleDotDashed, CircleMinus, CirclePause, CircleSlash, CircleX, Clock, ChevronsDown, ChevronsUp, type LucideIcon } from 'lucide-react'
-import type { PlanPlace, TaskCard } from '@protocol'
+import { ChevronsDown, ChevronsUp, type LucideIcon } from 'lucide-react'
+import type { Pill, PlanPlace, TaskCard } from '@protocol'
 import { placeWords } from '@/lib/plans'
 import { usePlanSaid } from '@/plan/usePlan'
 import { ago, clock, cn, monthDay, usd } from '@/lib/format'
 import { KindTile, kindOf } from '@/components/KindTile'
-import { isOver, overAt, STAND_WORDS, type Entry, type Stand } from './model'
+import { isOver, overAt, PILL_OF, pillWords, type Entry, type Stand } from './model'
 import type { Panel } from './outline'
 
-/** Each state's shape and tone: the shape always goes with the colour. */
-const LOOK: Readonly<Record<Stand, { Icon: LucideIcon; tone: string }>> = {
-  needs: { Icon: CircleAlert, tone: 'wait' }, working: { Icon: CircleDot, tone: 'live' }, paused: { Icon: CirclePause, tone: 'idle' }, ready: { Icon: CircleDotDashed, tone: 'live' }, scheduled: { Icon: Clock, tone: 'think' },
-  yours: { Icon: Circle, tone: 'idle' }, open: { Icon: Circle, tone: 'idle' }, blocked: { Icon: CircleSlash, tone: 'idle' },
-  done: { Icon: CircleCheck, tone: 'ok' }, failed: { Icon: CircleX, tone: 'fault' }, stopped: { Icon: CircleMinus, tone: 'idle' },
+/** Each pill's tone, and how far on the way to live it is. */
+const LOOK: Readonly<Record<Pill, { tone: string; step?: number }>> = {
+  coding: { tone: 'live', step: 1 }, testing: { tone: 'live', step: 2 }, in_review: { tone: 'think', step: 3 }, landing: { tone: 'live', step: 4 }, live: { tone: 'ok', step: 5 },
+  working: { tone: 'live' }, not_started: { tone: 'idle' }, waiting_for_you: { tone: 'wait' }, waits_for: { tone: 'think' }, paused: { tone: 'idle' }, stuck: { tone: 'fault' }, done: { tone: 'ok' }, wont_do: { tone: 'idle' },
 }
-export const toneOf = (s: Stand): string => `var(--color-${LOOK[s].tone})`
+const STEPS = 5
+export const toneOf = (s: Stand): string => `var(--color-${LOOK[PILL_OF[s]].tone})`
 
 /** True for a moment after `v` turns into something else while the page is open: the one motion here says "this changed". */
 function useTurned(v: string): boolean {
@@ -49,15 +49,21 @@ export function Count({ n, className }: { n: number | string; className?: string
   return <span className={cn('num', className)} data-turned={turned ? '' : undefined}>{n}</span>
 }
 
-/** How it stands: its circle and its word, the state's own sign, apart from what kind of thing it is. */
-export function State({ stand, word, className }: { stand: Stand; /** a truer word where the page has one */ word?: string; className?: string }) {
-  return <span className={cn('wk-st', className)} data-stand={stand} style={{ color: toneOf(stand) }}><Mark stand={stand} size={13} quiet /><span title={className === 'wk-row-w' ? word : undefined}>{word ?? STAND_WORDS[stand]}</span></span>
+/** How it stands, in the one pill every list has. `of` is a piece of work; without one, a stand alone. */
+export function State({ of, stand = of?.stand ?? 'open', word, className }: { of?: Pick<Entry, 'stand' | 'pill' | 'beside'>; stand?: Stand; /** a truer word where the page has one */ word?: string; className?: string }) {
+  const pill = of?.pill ?? PILL_OF[stand]
+  const said = word ?? pillWords(pill, of?.beside)
+  const turned = useTurned(pill)
+  return of && !of.pill ? null : <span className={cn('wk-st', className)} data-stand={stand} data-pill={pill} data-turned={turned ? '' : undefined} title={pill === 'waits_for' ? said : undefined} style={{ '--c': `var(--color-${LOOK[pill].tone})` } as React.CSSProperties}>{said}</span>
 }
 
-export function Mark({ stand, size = 15, quiet }: { stand: Stand; size?: number; /** its word stands beside it */ quiet?: boolean }) {
-  const { Icon } = LOOK[stand]
-  const turned = useTurned(stand)
-  return <span className="wk-mark" data-stand={stand} data-turned={turned ? '' : undefined} style={{ color: toneOf(stand) }}><Icon size={size} aria-hidden />{!quiet && <span className="sr-only">{STAND_WORDS[stand]}: </span>}</span>
+/** A piece of work's name with its pill beside it, and the line that says how far a change is on its way to live. */
+export function Top({ of, children }: { of: Entry; children: ReactNode }) {
+  const look = of.pill && LOOK[of.pill]
+  return <>
+    <span className="wk-top"><span className="simple-row-title">{children}</span><State of={of} /></span>
+    {look?.step && <span className="wk-way" aria-hidden style={{ '--c': `var(--color-${look.tone})`, '--at': look.step / STEPS } as React.CSSProperties} />}
+  </>
 }
 
 /** A project's tile inside a ring of how much of it is done: what it is and how far, in one glance. */

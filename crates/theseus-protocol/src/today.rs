@@ -306,6 +306,8 @@ mod tests {
             stage: Some(TaskStage {
                 stage: if asks { Stage::Blocked } else { Stage::WithYou },
                 asks,
+                pill: Default::default(),
+                beside: String::new(),
                 line: String::new(),
                 unsaid: false,
                 run: None,

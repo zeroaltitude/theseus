@@ -169,8 +169,6 @@ pub mod method {
         WORK_WATCH = "work.watch", WORK_UNWATCH = "work.unwatch", WORK_AGENDA = "work.agenda", WORK_DIGEST = "work.digest",
         /// The owner was shown the work board at a position: the store's look moves there (issue 46). A write.
         WORK_LOOK = "work.look",
-        /// Each change to Theseus in flight or finished in the last day, and the stage the evidence puts it at (`work::changes`). A read.
-        WORK_CHANGES = "work.changes",
         /// A running job's last lines (`job_follow.rs`, theseus-e1hu4), and its output followed until `action.unfollow`.
         WORK_PEEK = "work.peek", JOB_STOP = "job.stop", ACTION_OUTPUT = "action.output", ACTION_UNFOLLOW = "action.unfollow",
         /// The counts behind `theseus status --short` (theseus-8kn12), read from the board's O(1) fields: no

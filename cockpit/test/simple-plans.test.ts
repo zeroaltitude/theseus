@@ -198,7 +198,7 @@ test('whose move it is, and the answers under his hand: one press for his own, a
   assert.deepEqual(sent(), [], 'looking starts nothing')
   await type(`${ACTS} .pl-start input`, 'Two litres')
   await press(`${ACTS} .pl-start`, 'Start')
-  await b.until('/Ready/.test(document.querySelector("[data-col=item]").innerText)')
+  await b.until('/it starts as soon as/.test(document.querySelector("[data-col=item]").innerText)')
   await b.go(`http://127.0.0.1:${s.port}/work?view=inbox&sel=tsk_flag`, `${ACTS} [data-answer]`)
   assert.match(await line(), /Go on without it\?/)
   await press(ACTS, 'Have Theseus do it')
