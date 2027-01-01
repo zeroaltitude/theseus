@@ -27,7 +27,7 @@ use crate::Core;
 /// The cards one posting brings, and the people one card lists, at most.
 pub const TEN: usize = 10;
 
-/// One posting at a time, so a button pressed twice brings the next ten once.
+/// One posting at a time.
 static POSTING: Mutex<()> = Mutex::new(());
 
 /// What one posting did: its cards, the people on them, those who had a card already and those who wait beyond.
@@ -47,6 +47,22 @@ pub type Kept = HashMap<String, (String, Vec<String>)>;
 /// Post the next `limit` cards, of the people no card was posted about since `since`, and the button for more.
 pub fn post(core: &Core, since: u64, limit: usize, min: f64) -> Result<Posted> {
     let _one = POSTING.lock().unwrap_or_else(PoisonError::into_inner);
+    bring(core, since, limit, min)
+}
+
+/// A press that brings cards, once however often its button is pressed: none when they were brought before.
+fn once<T>(core: &Core, press: &str, bring: impl FnOnce() -> Result<T>) -> Result<Option<T>> {
+    let _one = POSTING.lock().unwrap_or_else(PoisonError::into_inner);
+    let press = format!("people.press.{press}");
+    if card_at(&core.store, &press).is_some() {
+        return Ok(None);
+    }
+    let brought = bring()?;
+    card_staged(&core.store, &press);
+    Ok(Some(brought))
+}
+
+fn bring(core: &Core, since: u64, limit: usize, min: f64) -> Result<Posted> {
     let (people, kept, hidden) = core.people_waiting(min)?;
     let carded = |g: &&Person| card_at(&core.store, &target(g)).is_some_and(|at| at >= since);
     let (again, due): (Vec<&Person>, Vec<&Person>) = people.iter().partition(carded);
@@ -72,16 +88,19 @@ pub fn post(core: &Core, since: u64, limit: usize, min: f64) -> Result<Posted> {
     done.left = due.len() - done.people;
     if done.left > 0 {
         let text = format!("📇 {} beyond these wait.", people_count(done.left));
-        let more = format!("prop:M:{since}:{min}");
+        let more = format!("prop:M:{since}:{min}:{}", uuid::Uuid::now_v7().simple());
         stage(core, json!({"text": text, "row": [[more, "Ten more"]]}))?;
     }
     Ok(done)
 }
 
-/// A press of "Ten more", with what its button carries: `post`'s `since` and `min`.
-pub fn more(core: &Core, was: &str) -> Result<Posted> {
-    let (since, min) = was.split_once(':').ok_or_else(|| anyhow!("not a card"))?;
-    post(core, since.parse()?, TEN, min.parse()?)
+/// A press of "Ten more", with what its button carries: `post`'s `since` and `min`, and the button's own id.
+pub fn more(core: &Core, was: &str) -> Result<Option<Posted>> {
+    let [since, min, _] = was.split(':').collect::<Vec<_>>()[..] else {
+        return Err(anyhow!("not a card"));
+    };
+    let (since, min) = (since.parse()?, min.parse()?);
+    once(core, was, || bring(core, since, TEN, min))
 }
 
 /// The people the card `id` listed who still wait with just the proposals it showed, and what is kept of them.
@@ -93,11 +112,13 @@ pub fn still(core: &Core, id: &str) -> Result<(Vec<Person>, Kept)> {
 }
 
 /// A press of "One by one": a card for each of them.
-pub fn each(core: &Core, id: &str) -> Result<usize> {
-    let (people, kept) = still(core, id)?;
-    let q = Quoting::new(core, &kept)?;
-    people.iter().try_for_each(|g| put(core, &[g], &q))?;
-    Ok(people.len())
+pub fn each(core: &Core, id: &str) -> Result<Option<usize>> {
+    once(core, id, || {
+        let (people, kept) = still(core, id)?;
+        let q = Quoting::new(core, &kept)?;
+        people.iter().try_for_each(|g| put(core, &[g], &q))?;
+        Ok(people.len())
+    })
 }
 
 fn card_key(id: &str) -> String {
@@ -233,7 +254,7 @@ impl<'a> Quoting<'a> {
         out
     }
 
-    /// The sentences of `nodes` that name `g` by the whole name or a word of it, added to `out` until it has `most`.
+    /// The sentences of `nodes` that name `g` ([`named`]), added to `out` until it has `most`.
     fn naming(
         &self,
         g: &Person,
@@ -241,13 +262,9 @@ impl<'a> Quoting<'a> {
         (most, chars): (usize, usize),
         out: &mut Vec<Quote>,
     ) {
-        let whole = spaced(&g.name);
-        let parts: Vec<String> = (whole.split(' '))
-            .filter(|w| w.chars().count() > 2)
-            .map(spaced)
-            .collect();
+        let name: Vec<&str> = people::name_words(&g.name).collect();
         let never = |said: &str| self.never.iter().any(|n| said.contains(n.as_str()));
-        for l in people::lines(nodes) {
+        for l in people::lines(&self.core.store, nodes) {
             let Some((_, n)) = nodes.iter().find(|(_, n)| n.id == l.node) else {
                 continue;
             };
@@ -255,18 +272,15 @@ impl<'a> Quoting<'a> {
                 continue;
             }
             let text = crate::scrub::leave_unmaskable_out(self.cuts.mask(&l.text).text());
-            // A word of the name speaks for it only where the whole name is not said: two people share a first name.
-            let names = match spaced(&text).contains(&whole) {
-                true => std::slice::from_ref(&whole),
-                false => &parts[..],
-            };
-            for s in sentences(&text) {
-                let said = spaced(s);
-                let name = names.iter().find(|n| said.contains(n.as_str()));
-                let Some(name) = name.filter(|_| out.len() < most && !never(&said)) else {
+            let sentences = sentences(&text);
+            // Where the message says the whole name, a word of it alone may be somebody else's.
+            let whole = name.len() > 1 && sentences.iter().any(|s| named(s, &name, true).is_some());
+            for s in sentences {
+                let at = named(s, &name, whole).filter(|_| out.len() < most && !never(&spaced(s)));
+                let Some(at) = at else {
                     continue;
                 };
-                let words = around(s, name, chars);
+                let words = around(s, at, chars);
                 if out.iter().all(|q| q.0 != words) {
                     let day = crate::project::stage::day(
                         n.created_at_ms,
@@ -311,7 +325,7 @@ impl<'a> Quoting<'a> {
     }
 }
 
-/// `text`'s words folded, each between single spaces, so a name is found in it as whole words.
+/// `text`'s words folded, each between single spaces, so a name of the never list is found in it however written.
 fn spaced(text: &str) -> String {
     let folded = people::fold(text);
     format!(
@@ -334,10 +348,27 @@ fn sentences(text: &str) -> Vec<&str> {
     out.into_iter().map(|s| s.trim_matches(edge)).collect()
 }
 
-/// About `max` characters of `s` around `name` (as [`spaced`] has it), without the marks that draw, link or mention.
-fn around(s: &str, name: &str, max: usize) -> String {
-    let at = people::name_words(s).find(|w| name.split(' ').nth(1) == Some(&people::fold(w)));
-    let at = at.map_or(0, |w| w.as_ptr() as usize - s.as_ptr() as usize);
+/// Where `s` names the person, written as the name is: the `whole` name, or a word of it that can hardly be anything
+/// else. He decides by it, so a doubtful one is none: the word has its capital, not merely as the first of the
+/// sentence ("Will you come"), and no capitalised word that is not of the name beside it ("Pell Marsh").
+fn named(s: &str, name: &[&str], whole: bool) -> Option<usize> {
+    let said: Vec<&str> = people::name_words(s).collect();
+    let capital = |w: &str| w.starts_with(char::is_uppercase);
+    let other = |w: Option<&&str>| w.is_some_and(|w| capital(w) && !name.contains(w));
+    let alone = |i: usize| {
+        let (w, before) = (said[i], i.checked_sub(1).and_then(|b| said.get(b)));
+        let sure = if capital(w) { i > 0 } else { name.len() == 1 };
+        name.contains(&w) && w.len() > 2 && sure && !other(before) && !other(said.get(i + 1))
+    };
+    let at = match whole {
+        true => said.windows(name.len()).position(|w| w == name),
+        false => (0..said.len()).find(|i| alone(*i)),
+    }?;
+    Some(said[at].as_ptr() as usize - s.as_ptr() as usize)
+}
+
+/// About `max` characters of `s` around `at`, without the marks that draw, link or mention.
+fn around(s: &str, at: usize, max: usize) -> String {
     let (lead, cut) = safe::tail(&s[..at], max / 3);
     let rest = safe::head_marked(&s[at..], max - lead.chars().count());
     let mut out = format!("{}{lead}{rest}", if cut { "…" } else { "" });
@@ -360,15 +391,48 @@ mod tests {
     fn a_long_sentence_is_cut_around_the_name_and_draws_nothing() {
         let (a, b) = ("before ".repeat(30), "after ".repeat(60));
         let s = format!("{a} **Wren** [said](https://x.example) <@1> {b}");
-        let got = around(&s, &spaced("Wren"), 90);
+        let got = around(&s, s.find("Wren").unwrap(), 90);
         assert!(got.starts_with('…') && got.ends_with('…'), "{got}");
         assert!(got.contains("Wren said(x.example) @1"), "{got}");
         assert!(got.chars().count() <= 92, "{got}");
     }
 
+    /// The review's two examples and their like: nothing is quoted that may be of somebody, or something, else.
     #[test]
-    fn a_name_is_whole_words_in_any_case() {
-        assert!(spaced("Ask WREN-Hale's team").contains(&spaced("Wren Hale")));
-        assert!(!spaced("the Wrenley meter").contains(&spaced("Wren")));
+    fn a_word_of_the_name_alone_is_no_name_where_it_may_be_another() {
+        let at = |s: &str, name: &str| {
+            let name: Vec<&str> = people::name_words(name).collect();
+            named(s, &name, false).map(|i| &s[i..])
+        };
+        for (said, name) in [
+            ("Pell Marsh slept", "Pell Garrow"),
+            ("They woke Pell Marsh", "Pell Garrow"),
+            ("They woke Ivo Garrow", "Pell Garrow"),
+            ("I will send it", "Will Stone"),
+            ("Will you send it?", "Will Stone"),
+            ("mark it as done", "Mark Long"),
+            ("They met Rachel Marsh", "Rachel"),
+            ("the van left", "Pell van Garrow"),
+        ] {
+            assert_eq!(at(said, name), None, "{said} for {name}");
+        }
+        assert_eq!(
+            at("Pell Marsh met Pell there", "Pell Garrow"),
+            Some("Pell there")
+        );
+        assert_eq!(
+            at("they asked Will's crew", "Will Stone"),
+            Some("Will's crew")
+        );
+        assert_eq!(
+            at("user pgarrow approved", "pgarrow"),
+            Some("pgarrow approved")
+        );
+    }
+
+    #[test]
+    fn the_whole_name_is_its_words_in_a_row() {
+        let whole = |s: &str| named(s, &["Wren", "Hale"], true).is_some();
+        assert!(whole("Wren-Hale's team") && !whole("Hale met Wren") && !whole("Wrenley Hale"));
     }
 }

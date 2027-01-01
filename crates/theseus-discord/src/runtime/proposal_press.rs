@@ -78,12 +78,17 @@ impl Shared {
         let his = i.author_id().is_some_and(|u| self.is_owner(u.get()));
         let said = match which {
             _ if !his => Ok(NOT_HIS.to_string()),
-            'M' => cards::more(&self.core, &what).map(|p| match p.left {
-                0 => format!("📇 The last: {}.", cards::people_count(p.people)),
-                _ => format!("📇 {}.", cards::people_count(p.people)),
+            'M' => cards::more(&self.core, &what).map(|p| match p {
+                None => TWICE.into(),
+                Some(p) if p.left == 0 => {
+                    format!("📇 The last: {}.", cards::people_count(p.people))
+                }
+                Some(p) => format!("📇 {}.", cards::people_count(p.people)),
             }),
-            'O' => cards::each(&self.core, &what)
-                .map(|n| format!("📇 {}, a card each.", cards::people_count(n))),
+            'O' => cards::each(&self.core, &what).map(|n| match n {
+                None => TWICE.into(),
+                Some(n) => format!("📇 {}, a card each.", cards::people_count(n)),
+            }),
             'A' | 'R' => match cards::still(&self.core, &what) {
                 Ok((people, _)) => Ok(self.proposal_answer(which == 'A', &people, discord).await),
                 Err(e) => Err(e),
@@ -171,6 +176,9 @@ impl Shared {
 const STALE: &str = "This card is out of date: its people were answered already, or their proposals changed since it \
                      was posted. Nothing was answered; ask for fresh cards.";
 
+/// What a second press of a button that brings cards is told.
+const TWICE: &str = "📇 This button brought its cards already: they are further down.";
+
 /// What a press that is not the owner's is told.
 const NOT_HIS: &str =
     "🔐 Your answer did not count: only the owner can answer these cards, from a \
@@ -196,7 +204,7 @@ mod tests {
     fn a_card_has_the_buttons_the_core_named_and_each_parses_back() {
         let row = json!([
             ["prop:A:ab12", "Accept"],
-            ["prop:M:1700000000000:0.5", "Ten more"]
+            ["prop:M:1700000000000:0.5:cd34", "Ten more"]
         ]);
         let body = json!({"row": row, "text": "t"});
         let (text, stem, crate::render::Buttons::Proposal(row)) = card(&body, "c1") else {
@@ -213,7 +221,7 @@ mod tests {
             })
             .collect();
         let of = |c, what: &str| (c, what.to_string());
-        assert_eq!(press, [of('A', "ab12"), of('M', "1700000000000:0.5")]);
+        assert_eq!(press, [of('A', "ab12"), of('M', "1700000000000:0.5:cd34")]);
         assert_eq!(parse("prop:a:12:34"), Some(of('a', "12:34")), "an old card");
         for not in ["prop:x:ab12", "prop:A", "jev:right:jdg_1"] {
             assert_eq!(parse(not), None, "{not}");

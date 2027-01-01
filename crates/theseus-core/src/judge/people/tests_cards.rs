@@ -120,9 +120,9 @@ async fn ten_at_a_time_the_often_named_first_and_the_rest_ten_to_a_card() {
     // The next are the four left, once however often the button is pressed.
     let was = first[10]["row"][0][0].as_str().unwrap();
     let was = was.strip_prefix("prop:M:").unwrap();
-    let p = more(&r.core, was).unwrap();
+    let p = more(&r.core, was).unwrap().unwrap();
     assert_eq!((p.cards, p.people, p.left), (1, 4, 0), "{p:?}");
-    assert_eq!(more(&r.core, was).unwrap().cards, 0);
+    assert!(more(&r.core, was).unwrap().is_none());
     assert_eq!(cards(&r, 11).len(), 1, "and no button after the last");
 
     // The card of ten stands for those who still wait as it showed them.
@@ -137,7 +137,9 @@ async fn ten_at_a_time_the_often_named_first_and_the_rest_ten_to_a_card() {
     r.core.ontology_proposal_reject_all(&no, "the CLI").unwrap();
     said_of(&r, &t, &now[1].name, "Once more.", true);
     assert_eq!(still(&r.core, id).unwrap().0.len(), 8);
-    assert_eq!(each(&r.core, id).unwrap(), 8);
+    assert_eq!(each(&r.core, id).unwrap(), Some(8));
+    assert_eq!(each(&r.core, id).unwrap(), None, "pressed twice");
+    assert_eq!(cards(&r, 12).len(), 8);
     assert!(cards(&r, 12).iter().all(|c| text(c).contains("👤")));
     assert!(still(&r.core, "none").unwrap().0.is_empty());
 }
@@ -216,7 +218,7 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
     );
     two(
         "Isla Quill",
-        "Ask Isla about tides.",
+        "They asked Isla about tides.",
         "Nothing here.",
         false,
     );
@@ -225,6 +227,12 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
         "Tern Ashby",
         "Tern Ashby has the key jev-test-key-0123456789 now.",
         "No.",
+        true,
+    );
+    two(
+        "Will Stone",
+        "I will send it. Will you?",
+        "Stone Marsh slept.",
         true,
     );
     two(
@@ -268,10 +276,10 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
         "{pell}"
     );
     assert!(
-        of("Isla Quill").contains("“Ask Isla about tides.”"),
+        of("Isla Quill").contains("“They asked Isla about tides.”"),
         "read from the conversation"
     );
-    for none in ["Marlo Reed", "Una Skerry"] {
+    for none in ["Marlo Reed", "Una Skerry", "Will Stone"] {
         assert!(
             of(none).contains("No sentence that names them could be found"),
             "{}",
