@@ -17,7 +17,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::band::{band, Band};
+use crate::band::Band;
 use crate::builders::{prepare, InboundInput, Input};
 use crate::builders::{
     ALLOW_SAID_VERSION, ATTRIBUTION_VERSION, CATEGORIZE_VERSION, CITATION_VERSION, COMPARE_VERSION,
@@ -51,6 +51,7 @@ fn as_read(q: &QuestionDef) -> QuestionDef {
     q.thresholds = crate::band::Thresholds::CONSERVATIVE;
     q.decides = false;
     q.decide_above = None;
+    q.own_bars.clear();
     q
 }
 
@@ -184,9 +185,15 @@ pub fn reband(answers: &[AnswerRecord], candidate: &Pack) -> Vec<AnswerRecord> {
         .iter()
         .filter_map(|a| {
             let def = candidate.question(&a.def)?;
+            let (band, no_match) = crate::judge::settled(
+                &a.answer,
+                def.thresholds,
+                def.no_match.as_ref(),
+                &def.own_bars,
+            );
             Some(AnswerRecord {
-                band: band(&a.answer, def.thresholds),
-                no_match: def.no_match.clone(),
+                band,
+                no_match,
                 ..a.clone()
             })
         })
@@ -515,6 +522,7 @@ pub async fn replay_onto<J: Judge>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::band::band;
     use crate::pack::by_name;
 
     const LOOP: &str = include_str!("../packs/loop.v3.toml");

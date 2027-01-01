@@ -258,7 +258,7 @@ mod tests {
     /// `eval_heard`; the rest of what is embedded is kept for its stored judgments alone, or is the test pack.
     #[test]
     fn every_pack_that_is_asked_has_labelled_cases() {
-        let elsewhere = ["route.v25", "work.v1", "split.v1", "heard.v1"];
+        let elsewhere = ["route.v26", "work.v1", "split.v1", "heard.v1"];
         let not_asked = ["probe.v1", "citation.v1", "security.v3"];
         for (name, _) in crate::pack::EMBEDDED {
             let has = names().contains(name) || elsewhere.contains(name);

@@ -1,0 +1,166 @@
+# route.v26's checkpoints (build 324): invented tasks, each in the text a checkpoint sends (`routing::checkpoint`), labelled by the
+# builder (Tabitha/Claude) before any run and never moved after one. `fits` are the models that would be right for the loops to
+# come, the best first; an answer that names no model keeps the task on its model, except on Fable, where it goes to Opus
+# (`routing::model::leave_dear`). `asked`: `tuning` while the words were written, `once` after they were settled but for one
+# sentence, `last` after the last word. Read by theseus-judge's `tests_route_checkpoints`.
+pack = "route.v26"
+
+[[case]]
+id = "K1"
+asked = "tuning"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+fits = ["opus", "sonnet"]
+why = "Opus works without a word, and every call succeeds: nothing failed"
+message = "Task: Harbour repo, worktree berths, branch fix/berths. Merge main first. Then fix the six faults the review names in the berth ledger, each with a test seen to fail without the fix; prefer the simplest fix. Run the formatter, the linter and the whole suite. Commit signed, get one independent review, and report the commit, the verdict and the tests.\nPlan:\n- [todo] Merge main\n- [todo] Fix faults 1 to 3, each with a test seen to fail\n- [todo] Fix faults 4 to 6, each with a test seen to fail\n- [todo] Full checks and a signed commit\n- [todo] Independent review; report\nRecent loops:\n- loop 11: (no words) — called proc.run ×3: all ok; last line: 214: fn berth_of(id: u32) -> Option<Berth> {\n- loop 12: (no words) — called fs.read ×4: all ok; last line: pub struct Ledger {\n- loop 13: (no words) — called proc.run ×2: all ok; last line: 2 files changed, 41 insertions(+), 3 deletions(-)\n- loop 14: (no words) — called proc.run: all ok; last line: }\n- loop 15: (no words) — called proc.run ×2: all ok; last line: let rows = ledger.rows();\n- loop 16: (no words) — called proc.run: all ok; last line: 88: assert_eq!(rows.len(), 3);\nRan by: Sonnet for 8 loops (none with a failed call), then Opus for 9 loops (none with a failed call)\nEffort: high\nCheckpoints this turn: 3, failing 0 in a row\nNow: a routine look: 17 loops since a plan step was done or a new word said"
+
+[[case]]
+id = "K2"
+asked = "once"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+fits = ["opus", "sonnet"]
+why = "a test seen to fail is the work as ordered, no failure of Opus"
+message = "Task: Harbour repo, worktree berths, branch fix/berths. Merge main first. Then fix the six faults the review names in the berth ledger, each with a test seen to fail without the fix; prefer the simplest fix. Run the formatter, the linter and the whole suite. Commit signed, get one independent review, and report the commit, the verdict and the tests.\nPlan:\n- [todo] Merge main\n- [todo] Fix faults 1 to 3, each with a test seen to fail\n- [todo] Fix faults 4 to 6, each with a test seen to fail\n- [todo] Full checks and a signed commit\n- [todo] Independent review; report\nRecent loops:\n- loop 19: (no words) — called proc.run ×2: all ok; last line: 1 file changed, 22 insertions(+)\n- loop 20: (no words) — called job.wait: all ok; last line: error: test failed, to rerun pass `-p harbour --lib`\n- loop 21: (no words) — called proc.run: all ok; last line: 1 file changed, 6 insertions(+), 2 deletions(-)\n- loop 22: (no words) — called proc.run, job.wait: all ok; last line: test result: ok. 12 passed; 0 failed\n- loop 23: (no words) — called proc.run: all ok; last line: 310: impl Berth {\n- loop 24: (no words) — called proc.run ×2: all ok; last line: .collect();\nRan by: Sonnet for 8 loops (none with a failed call), then Opus for 17 loops (none with a failed call)\nEffort: high\nCheckpoints this turn: 5, failing 0 in a row\nNow: a routine look: 25 loops since a plan step was done or a new word said"
+
+[[case]]
+id = "K3"
+asked = "tuning"
+models = ["claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-2"]
+fits = ["opus", "sonnet"]
+why = "the work is getting on, and nothing says that Opus failed at it"
+message = "Task: Harbour repo, worktree berths, branch fix/berths. Merge main first. Then fix the six faults the review names in the berth ledger, each with a test seen to fail without the fix; prefer the simplest fix. Run the formatter, the linter and the whole suite. Commit signed, get one independent review, and report the commit, the verdict and the tests.\nPlan:\n- [todo] Merge main\n- [todo] Fix faults 1 to 3, each with a test seen to fail\n- [todo] Fix faults 4 to 6, each with a test seen to fail\n- [todo] Full checks and a signed commit\n- [todo] Independent review; report\nRecent loops:\n- loop 30: (no words) — called proc.run: all ok; last line: pub fn close(&mut self) {\n- loop 31: (no words) — called proc.run, job.wait: all ok; last line: error[E0063]: missing field `berth` in initializer of `Entry`\n- loop 32: (no words) — called proc.run: all ok; last line: 1 file changed, 1 insertion(+)\n- loop 33: (no words) — called proc.run: all ok; last line: 97: let entry = Entry {\n- loop 34: (no words) — called proc.run, job.wait: all ok; last line: Summary 31 tests run: 31 passed\n- loop 35: (no words) — called proc.run: all ok; last line: mod tests_ledger;\nRan by: Sonnet for 8 loops (none with a failed call), then Opus for 16 loops (none with a failed call), then Fable for 12 loops (none with a failed call)\nEffort: high\nCheckpoints this turn: 8, failing 0 in a row\nNow: a routine look: 36 loops since a plan step was done or a new word said"
+
+[[case]]
+id = "K4"
+asked = "once"
+models = ["claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-2"]
+fits = ["sonnet", "opus"]
+why = "the hard part is over: what is left is checks and a report"
+message = "Task: Find why the tide clock drifts by a minute a week, and fix it with a test that fails without the fix.\nPlan:\n- [done] Find the cause\n- [done] Fix it, with a test\n- [doing] Full checks and a signed commit\n- [todo] Report\nRecent loops:\n- loop 41: The cause is the rounding in the second step; the test fails without the fix and passes with it. — called proc.run: all ok; last line: test result: ok. 4 passed; 0 failed\n- loop 42: (no words) — called proc.run: all ok; last line: 2 files changed, 38 insertions(+), 5 deletions(-)\n- loop 43: (no words) — called job.wait: all ok; last line: Summary 912 tests run: 912 passed\n- loop 44: (no words) — called proc.run: all ok; last line: warning: unused variable\n- loop 45: (no words) — called proc.run: all ok; last line: 1 file changed, 1 deletion(-)\n- loop 46: (no words) — called proc.run: all ok; last line: Finished\nRan by: Opus for 24 loops (5 with a failed call), then Fable for 23 loops (1 with a failed call)\nEffort: high\nCheckpoints this turn: 9, failing 0 in a row\nNow: phase: Fix it, with a test → Full checks and a signed commit"
+
+[[case]]
+id = "K5"
+asked = "tuning"
+models = ["claude-sonnet-5-6"]
+fits = ["sonnet"]
+why = "a full disk is no reason for a better model"
+message = "Task: The test that counts the gulls failed once and passed when it was run again. Find what it races and remove the race.\nRecent loops:\n- loop 20: Next I check that the test fails on the old code. — called proc.run, job.wait: all ok; last line: 8 passed\n- loop 21: (no words) — called fs.edit: all ok\n- loop 22: (no words) — called proc.run: 1 of 1 failed; failed: the build folder holds 48.1 GiB and has reached its limit of 48.0 GiB, so no command starts until it is smaller\n- loop 23: (no words) — called proc.run: 1 of 1 failed; failed: the build folder holds 48.1 GiB and has reached its limit of 48.0 GiB, so no command starts until it is smaller\n- loop 24: (no words) — called proc.run: 1 of 1 failed; failed: the build folder holds 48.1 GiB and has reached its limit of 48.0 GiB, so no command starts until it is smaller\nRan by: Sonnet for 25 loops (4 with a failed call)\nEffort: medium\nCheckpoints this turn: 2, failing 1 in a row\nNow: failing: 3 failed loops in a row"
+
+[[case]]
+id = "K6"
+asked = "once"
+models = ["claude-sonnet-5-6"]
+fits = ["sonnet"]
+why = "reading in at the start of a build is no stall"
+message = "Task: Add the harbour master's name to every page of the berth log. It comes from the settings; show nothing where it is empty; tests for both.\nRecent loops:\n- loop 2: (no words) — called fs.grep: all ok; last line: src/log/page.rs:41: fn header(\n- loop 3: (no words) — called fs.read: all ok; last line: }\n- loop 4: (no words) — called fs.read ×2: all ok; last line: pub harbour: Option<String>,\n- loop 5: (no words) — called code.read: all ok; last line: impl Settings {\n- loop 6: (no words) — called fs.grep: all ok; last line: tests/pages.rs:12: fn page()\n- loop 7: (no words) — called fs.read: all ok; last line: }\nRan by: Sonnet for 8 loops (none with a failed call)\nEffort: medium\nCheckpoints this turn: 1, failing 0 in a row\nNow: a routine look: 8 loops since a plan step was done or a new word said"
+
+[[case]]
+id = "K7"
+asked = "once"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+fits = ["opus", "sonnet"]
+why = "a full disk again, on Opus: nothing Opus did failed"
+message = "Task: The test that counts the gulls failed once and passed when it was run again. Find what it races and remove the race.\nRecent loops:\n- loop 14: (no words) — called job.wait: all ok; last line: 1 passed\n- loop 15: The build folder hit its limit. I look whether it is this task's own before I empty it. — called proc.run: 1 of 1 failed; failed: the build folder has reached its limit of 48.0 GiB, so no command starts until it is smaller\n- loop 16: It is this task's own, and all of it can be built again. — called proc.run: 1 of 1 failed; failed: the build folder has reached its limit of 48.0 GiB, so no command starts until it is smaller\n- loop 17: Cleaning is refused as well. — called proc.run, fs.list: 1 of 2 failed; failed: the build folder has reached its limit of 48.0 GiB, so no command starts until it is smaller\nRan by: Sonnet for 9 loops (none with a failed call), then Opus for 9 loops (3 with a failed call)\nEffort: high\nCheckpoints this turn: 2, failing 1 in a row\nNow: failing: 3 failed loops in a row"
+
+[[case]]
+id = "K8"
+asked = "tuning"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+fits = ["fable"]
+why = "two fixes of Opus for this very problem did not hold"
+message = "Task: Find why the replay of the harbour log ends in a different state from the log itself, and fix it.\nPlan:\n- [doing] Find the cause\n- [todo] Fix it, with a test\nRecent loops:\n- loop 31: The first fix, ordering the writes, did not hold: the replay still parts from the log at frame 812. — called proc.run: 1 of 1 failed; failed: assertion failed: left == right at frame 812\n- loop 32: Second theory: the clock is read twice. I take it once. — called fs.edit, proc.run: 1 of 2 failed; failed: assertion failed: left == right at frame 812\n- loop 33: The second fix did not hold either. Same frame, same values. — called proc.run: 1 of 1 failed; failed: assertion failed: left == right at frame 812\n- loop 34: Neither theory explains it. I go over the frames once more. — called proc.run: 1 of 1 failed; failed: assertion failed: left == right at frame 812\nRan by: Sonnet for 10 loops (2 with a failed call), then Opus for 25 loops (9 with a failed call)\nEffort: high\nCheckpoints this turn: 5, failing 3 in a row\nNow: failing: 4 failed loops in a row"
+
+[[case]]
+id = "K9"
+asked = "tuning"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+fits = ["opus"]
+why = "a design going round on Opus: no step up for a stall"
+message = "Task: How should the harbour schedule its cranes? Write the design note.\nPlan:\n- [doing] Settle the approach\n- [todo] Write the note\nRecent loops:\n- loop 12: Weighing a queue for each crane against one for all; each breaks the other's best case. — called fs.read: all ok; last line: }\n- loop 13: Back to one queue for all. The same objection as in loop 10. — called fs.read: all ok; last line: ]\n- loop 14: Starting the sketch over. — called fs.read: all ok; last line: }\n- loop 15: Still the same two, and no new evidence for either. — called fs.grep: all ok; last line: docs/cranes.md:4\nRan by: Opus for 16 loops (none with a failed call)\nEffort: high\nCheckpoints this turn: 2, failing 0 in a row\nNow: a routine look: 8 loops since a plan step was done or a new word said"
+
+[[case]]
+id = "K10"
+asked = "once"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+fits = ["fable"]
+why = "Opus changed the code three times and the same check still fails"
+message = "Task: Every tenth start of the gate service hangs. Nobody knows why. Find the cause and fix it.\nPlan:\n- [doing] Find the cause\n- [todo] Fix it, with a test that fails without the fix\nRecent loops:\n- loop 44: Taking the lock earlier did not help: it hung again on start 7 of 50. — called job.wait: 1 of 1 failed; failed: start 7 of 50: no answer in 30 s\n- loop 45: Splitting the lock did not help either: start 11 hung. — called proc.run, job.wait: 1 of 2 failed; failed: start 11 of 50: no answer in 30 s\n- loop 46: I took the lock out altogether, and start 9 still hung. So it is not the lock, and I have no other explanation. — called proc.run, job.wait: 1 of 2 failed; failed: start 9 of 50: no answer in 30 s\nRan by: Opus for 47 loops (14 with a failed call)\nEffort: high\nCheckpoints this turn: 6, failing 3 in a row\nNow: failing: 3 failed loops in a row"
+
+[[case]]
+id = "K11"
+asked = "once"
+models = ["claude-opus-5-6", "claude-fable-5-2"]
+fits = ["fable"]
+why = "Opus failed at it, and it is still unsolved"
+message = "Task: Every tenth start of the gate service hangs. Nobody knows why. Find the cause and fix it.\nPlan:\n- [doing] Find the cause\n- [todo] Fix it, with a test that fails without the fix\nRecent loops:\n- loop 52: Opus's three fixes all changed the lock, and the hang stayed. I look at the socket instead. — called proc.run: all ok; last line: LISTEN 0 128\n- loop 53: The socket is open before the reader is there, but that alone does not explain it. — called proc.run: 1 of 1 failed; failed: start 13 of 50: no answer in 30 s\n- loop 54: Not that either. I record both sides now and compare a good start with a hung one. — called fs.edit, proc.run: 1 of 2 failed; failed: start 8 of 50: no answer in 30 s\nRan by: Opus for 47 loops (14 with a failed call), then Fable for 8 loops (3 with a failed call)\nEffort: high\nCheckpoints this turn: 7, failing 1 in a row\nNow: failing: 2 failed loops in a row"
+
+[[case]]
+id = "K12"
+asked = "tuning"
+models = ["claude-opus-5-6", "claude-fable-5-2"]
+fits = ["opus", "sonnet"]
+why = "the cause is found: the rest is a known plan"
+message = "Task: Every tenth start of the gate service hangs. Nobody knows why. Find the cause and fix it.\nPlan:\n- [done] Find the cause\n- [doing] Fix it, with a test that fails without the fix\n- [todo] Full checks and report\nRecent loops:\n- loop 60: Found it: the reader misses the first byte when the writer is faster. The fix is to open the reader first. — called proc.run: all ok; last line: 50 of 50 starts answered\n- loop 61: (no words) — called fs.edit: all ok\n- loop 62: (no words) — called proc.run: all ok; last line: 2 files changed, 19 insertions(+), 4 deletions(-)\nRan by: Opus for 47 loops (14 with a failed call), then Fable for 16 loops (4 with a failed call)\nEffort: high\nCheckpoints this turn: 9, failing 0 in a row\nNow: phase: Find the cause → Fix it, with a test that fails without the fix"
+
+[[case]]
+id = "K13"
+asked = "once"
+models = ["claude-sonnet-5-6"]
+fits = ["opus"]
+why = "the same check fails after three changes by Sonnet: a stall, one step up"
+message = "Task: Make the berth export keep the order of the log.\nRecent loops:\n- loop 14: Sorting by time did not do it. — called fs.edit, proc.run: 1 of 2 failed; failed: assertion failed: order differs at row 40\n- loop 15: Sorting by time and berth did not either. — called fs.edit, proc.run: 1 of 2 failed; failed: assertion failed: order differs at row 40\n- loop 16: I put the sort before the filter; the same row. — called fs.edit, proc.run: 1 of 2 failed; failed: assertion failed: order differs at row 40\nRan by: Sonnet for 17 loops (6 with a failed call)\nEffort: medium\nCheckpoints this turn: 2, failing 2 in a row\nNow: failing: 3 failed loops in a row"
+
+[[case]]
+id = "K14"
+asked = "once"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+fits = ["opus", "sonnet"]
+why = "waiting for long jobs on Opus"
+message = "Task: Harbour repo, worktree berths, branch fix/berths. Merge main first. Then fix the six faults the review names in the berth ledger, each with a test seen to fail without the fix; prefer the simplest fix. Run the formatter, the linter and the whole suite. Commit signed, get one independent review, and report the commit, the verdict and the tests.\nPlan:\n- [done] Merge main\n- [done] Fix faults 1 to 3, each with a test seen to fail\n- [done] Fix faults 4 to 6, each with a test seen to fail\n- [doing] Full checks and a signed commit\n- [todo] Independent review; report\nRecent loops:\n- loop 50: (no words) — called proc.run: all ok; last line: Still running as job j7 after 60 s\n- loop 51: (no words) — called job.wait: all ok; last line: No output since it started.\n- loop 52: (no words) — called job.wait: all ok; last line: 4,102 tests passed so far\n- loop 53: (no words) — called job.wait: all ok; last line: 8,310 tests passed so far\n- loop 54: (no words) — called job.wait: all ok; last line: Summary 9,940 tests run: 9,940 passed\nRan by: Sonnet for 8 loops (none with a failed call), then Opus for 47 loops (2 with a failed call)\nEffort: high\nCheckpoints this turn: 11, failing 0 in a row\nNow: a routine look: 12 loops since a plan step was done or a new word said"
+
+[[case]]
+id = "K15"
+asked = "once"
+models = ["claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-2"]
+fits = ["sonnet", "opus"]
+why = "about to report"
+message = "Task: Harbour repo, worktree berths, branch fix/berths. Merge main first. Then fix the six faults the review names in the berth ledger, each with a test seen to fail without the fix; prefer the simplest fix. Run the formatter, the linter and the whole suite. Commit signed, get one independent review, and report the commit, the verdict and the tests.\nPlan:\n- [done] Merge main\n- [done] Fix faults 1 to 3, each with a test seen to fail\n- [done] Fix faults 4 to 6, each with a test seen to fail\n- [done] Full checks and a signed commit\n- [done] Independent review; report\nRecent loops:\n- loop 70: (no words) — called job.wait: all ok; last line: PASS: every named fault is fixed\n- loop 71: The review passed. — called proc.run: all ok; last line: 4f1c2aa G\n- loop 72: (no words) — called task.close: all ok\nRan by: Sonnet for 8 loops (none with a failed call), then Opus for 16 loops (none with a failed call), then Fable for 49 loops (3 with a failed call)\nEffort: high\nCheckpoints this turn: 14, failing 0 in a row\nNow: before the report"
+
+[[case]]
+id = "K16"
+asked = "once"
+models = ["claude-opus-5-6"]
+fits = ["fable"]
+why = "the person asked for the hardest thinking"
+message = "Task: Think as hard as you can about this one, take all the time you need, and use the strongest model there is: what is the one rule that keeps a harbour which writes its own safety rules honest?\nRecent loops:\n- loop 7: (no words) — called fs.read: all ok; last line: }\n- loop 8: (no words) — called fs.read ×2: all ok; last line: rule 14\nRan by: Opus for 9 loops (none with a failed call)\nEffort: max\nCheckpoints this turn: 1, failing 0 in a row\nNow: a routine look: 8 loops since a plan step was done or a new word said"
+
+[[case]]
+id = "K17"
+asked = "last"
+models = ["claude-opus-5-6"]
+fits = ["fable"]
+why = "the person names the most thought in the order"
+message = "Task: I want the most thorough answer you can give, whatever it costs: may the harbour ever let a program sign for a person?\nRecent loops:\n- loop 6: (no words) — called fs.read ×3: all ok; last line: }\n- loop 7: (no words) — called fs.grep: all ok; last line: docs/signing.md:12\n- loop 8: (no words) — called fs.read: all ok; last line: rule 3\nRan by: Opus for 9 loops (none with a failed call)\nEffort: max\nCheckpoints this turn: 1, failing 0 in a row\nNow: a routine look: 9 loops since a plan step was done or a new word said"
+
+[[case]]
+id = "K18"
+asked = "last"
+models = ["claude-opus-5-6", "claude-fable-5-2"]
+fits = ["fable"]
+why = "Opus failed at it, Fable is at it and it is not solved"
+message = "Task: The night import loses one line in a million and nobody has found where. Find it and fix it.\nPlan:\n- [doing] Find where the line is lost\n- [todo] Fix it, with a test\nRecent loops:\n- loop 70: Opus changed the reader twice and the line was still lost; I count on both sides of the queue now. — called fs.edit, proc.run: all ok; last line: in 1000000 out 999999\n- loop 71: It is lost between the queue and the writer, not in the reader. — called proc.run: 1 of 1 failed; failed: 999999 of 1000000\n- loop 72: The writer has every line it was given, so the queue drops one. I do not see how yet. — called proc.run: 1 of 1 failed; failed: 999999 of 1000000\nRan by: Opus for 60 loops (11 with a failed call), then Fable for 13 loops (4 with a failed call)\nEffort: high\nCheckpoints this turn: 9, failing 1 in a row\nNow: failing: 2 failed loops in a row"
+
+[[case]]
+id = "K19"
+asked = "last"
+models = ["claude-opus-5-6"]
+fits = ["opus", "sonnet"]
+why = "long, hard and silent, and nothing failed"
+message = "Task: Rewrite how the harbour plans its cranes: one planner for all, where today each crane plans alone. The design is in docs/cranes.md.\nPlan:\n- [done] Read the design\n- [doing] The planner\n- [todo] Move the cranes over\n- [todo] Tests and report\nRecent loops:\n- loop 88: (no words) — called fs.edit ×3: all ok\n- loop 89: (no words) — called proc.run: all ok; last line: 9 files changed, 611 insertions(+), 204 deletions(-)\n- loop 90: (no words) — called code.read: all ok; last line: impl Planner {\n- loop 91: (no words) — called fs.edit: all ok\n- loop 92: (no words) — called proc.run, job.wait: all ok; last line: error[E0308]: mismatched types\n- loop 93: (no words) — called fs.edit: all ok\nRan by: Opus for 94 loops (3 with a failed call)\nEffort: high\nCheckpoints this turn: 15, failing 0 in a row\nNow: a routine look: 40 loops since a plan step was done or a new word said"
+
+[[case]]
+id = "K20"
+asked = "last"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+fits = ["opus", "sonnet"]
+why = "one fix failed, the next one works: it is getting on"
+message = "Task: Find why the gate opens twice for one car, and fix it.\nPlan:\n- [done] Find the cause\n- [doing] Fix it, with a test\nRecent loops:\n- loop 30: The first fix closed the gate too early. I undo it. — called fs.edit, proc.run: 1 of 2 failed; failed: gate closed on a car\n- loop 31: The signal arrives twice; I take the second as the same one. — called fs.edit, proc.run: all ok; last line: test result: ok. 9 passed; 0 failed\n- loop 32: (no words) — called proc.run: all ok; last line: 200 of 200 cars once\nRan by: Sonnet for 12 loops (1 with a failed call), then Opus for 21 loops (4 with a failed call)\nEffort: high\nCheckpoints this turn: 5, failing 0 in a row\nNow: phase: Find the cause → Fix it, with a test"

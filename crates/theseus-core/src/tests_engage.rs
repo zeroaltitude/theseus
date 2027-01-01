@@ -127,7 +127,7 @@ async fn an_explicit_address_engages_at_one_and_the_tail_says_so() {
     let asked = |q: &str| {
         jev.seen()
             .iter()
-            .any(|s| s.body["questions"].get(format!("route.v25/{q}")).is_some())
+            .any(|s| s.body["questions"].get(format!("route.v26/{q}")).is_some())
     };
     assert!(asked("model") && !asked("persona"));
 }
@@ -167,7 +167,7 @@ async fn jevs_pick_engages_by_its_bands() {
             );
         }
         let asked =
-            (jev.seen().iter()).any(|s| s.body["questions"].get("route.v25/persona").is_some());
+            (jev.seen().iter()).any(|s| s.body["questions"].get("route.v26/persona").is_some());
         assert_eq!(asked, act, "{p}");
     }
 }
@@ -238,8 +238,8 @@ async fn the_persona_question_adds_no_call() {
             .collect()
     };
     let (a, b) = (asked(&with), asked(&without));
-    assert!(a.contains(&"route.v25/persona".to_string()), "{a:?}");
-    assert!(a.contains(&"route.v25/model".to_string()));
+    assert!(a.contains(&"route.v26/persona".to_string()), "{a:?}");
+    assert!(a.contains(&"route.v26/model".to_string()));
     assert!(
         !b.iter().any(|q| q.ends_with("/persona")),
         "no personas, no question: {b:?}"

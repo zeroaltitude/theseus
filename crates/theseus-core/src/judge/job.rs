@@ -137,8 +137,8 @@ impl JudgeService {
     }
 }
 
-/// The route pack's `model` answer from its judgment.
-fn picked(j: &Judgment) -> JobAnswer {
+/// The route pack's `model` answer from its judgment of `pack`.
+fn picked(j: &Judgment, pack: &Pack) -> JobAnswer {
     if !j.actionable() {
         return JobAnswer::Unsure;
     }
@@ -151,6 +151,17 @@ fn picked(j: &Judgment) -> JobAnswer {
         } if a.band.band != Band::Escalate => JobAnswer::Picked {
             option: choice.clone(),
             confidence: *confidence,
+        },
+        // A pick under its option's own bar runs what the option says (`theseus_judge::pack::OwnBar`), as a turn's does;
+        // one under the question's bar runs the job on the live profile, whatever the question declares.
+        Answer::Choice {
+            choice, confidence, ..
+        } => match (pack.question("model")).and_then(|q| Some((q, q.own_bars.get(choice)?))) {
+            Some((q, own)) if *confidence >= q.thresholds.confirm => JobAnswer::Picked {
+                option: own.under.clone(),
+                confidence: *confidence,
+            },
+            _ => JobAnswer::Unsure,
         },
         _ => JobAnswer::Unsure,
     }
@@ -174,6 +185,7 @@ async fn judge_job(
         return;
     };
     let wrote = beside.spawn(&me);
+    let asked = ask.pack.clone();
     let judgments = built
         .judge
         .judge(DecisionPoint {
@@ -186,7 +198,7 @@ async fn judge_job(
     // waiting job runs on `live` at once and not when this task ends.
     match judgments.first().filter(|j| j.outcome == Outcome::Answered) {
         Some(j) => {
-            let _ = tx.send(picked(j));
+            let _ = tx.send(picked(j, &asked));
         }
         None => drop(tx),
     }
@@ -206,5 +218,31 @@ async fn judge_job(
         );
         let spent = j.cost_micros.unwrap_or(if unknown { need } else { 0 });
         svc.budget.settle(&today, need, spent, called, failed);
+    }
+}
+
+#[cfg(test)]
+mod tests_picked {
+    use super::*;
+
+    /// A job reads the option's own bar as a turn does (build 324): a thin Fable pick is Opus's, never the live
+    /// profile's, and an answer under the question's bar is still nobody's.
+    #[test]
+    fn a_job_runs_what_a_thin_fable_pick_runs() {
+        let pack = theseus_judge::pack::by_name(ROUTE_PACK).unwrap();
+        for (confidence, want) in [(0.39, None), (0.51, Some("opus")), (0.7, Some("fable"))] {
+            let mut j = crate::tests_route_data::judgment(
+                vec![crate::tests_route_data::choice(
+                    "model", "fable", confidence,
+                )],
+                false,
+            );
+            j.answers = theseus_judge::replay::reband(&j.answers, &pack);
+            let got = match picked(&j, &pack) {
+                JobAnswer::Picked { option, .. } => Some(option),
+                _ => None,
+            };
+            assert_eq!(got.as_deref(), want, "at {confidence}");
+        }
     }
 }

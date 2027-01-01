@@ -18,24 +18,27 @@ use crate::scrub::{safe, Cuts};
 
 /// The most the pack reads, in tokens (estimated at [`CHARS_PER_TOKEN`] characters, which is
 /// conservative for English).
-pub const MAX_TOKENS: usize = 1_500;
+pub const MAX_TOKENS: usize = 2_000;
 /// A token, in characters, for the bound.
 pub const CHARS_PER_TOKEN: usize = 3;
-/// The brief's share of the text, in characters.
-pub const BRIEF_CHARS: usize = 600;
+/// The brief's share of the text, in characters: a longer one gives its first third and its last two, since an order
+/// often opens with how the work is done and says what the work is at its end (build 324).
+pub const BRIEF_CHARS: usize = 1_500;
 /// The plan's steps the text shows, at most.
 pub const MAX_STEPS: usize = 12;
 /// The loops the text shows, at most.
 pub const LOOP_LINES: usize = 6;
 const STEP_CHARS: usize = 100;
 const FAILED_CHARS: usize = 160;
+const LAST_CHARS: usize = 120;
 
 /// Why a checkpoint is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trigger {
     /// This many loops in a row each had a failed tool result.
     Failing(u32),
-    /// This many loops in a row made no progress.
+    /// This many loops in a row ended no plan step and said no new words. A routine look at the work, not a sign
+    /// that it is stuck: a model that works without a word is quiet for hours (build 324).
     Quiet(u32),
     /// The task's current step moved from one to another.
     Phase { from: String, to: String },
@@ -58,7 +61,9 @@ impl Trigger {
     pub fn line(&self) -> String {
         match self {
             Trigger::Failing(n) => format!("failing: {n} failed loops in a row"),
-            Trigger::Quiet(n) => format!("no progress for {n} loops"),
+            Trigger::Quiet(n) => {
+                format!("a routine look: {n} loops since a plan step was done or a new word said")
+            }
             Trigger::Phase { from, to } => {
                 let cuts = Cuts::live();
                 format!("phase: {} → {}", cut(&cuts, from, 60), cut(&cuts, to, 60))
@@ -134,14 +139,114 @@ impl Tally {
     }
 }
 
-/// One loop's own line, for the text.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One loop's own line, for the text: its words, and what it did, since most loops say nothing (build 324).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LoopLine {
     pub index: u32,
     /// The loop's `say`.
     pub say: Option<String>,
+    /// The tools it called, each with its count, in the order it first called them.
+    pub calls: Vec<(String, u32)>,
+    /// How many of its results were errors.
+    pub errors: u32,
     /// The first line of its first failed result.
     pub failed: Option<String>,
+    /// The last line of its newest result ([`last_line`]).
+    pub last: Option<String>,
+}
+
+impl LoopLine {
+    /// The names of a loop's calls as [`LoopLine::calls`].
+    pub fn count<'n>(names: impl Iterator<Item = &'n str>) -> Vec<(String, u32)> {
+        let mut out: Vec<(String, u32)> = Vec::new();
+        for name in names {
+            match out.iter_mut().find(|(n, _)| n == name) {
+                Some((_, k)) => *k += 1,
+                None => out.push((name.to_string(), 1)),
+            }
+        }
+        out
+    }
+
+    fn line(&self, cuts: &Cuts) -> String {
+        let mut out = format!("- loop {}: ", self.index);
+        out.push_str(&match &self.say {
+            Some(s) => cut(cuts, s, 120),
+            None => "(no words)".into(),
+        });
+        let made: u32 = self.calls.iter().map(|(_, k)| k).sum();
+        if made > 0 {
+            let names: Vec<String> = (self.calls.iter())
+                .map(|(n, k)| match k {
+                    1 => n.clone(),
+                    k => format!("{n} ×{k}"),
+                })
+                .collect();
+            let ended = match self.errors {
+                0 => "all ok".to_string(),
+                e => format!("{e} of {made} failed"),
+            };
+            out.push_str(&format!(" — called {}: {ended}", names.join(", ")));
+        }
+        match (&self.failed, &self.last) {
+            (Some(f), _) => out.push_str(&format!("; failed: {}", cut(cuts, f, FAILED_CHARS))),
+            (None, Some(l)) => out.push_str(&format!("; last line: {}", cut(cuts, l, LAST_CHARS))),
+            _ => {}
+        }
+        out
+    }
+}
+
+/// A result's last line that is its own: the notes a tool lays around a result stand in brackets, and one of those is
+/// taken only where there is nothing else.
+pub fn last_line(content: &str) -> Option<&str> {
+    let lines = || content.lines().map(str::trim).filter(|l| !l.is_empty());
+    lines()
+        .rfind(|l| !(l.starts_with('[') && l.ends_with(']')))
+        .or_else(|| lines().next_back())
+}
+
+/// A run of loops on one model, for the text: which model did the work, and how much of it failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ran {
+    pub model: String,
+    pub loops: u32,
+    /// The loops with a failed call.
+    pub failed: u32,
+}
+
+/// The runs the text names, at most.
+const MAX_RANS: usize = 4;
+
+/// Take a loop that ran on `model`.
+pub fn note_ran(ran: &mut Vec<Ran>, model: &str, failed: bool) {
+    if ran.last().is_none_or(|r| r.model != model) {
+        ran.push(Ran {
+            model: model.to_string(),
+            loops: 0,
+            failed: 0,
+        });
+    }
+    if let Some(r) = ran.last_mut() {
+        r.loops += 1;
+        r.failed += u32::from(failed);
+    }
+}
+
+fn ran_line(ran: &[Ran]) -> Option<String> {
+    let runs: Vec<String> = (ran[ran.len().saturating_sub(MAX_RANS)..].iter())
+        .map(|r| {
+            let failed = match r.failed {
+                0 => "none".to_string(),
+                n => n.to_string(),
+            };
+            format!(
+                "{} for {} loops ({failed} with a failed call)",
+                r.model, r.loops
+            )
+        })
+        .collect();
+    (!runs.is_empty()).then(|| format!("Ran by: {}\n", runs.join(", then ")))
 }
 
 fn cut(cuts: &Cuts, s: &str, n: usize) -> String {
@@ -152,15 +257,27 @@ fn cut(cuts: &Cuts, s: &str, n: usize) -> String {
     }
 }
 
+/// The brief within `n` characters: whole, or its first third and its last two.
+fn ends(cuts: &Cuts, s: &str, n: usize) -> String {
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.chars().count() <= n {
+        return s;
+    }
+    let (first, room) = (n / 3, n - n / 3);
+    let (head, tail, _) =
+        safe::ends_with(cuts, &s, first.saturating_sub(1), room.saturating_sub(2));
+    format!("{head}… …{tail}")
+}
+
 /// The estimated tokens of `s`: conservative.
 pub fn tokens(s: &str) -> usize {
     s.chars().count().div_ceil(CHARS_PER_TOKEN)
 }
 
-/// What the pack reads about a task: the brief's first [`BRIEF_CHARS`]
+/// What the pack reads about a task: the brief within [`BRIEF_CHARS`]
 /// characters, the plan's steps with their states (at most [`MAX_STEPS`]),
-/// the last [`LOOP_LINES`] loops' lines each with its first failed result's
-/// line, and the trigger, in at most [`MAX_TOKENS`]: the oldest loops go
+/// the last [`LOOP_LINES`] loops' lines, each with its calls and how they ended
+/// ([`LoopLine`]), and the trigger, in at most [`MAX_TOKENS`]: the oldest loops go
 /// first, then the plan's last steps, then the brief's tail; the trigger's
 /// line stays.
 pub fn text(brief: &str, plan: &[(String, &str)], loops: &[LoopLine], trigger: &Trigger) -> String {
@@ -178,8 +295,10 @@ pub fn text(brief: &str, plan: &[(String, &str)], loops: &[LoopLine], trigger: &
 /// raised it; how many checkpoints this turn (or task) has asked, and how many
 /// in a row found the work failing. A failure after more careful effort reads
 /// differently from one at the first level.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Evidence {
+    /// Which models ran the turn's loops, oldest first ([`note_ran`]).
+    pub ran: Vec<Ran>,
     /// The effort the last loop's request carried; none when unknown.
     pub effort: Option<Effort>,
     /// The level before a checkpoint raised it, and the loop it was raised at.
@@ -206,7 +325,7 @@ impl Evidence {
 
     /// The lines the text carries: the effort (when known) and the checkpoints.
     fn lines(&self) -> String {
-        let mut out = String::new();
+        let mut out = ran_line(&self.ran).unwrap_or_default();
         if let Some(e) = self.effort {
             out.push_str(&format!("Effort: {}", effort::name(e)));
             if let Some((from, at)) = self.raised {
@@ -269,26 +388,10 @@ fn render(
         .map(|(title, state)| format!("- [{state}] {}", cut(&cuts, title, STEP_CHARS)))
         .collect();
     let recent = &loops[loops.len().saturating_sub(LOOP_LINES)..];
-    let lines: Vec<String> = recent
-        .iter()
-        .map(|l| {
-            let say = l
-                .say
-                .as_deref()
-                .map_or("(no words)".into(), |s| cut(&cuts, s, 120));
-            match &l.failed {
-                Some(f) => format!(
-                    "- loop {}: {say} — failed: {}",
-                    l.index,
-                    cut(&cuts, f, FAILED_CHARS)
-                ),
-                None => format!("- loop {}: {say}", l.index),
-            }
-        })
-        .collect();
+    let lines: Vec<String> = recent.iter().map(|l| l.line(&cuts)).collect();
     let (mut from, mut steps_n, mut brief_n) = (0, steps.len(), BRIEF_CHARS);
     loop {
-        let mut out = format!("Task: {}\n", cut(&cuts, brief, brief_n));
+        let mut out = format!("Task: {}\n", ends(&cuts, brief, brief_n));
         if steps_n > 0 {
             out.push_str("Plan:\n");
             steps[..steps_n]
@@ -578,6 +681,7 @@ mod tests {
                 index,
                 say: Some(long.clone()),
                 failed: Some(long.clone()),
+                ..LoopLine::default()
             })
             .collect();
         let trigger = Trigger::Failing(3);
@@ -594,12 +698,13 @@ mod tests {
                 index: 1,
                 say: Some("Running the tests".into()),
                 failed: Some("error: boom".into()),
+                ..LoopLine::default()
             }],
             &Trigger::Report,
         );
         assert_eq!(
             s,
-            "Task: Fix the quay notice.\nPlan:\n- [done] find it\n- [doing] fix it\nRecent loops:\n- loop 1: Running the tests — failed: error: boom\nNow: before the report"
+            "Task: Fix the quay notice.\nPlan:\n- [done] find it\n- [doing] fix it\nRecent loops:\n- loop 1: Running the tests; failed: error: boom\nNow: before the report"
         );
     }
 
@@ -612,7 +717,7 @@ mod tests {
             .map(|index| LoopLine {
                 index,
                 say: Some(format!("words of loop {index}")),
-                failed: None,
+                ..LoopLine::default()
             })
             .collect();
         let trigger = Trigger::Quiet(8);
@@ -624,13 +729,16 @@ mod tests {
             !loops_cut.contains("loop 1:") && loops_cut.contains("loop 2:"),
             "{loops_cut}"
         );
-        let tight = at(60);
+        let tight = at(110);
         assert!(
             !tight.contains("- loop") && !tight.contains("- ["),
             "{tight}"
         );
-        assert!(tight.ends_with("Now: no progress for 8 loops"), "{tight}");
-        assert!(tight.chars().count() <= 60);
+        assert!(
+            tight.ends_with("since a plan step was done or a new word said"),
+            "{tight}"
+        );
+        assert!(tight.chars().count() <= 110);
         assert!(at(1).chars().count() <= 1, "never over, whatever the bound");
     }
 
@@ -640,6 +748,7 @@ mod tests {
             raised: Some((Effort::High, 4)),
             checkpoints: 3,
             failing: 2,
+            ..Evidence::default()
         }
     }
 
@@ -653,6 +762,7 @@ mod tests {
             index: 5,
             say: Some("ran the checks".into()),
             failed: Some("check failed".into()),
+            ..LoopLine::default()
         }];
         let t = Trigger::Failing(3);
         let s = text_with("Fix the build.", &[], &loops, &t, &raised_twice());
@@ -678,7 +788,13 @@ mod tests {
         assert!(!s.contains("Effort:") && s.contains("Checkpoints this turn: 0"));
         assert_eq!(
             text("Fix the build.", &[], &loops, &t),
-            text_within("Fix the build.", &[], &loops, &t, 4_500),
+            text_within(
+                "Fix the build.",
+                &[],
+                &loops,
+                &t,
+                MAX_TOKENS * CHARS_PER_TOKEN
+            ),
             "no evidence, no lines"
         );
     }
@@ -695,6 +811,7 @@ mod tests {
                 index,
                 say: Some(long.clone()),
                 failed: Some(long.clone()),
+                ..LoopLine::default()
             })
             .collect();
         let s = text_with(
@@ -727,5 +844,64 @@ mod tests {
         ev.note(Effort::Xhigh, 7);
         ev.note(Effort::Medium, 9);
         assert_eq!((ev.effort, ev.raised), (Some(Effort::Medium), None));
+    }
+
+    /// A silent loop says what it called and how that ended, and the text which model ran them (build 324): "(no words)"
+    /// alone read as a stall, and a stall on Opus as Fable's work.
+    #[test]
+    fn a_silent_loop_says_what_it_did() {
+        let silent = LoopLine {
+            index: 7,
+            calls: LoopLine::count(["fs_read", "proc_run", "fs_read"].into_iter()),
+            last: Some("12 passed".into()),
+            ..LoopLine::default()
+        };
+        let broke = LoopLine {
+            index: 8,
+            calls: LoopLine::count(["proc_run", "proc_run"].into_iter()),
+            errors: 1,
+            failed: Some("the disk is full".into()),
+            last: Some("ok".into()),
+            ..LoopLine::default()
+        };
+        let mut ran = Vec::new();
+        for (model, failed) in [("Sonnet", false), ("Opus", false), ("Opus", true)] {
+            note_ran(&mut ran, model, failed);
+        }
+        let ev = Evidence {
+            ran,
+            ..Evidence::default()
+        };
+        let s = text_with("Count.", &[], &[silent, broke], &Trigger::Quiet(8), &ev);
+        for said in [
+            "- loop 7: (no words) — called fs_read ×2, proc_run: all ok; last line: 12 passed\n",
+            "- loop 8: (no words) — called proc_run ×2: 1 of 2 failed; failed: the disk is full\n",
+            "Ran by: Sonnet for 1 loops (none with a failed call), then Opus for 2 loops (1 with a failed call)\n",
+            "Now: a routine look: 8 loops since a plan step was done or a new word said",
+        ] {
+            assert!(s.contains(said), "{said:?} in {s}");
+        }
+    }
+
+    #[test]
+    fn a_long_brief_keeps_its_start_and_more_of_its_end() {
+        let brief = format!("How it is checked. {} Find the race.", "word ".repeat(600));
+        let s = text(&brief, &[], &[], &Trigger::Report);
+        assert!(s.starts_with("Task: How it is checked.") && s.contains("Find the race."));
+        assert!(
+            s.chars().count() < BRIEF_CHARS + 60,
+            "{}",
+            s.chars().count()
+        );
+    }
+
+    #[test]
+    fn a_results_last_line_is_its_own_and_not_the_harnesss_note() {
+        assert_eq!(
+            last_line("a\n12 passed\n[ran at once with 2 others]\n"),
+            Some("12 passed")
+        );
+        assert_eq!(last_line("[exit code 1]\n"), Some("[exit code 1]"));
+        assert_eq!(last_line(" \n"), None);
     }
 }

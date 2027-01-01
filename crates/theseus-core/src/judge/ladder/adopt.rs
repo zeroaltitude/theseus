@@ -39,12 +39,12 @@ pub struct Adopted {
 /// (`route.v1` to `route.v8`) were adopted the same way; their rows are in the
 /// store, and the build no longer embeds them (`route.v5` to `route.v8` were
 /// retired in issue 44, `route.v10` and `route.v11` in issue 46, `route.v12` by route.v13,
-/// `route.v13` by route.v14, `route.v14` by route.v15, `route.v15` by route.v16, `route.v16` by route.v17, `route.v17` by route.v19, `route.v19` by route.v20, `route.v20` by route.v21, `route.v21` by route.v22, `route.v22` by route.v23, `route.v23` by route.v24, `route.v24` by route.v25). A stored adoption of a retired version is checked by its own
+/// `route.v13` by route.v14, `route.v14` by route.v15, `route.v15` by route.v16, `route.v16` by route.v17, `route.v17` by route.v19, `route.v19` by route.v20, `route.v20` by route.v21, `route.v21` by route.v22, `route.v22` by route.v23, `route.v23` by route.v24, `route.v24` by route.v25, `route.v25` by route.v26). A stored adoption of a retired version is checked by its own
 /// file's rules (`rules::rules_of`).
 pub const ADOPTED: &[Adopted] = &[
     Adopted {
-        pack: "route.v25",
-        why: WHY_ROUTE_V25,
+        pack: "route.v26",
+        why: WHY_ROUTE_V26,
     },
     Adopted {
         pack: "rerank.v1",
@@ -101,10 +101,10 @@ pub const WHY_ROUTE_V22: &str = "decision of 2026-12-16 22:27 (issue 131): the t
 /// for the fast model. route.v22 with a third answer to `tools`, `reads`; it was not measured before landing, and the
 /// reason says so. route.v22's stored row keeps its own reason.
 pub const WHY_ROUTE_V23: &str = "decision of 2026-12-17 15:26 (issue 132): Jev's tools answer may say the reply only reads, and such a reply is offered fs.read, fs.list and fs.grep alone; route.v22's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
-/// `route.v25`'s adoption row's reason (build 322): the owner's word of 2026-12-31 08:56, yes to the proposal that a build
-/// goes to Sonnet however much it touches, design and judgement to Opus, and Fable where Opus failed or he asks. It was
-/// measured before landing (`docs/design/model-and-effort.md`). route.v24's stored row keeps its own reason.
-pub const WHY_ROUTE_V25: &str = "decision of 2026-12-31 08:56 (build 322): a build is Sonnet's however long its order is or however much it touches, design and judgement are Opus's, and Fable is for where Opus failed or the person asks; route.v24's words are otherwise kept; measured before landing on the labelled cases and on 118 orders it was not tuned on (docs/design/model-and-effort.md); a new compiled version goes live on landing (docs/development.md)";
+/// `route.v26`'s adoption row's reason (build 324): the owner's rule of 2026-12-31 08:56, which route.v25 did not keep at
+/// a task's checkpoints. It was measured before landing (`docs/design/model-and-effort.md`). route.v25's stored row keeps
+/// its own reason.
+pub const WHY_ROUTE_V26: &str = "decision of 2026-12-31 08:56 (build 324): Fable is only for work Opus's own attempts failed at, or where the person asks, at a bar of 0.70, and under it the work is Opus's; a checkpoint's loops that succeed are work going on and no stall; route.v25's words are otherwise kept; measured before landing on the labelled cases, on the live checkpoints of that day and on invented ones (docs/design/model-and-effort.md); a new compiled version goes live on landing (docs/development.md)";
 /// `security.v6`'s adoption row's reason (issue 105): the owner's word of
 /// 2026-12-12 08:46, after labelling every `concealed` notice of the 30 days
 /// before wrong, that the prompt needs tuning and the confidence and risk need

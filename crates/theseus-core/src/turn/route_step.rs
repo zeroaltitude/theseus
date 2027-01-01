@@ -1230,6 +1230,8 @@ impl TurnRunner {
         // session's own base, goes at once while that model's cache lives.
         let own = Self::own_base(session, t);
         let lives = |model: &str| self.warm_on(t, model);
+        let d =
+            routing::model::leave_dear(&self.cfg.routing, d, &ask, Some(own), &profiles, &lives);
         let d = routing::model::unsure_up(&self.cfg.routing, d, &ask, own, &profiles, &lives);
         let d = routing::model::warm_return(d, own, &profiles, &lives);
         // A move back to a model whose cache lives reads that cache: the guard
@@ -1433,10 +1435,19 @@ impl TurnRunner {
         let detail = cold.or_else(|| match reason {
             // route.v14: an unsure answer that moved the session up says so.
             Reason::Unsure => d.filter(|d| d.switch).map(|d| {
-                format!(
-                    "an unsure answer leans up: {} to {}, the mode model",
-                    t.target.profile, d.profile
-                )
+                let (from, to) = (&t.target.profile, &d.profile);
+                match m.and_then(|m| Some((m, m.ran()?))) {
+                    // A pick under its option's own bar (build 324).
+                    Some((m, ran)) if ran != routing::model::PARENT => {
+                        format!("{} under its own bar runs {ran}", m.choice)
+                    }
+                    _ if routing::model::option_of(&t.target.model)
+                        == Some(routing::model::DEAR) =>
+                    {
+                        format!("an unsure answer keeps nothing on {from}: to {to}")
+                    }
+                    _ => format!("an unsure answer leans up: {from} to {to}, the mode model"),
+                }
             }),
             Reason::Pinned => t.target.chosen.as_deref().map(routing::pin_words),
             Reason::Fallback => m.map(|m| self.fallback_words(t, &m.choice)),

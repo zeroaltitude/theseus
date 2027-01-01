@@ -263,7 +263,7 @@ shared place may show it.
 | the cache hold set a hold | held one turn to keep the cache |
 | the warm-cache guard stayed | kept on the warm cache |
 | a cold cache routed it fresh | cache cold: routed fresh to sonnet |
-| an unsure answer leaned up | Jev unsure: up to sonnet |
+| an unsure answer leaned up | Jev unsure: on sonnet |
 | an unsure answer stayed | Jev unsure: your session's model |
 | the pick could not run it | gpt_oss could not run it: your session's model |
 | Jev late, unreachable, silent | Jev was late / Jev unreachable / no word from Jev: your session's model |
