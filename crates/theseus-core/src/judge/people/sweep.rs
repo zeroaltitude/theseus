@@ -392,7 +392,7 @@ impl Core {
             else {
                 continue;
             };
-            let found = lines(&fresh);
+            let found = lines(&self.store, &fresh);
             if found.is_empty() {
                 continue;
             }

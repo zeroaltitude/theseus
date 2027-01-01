@@ -78,7 +78,7 @@ impl Core {
                 known: known.remove(&sid).unwrap_or_default(),
                 title: s.title.unwrap_or_default(),
                 sid,
-                lines: lines(&fresh),
+                lines: lines(&self.store, &fresh),
                 mark: Some(mark),
             });
         }
