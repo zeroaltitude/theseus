@@ -32,6 +32,8 @@ const CHANGES_WAIT: Duration = Duration::from_secs(8);
 #[derive(Default)]
 pub(crate) struct Read {
     pub now_ms: u64,
+    /// When he paused everything, while he does.
+    pub held_ms: Option<u64>,
     /// The local day's first moment.
     pub day_ms: u64,
     pub views: Vec<WorkView>,
@@ -75,6 +77,7 @@ impl Core {
             let needs = needs.ok().and_then(|r| r.needs);
             text(&Read {
                 now_ms,
+                held_ms: core.kernel.held_since(),
                 day_ms: ceiling.day_of(now_ms).1,
                 views,
                 needs: needs.map(|n| n.into_values().map(|r| r.what).collect()),
@@ -177,6 +180,16 @@ pub(crate) fn text(r: &Read) -> String {
 /// Every list says its number first, and an empty one says so: "nothing runs" is an answer.
 fn text_of(r: &Read, most: usize) -> String {
     let mut out = String::new();
+    if let Some(at) = r.held_ms {
+        let at = match at >= r.day_ms {
+            true => crate::wake::local(at).hm(),
+            false => crate::surface::when(at),
+        };
+        let _ = writeln!(
+            out,
+            "**Everything is paused since {at}**: nothing goes on or begins until you say `resume`"
+        );
+    }
     let by: HashMap<&str, &WorkView> = r.views.iter().map(|v| (v.id.as_str(), v)).collect();
     let mut on: Vec<_> = (r.views.iter().filter(|v| v.in_flight()))
         .map(|v| (path(&by, v), v))

@@ -2,7 +2,7 @@
 //! self-improvement backlog, marked as a person's. Since issue 57 it asks no question by default: it
 //! follows its own posture, the owner is told once with how to undo it (`self.drop`), and the undo
 //! puts the backlog back. Set to "approve", the gate asks for the owner's yes as before. A child of
-//! `tests_m3` for its rig and helpers, beside `pause_turn`.
+//! `tests_m3` for its rig and helpers.
 //!
 //! The unit tests call the tool's code past the gate; this is the one that proves the dispatch
 //! reaches it. (A tool of the wrong backend, or one matched by a name it never has, is told "not a

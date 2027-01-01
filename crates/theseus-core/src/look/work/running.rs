@@ -39,7 +39,8 @@ pub(super) async fn running(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> Stri
 /// Write `now` in the place he asked from, silently: the reply that follows is what pings. One message a turn, written over
 /// when he is told again (`status:<turn>`). False where his place is no chat's.
 fn told(core: &Core, a: &Answers, now: &str) -> bool {
-    let body = json!({"kind": "notice", "text": now, "status": a.turn, "quiet": true, crate::outbox::ANNOUNCE_KEY: false});
+    let body = json!({"kind": "notice", "text": now, "status": a.turn, "quiet": true,
+        crate::outbox::ANNOUNCE_KEY: false, crate::outbox::NOW_KEY: true});
     match core.outbox.post_for(&a.session, &a.execution, body) {
         Ok(p) => p.is_some(),
         Err(e) => {

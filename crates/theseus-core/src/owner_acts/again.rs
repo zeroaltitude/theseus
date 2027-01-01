@@ -1,5 +1,5 @@
 //! What the owner sets going again, from his conversation and not only from his terminal (build 307): self-improvement after a
-//! halt (`self.resume`), a change of Theseus's own that stopped (`self.retry`), a task that is paused (`task.resume`).
+//! halt (`self.resume`), a change of Theseus's own that stopped (`self.retry`).
 //!
 //! Each is the function its terminal command calls. They let work and spending go on, so their cards take his second proof
 //! (`OwnerAct::code`): the first in a place asks for the code from his authenticator app, and Approve is enough there for the
@@ -12,13 +12,12 @@ use theseus_protocol::rsi::{
 };
 use theseus_protocol::tasks::TaskState;
 
-use super::{choose, dollars, id_ok, when, Answer, Card, OwnerAct, Pressed};
+use super::{choose, id_ok, when, Answer, Card, OwnerAct, Pressed};
 use crate::approval::Answerer;
 use crate::rpc::Core;
 
 pub const RESUME: &str = "self.resume";
 pub const RETRY: &str = "self.retry";
-pub const TASK: &str = "task.resume";
 
 pub const SELF_RESUME: OwnerAct = OwnerAct {
     tool: RESUME,
@@ -28,7 +27,7 @@ pub const SELF_RESUME: OwnerAct = OwnerAct {
     description:
         "Release self-improvement's kill switch after a halt, when the owner asks for it in his own private conversation. He \
          gets a card that says who halted it, when and why; his own press of Approve releases it, with the code from his \
-         authenticator app if he gave none here today. Not for a pause: that is self.pause. Not in a task or a shared place.",
+         authenticator app if he gave none here today. Not for a pause: that is work.hold. Not in a task or a shared place.",
     schema: || json!({"type": "object", "properties": {}, "additionalProperties": false}),
     summary: |_| Ok("let self-improvement go on".into()),
     look: look_self,
@@ -62,34 +61,6 @@ pub const SELF_RETRY: OwnerAct = OwnerAct {
     },
     look: look_retry,
     act: act_retry,
-};
-
-pub const TASK_RESUME: OwnerAct = OwnerAct {
-    tool: TASK,
-    wire: "task_resume",
-    what: "let a paused task go on",
-    code: true,
-    description:
-        "Let one of the owner's paused tasks go on, when he asks for it in his own private conversation. He gets a card with \
-         the task, what it spent and its limit; his own press of Approve lets it go on, with the code from his authenticator app \
-         if he gave none here today. With no `task`, it lists the paused ones. Not in a task or a shared place.",
-    schema: || {
-        json!({
-            "type": "object",
-            "properties": {
-                "task": {"type": "string", "description": "The task's id. Leave it out to list the paused ones."}
-            },
-            "additionalProperties": false
-        })
-    },
-    summary: |i| {
-        Ok(match named(i, "task")? {
-            Some(id) => format!("let the task {id} go on"),
-            None => "let a paused task go on".into(),
-        })
-    },
-    look: look_task,
-    act: act_task,
 };
 
 /// The one id a call may name, in `field`.
@@ -260,83 +231,4 @@ fn act_retry(core: &Core, input: &Value, p: &Pressed) -> Answer {
         ),
     };
     Ok((words, json!({"item": r.item, "rechecked": r.rechecked})))
-}
-
-/// The paused tasks that have not ended: each with its title.
-fn paused(core: &Core) -> Result<Vec<(theseus_kernel::Execution, String)>, String> {
-    let all = core
-        .kernel
-        .tasks(None)
-        .map_err(|e| format!("Refused: {e:#}"))?;
-    Ok((all.into_iter())
-        .filter(|e| !e.state.is_terminal() && core.runner.task_paused(&e.session_id))
-        .map(|e| {
-            let title = (core.store)
-                .get_session::<crate::session::SessionRecord>(&e.session_id)
-                .ok()
-                .flatten()
-                .and_then(|s| s.title.or(s.label))
-                .unwrap_or_else(|| "a task with no title".into());
-            (e, title)
-        })
-        .collect())
-}
-
-fn look_task(core: &Core, input: &Value) -> Result<Card, String> {
-    let all = paused(core)?;
-    let Some(name) = named(input, "task")? else {
-        let lines: Vec<String> = (all.iter())
-            .map(|(e, title)| {
-                format!(
-                    "{}: \"{title}\"; it spent {} of {}",
-                    crate::task::short(&e.session_id),
-                    dollars(e.budget.spent_micros),
-                    dollars(e.budget.limit_micros)
-                )
-            })
-            .collect();
-        return Err(choose(
-            "The paused tasks",
-            "No task is paused: there is nothing to let go on",
-            &lines,
-        ));
-    };
-    let of: Vec<theseus_kernel::Execution> = all.iter().map(|(e, _)| e.clone()).collect();
-    let e = crate::task::resolve(&of, &name)
-        .map_err(|_| format!("{name} is no paused task: with no `task` this lists them"))?;
-    let title = (all.iter())
-        .find(|(o, _)| o.id == e.id)
-        .map_or("", |(_, t)| t.as_str());
-    let (spent, limit) = (e.budget.spent_micros, e.budget.limit_micros);
-    let raise = core.pursuit_raise(&e.session_id, e);
-    let more = raise.map_or(String::new(), |to| {
-        format!(
-            "\n- it stopped because that is used up: your yes sets its budget to {}",
-            dollars(to)
-        )
-    });
-    Ok(Card {
-        body: format!(
-            "Let a paused task go on.\n- task: \"{title}\" ({})\n- it spent {} of its limit of {}{more}\nAfter Approve: it goes \
-             on where it stopped, and spends on.",
-            crate::task::short(&e.session_id),
-            dollars(spent),
-            dollars(limit)
-        ),
-        facts: json!({"task": e.session_id, "spent": spent, "limit": limit, "raise": raise}),
-    })
-}
-
-fn act_task(core: &Core, input: &Value, p: &Pressed) -> Answer {
-    let name = named(input, "task")?.ok_or("Refused: the call names no task; nothing changed")?;
-    let r = core
-        .task_let_go(&name, &hand(p), p.facts["raise"].as_u64())
-        .map_err(|why| format!("Refused: {why}; nothing changed"))?;
-    Ok((
-        format!(
-            "The task {} goes on, on the owner's press.",
-            crate::task::short(&r.task_id)
-        ),
-        serde_json::to_value(&r).unwrap_or_default(),
-    ))
 }

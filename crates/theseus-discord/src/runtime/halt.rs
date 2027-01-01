@@ -13,9 +13,46 @@ use twilight_model::application::command::Command;
 use twilight_model::application::interaction::application_command::{
     CommandDataOption, CommandOptionValue,
 };
-use twilight_util::builder::command::{BooleanBuilder, CommandBuilder};
+use twilight_util::builder::command::{BooleanBuilder, CommandBuilder, StringBuilder};
 
 use super::{Control, Place};
+
+/// `/pause` and `/resume`: everything, or the task their option names.
+pub(super) fn steer_commands() -> [Command; 2] {
+    let one = |name: &str, what: &str| {
+        CommandBuilder::new(
+            name,
+            what,
+            twilight_model::application::command::CommandType::ChatInput,
+        )
+        .option(StringBuilder::new(
+            "task",
+            "One task, by its id or its title; without it, everything",
+        ))
+        .build()
+    };
+    [
+        one(
+            "pause",
+            "Hold all of Theseus's work, or one task, until you resume it",
+        ),
+        one("resume", "Let the work you paused go on, or one task of it"),
+    ]
+}
+
+/// What `/pause` or `/resume` asks, in the words it stands for.
+pub(super) fn steer_control(
+    verb: &str,
+    options: &[CommandDataOption],
+    origin: Option<DiscordOrigin>,
+) -> Control {
+    let task = options.iter().find_map(|o| match &o.value {
+        CommandOptionValue::String(s) if o.name == "task" => Some(s.as_str()),
+        _ => None,
+    });
+    let what = task.unwrap_or(theseus_core::rpc::hold::ALL);
+    Control::Steer(format!("{verb} {what}"), origin)
+}
 
 /// One slash command of the place's list: `/stop` with its option, any other
 /// as named (out of runtime.rs, which is at its line ceiling).
@@ -128,6 +165,22 @@ pub(super) fn resume_words(text: &str) -> bool {
 }
 
 impl Place {
+    /// `text` as one of his commands over the work: the daemon's own answer, or none where it is none of them.
+    pub(super) async fn steer_work(
+        &self,
+        text: &str,
+        discord: Option<DiscordOrigin>,
+        by: &str,
+    ) -> Option<String> {
+        let who = theseus_core::approval::Answerer {
+            label: by.to_string(),
+            surface: theseus_core::approval::Surface::Discord,
+            discord,
+            agent: None,
+        };
+        self.shared.core.steer_words(text, &who).await
+    }
+
     /// Halt self-improvement as `by`, from where the message came.
     pub(super) async fn halt_self(
         &self,

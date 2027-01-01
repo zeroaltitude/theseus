@@ -753,6 +753,7 @@ fn core_tools<'a>() -> impl Iterator<Item = &'a str> {
         .chain(crate::learning::backfill_tool::NAMES)
         .chain(crate::import::notes_tool::NAMES)
         .chain(crate::owner_acts::NAMES)
+        .chain([crate::rpc::hold::TOOL])
         .chain(crate::rex::NAMES)
         .map(|n: &'static str| -> &'a str { n })
 }

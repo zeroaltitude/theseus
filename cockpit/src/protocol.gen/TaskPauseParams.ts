@@ -6,7 +6,7 @@ import type { DiscordOrigin } from "./DiscordOrigin";
  */
 export type TaskPauseParams = { 
 /**
- * Its id, its execution's id, or the end of either, as `task.cancel` takes it.
+ * Its id, its execution's id, or the end of either, as `task.cancel` takes it; `everything` is all work.
  */
 task: string, 
 /**

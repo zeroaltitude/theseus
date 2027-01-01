@@ -15,7 +15,7 @@ pub const PAUSED_AT_MS: u64 = 4_102_444_800_000;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TaskPauseParams {
-    /// Its id, its execution's id, or the end of either, as `task.cancel` takes it.
+    /// Its id, its execution's id, or the end of either, as `task.cancel` takes it; `everything` is all work.
     pub task: String,
     /// Who asked, as the ledger names them. Default: the surface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -37,4 +37,8 @@ pub struct TaskPauseResult {
     pub paused: bool,
     /// False when it was in that state already (nothing is written).
     pub changed: bool,
+    /// What the daemon says of it, where it was everything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub said: Option<String>,
 }

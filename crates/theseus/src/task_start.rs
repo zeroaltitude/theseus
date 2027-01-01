@@ -178,7 +178,8 @@ async fn hold(conn: &mut Conn, json: bool, id: &str, pause: bool) -> Result<()> 
     };
     let v = conn.request(m, p).await?;
     output(json, v, |r: TaskPauseResult| {
-        println!("{}", hold_line(&r, id));
+        let said = r.said.clone();
+        println!("{}", said.unwrap_or_else(|| hold_line(&r, id)));
         Ok(())
     })
 }

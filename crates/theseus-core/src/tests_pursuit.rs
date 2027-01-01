@@ -670,9 +670,9 @@ async fn a_spent_budget_stops_the_calls_and_the_owners_resume_adds_ten_dollars()
     );
 }
 
-/// Build 307: the card that lets it go on from his chat says the new budget, and does nothing when that is another one by then.
+/// "resume" is no answer to a question about money: it gives a pursuit nothing more to spend (issue 325).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_resume_card_says_the_budget_his_yes_gives() {
+async fn a_plain_resume_raises_no_budget() {
     let r = rig(true, |_| {});
     said_yes(&r, "spend").await;
     let p = pursuits(&r).pop().unwrap();
@@ -681,23 +681,12 @@ async fn the_resume_card_says_the_budget_his_yes_gives() {
         read().state == State::WaitingHuman && r.core.runner.task_paused(&p.session)
     })
     .await;
-    let act = crate::owner_acts::ACTS
-        .iter()
-        .find(|a| a.tool == "task.resume")
-        .unwrap();
-    let card = (act.look)(&r.core, &json!({"task": p.session})).unwrap();
-    let to = exec(&r, &p).budget.spent_micros.max(4_000_000) + 10_000_000;
-    assert_eq!(card.facts["raise"], json!(to), "{}", card.body);
-    let says = format!(
-        "your yes sets its budget to {}",
-        crate::owner_acts::dollars(to)
-    );
-    assert!(card.body.contains(&says), "{}", card.body);
-    let why = (r.core.task_let_go(&p.session, &cli(), Some(to - 1))).unwrap_err();
-    assert!(why.contains("changed since the card was made"), "{why}");
-    assert!(r.core.runner.task_paused(&p.session), "nothing was done");
-    r.core.task_let_go(&p.session, &cli(), Some(to)).unwrap();
-    assert_eq!(read().budget_micros, to);
+    let was = read().budget_micros;
+    let ask = format!("resume {}", p.short());
+    let said = r.core.steer_words(&ask, &cli()).await.unwrap();
+    assert!(said.contains("waits on your answer"), "{said}");
+    assert!(r.core.runner.task_paused(&p.session));
+    assert_eq!(read().budget_micros, was);
 }
 
 fn exec(r: &Rig, p: &Pursuit) -> theseus_kernel::Execution {
@@ -767,7 +756,7 @@ async fn a_budget_he_did_not_name_tells_him_once_and_the_work_goes_on() {
         "{text}"
     );
     assert!(
-        text.contains("and goes on.") && text.contains("it stops and asks you at $40.00"),
+        text.contains("and goes on.") && text.contains("It stops and asks you at $8.00"),
         "{text}"
     );
     assert!(!r.core.runner.task_paused(&p.session), "not held");
@@ -786,16 +775,19 @@ async fn a_budget_he_did_not_name_tells_him_once_and_the_work_goes_on() {
         "{:?}",
         lines(&r)
     );
-    // The next turn spends as much again: the next multiple, one more notice.
+    // The next turn spends as much again: twice its budget is spent, and it asks (issue 325).
     r.fire(exec(&r, &p).wakes[0].due_at_ms).await;
-    until_or_dump(&r, &p, "the second notice", || told(&r).len() == 2).await;
-    assert!(read().told > multiple, "{:?}", read());
+    until_or_dump(&r, &p, "its question", || {
+        read().state == State::WaitingHuman
+    })
+    .await;
+    assert_eq!(told(&r).len(), 1, "told once, then asked");
 }
 
-/// Build 304: at ten times its budget it stops and asks, before the kernel's own stop would end the task. The line says
+/// At twice its budget it stops and asks (issue 325; ten times since build 304). The line says
 /// what it may spend and what Go on gives; Go on raises the task's own limit with the budget, so the kernel lets it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn at_ten_times_its_budget_it_stops_and_asks() {
+async fn at_twice_its_budget_it_stops_and_asks() {
     let r = rig(true, |_| {});
     let p = went_ahead(&r, "tenfold").await;
     assert_eq!(p.budget_micros, 700_000);
@@ -804,9 +796,9 @@ async fn at_ten_times_its_budget_it_stops_and_asks() {
         read().state == State::WaitingHuman
     })
     .await;
-    said(&r, "of the $7.00 it may spend, 10 times its budget").await;
+    said(&r, "of the $1.40 it may spend, 2 times its budget").await;
     assert_eq!(read().asked_for.as_deref(), Some("budget"));
-    assert_eq!(task_calls(&r), 1, "the next call could have passed it");
+    assert_eq!(task_calls(&r), 1, "it had spent more");
     assert!(
         rows(&r.core, "task.ended").is_empty(),
         "the kernel ended nothing"
@@ -816,7 +808,7 @@ async fn at_ten_times_its_budget_it_stops_and_asks() {
         .unwrap()
         .to_string();
     assert!(
-        text.contains("Go on lets it spend up to $107; Stop ends it."),
+        text.contains("Go on lets it spend up to $21.40; Stop ends it."),
         "{text}"
     );
     let spent = exec(&r, &p).budget.spent_micros;
@@ -1110,7 +1102,7 @@ async fn a_small_budget_far_down_only_notifies_and_the_work_goes_on() {
         "{text}"
     );
     assert!(
-        text.contains("the most it can cost") && text.contains("It stops by itself at $5.00."),
+        text.contains("the most it can cost") && text.contains("It stops and asks you at $1.00."),
         "{text}"
     );
     assert_eq!(
@@ -1160,12 +1152,13 @@ async fn a_sum_he_named_holds_the_tasks_below_it_and_his_yes_raises_it() {
         "nothing that cannot help"
     );
     assert_eq!(q.budget.as_ref().unwrap().go_on_usd, Some(14.0));
+    // The sum he says with his yes, not the one the card suggests.
     r.core
-        .confirm_action(&q.correlation_id, true, None, "discord:owner")
+        .confirm_action(&q.correlation_id, true, Some("$12"), "discord:owner")
         .unwrap();
     until_or_dump(&r, &p, "its end", || now().state == ExecState::Complete).await;
     let on = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
-    assert_eq!((on.budget_micros, on.is_his()), (14_000_000, true));
+    assert_eq!((on.budget_micros, on.is_his()), (12_000_000, true));
     // The pursuit waited for the same money: that yes is its Go on too.
     until_or_dump(&r, &p, "the pursuit goes on", || {
         let p = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
@@ -1244,6 +1237,46 @@ async fn a_sum_raised_before_the_refused_turn_has_ended_asks_nothing() {
     );
     let asked = rows(&r.core, "pursuit.asked");
     assert!(asked.is_empty(), "{asked:?}");
+}
+
+/// A pursuit that waits on his answer lets what it started go on, until he pauses it himself; and its question outlives a
+/// pause of everything whole, with its answers under it (issue 325).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_own_pause_of_a_waiting_pursuit_holds_what_it_started() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, "child_late", YES).await;
+    let p = pursuits(&r).pop().expect("the pursuit");
+    let kid = child(&r, &p).await;
+    until_or_dump(&r, &p, "both wait", || {
+        let now = r.core.kernel.execution(&kid.id).unwrap().unwrap();
+        let p = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+        now.budget.question.is_some() && p.state == State::WaitingHuman
+    })
+    .await;
+    let held = || r.core.runner.task_paused(&kid.session_id);
+    assert!(!held());
+    let say = |t: String| {
+        let core = r.core.clone();
+        async move { core.steer_words(&t, &cli()).await.unwrap() }
+    };
+    say(format!("pause {}", p.short())).await;
+    assert!(held());
+    let said = say(format!("resume {}", p.short())).await;
+    assert!(said.contains("waits on your answer") && !held(), "{said}");
+    let place = r.core.outbox.target(&sid).unwrap();
+    let asks = || {
+        let open = r.core.outbox.open_for(&place);
+        open.iter()
+            .filter(|a| crate::outbox::body_of(a)["buttons"][0] == "answer")
+            .count()
+    };
+    assert_eq!(asks(), 1);
+    say("pause everything".into()).await;
+    assert_eq!(asks(), 0, "it waits");
+    say("resume".into()).await;
+    assert_eq!(asks(), 1, "and is posted whole");
 }
 
 /// Stop is Stop: the task that asked ends, and the work above it does not.

@@ -1000,7 +1000,9 @@ impl Group {
         i: Inbound,
         written: Option<u64>,
     ) {
-        let words = parse_control(&i.text).is_none() && !s.task_threads.is_thread(i.channel.get());
+        let command =
+            parse_control(&i.text).is_some() || theseus_core::rpc::hold::words(&i.text).is_some();
+        let words = !command && !s.task_threads.is_thread(i.channel.get());
         let reply = i.reply_turn.is_some()
             || i.reply_unheld.is_some()
             || i.task.is_some()

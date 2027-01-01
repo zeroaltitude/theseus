@@ -112,7 +112,7 @@ code. His signing key was never there. The guard that judges is main's copy, so 
 | Change the config file, install by hand, start or stop the service | the machine | they stand outside the daemon |
 
 What needs none any more: approving a guarded change, letting self-improvement go on after a halt (`self_resume`), trying a change
-again (`self_retry`), letting a paused task go on (`task_resume`), ending a standing yes, reopening work that reached its limit,
-settling a call whose cost is unknown, resetting DEFCON. `self_resume`, `self_retry` and `task_resume` take a code from his app,
-and one code covers that place for a day (`[owner_proof] window_hours`). Two older ways ask for no code and stay so: "resume self"
-typed by him or the Resume button on the note of a halt, and `unpause` from his chat.
+again (`self_retry`), ending a standing yes, reopening work that reached its limit,
+settling a call whose cost is unknown, resetting DEFCON. `self_resume` and `self_retry` take a code from his app, and one code covers that place for a day (`[owner_proof] window_hours`). Two older ways ask for no code and stay so: "resume self"
+typed by him or the Resume button on the note of a halt. Pausing work and letting it go on is his word alone
+(`docs/design/tasking.md`, "Steering").

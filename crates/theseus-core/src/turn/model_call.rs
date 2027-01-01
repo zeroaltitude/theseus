@@ -359,6 +359,14 @@ impl TurnRunner {
         if helper_step::at_carve(t) {
             return Ok(());
         }
+        // At twice a task's budget one question is asked for it and all below it, which holds them (`asks_twice`).
+        let store = t.tc.store;
+        let twice = passed.filter(|p| p.twice).map(|p| &p.of.id);
+        let _one = twice.map(|of| store.lock_task(&format!("twice:{of}")));
+        if twice.is_some_and(|of| self.asks_twice(of)) {
+            t.stop_reason = "paused".into();
+            return Ok(());
+        }
         let mut call = Self::budget_call(t);
         let kept = Kept::of(t.tc.kernel, t.tc.execution_id);
         // Where a reset to $0 could not let the call go, what is asked is a raise that does (build 306).
@@ -379,6 +387,12 @@ impl TurnRunner {
         let q =
             t.tc.kernel
                 .ask_budget_for(t.tc.guard, needed, call.clone())?;
+        if let Some(of) = twice {
+            let steers = &self.tools.job_waits.steers;
+            let (of, q) = (of.clone(), q.correlation_id.clone());
+            steers.pauses.asks.lock().unwrap().insert(of, q);
+            steers.hold(|s| self.task_paused(s));
+        }
         // Its card rides in the turn's next frame, the one that parks it on
         // the question (theseus-q4v).
         if let Some(target) = self.outbox.target(t.tc.session_id) {

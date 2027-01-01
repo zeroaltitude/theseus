@@ -805,11 +805,16 @@ impl Core {
         // A budget question holds until it is answered; so does a self change waiting to be
         // published (issue 53), and one to contribute (issue 160): nothing answers it by time.
         let holds = |t: &str| t == BUDGET_TOOL || crate::rsi::join::contribute::card::is(t);
+        // The time he held everything is no question's time: one from before has an hour more.
+        let held = self.work_held().until_ms;
         for a in pending.iter().filter(|a| !holds(&a.tool)) {
             // A routine's run waits its run deadline, not the confirm lifetime
             // (theseus-52tut).
             let ttl = self.ask_ttl_ms(&a.session_id, self.is_task_session(&a.session_id));
-            let due = crate::ask::expiry_of(a, ttl);
+            let mut due = crate::ask::expiry_of(a, ttl);
+            if a.planned_at_ms < held {
+                due = due.max(held + 3_600_000);
+            }
             if due > now {
                 next = next.min(due);
                 continue;
@@ -1133,7 +1138,10 @@ impl Core {
         if let Some(r) = raise.as_ref().filter(|_| approve) {
             return self.answer_raise(q, r, note, by, via);
         }
-        let stops = raise.is_some_and(|r| r.task);
+        let stops = raise.as_ref().is_some_and(|r| r.task);
+        // At twice a task's budget the question is that task's, whoever of it asked.
+        let of = raise.filter(|r| r.twice).map(|r| r.of);
+        let ends = of.as_ref().unwrap_or(&q.execution_id);
         // The answer and its row in one frame, a kernel transaction, as a
         // tool call's answer is (theseus-jj9f).
         let fact = fact::answer::BudgetAnswered {
@@ -1163,7 +1171,7 @@ impl Core {
             k.stage(std::slice::from_ref(&answered))?;
             if stops {
                 // His word outlives this process: a start ends the task if this one does not come to it.
-                k.stage(&[stop_intent(&q.execution_id, by)?])?;
+                k.stage(&[stop_intent(ends, by)?])?;
             }
             Ok(reset)
         })?;
@@ -1178,7 +1186,7 @@ impl Core {
                     .as_ref()
                     .is_some_and(|p| !p.args["call"]["brake"].is_null()),
             }),
-            None if stops => self.stop_asker(&q.execution_id, by),
+            None if stops => self.stop_asker(ends, by),
             None => rec.record(&fact::answer::ResetDeclined { by }),
         }
         // Its row rode in the answer's frame.
@@ -1215,6 +1223,8 @@ impl Core {
         via: &str,
     ) -> Result<theseus_protocol::ActionConfirmResult> {
         let correlation_id = q.correlation_id.as_str();
+        // The sum he said with his yes is the one he gives; the suggested one is for a yes with none.
+        let to = crate::named_sum::said(note, r.spent_micros)?.unwrap_or(r.to_micros);
         let fact = fact::answer::BudgetAnswered {
             question: q,
             approve: true,
@@ -1234,22 +1244,19 @@ impl Core {
         let pursued = p.is_some();
         let waits = p.is_some_and(|p| p.asked_for.as_deref() == Some("budget"));
         if r.his || pursued {
-            more.extend(crate::named_sum::set(
-                &self.store,
-                &of.session_id,
-                r.to_micros,
-            )?);
+            more.extend(crate::named_sum::set(&self.store, &of.session_id, to)?);
         }
         self.kernel
-            .raise_for(correlation_id, (&r.of, r.to_micros), by, more)?;
+            .raise_for(correlation_id, (&r.of, to), by, more)?;
         if waits {
             self.kernel
                 .frame(&[&r.of], |k| self.hold_in_frame(k, &r.of, false, by))?;
         }
+        self.holds_changed();
         let rec = self.session_rec(&q.session_id);
         rec.record(&fact::answer::SpendRaised {
             by,
-            to: r.to_micros,
+            to,
             above: r.above.as_deref(),
         });
         rec.announce(&fact);
@@ -1280,7 +1287,8 @@ impl Core {
         let open =
             (self.kernel.execution(id).ok().flatten()).is_some_and(|e| !e.state.is_terminal());
         if open {
-            if let Err(e) = self.cancel_execution(id, by).await {
+            let below = self.cancel_tasks_under(id, by, &mut Vec::new()).await;
+            if let Err(e) = below.and(self.cancel_execution(id, by).await) {
                 tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a task its owner stopped was not ended");
                 return;
             }

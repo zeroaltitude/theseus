@@ -551,6 +551,8 @@ pub struct Kernel {
     /// The conversations' spend over the limit's window (issue 75). Shared
     /// with every view.
     pub(crate) window: Arc<crate::spend_window::SpendWindow>,
+    /// Since when the owner holds everything (0: he does not). Shared with every view.
+    pub(crate) all: Arc<AtomicU64>,
 }
 
 /// A turn's own results (theseus-l6y): what a turn's view settles for the
@@ -630,6 +632,7 @@ impl Kernel {
             earlier: Arc::default(),
             ceiling: Arc::new(ceiling),
             window: Arc::new(window),
+            all: Arc::default(),
             cfg,
         }
     }
@@ -654,6 +657,7 @@ impl Kernel {
             earlier: self.earlier.clone(),
             ceiling: self.ceiling.clone(),
             window: self.window.clone(),
+            all: self.all.clone(),
         }
     }
 
@@ -675,6 +679,7 @@ impl Kernel {
             earlier: self.earlier.clone(),
             ceiling: self.ceiling.clone(),
             window: self.window.clone(),
+            all: self.all.clone(),
         }
     }
 

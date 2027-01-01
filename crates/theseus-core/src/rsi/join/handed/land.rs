@@ -189,6 +189,9 @@ fn built(h: &Handed) -> Built {
 impl Run<'_> {
     /// Merge `h`. True when main holds it.
     async fn handed(&mut self, h: &Handed, told: bool) -> Result<bool> {
+        if h.merge.is_none() && self.core.kernel.held_since().is_some() {
+            return Ok(false);
+        }
         let (core, remote) = (self.core.clone(), remote_of(&self.core.cfg));
         let o = &h.offered;
         let (cfg, p, r, c) = (

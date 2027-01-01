@@ -30,7 +30,7 @@ impl TurnRunner {
         };
         let (_, mut sums) = named_sum::over(t.tc.store, t.tc.kernel, &e)?;
         let own = crate::pursuit::read(t.tc.store, t.tc.session_id)?.is_some_and(|p| p.is_open());
-        sums.retain(|(x, _)| !(own && x.id == e.id));
+        sums.retain(|(x, ..)| !(own && x.id == e.id));
         named_sum::passed(t.tc.kernel, sums, reserve)
     }
 
@@ -59,12 +59,19 @@ impl TurnRunner {
         let above = (p.of.id != t.tc.execution_id).then(|| Self::called(t, &p.of.session_id));
         Some(Raise {
             of: p.of.id.clone(),
-            to_micros: named_sum::up_to(p.at, p.used(), needed),
+            // One budget more where nobody named the sum, and room for the call that waits.
+            to_micros: match p.twice {
+                true => {
+                    (p.used() + p.of.budget.limit_micros + needed).div_ceil(1_000_000) * 1_000_000
+                }
+                false => named_sum::up_to(p.at, p.used(), needed),
+            },
             at_micros: p.at,
             spent_micros: p.spent,
             held_micros: p.owed.in_flight,
             unknown_micros: p.owed.unknown,
             his: true,
+            twice: p.twice,
             above,
             task,
         })
@@ -122,12 +129,9 @@ impl TurnRunner {
         if t.tc.store.get_meta::<bool>(&key)?.unwrap_or(false) {
             return Ok(());
         }
-        let hard = t.tc.kernel.config().spend_hard_multiple;
-        let pursued =
-            crate::pursuit::read(t.tc.store, t.tc.session_id)?.is_some_and(|p| p.is_open());
         let name = Self::called(t, t.tc.session_id);
         let short = crate::task::short(t.tc.session_id);
-        let text = small_budget_words(&name, &short, (limit, reserve), (hard, pursued));
+        let text = small_budget_words(&name, &short, (limit, reserve));
         t.tc.store.defer(theseus_store::NewRecord::json(
             theseus_store::kinds::META,
             Some(&key),
@@ -158,21 +162,13 @@ pub(crate) fn small_budget_words(
     name: &str,
     short: &str,
     (limit, reserve): (Micros, Micros),
-    (hard, asks): (u64, bool),
 ) -> String {
     use crate::owner_note::{detailed, money, note, Kind};
     let d = |m: Micros| money(micros_to_usd(m));
-    let how = match asks {
-        true => "stops and asks you",
-        false => "stops by itself",
-    };
-    let stop = match hard {
-        0 => "Stop ends it now.".to_string(),
-        h => format!(
-            "It {how} at {}. Stop ends it now.",
-            d(limit.saturating_mul(h))
-        ),
-    };
+    let stop = format!(
+        "It stops and asks you at {}. Stop ends it now.",
+        d(limit.saturating_mul(named_sum::ASKS_AT))
+    );
     detailed(
         &note(
             Kind::Fyi,
@@ -187,35 +183,18 @@ pub(crate) fn small_budget_words(
     )
 }
 
-/// The notice that a task has spent its budget, or a multiple of it, and goes on: as a pursuit's
-/// (`pursuit_lines::past_budget_words`), but at the most it may spend a task ends, and does not ask.
+/// The notice that a task has spent its budget and goes on, until it asks.
 pub(crate) fn task_spent_words(name: &str, short: &str, r: super::budget_step::Crossing) -> String {
     use crate::owner_note::{detailed, money, note, Kind};
     let d = |m: Micros| money(micros_to_usd(m));
-    let title = match r.multiple {
-        1 => format!("\"{name}\" has spent its budget of {}", d(r.limit)),
-        n => format!(
-            "\"{name}\" has spent {n} times its budget of {}",
-            d(r.limit)
-        ),
-    };
-    let next = r.limit.saturating_mul(r.multiple + 1);
-    let end = r.limit.saturating_mul(r.hard);
-    let then = match r.hard {
-        0 => format!("You are told again at {}.", d(next)),
-        _ if next >= end => format!("It stops by itself at {}.", d(end)),
-        _ => format!(
-            "You are told again at {}, and it stops by itself at {}.",
-            d(next),
-            d(end)
-        ),
-    };
+    let title = format!("\"{name}\" has spent its budget of {}", d(r.limit));
+    let end = r.limit.saturating_mul(named_sum::ASKS_AT);
     detailed(
         &note(
             Kind::Fyi,
             &title,
             &format!("It has spent {} and goes on.", d(r.spent)),
-            &format!("{then} Stop ends it now."),
+            &format!("It stops and asks you at {}. Stop ends it now.", d(end)),
         ),
         &[
             &format!("task {short}"),
@@ -233,43 +212,32 @@ mod tests {
 
     #[test]
     fn a_small_budget_is_told_as_the_most_and_not_as_a_price() {
-        let t = small_budget_words("Tide review", "0a1b2c", (3 * D, 5_610_340), (10, false));
+        let t = small_budget_words("Tide review", "0a1b2c", (3 * D, 5_610_340));
         assert_eq!(
             t,
             "ℹ️ FYI · \"Tide review\" began with a small budget of $3.00\n\
              Its first call could cost up to $5.61. That is the most it can cost, and only what it really costs counts. It goes on.\n\
-             It stops by itself at $30.00. Stop ends it now.\n\
+             It stops and asks you at $6.00. Stop ends it now.\n\
              -# Details: task 0a1b2c · `theseus cancel 0a1b2c`"
         );
         assert_eq!(crate::owner_note::jargon(&t), None);
-        let asks = small_budget_words("Tide card", "0a1b2c", (3 * D, 5_610_340), (10, true));
-        assert!(
-            asks.contains("\nIt stops and asks you at $30.00. Stop"),
-            "{asks}"
-        );
         assert!(!t.contains('?') && crate::owner_note::is_headed(&t));
     }
 
     #[test]
     fn a_spent_budget_says_it_goes_on_and_where_it_ends() {
-        let at = |multiple, spent, hard| {
-            let r = Crossing {
-                spent,
-                limit: 3 * D,
-                multiple,
-                window_ms: 0,
-                hard,
-            };
-            task_spent_words("Tide review", "0a1b2c", r)
+        let r = Crossing {
+            spent: 3_200_000,
+            limit: 3 * D,
+            multiple: 1,
+            window_ms: 0,
+            hard: 10,
         };
-        let first = at(1, 3_200_000, 10);
+        let first = task_spent_words("Tide review", "0a1b2c", r);
         assert!(
-            first.contains("\"Tide review\" has spent its budget of $3.00\nIt has spent $3.20 and goes on.\nYou are told again at $6.00, and it stops by itself at $30.00. Stop ends it now."),
+            first.contains("\"Tide review\" has spent its budget of $3.00\nIt has spent $3.20 and goes on.\nIt stops and asks you at $6.00. Stop ends it now."),
             "{first}"
         );
-        assert!(at(9, 28 * D, 10).contains("has spent 9 times its budget of $3.00"));
-        assert!(at(9, 28 * D, 10).contains("goes on.\nIt stops by itself at $30.00. Stop"));
-        assert!(at(12, 37 * D, 0).contains("You are told again at $39.00. Stop"));
         assert_eq!(crate::owner_note::jargon(&first), None);
     }
 }

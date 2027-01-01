@@ -95,5 +95,6 @@ pub(super) fn commands() -> Vec<twilight_model::application::command::Command> {
     cmds.extend(horizon_cmds::commands());
     cmds.extend(voice::commands());
     cmds.extend(task_cmds::commands());
+    cmds.extend(halt::steer_commands());
     cmds
 }

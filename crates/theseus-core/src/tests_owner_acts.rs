@@ -812,11 +812,8 @@ mod again {
     }
 
     /// Each act here, and the name a model calls it by.
-    pub(super) const DRIVEN: [(&str, &str); 3] = [
-        ("self.resume", "self_resume"),
-        ("self.retry", "self_retry"),
-        ("task.resume", "task_resume"),
-    ];
+    pub(super) const DRIVEN: [(&str, &str); 2] =
+        [("self.resume", "self_resume"), ("self.retry", "self_retry")];
 
     /// The wall, as for the others: a shared channel, another person's turn, a task, and what an agent's process typed.
     #[tokio::test]
@@ -931,45 +928,6 @@ mod again {
         press(&core, &q.correlation_id, None).unwrap();
         core.continue_execution(&q.execution_id).await.unwrap();
         assert!(!core.self_state().halted, "with no code");
-    }
-
-    #[tokio::test]
-    async fn a_paused_task_goes_on_and_one_that_is_not_makes_no_card() {
-        let (core, fake, _dir) = rig();
-        let me = crate::test_support::owner_cli();
-        assert!(calls(&core, &fake, "task_resume", json!({}))
-            .await
-            .unwrap_err()
-            .contains("No task is paused"));
-        let p = theseus_protocol::task_start::TaskStartParams {
-            brief: "Survey the north quay".into(),
-            start_after_ms: Some(3_600_000),
-            budget_usd: Some(0.25),
-            ..Default::default()
-        };
-        let task = core.task_start(&p, me.clone()).unwrap().session_id;
-        core.task_hold(&task, true, &me).unwrap();
-        let listed = calls(&core, &fake, "task_resume", json!({}))
-            .await
-            .unwrap_err();
-        assert!(listed.contains("Survey the north quay"), "{listed}");
-        let q = calls(&core, &fake, "task_resume", json!({"task": task}))
-            .await
-            .unwrap();
-        let body = q.preview.clone().unwrap().body;
-        println!("{body}");
-        assert!(
-            body.contains("\"Survey the north quay\"") && body.contains("of its limit of"),
-            "{body}"
-        );
-        assert!(q.needs_proof);
-        core.proofs.open_stand_in_window("discord:dm");
-        press(&core, &q.correlation_id, None).unwrap();
-        core.continue_execution(&q.execution_id).await.unwrap();
-        assert!(!core.runner.task_paused(&task));
-        assert!(calls(&core, &fake, "task_resume", json!({"task": task}))
-            .await
-            .is_err());
     }
 
     #[tokio::test]

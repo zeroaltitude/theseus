@@ -85,9 +85,10 @@ const CALLERS: &[(&str, &[&str])] = &[
             "spend.settle",
             "self.resume",
             "self.retry",
-            "task.resume",
         ],
     ),
+    // Work paused, let go and stopped at his word (issue 325).
+    ("rpc/hold.rs", &["work.hold"]),
     // A change the owner asked for, by the self build's road.
     ("rsi/owner_work.rs", &["self.propose_change"]),
     // The Rex tools, the owner's own terminal panes (issue 83).
@@ -145,10 +146,6 @@ const OWN_RIGS: &[(&str, &str)] = &[
         "tests_owner_acts::again::only_his_own_private_turn_may_ask",
     ),
     (
-        "task.resume",
-        "tests_owner_acts::again::only_his_own_private_turn_may_ask",
-    ),
-    (
         "self.propose_change",
         "rsi::tests_owner_work::no_one_else_may_ask",
     ),
@@ -185,6 +182,7 @@ fn matrix() -> Vec<(&'static str, Value)> {
         ),
         ("daemon.restart", json!({"reason": "the owner asked"})),
         ("config.show", json!({"paths": ["policy"]})),
+        ("work.hold", json!({"act": "pause", "what": "self"})),
         ("config.history", json!({})),
         ("config.undo", json!({"reason": "the owner wants it back"})),
         (

@@ -787,8 +787,8 @@ impl Core {
             )
         });
         // A pause holds every new build, whatever room there is (`super::pause`).
-        if let Some(p) = self.self_paused() {
-            return (room, Some(("paused".into(), p.words())));
+        if let Some(why) = self.no_self_build() {
+            return (room, Some(("paused".into(), why)));
         }
         if let Some(b) = self.runner.self_budget.view() {
             let stop = self.runner.self_budget.day_stop_usd();

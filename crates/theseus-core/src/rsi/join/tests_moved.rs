@@ -65,6 +65,14 @@ async fn main_moving_under_a_finished_change_sends_it_back_with_main_in_its_tree
     let (branch, head) = r.seed("tsk_sails", &conflicting(), SONNET);
     main_moves(&r);
     let main = r.upstream_main();
+    // While the owner holds everything, no pass begins (issue 325).
+    r.core.kernel.hold_all(Some(1));
+    let held = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
+    assert!(
+        held.stopped.is_empty() && held.reviewed.is_empty(),
+        "{held:?}"
+    );
+    r.core.kernel.hold_all(None);
     let pass = r.core.self_join_pass_yes(&r.seams()).await.unwrap();
     assert_eq!(pass.stopped, [(branch.clone(), "merge".to_string())]);
     assert!(pass.reviewed.is_empty(), "no review is spent: {pass:?}");

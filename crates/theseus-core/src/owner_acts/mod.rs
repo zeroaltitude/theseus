@@ -14,7 +14,7 @@
 //! - **One way to do it.** An act calls the core function its terminal command calls, which judges the presser again and
 //!   writes its row; `by` there says who pressed, on which card, and from where ([`Pressed::by`]).
 //!
-//! - **Three take his second proof as well** ([`again`], `OwnerAct::code`): what sets work going again (build 307).
+//! - **Two take his second proof as well** ([`again`], `OwnerAct::code`): what sets work going again (build 307).
 //!
 //! Registered only on a daemon started from a settings file, and deferred everywhere (the `owner-acts` family).
 
@@ -67,17 +67,15 @@ pub static ACTS: &[OwnerAct] = &[
     settle::SETTLE,
     again::SELF_RESUME,
     again::SELF_RETRY,
-    again::TASK_RESUME,
 ];
 
 /// The tools' names, for the config's check of `[policy.tools]`.
-pub const NAMES: [&str; 6] = [
+pub const NAMES: [&str; 5] = [
     grant::TOOL,
     reopen::TOOL,
     settle::TOOL,
     again::RESUME,
     again::RETRY,
-    again::TASK,
 ];
 
 /// The act `tool` names.

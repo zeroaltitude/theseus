@@ -20,7 +20,7 @@ use std::sync::Mutex;
 
 use anyhow::Result;
 use serde_json::{json, Value};
-use theseus_kernel::{Execution, FiredWake, NoticePost, PendingWake, Post, RetryClass};
+use theseus_kernel::{Execution, FiredWake, NoticePost, PendingWake, Post, Purpose, RetryClass};
 
 use crate::fact::{self, wake::WakeFired};
 use crate::outbox::NONCE_KEY;
@@ -139,10 +139,10 @@ impl Core {
         };
         let now = self.kernel.now_ms();
         let mut fired = 0;
-        for e in execs
-            .iter()
-            .filter(|e| e.wakes.iter().any(|w| w.notice_due(now)))
-        {
+        // While he holds everything, his own reminders alone.
+        let held = self.kernel.held_since().is_some();
+        let due = |w: &PendingWake| w.notice_due(now) && (!held || w.purpose == Purpose::Remind);
+        for e in execs.iter().filter(|e| e.wakes.iter().any(due)) {
             match self.fire_notices_of(e, now) {
                 Ok(n) => fired += n,
                 Err(err) => tracing::warn!(
@@ -152,7 +152,10 @@ impl Core {
             }
         }
         // And the routines due, found by the same term (theseus-pvm5c).
-        fired + self.fire_routines_in(&execs, now)
+        match held {
+            true => fired,
+            false => fired + self.fire_routines_in(&execs, now),
+        }
     }
 
     fn fire_notices_of(&self, e: &Execution, now: u64) -> Result<usize> {

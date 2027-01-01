@@ -164,10 +164,11 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
   while it goes on is backed by it (`pursuit::driving`).
 - **The budget** (build 304, the owner's word of 2026-12-27: a low budget only notifies). It follows the house's rule for every limit (`[kernel] spend_limit_mode`, `spend_limit_hard_multiple`), and a sum he named is the
   exception (`Pursuit::bound`):
-  - *a budget he did not name* tells him: one notice as the spend reaches it and one at each further multiple, an FYI in
-    his notify place with a Stop, and the work goes on. At ten times the budget it stops and asks, just before the
-    kernel's hard multiple would end the task. `Pursuit::told`, written in the notice's own frame, is the highest
-    multiple he was told of, so a restart neither repeats nor skips one;
+  - *a budget he did not name* tells him: one notice as the spend reaches it, an FYI in his notify place with a Stop, and
+    the work goes on. At twice the budget (`named_sum::ASKS_AT`) it stops and asks. So does every other task, by what was
+    really spent, not by what its next call could cost: it is held with all below it for as long as its one question is
+    open, whoever of them came to it first (`TurnRunner::asks_twice`). Go on gives one budget more, or the sum he says with his yes; Stop ends it and all below it. The
+    kernel's hard multiple stands behind that, for what no question reaches;
   - *a sum he set* (named in his yes, typed as the task's budget on a page, or accepted on a budget's card) is a limit:
     nothing is told on the way, and it stops and asks there. His sum outranks the call's `budget_usd`, and is read from
     his whole message, whatever the model quoted (`pursuit::his_sum`). A record from before this build stops at its
@@ -175,7 +176,7 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
   - *where limits ask* (`spend_limit_mode = "ask"`) every budget asks, as before.
   The question says what was spent, what may be, and what each answer does, once: "it has spent $39.10 of the $40.00
   you allowed it, and its next step could pass that. Go on lets it spend up to $50.00; Stop ends it." Go on adds $10 to
-  the budget (so $100 of room at ten times), always enough to go on, and raises the task's own limit with it. A budget
+  the budget (so $20 of room at twice), always enough to go on, and raises the task's own limit with it. A budget
   he changed himself while it waited is left as he set it.
 - **What counts, and what is below it** (build 306). A pursuit is stopped by what it and its tasks have spent and what
   their calls under way could cost (`Kernel::in_flight`), never by a budget one of its tasks holds and has not touched.
@@ -190,7 +191,7 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
 - **A first call that alone could cost more than the budget** goes on, with one notice in his notify place that says
   what the figure is: the most the call can cost, not its price (`turn/sum_step.rs`).
 - **While it waits on him** its views say so: `needs_you`, with the question's first sentence, and not "paused by you"
-  (`ExecutionView::asks`). Its hold is the same one, so a resume is the Go on.
+  (`ExecutionView::asks`). Its hold is the same one, so ▶️ is the Go on (a typed "resume" is not).
 - **A cost nobody knows is told apart.** A call that a restart cut is booked at its reservation, the most it can have
   cost (`theseus-kernel`'s `earlier.rs`), and that counts against every limit, since the money stops must hold. But it is
   no known cost, so the notice and the question both say how much of the spend it is (`Kernel::guessed_spend`).
@@ -353,3 +354,19 @@ one quiet notice and one `PATCH` rename, so 40 requests a day; the worst minute 
 each create and notice, and the transitions cost no request on the thread side. On the forum side a post is written at
 most 30 times a minute (its card), so 200 transitions are at most 200 card edits in that minute and 10 tag edits over
 5 minutes.
+
+## Steering (issue 325)
+
+"pause everything", "pause <task>", "resume", "stop <task>", typed in his DM or any place he is alone in, and `/pause` and
+`/resume`: the daemon does it and answers itself (`rpc/hold.rs`), whatever a model does. Asked in other words, a model does
+the same with `work.hold`, in a turn his own message led to. A guest, an agent's process and a task's turn do nothing.
+
+- **Everything** is one record (META `work.held`) over the holds of single tasks, so the resume lets go what the pause held
+  and no more. Held are: every task with all below it, at its next loop, whatever wakes it (a job's result, an answered
+  card, a restart); wakes, routines, questions' time; self-improvement, which begins nothing and stands still at the next loop
+  of what runs. A start reads the record before it wakes anything. A call or a job that was begun ends,
+  and the answer names it. What he says or answers in a conversation goes on, and his own reminders come.
+- **Quiet**: notes wait in the outbox (`Outbox::waits`) and are one post at the resume. Open questions, reports and
+  DEFCON's alert are posted whole after it.
+- **A hold is of the task and all below it**, but for a pursuit that waits on a question of its own that is not about
+  the money of all of it: what it started goes on.

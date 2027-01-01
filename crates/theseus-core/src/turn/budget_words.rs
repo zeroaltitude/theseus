@@ -43,6 +43,21 @@ fn raise_question(who: &str, needed: Micros, r: &Raise, call: &Value) -> String 
             d(r.unknown_micros)
         ));
     }
+    if r.twice {
+        let (what, all) = match &r.above {
+            Some(t) => (
+                format!("\"{t}\", which started {who},"),
+                " and all it started",
+            ),
+            None => (who.to_string(), ""),
+        };
+        return format!(
+            "{what} has spent {}, twice its budget, and is paused{all}. Go on lets it spend up to {} in all, or the sum you say \
+             with your yes. Stop ends it{all}.",
+            d(r.spent_micros),
+            d(r.to_micros),
+        );
+    }
     let (may, whose) = match (&r.above, r.his) {
         (Some(t), _) => (
             format!(

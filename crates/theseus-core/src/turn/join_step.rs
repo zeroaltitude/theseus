@@ -44,6 +44,28 @@ impl TurnRunner {
         held || Self::pursuit_spent(t)
     }
 
+    /// The loop boundary of self-improvement's own turn (a build, a review, a repair) while the owner holds everything: it
+    /// stands still, its slot lent, and goes on where it was. It is no task that parks: who runs it waits for its end.
+    pub(super) async fn stand_still(&self, t: &Turn<'_>) -> Result<()> {
+        let id = t.tc.execution_id;
+        let own =
+            || crate::task_graph::principal_of(&self.kernel, id) == crate::rsi::SELF_PRINCIPAL;
+        if self.kernel.held_since().is_none() || t.tc.task.is_some() || !own() {
+            return Ok(());
+        }
+        let lent = self.tools.admission.lend(id);
+        while self.kernel.held_since().is_some()
+            && !self.outbox.stopping()
+            && stopped_by(&t.tc)?.is_none()
+        {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+        if lent {
+            self.tools.admission.retake(id).await;
+        }
+        Ok(())
+    }
+
     /// A task's turn that the owner's input began is a message it took.
     pub(super) fn note_owner_turn(&self, req: &TurnRequest, class: Class) {
         if class == Class::Task && req.sink.owner && req.input.is_some() && req.prompt.is_none() {
