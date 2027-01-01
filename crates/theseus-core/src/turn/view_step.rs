@@ -276,7 +276,12 @@ impl TurnRunner {
         };
         let src = sources_of(&permit, (&sources, &moving), &ladder, &cards, &message);
         let renderer = self.renderer(store, &read, &marked);
-        let who = self.who_am_i(spec);
+        let mut who = self.who_am_i(spec);
+        // Said here, in the messages: a task's tools and system part are its parent's, byte for byte (the
+        // cached header), so what refuses it cannot be left out of them.
+        if self.tools.background(sid) {
+            crate::view::who::say_refused(&mut who);
+        }
         let memory_page = memory_page_at(src.sizes.here).into_owned();
         let (frame, now) = frame_and_now(spec, (&memory_page, &who), &message, harness);
         let selectors = table(src, frame, now);

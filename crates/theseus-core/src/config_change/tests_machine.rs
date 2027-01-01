@@ -193,3 +193,29 @@ async fn the_owner_reads_the_host_and_a_task_is_refused() {
         "{text}"
     );
 }
+
+/// A task his request did not lead to is told not to call what the wall would refuse it; the conversation beside
+/// it is not, and both are sent the same tools, as the cached header needs.
+#[tokio::test]
+async fn a_background_session_is_told_what_refuses_it() {
+    let r = rig();
+    let parent = r.session();
+    let mut rec =
+        crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    rec.task = Some(crate::session::TaskOf {
+        parent_session: parent.clone(),
+        parent_execution: "exe_x".into(),
+        by: "tool_x".into(),
+        target: None,
+        arrangement: None,
+        check: None,
+        notify_done: false,
+    });
+    r.core.store.put_session(&rec.session_id, &rec).unwrap();
+    for (sid, task) in [(&parent, false), (&rec.session_id, true)] {
+        let before = r.whole_requests().len();
+        r.turn_with("time_wait", sid, json!({"secs": 1})).await;
+        let sent = r.whole_requests()[before].clone();
+        assert_eq!(sent.contains("so do not call them"), task, "{sent}");
+    }
+}

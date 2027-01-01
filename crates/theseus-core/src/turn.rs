@@ -1948,6 +1948,9 @@ impl TurnRunner {
             self.content_brief(t);
         }
         self.exchange_open(t, prompted);
+        // Read with the turn's input written, which says whose doing it is.
+        let never = crate::config_change::wall::never(&t.tc);
+        self.tools.set_background(sid, never);
 
         // 3. The loops, while the model has something new to read.
         // A message another task sent is news too (issue 152): a turn queued for one, with nothing else new, would

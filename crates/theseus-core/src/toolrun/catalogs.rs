@@ -84,6 +84,20 @@ impl Catalogs {
 }
 
 impl ToolRuntime {
+    /// Keep what this turn found of `session` (`wall::never`), for its view.
+    pub(crate) fn set_background(&self, session: &str, is: bool) {
+        let mut all = (self.background.lock()).unwrap_or_else(PoisonError::into_inner);
+        match is {
+            true => all.insert(session.to_string()),
+            false => all.remove(session),
+        };
+    }
+
+    pub(crate) fn background(&self, session: &str) -> bool {
+        let all = (self.background.lock()).unwrap_or_else(PoisonError::into_inner);
+        all.contains(session)
+    }
+
     /// The tools a place is offered (the place rule, narrowed by its
     /// ceiling): its model never sees one it may not use.
     pub fn definitions_for(&self, place: PlaceView) -> Tools {
