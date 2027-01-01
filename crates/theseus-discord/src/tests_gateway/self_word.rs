@@ -150,7 +150,7 @@ async fn with_the_mode_off_both_say_so_and_give_the_rows_so_far() {
 #[tokio::test]
 async fn pause_everything_in_the_dm_is_answered_by_the_daemon_and_quiet_until_resume() {
     let r = rig(SelfMode::Off).await;
-    r.say((ANA, "ana"), Some(ANA_DM), "Pause everything");
+    r.say((ANA, "ana"), None, "Pause everything");
     r.until("the answer", || {
         said(&r, ANA_DM, "Everything is paused.").is_some()
     })
@@ -160,7 +160,7 @@ async fn pause_everything_in_the_dm_is_answered_by_the_daemon_and_quiet_until_re
     r.core.outbox.to_operator(None, note).unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(600)).await;
     assert!(said(&r, ANA_DM, "The tide turned").is_none());
-    r.say((ANA, "ana"), Some(ANA_DM), "resume");
+    r.say((ANA, "ana"), None, "resume");
     r.until("the summary", || {
         said(
             &r,
