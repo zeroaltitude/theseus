@@ -179,8 +179,11 @@ async fn an_answered_card_wakes_no_held_task() {
         .unwrap();
     r.model.gate.add_permits(1);
     let q = waits()[0].correlation_id.clone();
+    let turns = || exec(&r.core, &task.id).turns;
+    let before = turns();
     r.core.confirm_action(&q, false, None, "test").unwrap();
     a_while().await;
+    assert_eq!(turns(), before, "no turn is taken for it");
     assert_eq!(child_calls(&r), 1, "the answer waits for the resume");
     r.core.steer_words("resume", &him()).await.unwrap();
     ends(&r, &task).await;
