@@ -15,7 +15,7 @@ import { INBOX, type Rank } from '@/lib/plans'
 import { usePlan, usePlanSaid, type SaidOf } from '@/plan/usePlan'
 import { Grip, useLine } from '@/plan/Drag'
 import { FullWidth } from '../frame/Columns'
-import { CHANGE, costNotes, costOf, wordOf, dayWords, isOver, nameOf, nextOf, starterLine, STARTER_WORDS, type Book, type Entry, type Starter } from './model'
+import { CHANGE, besideOf, costNotes, costOf, dayWords, isOver, nameOf, nextOf, starterLine, STARTER_WORDS, type Book, type Entry, type Starter } from './model'
 import { outlineOf, type Group, type Row, type Tie } from './outline'
 import { opsHref } from './ops'
 import { ChooseToggle, Tick, type Choosing } from './Inbox'
@@ -171,8 +171,8 @@ function EntryRow({ r, now, sel, beside, onPick, c }: { c: Choosing; r: Extract<
       <button type="button" className="wk-row" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} aria-current={sel === e.id ? 'true' : undefined} data-beside={beside === e.id ? '' : undefined}
         {...kindOf(e.kind)} onClick={() => onPick(e.id)} title={e.task ? starterLine(e) : undefined}>
         <KindTile kind={e.kind} />
-        <span className="wk-row-t"><span>{nameOf(e)}</span><span className="wk-row-s"><State stand={e.stand} word={wordOf(e)} className="wk-st-in" />{say} <Soon e={e} now={now} />{e.record?.due_at_ms != null && !e.task && !isOver(e.stand) && e.stage?.stage !== 'scheduled' && <span className={cn(e.late && 'text-wait')}> due {monthDay(e.record.due_at_ms)}</span>}{e.waits && e.waits !== say && e.stand !== 'needs' && e.stand !== 'blocked' && <span className="text-wait"> {e.waits}</span>}</span></span>
-        <State stand={e.stand} word={wordOf(e)} className="wk-row-w" />
+        <span className="wk-row-t"><span>{nameOf(e)}</span><span className="wk-row-s"><State of={e} className="wk-st-in" />{[besideOf(e), say].filter(Boolean).join(' · ')} <Soon e={e} now={now} />{e.record?.due_at_ms != null && !e.task && !isOver(e.stand) && e.stage?.stage !== 'scheduled' && <span className={cn(e.late && 'text-wait')}> due {monthDay(e.record.due_at_ms)}</span>}{e.waits && e.waits !== say && e.stand !== 'needs' && e.stand !== 'blocked' && <span className="text-wait"> {e.waits}</span>}</span></span>
+        <State of={e} className="wk-row-w" />
         <span className="wk-row-d"><When e={e} now={now} /></span>
         <span className="wk-row-c"><Money v={e.costUsd} /></span>
       </button>
@@ -210,8 +210,8 @@ export function PanelRows({ r, sel, beside, onPick }: { r: Extract<Row, { kind: 
           return (
             <button key={x.role} type="button" className="wk-row wk-role" data-id={e.id} data-stand={e.stand} aria-current={sel === e.id || x.earlier.some((t) => t.id === sel) ? 'true' : undefined} data-beside={beside === e.id ? '' : undefined} {...kindOf('role')} onClick={() => onPick(e.id)}>
               <KindTile kind="role" />
-              <span className="wk-row-t"><span>{lead(x.role, x.newest.panel?.round ?? 1)}</span><span className="wk-row-s"><State stand={e.stand} className="wk-st-in" />{e.line}</span></span>
-              <State stand={e.stand} className="wk-row-w" />
+              <span className="wk-row-t"><span>{lead(x.role, x.newest.panel?.round ?? 1)}</span><span className="wk-row-s"><State of={e} className="wk-st-in" />{e.line}</span></span>
+              <State of={e} className="wk-row-w" />
               <span className="wk-row-c">{[x.newest, ...x.earlier].every((t) => r.outside.has(t.id)) ? 'elsewhere' : <Money v={here([x.newest, ...x.earlier])} />}</span>
             </button>
           )

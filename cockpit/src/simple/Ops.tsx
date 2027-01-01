@@ -44,7 +44,6 @@ import { KindTile, kindOf } from '@/components/KindTile'
 import { KINDS, type Kind } from '@/lib/kinds'
 import { Col, Columns, FullWidth, type ColumnsHandle } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
-import { ChangeStages } from './ChangeStages'
 import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
 import { opsHref } from './work/ops'
@@ -74,6 +73,8 @@ const standOf = (r: OpsRow): { stand: Stand; word?: string } => {
     case 'ended': return endOf(r)
   }
 }
+/** The pill of a task, by the daemon's word. */
+const staged = (stages: TaskListResult['stages'], id = '') => { const s = stages?.[id]; return s && { stand: 'open' as const, pill: s.pill, beside: s.beside } }
 /** It has a conversation to read and to write to. */
 const talksOf = (r: OpsRow): boolean => !!r.sessionId && (r.kind === 'task' || r.kind === 'conversation')
 /** Each kind of ask's mark (its tone is `ITEM_LOOK`'s). */
@@ -257,7 +258,7 @@ export default function SimpleOps() {
             <Panel help="simple.ops.needs" icon={<Inbox size={14} />} bodyClassName="p-1.5" title={counted('Needs you', lines.needs, lines.needs > 0)}>
               <Rows empty={ready ? 'Nothing waits for you.' : 'Reading the board…'}>
                 {queue.map((i) => <ItemRow key={i.key} i={i} kind={kindOfRow(rowFor(rows, i.sessionId ?? ''), rows)} now={now} current={lit === i.key} onPick={pick} need={needOfItem(tl?.needs ?? {}, i)} />)}
-                {waiting.map((r) => { const need = needOfRow(tl?.needs ?? {}, r); const w = waitingFacts(r, now, need); return <RowButton key={r.id} need={need} age={w.age} r={r.record} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="needs" word={tl?.stages?.[r.recordId ?? '']?.line} />} title={w.title} sub={tl?.stages?.[r.recordId ?? ''] ? w.age : `${w.why} · ${w.age}`} /> })}
+                {waiting.map((r) => { const need = needOfRow(tl?.needs ?? {}, r); const w = waitingFacts(r, now, need); return <RowButton key={r.id} need={need} age={w.age} r={r.record} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="needs" />} title={w.title} sub={tl?.stages?.[r.recordId ?? ''] ? w.age : `${w.why} · ${w.age}`} /> })}
                 {work.needsGroups.map((g) => <div key={g.id} data-context=""><PanelGroupView g={g} sel={lit} onPick={pick} /></div>)}
               </Rows>
             </Panel>
@@ -273,7 +274,6 @@ export default function SimpleOps() {
                 </Rows>
               </Panel>
             </div>
-            <div id="ops-changes" className="shrink-0 scroll-mt-2"><ChangeStages now={now} answerAt={opsHref} bodyClassName="p-1.5" /></div>
             <Planned stages={tl?.stages} key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={scheduled} paused={paused} pausedPanels={work.pausedGroups.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
             {!apart && talks}
             {!apart && pinned.map(drawer)}
@@ -390,7 +390,7 @@ function Planned({ stages, all, next, scheduled, paused, pausedPanels, rows, now
         title={counted('Waiting', n)}>
         {n === 0 && <div className="px-3 py-4 text-[12.5px] text-ink-faint">Nothing waits beyond what is running.</div>}
         {next.length > 0 && <div className="simple-eyebrow px-3 pb-1 pt-2">{SHELF_NAME.open} <span className="op-hint">{SHELF_SAYS.open}</span></div>}
-        {steps.map((r) => <RowButton key={r.id} r={r.record} current={sel === r.id} onPick={() => onPick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="open" word={stages?.[r.record?.id ?? '']?.line ?? (begun(r) ? LEFT : undefined)} />} title={r.title} sub={after(r)} />)}
+        {steps.map((r) => <RowButton key={r.id} r={r.record} current={sel === r.id} onPick={() => onPick(r.id)} kind={kindOfRow(r, rows)} state={<State stand={begun(r) ? 'blocked' : 'open'} of={staged(stages, r.record?.id)} />} title={r.title} sub={after(r)} />)}
         {next.length > SHORT && <button type="button" onClick={() => setOpen(!open)} className="w-full rounded-lg px-3 py-1.5 text-left text-[12px] text-live hover:underline">{open ? 'Show fewer' : `Show all ${next.length} tasks`}</button>}
         {scheduled.length > 0 && <div className="simple-eyebrow flex items-center gap-1.5 px-3 pb-1 pt-3"><CalendarClock size={11} aria-hidden /> On the clock <span className="op-hint">{SHELF_SAYS.scheduled}</span></div>}
         {scheduled.map((r) => <WorkRow key={r.id} r={r} all={rows} now={now} current={sel === r.id} onPick={onPick} aged />)}

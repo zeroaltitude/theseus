@@ -151,10 +151,7 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
     // the unkept promises of the digest since the store's look, whose summary is the last line (issue 73);
     // `--short` and `--json` ask nothing more.
     let mut digest = None;
-    let mut landings = Vec::new();
     if !a.short && !json {
-        landings = self::landings(&mut conn).await;
-        sum.working += landings.len() as u32;
         sum.system = system_words(&mut conn).await;
         digest = crate::digest::read_since_look(&mut conn).await;
         sum.promises_unkept = crate::digest::unkept(digest.as_ref());
@@ -175,6 +172,7 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default();
+        let landings = landings(&mut conn, &mut sum).await;
         let lines = long_lines_with(
             &board,
             &sum,
@@ -243,13 +241,15 @@ async fn system_words(conn: &mut Conn) -> Option<String> {
     theseus_protocol::work_system::status_words(&snap.views)
 }
 
-/// What is landing, by title: work, though the turn that called for it has ended.
-async fn landings(conn: &mut Conn) -> Vec<String> {
+/// What is landing, by title, and counted in `sum`: work, though the turn that called for it has ended.
+async fn landings(conn: &mut Conn, sum: &mut Summary) -> Vec<String> {
     let ask = conn.request(method::STATUS_SHORT, ());
     let got = tokio::time::timeout(ANSWER_WITHIN, ask).await;
     let got = got.ok().and_then(Result::ok);
     let got = got.and_then(|v| serde_json::from_value::<StatusShortResult>(v).ok());
-    got.map(|r| r.landings).unwrap_or_default()
+    let all = got.map(|r| r.landings).unwrap_or_default();
+    sum.working += all.len() as u32;
+    all
 }
 
 /// The long form's lines with the landings right under the first.
@@ -1272,3 +1272,7 @@ fn width() -> usize {
             .unwrap_or(DEFAULT_WIDTH),
     }
 }
+
+#[cfg(test)]
+#[path = "status_tests.rs"]
+mod tests;

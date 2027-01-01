@@ -46,6 +46,7 @@ fn three() -> TaskListResult {
     TaskListResult {
         needs: None,
         stages: Default::default(),
+        at_work: Vec::new(),
         start_usd: None,
         more: Default::default(),
         next: Default::default(),
@@ -99,6 +100,7 @@ fn an_empty_answer_says_so_in_words() {
     let none = TaskListResult {
         needs: None,
         stages: Default::default(),
+        at_work: Vec::new(),
         start_usd: None,
         more: Default::default(),
         next: Default::default(),
@@ -170,6 +172,7 @@ fn one(state: &str, pending: u32, paused: bool, report: Option<&str>) -> TaskLis
     TaskListResult {
         needs: None,
         stages: Default::default(),
+        at_work: Vec::new(),
         start_usd: None,
         more: Default::default(),
         next: Default::default(),
@@ -257,6 +260,7 @@ fn show_of_a_step_with_no_task_is_refused_in_words() {
     let r = TaskListResult {
         needs: None,
         stages: Default::default(),
+        at_work: Vec::new(),
         start_usd: None,
         more: Default::default(),
         next: Default::default(),
@@ -324,6 +328,7 @@ fn a_tasks_model_lines_are_its_brief_and_each_move() {
         &TaskListResult {
             needs: None,
             stages: Default::default(),
+            at_work: Vec::new(),
             start_usd: None,
             more: Default::default(),
             next: Default::default(),

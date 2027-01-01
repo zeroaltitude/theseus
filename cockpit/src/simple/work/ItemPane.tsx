@@ -17,7 +17,7 @@ import { Links, useMore } from '@/plan/More'
 import { PRIORITY_WORD } from '@/lib/planmore'
 import { FullWidth } from '../frame/Columns'
 import { useReviewed } from './useReviewed'
-import { dayWords, daysTo, isOver, nameOf, overAt, STAND_WORDS, starterFact, toReview, wordOf, type Book, type Entry } from './model'
+import { besideOf, dayWords, daysTo, isOver, nameOf, overAt, PILL_OF, pillWords, starterFact, toReview, type Book, type Entry } from './model'
 import { opsHref } from './ops'
 import type { Panel as PanelOf } from './outline'
 import { AskOf, type Answering } from './Waits'
@@ -45,18 +45,19 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
       <article key={e.id} className="wk-open" data-active={active ? '' : undefined}>
         {asks.length > 0 && <div className="wk-its-asks" data-testid="work-ask">{asks.map((w) => <AskOf key={w.key} w={w} a={a} />)}</div>}
         <header className="wk-open-h" {...kindOf(kind)}>
-          <p className="wk-kind"><KindTile kind={kind} size="l" say={false} /><span><b>{KINDS[kind].word}</b>{e.place?.drawer ? <>, {(wordOf(e) ?? STAND_WORDS[e.stand]).toLowerCase()} {onDay(overAt(e).at, now)}, <At place={e.place} of={e.id} /></> : placeWords(crumbs, e)}</span></p>
+          <p className="wk-kind"><KindTile kind={kind} size="l" say={false} /><span><b>{KINDS[kind].word}</b>{e.place?.drawer ? <>, {pillWords(PILL_OF[e.stand]).toLowerCase()} {onDay(overAt(e).at, now)}, <At place={e.place} of={e.id} /></> : placeWords(crumbs, e)}</span></p>
           <h2>{nameOf(e)}</h2>
           <p className="wk-state">
-            <State stand={e.stand} word={wordOf(e)} />
+            <State of={e} />
+            {besideOf(e) && <span>{besideOf(e)}</span>}
             {!isOver(e.stand) && e.stand !== 'needs' && e.line && <span>{e.line}</span>}
             {e.stage?.helps && <span data-testid="helps">{e.stage.helps}</span>}
             <span><When e={e} now={now} long /></span>
             <Money v={e.costUsd} />
           </p>
           <p className="wk-doors">
-            {(e.task || !e.record) && <Link to={opsHref(e.id)} className="brass-button" title="Its controls are there: answer, steer, pause, stop, run again">Open on Ops <ArrowUpRight size={13} aria-hidden /></Link>}
-            {e.task && <Link to={`/session/${e.id}`} className="brass-button"><MessagesSquare size={13} aria-hidden /> Its session</Link>}
+            {(e.task || !e.record) && <Link to={opsHref(e.talk ?? e.id)} className="brass-button" title="Its controls are there: answer, steer, pause, stop, run again">{e.talk ? 'Open the conversation in Ops' : 'Open on Ops'} <ArrowUpRight size={13} aria-hidden /></Link>}
+            {(e.task || e.talk) && <Link to={`/session/${e.talk ?? e.id}`} className="brass-button"><MessagesSquare size={13} aria-hidden /> Its session</Link>}
             <Reviewed of={toReview(e, book)} />
           </p>
           {e.record && !e.task && <TaskActs key={e.id} r={e.record} stage={e.stage} projects={projects} records={records} need={need} />}
@@ -188,7 +189,7 @@ const Fact = ({ k, tone, children }: { k: string; tone?: string; children: React
 function Ref({ e, onPick, say, cost }: { e: Entry; onPick: (id: string) => void; say?: string; cost?: boolean }) {
   return (
     <button type="button" className="wk-ref" data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} {...kindOf(e.kind)} onClick={() => onPick(e.id)}>
-      <KindTile kind={e.kind} /><span className="wk-row-t"><span>{nameOf(e)}</span><span className="wk-row-s"><State stand={e.stand} className="wk-st-in" />{say}</span></span>{cost && <Money v={e.costUsd} className="wk-row-c" />}
+      <KindTile kind={e.kind} /><span className="wk-row-t"><span>{nameOf(e)}</span><span className="wk-row-s"><State of={e} className="wk-st-in" />{say}</span></span>{cost && <Money v={e.costUsd} className="wk-row-c" />}
     </button>
   )
 }
@@ -224,7 +225,7 @@ function PanelBox({ p, at, onPick }: { p: PanelOf; at: string; onPick: (id: stri
           return (
             <button key={r.role} type="button" aria-pressed={r === role} onClick={() => onPick(e.id)}>
               <b><KindTile kind="role" size="s" />{lead(r.role, 1)}</b>
-              <span>{e.task?.panel?.verdict ?? STAND_WORDS[e.stand].toLowerCase()}</span>
+              <span>{e.task?.panel?.verdict ?? pillWords(e.pill ?? PILL_OF[e.stand]).toLowerCase()}</span>
               <i aria-hidden><RoundBars r={r} /></i>
             </button>
           )

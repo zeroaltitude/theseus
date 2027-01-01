@@ -16,15 +16,15 @@ import { changeSaid, seenCall, undoCall } from '@/lib/plans'
 import { ago } from '@/lib/figures'
 import { SHELF_NAME } from '@/lib/shelf'
 import { FullWidth } from '../frame/Columns'
-import { agentsWorking, byDay, datesOf, dayWords, isOver, isReviewed, lastWeek, nameOf, restingRuns, starterLine, type Book, type Entry } from './model'
+import { agentsWorking, besideOf, byDay, datesOf, dayWords, isOver, isReviewed, lastWeek, nameOf, restingRuns, starterLine, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
 import { VIEWS } from './Rail'
 import { WaitLine } from './Waits'
 import type { Wait } from '@/ops/waits'
-import { Answers, At, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
+import { Answers, At, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, Top, When } from './parts'
 
 interface Common { book: Book; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }
-const where = (e: Entry, projects: readonly ProjectInfo[]): ReactNode => (e.place ? <At place={e.place} of={e.record?.id} /> : (projects.find((p) => p.id === e.project)?.title ?? (e.project ? 'a project' : e.kind === 'project' ? undefined : 'in no project')))
+const where = (e: Entry, projects: readonly ProjectInfo[]): ReactNode => (e.place ? <At place={e.place} of={e.record?.id} /> : (projects.find((p) => p.id === e.project)?.title ?? (e.project ? 'a project' : e.kind === 'project' || e.talk ? undefined : 'in no project')))
 /** The chosen one is this, or a role of the panel this stands for. */
 const holds = (e: Entry, book: Book, sel: string | null) => sel != null && (e.id === sel || (book.panelOf.has(e.id) && book.panelOf.get(e.id) === book.panelOf.get(sel)))
 const panelName = (e: Entry) => named({ title: e.title, panel: e.view?.panel ?? e.task?.panel }).panel
@@ -74,7 +74,7 @@ function Card({ e, panel, at, now, current, onPick }: { e: Entry; panel: PanelOf
       <span className="wk-card-t"><KindTile kind={panel ? 'panel' : e.kind} /><b>{panel ? panel.title : nameOf(e)}{panel && <span> · {nameOf(e)}</span>}</b></span>
       {panel && <span className="wk-card-p" title={standing(panel)}>{panel.roles.map((r) => <span key={r.role}>{lead(r.role, 1)}<i aria-hidden><RoundBars r={r} /></i></span>)}</span>}
       {card ? <Answers c={card} /> : <span className="wk-card-l">{e.line ?? (e.record && !e.task ? 'No run was kept for it.' : 'It left no report.')}</span>}
-      <span className="wk-card-f"><State stand={e.stand} /><span className="wk-card-w truncate" title={starterLine(e)}>{at}</span><When e={e} now={now} /><Money v={panel ? panel.spentUsd : e.costUsd} /></span>
+      <span className="wk-card-f"><State of={e} /><span className="wk-card-w truncate" title={starterLine(e)}>{at}</span><When e={e} now={now} /><Money v={panel ? panel.spentUsd : e.costUsd} /></span>
     </button>
   )
 }
@@ -86,10 +86,10 @@ export function Line({ e, whole, at, since, now, current, onPick }: { e: Entry; 
     <button type="button" className="simple-row wk-line" data-id={e.id} data-stand={e.stand} data-over={isOver(e.stand) ? '' : undefined} {...kindOf(whole ? 'panel' : e.kind)} aria-current={current ? 'true' : undefined} onClick={() => onPick(e.id)}>
       <KindTile kind={whole ? 'panel' : e.kind} />
       <span className="min-w-0 flex-1">
-        <span className="simple-row-title block">{whole ? panel : nameOf(e)}{panel && <span className="font-normal text-ink-faint"> · {whole ? nameOf(e) : panel}</span>}</span>
+        <Top of={e}>{whole ? panel : nameOf(e)}{panel && <span className="font-normal text-ink-faint"> · {whole ? nameOf(e) : panel}</span>}</Top>
         {e.line && <span className="wk-line-s">{e.line}</span>}
         {e.waits && e.line !== e.waits && e.stand !== 'needs' && e.stand !== 'blocked' && <span className="wk-line-s text-wait">{e.waits}</span>}
-        <span className="simple-row-sub wk-line-f"><State stand={e.stand} /><span>{since && !isOver(e.stand) && e.startedMs ? <time dateTime={new Date(e.startedMs).toISOString()}>since {now - e.startedMs > 86_400_000 ? monthDay(e.startedMs) : clock(e.startedMs).slice(0, 5)}, {span(now - e.startedMs)}</time> : <When e={e} now={now} />}</span>{at && <span>{at}</span>}</span>
+        <span className="simple-row-sub wk-line-f">{besideOf(e) && <span>{besideOf(e)}</span>}<span>{since && !isOver(e.stand) && e.startedMs ? <time dateTime={new Date(e.startedMs).toISOString()}>since {now - e.startedMs > 86_400_000 ? monthDay(e.startedMs) : clock(e.startedMs).slice(0, 5)}, {span(now - e.startedMs)}</time> : <When e={e} now={now} />}</span>{at && <span>{at}</span>}</span>
       </span>
       <Money v={whole ? whole.spentUsd : e.costUsd} className="wk-row-c" />
     </button>
