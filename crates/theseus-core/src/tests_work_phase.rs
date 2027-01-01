@@ -74,6 +74,7 @@ async fn how_far_a_run_is_comes_from_the_record() {
         .open_execution("ses_run", SessionKind::Task, who, None, None)
         .unwrap();
     let mut p = core.phases();
+    (e.state, e.wake) = (ExecState::Queued, None);
     p.open.insert("ses_run".into(), e.clone());
     assert_eq!(p.of("ses_run"), Some(Pill::NotStarted), "no place is free");
     e.state = ExecState::Waiting;
