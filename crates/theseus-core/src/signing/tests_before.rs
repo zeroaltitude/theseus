@@ -156,6 +156,7 @@ fn one_found_is_kept_until_its_exit_is_seen() {
         stage: Stage::Runs,
         at_ms: 0,
         limit_ms: None,
+        cgroup: None,
     };
     let (watch, nobody) = (Watch::default(), Watch::default());
     let gone = |_: u32, _: &str| Read::Gone;
@@ -184,9 +185,10 @@ fn one_found_is_kept_until_its_exit_is_seen() {
     );
 }
 
-/// A job whose wrapper was killed: what lives in its cgroup holds the key, within its limit and, in the operator's own
-/// view, past it, where it is not ended. An empty cgroup proves that it is over; with no cgroup nothing does, so the key
-/// waits a bounded time. A wrapper that left by itself needs no proof.
+/// A job whose wrapper was killed: what lives in its cgroup, or in one it made below, holds the key, within its limit
+/// and, in the operator's own view, past it, where it is not ended. A cgroup empty or removed proves that it is over;
+/// with none there ever, nothing does, so the key waits a bounded time, and as long as the job may run where a look
+/// fails. A wrapper that left by itself needs no proof.
 #[test]
 fn a_job_whose_wrapper_was_killed_holds_while_it_may_live_and_never_for_good() {
     let (dir, now) = (
@@ -194,22 +196,28 @@ fn a_job_whose_wrapper_was_killed_holds_while_it_may_live_and_never_for_good() {
         theseus_protocol::now_unix_ms(),
     );
     let mut runs = Command::new("sleep").arg("60").spawn().unwrap();
-    let b = |limit_ms| Before {
-        // No process: the wrapper's number is free, and so no session has it.
-        proc: tree::Proc {
-            pid: u32::MAX >> 1,
-            start: 1,
-        },
-        job: "c-1".into(),
-        stage: Stage::Runs,
-        at_ms: now,
-        limit_ms,
+    let stage = |limit_ms, seen, cgroup: Option<&std::path::Path>, killed| {
+        let b = Before {
+            // No process: the wrapper's number is free, and so no session has it.
+            proc: tree::Proc {
+                pid: u32::MAX >> 1,
+                start: 1,
+            },
+            job: "c-1".into(),
+            stage: Stage::Runs,
+            at_ms: now,
+            limit_ms,
+            cgroup: cgroup.map(Into::into),
+        };
+        after(&b, seen, killed).map(|b| b.stage)
     };
-    let stage =
-        |limit, seen, cgroup, killed| after(&b(limit), seen, cgroup, killed).map(|b| b.stage);
     let (early, late) = (Some(now + 3_600_000), Some(now - 1));
-    std::fs::write(dir.path().join("cgroup.threads"), runs.id().to_string()).unwrap();
-    let cgroup = Some(dir.path());
+    let (job, below) = (dir.path().join("job-c-1"), dir.path().join("job-c-1/own"));
+    std::fs::create_dir_all(&below).unwrap();
+    let write = |file: &std::path::Path, text: &str| std::fs::write(file, text).unwrap();
+    write(&job.join("cgroup.threads"), "");
+    write(&below.join("cgroup.threads"), &runs.id().to_string());
+    let cgroup = Some(job.as_path());
     assert_eq!(stage(early, now, cgroup, true), Some(Stage::Left));
     assert_eq!(stage(early, 0, cgroup, false), Some(Stage::Left));
     assert_eq!(
@@ -219,14 +227,19 @@ fn a_job_whose_wrapper_was_killed_holds_while_it_may_live_and_never_for_good() {
     assert!(runs.try_wait().unwrap().is_none(), "it was ended");
     runs.kill().unwrap();
     runs.wait().unwrap();
-    std::fs::write(dir.path().join("cgroup.threads"), "").unwrap();
+    write(&below.join("cgroup.threads"), "");
     assert_eq!(stage(early, now, cgroup, true), None);
-    let removed = dir.path().join("gone");
-    for none in [None, Some(removed.as_path())] {
-        assert_eq!(stage(early, now, none, true), Some(Stage::Lost));
-        assert_eq!(stage(early, now - UNSURE - 1, none, true), None, "bounded");
-        assert_eq!(stage(early, now, none, false), None);
+    // The kernel says that something is there, and no look finds it.
+    write(&job.join("cgroup.events"), "populated 1\nfrozen 0\n");
+    for (limit, seen, holds) in [(early, 0, true), (late, now, true), (late, 0, false)] {
+        let want = holds.then_some(Stage::Lost);
+        assert_eq!(stage(limit, seen, cgroup, true), want, "{limit:?} {seen}");
     }
+    std::fs::remove_dir_all(&job).unwrap();
+    assert_eq!(stage(early, now, cgroup, true), None, "removed");
+    assert_eq!(stage(early, now, None, true), Some(Stage::Lost));
+    assert_eq!(stage(early, now - UNSURE - 1, None, true), None, "bounded");
+    assert_eq!(stage(early, now, None, false), None);
 }
 
 /// Which command lines may be the front of a wrapper's of this spool: none of another program's, whole or not, so
@@ -308,6 +321,7 @@ fn one_no_signal_was_sent_to_is_not_told_as_asked() {
         stage: Stage::Over,
         at_ms: 0,
         limit_ms: None,
+        cgroup: None,
     };
     let watch = Watch::default();
     watch.keep(vec![b.clone()], &proc_read::read);
