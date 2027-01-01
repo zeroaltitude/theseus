@@ -67,10 +67,7 @@ fn every_place_and_task_has_one_row_and_the_sums_are_the_rivers() {
     // Where its conversation speaks is not known, so nothing is said of it.
     let l = fleet(&r, FleetListParams::default());
     assert_eq!(of(&l, "Chart the harbour").line, "The harbour · 1 helper");
-    let bound = r
-        .core
-        .outbox
-        .bind_place("discord:dm:7", &by["talk"].session_id);
+    let bound = r.core.outbox.bind_place("dm:7", &by["talk"].session_id);
     bound.unwrap();
     let l = fleet(&r, FleetListParams::default());
 
@@ -155,6 +152,7 @@ fn a_question_stands_where_it_was_asked() {
         resource: None,
         policy_context: serde_json::Value::Null,
     };
+    k.wake_input(&talk.id).unwrap();
     let guard = k.admit(&talk.id).unwrap();
     let a = k.plan_confirm(&guard, &p, RetryClass::SafeToRepeat, None);
     let asked = a.unwrap().correlation_id;

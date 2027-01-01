@@ -35,4 +35,8 @@ at_ms: number,
 /**
  * Its helpers and its checks: their turns and dollars are in its own.
  */
-hands?: Array<FleetHand>, asks?: Array<string>, };
+hands?: Array<FleetHand>, 
+/**
+ * The open questions asked in it, by id.
+ */
+asks?: Array<string>, };
