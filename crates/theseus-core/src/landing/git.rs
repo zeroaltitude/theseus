@@ -132,8 +132,8 @@ pub fn merge(p: &Place, commit: &str, message: &str) -> Result<Result<(), String
     )))
 }
 
-/// Take what the line count wrote into the merge. The commit, which the gate judges.
-pub fn fold(p: &Place) -> Result<String> {
+/// Take what the line count wrote into the merge.
+pub fn fold(p: &Place) -> Result<()> {
     let args = [
         "-c",
         "commit.gpgsign=false",
@@ -144,11 +144,10 @@ pub fn fold(p: &Place) -> Result<String> {
         "--no-verify",
         "-a",
     ];
-    p.git_ok(&p.tree(), &args)?;
-    p.git_ok(&p.tree(), &["rev-parse", "HEAD"])
+    p.git_ok(&p.tree(), &args).map(drop)
 }
 
-/// Sign the merge with the clone's key: the same tree and the same parents, so what the gate said of it stands. The commit.
+/// Sign the merge with the clone's key. The commit, which the gate judges and the release build is of.
 pub fn sign(p: &Place) -> Result<String> {
     let key = p.signing_key().context(
         "the landing clone has no user.signingkey, and an unsigned merge never reaches main",

@@ -271,14 +271,24 @@ fn tail(log: &Path, n: usize) -> String {
     last.into_iter().rev().collect::<Vec<_>>().join("\n")
 }
 
-/// Build the programs of the merge in the tree, for its install. Where they are.
-pub fn release(p: &Place, merge: &str) -> Result<PathBuf> {
+/// The release build, for as long as the file it is given is there; what ends the command ends all that it started. It takes the
+/// time that nobody else wants, the gate included.
+const RELEASE: &str = "chrt -i -p 0 $$ 2>/dev/null\n\
+scripts/build.sh --profile release &\n\
+while kill -0 $! 2>/dev/null; do [ -e \"$0\" ] || exit 3; sleep 1; done\n\
+wait $!\n";
+
+/// Build the programs of `merge` for its install, in a tree of their own, for as long as the file `go` is there. Where they are.
+pub fn release(p: &Place, merge: &str, go: &Path) -> Result<PathBuf> {
+    let p = &p.releases();
     git::tree(p, merge)?;
     let log = p
         .gates()
         .join(format!("landing-{}-release.log", super::short(merge)));
     let r = Run {
-        argv: words("scripts/build.sh --profile release"),
+        argv: ["bash", "-c", RELEASE, &go.to_string_lossy()]
+            .map(str::to_string)
+            .to_vec(),
         env: vec![("THESEUS_COMMIT".into(), merge.into())],
         log: &log,
     };

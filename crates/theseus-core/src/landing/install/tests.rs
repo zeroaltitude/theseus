@@ -282,10 +282,7 @@ async fn a_healthy_new_build_confirms_itself() {
     let word = signal(&t.y.core.cfg);
     until_within("word", 60, || word.exists()).await;
     let stage = || t.y.core.root_pending().unwrap().stage;
-    until_within("end", 60, || {
-        stage() == Stage::Confirmed && !t.y.place.target().exists()
-    })
-    .await;
+    until_within("end", 60, || stage() == Stage::Confirmed).await;
     assert_eq!(*t.units.commands.lock().unwrap(), [short(&merge)]);
     assert!(t.steps().contains(&"verified".to_string()));
 }

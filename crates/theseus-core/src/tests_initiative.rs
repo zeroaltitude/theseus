@@ -544,6 +544,33 @@ async fn the_morning_note_obeys_the_level_and_goes_once_on_a_day_something_happe
     );
 }
 
+/// What landed of the work on Theseus himself is one line of the note, in the daemon's own words: it brings one, and no model is
+/// asked for it.
+#[tokio::test]
+async fn the_morning_note_has_one_line_of_the_work_on_theseus_himself() {
+    use crate::landing::book::{add, Landing, Step};
+    let r = rig(Initiative::Normal, |c| c.initiative.morning_hour = 0);
+    let now = theseus_protocol::now_unix_ms();
+    let l = Landing {
+        title: "Trim the sails".into(),
+        step: Step::Live,
+        at_ms: now - 3_600_000,
+        ended_ms: now - 1_800_000,
+        ..Landing::default()
+    };
+    add(&r.core.store, l).unwrap();
+    assert!(r.core.post_morning_if_due());
+    until("the morning note", || {
+        !rows(&r.core, "initiative.spoke").is_empty()
+    })
+    .await;
+    let text = rows(&r.core, "initiative.spoke")[0]["text"].clone();
+    let want =
+        "**Work on Theseus:** 1 live since yesterday: Trim the sails. From done to live 0.5 hours.";
+    assert_eq!(text, want);
+    assert!(r.model.requests.lock().unwrap().is_empty());
+}
+
 /// The morning note is unprompted: it waits for the pacer's window (another
 /// unprompted post was just written) and claims the day only once it opens.
 #[tokio::test]

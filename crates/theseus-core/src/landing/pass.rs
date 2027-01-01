@@ -35,6 +35,8 @@ pub struct Board {
     on: AtomicBool,
     /// There is more to do, or what one waited for may be over.
     more: Arc<tokio::sync::Notify>,
+    /// The release build that goes on beside a gate.
+    pub(super) ahead: super::ahead::Slot,
     /// The machine an install is made on.
     pub machine: super::install::Seam,
 }
@@ -219,6 +221,9 @@ impl Core {
                 .find(|o| o.call == l.call);
             let Some(now) = now else { return Ok(()) };
             let done = self.landing_tries(&now, &p, &remote).await;
+            if !matches!(done, Ok(Try::Merged(_))) {
+                self.release_ends().await;
+            }
             let at = p.clone();
             if let Err(e) = blocking(move || git::close(&at)).await {
                 tracing::warn!(error = %format!("{e:#}"), "a landing's tree was not taken away; the next one does it");
@@ -236,7 +241,7 @@ impl Core {
         })
     }
 
-    /// One try under the lock: main of now, the merge, what may be public, the gate, the signature, the push.
+    /// One try under the lock: main of now, the merge, what may be public, the signature, the gate, the push.
     async fn landing_tries(self: &Arc<Self>, l: &Landing, p: &Place, remote: &str) -> Result<Try> {
         let (at, r, c, t) = (
             p.clone(),
@@ -290,11 +295,16 @@ impl Core {
                 }
             },
         };
+        // Signed first, so that what the gate judges and what is built beside it are the very commit that main takes.
+        let at = p.clone();
+        let merge = blocking(move || git::sign(&at)).await?;
+        self.release_begins(p, &merge).await;
         let (at, main, his) = (p.clone(), m.main.clone(), pressed.clone());
+        let of = merge.clone();
         let log = p.gates().join(format!("landing-{}.log", short(&l.commit)));
         let judged = blocking(move || {
             let j = gate::judge(&at, &main, his.as_ref(), &log)?;
-            Ok(match git::untouched(&at, &m.merge)? {
+            Ok(match git::untouched(&at, &of)? {
                 true => j,
                 false => Judged::Red("what ran in its tree changed the tree, so what was tested is not what would land".into()),
             })
@@ -307,16 +317,9 @@ impl Core {
         if self.landing_called_off(l)? {
             return Ok(Try::Stopped("it was called off".into()));
         }
-        let (at, main) = (p.clone(), m.main.clone());
-        let signed = blocking(move || {
-            let merge = git::sign(&at)?;
-            Ok((
-                merge.clone(),
-                door::judged(&at, &main, &merge, pressed.as_ref())?,
-            ))
-        });
-        let (merge, judged) = signed.await?;
-        let judged = match judged {
+        let (at, main, of) = (p.clone(), m.main.clone(), merge.clone());
+        let judged = blocking(move || door::judged(&at, &main, &of, pressed.as_ref()));
+        let judged = match judged.await? {
             Ok(j) => j,
             Err(why) => return Ok(Try::Stopped(why)),
         };
@@ -450,6 +453,7 @@ impl Core {
         let mut told = None;
         book::with(&self.store, &l.call, |l| {
             (l.step, l.waits) = (step, None);
+            l.ended_ms = self.kernel.now_ms();
             // A landing that failed after its task had ended is told to him: nobody else is there to hear it.
             if !his && heard {
                 return Ok(vec![]);
@@ -482,7 +486,6 @@ struct Merge {
     main: String,
     /// What was merged: the commit, or with main taken into it first.
     commit: String,
-    merge: String,
     guarded: Vec<String>,
 }
 
@@ -517,11 +520,10 @@ fn merged(p: &Place, main: &str, commit: &str, title: &str) -> Result<Result<Mer
         return Ok(Err(why));
     }
     gate::count(p, main).context("the merge's lines")?;
-    let merge = git::fold(p)?;
+    git::fold(p)?;
     Ok(Ok(Merge {
         main: main.into(),
         commit,
-        merge,
         guarded,
     }))
 }

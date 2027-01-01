@@ -33,7 +33,12 @@ echo "gate: ok"
 const COUNT: &str =
     "import pathlib, sys\nroot = pathlib.Path(sys.argv[sys.argv.index('--root') + 1])\n\
                      (root / 'STATS.md').write_text(f'{len(list(root.iterdir()))} files\\n')\n";
+/// It names each build it is asked for; beats for as long as it runs where `long.txt` names a file, and fails the first time where
+/// `once.txt` names one.
 const BUILD: &str = "#!/bin/bash\nmkdir -p \"$CARGO_TARGET_DIR/release\"\n\
+                     echo \"$THESEUS_COMMIT\" >> \"$CARGO_TARGET_DIR/asked\"\n\
+                     while [ -f long.txt ]; do touch \"$(cat long.txt)\"; sleep 0.05; done\n\
+                     if [ -f once.txt ] && ! [ -e \"$(cat once.txt)\" ]; then touch \"$(cat once.txt)\"; exit 1; fi\n\
                      for b in theseusd theseus theseus-tui theseus-index; do echo \"$THESEUS_COMMIT\" > \"$CARGO_TARGET_DIR/release/$b\"; done\n";
 /// A file that the guard has a finding for, and that text.
 pub(crate) const LIMITS: (&str, &str) = (

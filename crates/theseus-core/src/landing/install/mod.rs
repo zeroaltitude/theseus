@@ -24,6 +24,8 @@ mod verify;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_ahead;
+#[cfg(test)]
 mod tests_dropin;
 #[cfg(test)]
 mod tests_his_day;

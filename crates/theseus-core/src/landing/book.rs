@@ -32,6 +32,8 @@ pub struct Landing {
     pub merge: Option<String>,
     /// When main took it.
     pub merged_ms: u64,
+    /// When it was over, however it ended.
+    pub ended_ms: u64,
     /// What main's gate said of that merge.
     pub green: Option<Green>,
     /// Why it stands still, where it does.

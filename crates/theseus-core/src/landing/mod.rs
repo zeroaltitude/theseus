@@ -6,12 +6,13 @@
 //! 1. **The lock** ([`lock`]), which whoever lands by hand takes too.
 //! 2. **The merge** with the remote's main of now, in the one tree a landing has ([`git`]), and the line count that main's gate asks for.
 //! 3. **What becomes public** ([`public`]): no value of the vault, and one question to Jev. A finding goes to the owner.
-//! 4. **Main's own gate** on that merge, whole ([`gate`]). Tests that failed are run once more, alone.
-//! 5. **The door** (`owner_proof::door`): main's guard over the merge, the signature, the push, never forced. Main moved: from 2 again.
+//! 4. **The signature**, and **main's own gate** on that merge, whole ([`gate`]). Tests that failed are run once more, alone. Its
+//!    release build goes on beside the gate ([`ahead`]), and is thrown away when the gate is not green.
+//! 5. **The door** (`owner_proof::door`): main's guard over the merge, the push, never forced. Main moved: from 2 again.
 //! 6. **The install** ([`install`]): the root helper, the restart, the health check, and back by itself.
 //!
 //! The book ([`book`]) is written before each step that cannot be done twice, so a restart goes on where it was. Whoever called hears how
-//! it ended, by the wake the call set; the owner hears one line, once the new program serves.
+//! it ended, by the wake the call set; the owner hears one line, once the new program serves, and one in the morning ([`day`]).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -19,7 +20,9 @@ use std::process::{Command, Output, Stdio};
 use anyhow::{bail, Context, Result};
 use theseus_kernel::children::{self, Kind};
 
+mod ahead;
 pub mod book;
+mod day;
 pub mod gate;
 pub mod git;
 pub mod install;
@@ -41,6 +44,8 @@ pub use tool::LAND;
 pub struct Place {
     pub repo: PathBuf,
     pub state: PathBuf,
+    /// The name of its tree.
+    tree: &'static str,
 }
 
 impl Place {
@@ -49,6 +54,15 @@ impl Place {
         Self {
             repo: repo.to_path_buf(),
             state: cfg.state_dir(),
+            tree: "landing",
+        }
+    }
+
+    /// The same, with the tree of the release build: a second one, so that it can go on beside the gate.
+    fn releases(&self) -> Self {
+        Self {
+            tree: "landing-release",
+            ..self.clone()
         }
     }
 
@@ -58,7 +72,7 @@ impl Place {
     }
 
     pub fn tree(&self) -> PathBuf {
-        self.root().join("trees").join("landing")
+        self.root().join("trees").join(self.tree)
     }
 
     pub fn target(&self) -> PathBuf {
