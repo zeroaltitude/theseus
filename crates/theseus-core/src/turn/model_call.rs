@@ -359,6 +359,18 @@ impl TurnRunner {
         if helper_step::at_carve(t) {
             return Ok(());
         }
+        // At twice a task's budget it is held with all below it, and one of them asks for all.
+        if let Some(p) = passed.filter(|p| p.twice) {
+            let steers = &self.tools.job_waits.steers;
+            if !steers.pauses.set(&p.of.session_id, true) {
+                t.stop_reason = "paused".into();
+                return Ok(());
+            }
+            if let Some(hold) = Self::hold_record(&p.of.session_id) {
+                t.tc.store.defer(hold)?;
+            }
+            steers.hold(|s| self.task_paused(s));
+        }
         let mut call = Self::budget_call(t);
         let kept = Kept::of(t.tc.kernel, t.tc.execution_id);
         // Where a reset to $0 could not let the call go, what is asked is a raise that does (build 306).

@@ -371,9 +371,8 @@ impl Pursuit {
         }
     }
 
-    /// Where it stops and asks: at a sum he named, at its budget where its execution `e`'s limit asks, else at the
-    /// hard multiple of its budget; nowhere with none set. The kernel ends a task at that multiple of the task's own
-    /// limit, so a pursuit whose limit is the lower of the two asks there, before the kernel refuses.
+    /// Where it stops and asks: at a sum he named, at its budget where its execution `e`'s limit asks, else as every task at
+    /// [`crate::named_sum::ASKS_AT`] times its budget, or its task's own limit where that is lower.
     pub fn bound(
         &self,
         k: &theseus_kernel::Kernel,
@@ -392,8 +391,8 @@ impl Pursuit {
                 of: BoundOf::Budget,
             });
         }
-        let n = k.config().spend_hard_multiple;
-        (n > 0).then(|| Bound {
+        let n = crate::named_sum::ASKS_AT;
+        Some(Bound {
             at: budget.min(e.budget.limit_micros).saturating_mul(n),
             of: BoundOf::Times(n),
         })

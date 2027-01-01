@@ -192,6 +192,9 @@ pub const CLOSED_KEY: &str = "closed";
 /// may read.
 pub const DM_ALONE_KEY: &str = "dm_alone";
 
+/// Set true on a post that goes out while he holds everything: the answer to the hold itself.
+pub const NOW_KEY: &str = "now";
+
 /// Set true on a post whose words are his plans or his calendar's: its receipt says where it went and not what it said.
 pub const PRIVATE_KEY: &str = "private";
 
@@ -296,6 +299,8 @@ impl Closed {
 struct Open {
     target: String,
     planned_at_ms: u64,
+    /// It waits while the owner holds everything ([`Outbox::waits`]).
+    waits: bool,
 }
 
 /// A card whose settle is not written yet.
@@ -691,6 +696,7 @@ impl Outbox {
                         Open {
                             target: target_of(a).to_string(),
                             planned_at_ms: a.planned_at_ms,
+                            waits: self.waits(a),
                         },
                     );
                 }
@@ -1039,12 +1045,14 @@ impl Outbox {
 
     /// A staged post is written: index it, and wake whoever delivers.
     pub fn posted(&self, a: &Action) {
+        let waits = self.waits(a);
         let r = self.with(|ix| {
             ix.open.insert(
                 a.correlation_id.clone(),
                 Open {
                     target: target_of(a).to_string(),
                     planned_at_ms: a.planned_at_ms,
+                    waits,
                 },
             );
             let body = body_of(a);
@@ -1266,6 +1274,78 @@ impl Outbox {
         Ok(n)
     }
 
+    // ------------------------------------------------------------ while he holds everything
+
+    /// Whether the post `a` waits while the owner holds everything (`rpc/hold.rs`): all but what answers him, which is a
+    /// conversation's reply and its questions, words under his own message, and a reminder he set; and how a card closed,
+    /// once the card is out.
+    fn waits(&self, a: &Action) -> bool {
+        let body = body_of(a);
+        let of_task = || {
+            let e = self.kernel.execution(&a.execution_id).ok().flatten();
+            e.is_some_and(|e| e.kind == theseus_kernel::SessionKind::Task)
+        };
+        match kind_of(a) {
+            "reply" | "mcp_sign_in" | "google_sign_in" | "aws_alerts" => false,
+            "card" | "card_question" => of_task(),
+            "settle" => {
+                let card = body["card"].as_str().unwrap_or_default();
+                let card = self.kernel.outbox_action(card).ok().flatten();
+                card.is_some_and(|c| !c.state.is_settled() && self.waits(&c))
+            }
+            "reminder" => body["purpose"] != "remind",
+            _ => !(body["reply_to"].is_string() || body[NOW_KEY] == true),
+        }
+    }
+
+    /// What waited goes, as a line each for the one summary of the resume: settled here, never sent. A question that is
+    /// still open, a report and DEFCON's alert stay, to be posted whole.
+    pub fn fold_waiting(&self) -> Result<Vec<String>> {
+        let ids: Vec<String> = self.with(|ix| {
+            let waits = ix.open.iter().filter(|(_, o)| o.waits);
+            waits.map(|(id, _)| id.clone()).collect()
+        })?;
+        let mut lines: Vec<String> = Vec::new();
+        let mut more = 0;
+        for id in ids {
+            let Some(a) = self.kernel.outbox_action(&id)? else {
+                continue;
+            };
+            let body = body_of(&a);
+            let asks = match body["question"].as_str() {
+                Some(q) => self.kernel.action(q)?.is_some_and(|q| q.awaits_confirm()),
+                None => false,
+            };
+            let kind = kind_of(&a);
+            if asks || a.state != ActionState::Planned || matches!(kind, "report" | "defcon") {
+                continue;
+            }
+            let said = json!({"summed_up": "at the resume"});
+            let (how, by) = (Outcome::Succeeded, "resume");
+            self.settle(&id, how, Receipt::NeverPosted, None, said, by)?;
+            let text = body["text"].as_str().unwrap_or_default();
+            let Some(line) = text.lines().map(str::trim).find(|l| !l.is_empty()) else {
+                continue;
+            };
+            // plain cut: a summary's line, the post's own first words
+            let line: String = line.chars().take(160).collect();
+            match lines.contains(&line) {
+                true => {}
+                false if lines.len() < 12 => lines.push(line),
+                false => more += 1,
+            }
+        }
+        if more > 0 {
+            lines.push(format!("and {more} more, in the ledger"));
+        }
+        Ok(lines)
+    }
+
+    /// Whoever delivers looks at what is open again.
+    pub fn look_again(&self) {
+        self.bump();
+    }
+
     // ------------------------------------------------------------ delivering
 
     /// The targets with posts waiting, each once.
@@ -1485,10 +1565,11 @@ impl Outbox {
     }
 
     fn open_for_ids(&self, target: &str) -> Vec<String> {
+        let held = self.kernel.held_since().is_some();
         self.with(|ix| {
             ix.open
                 .iter()
-                .filter(|(_, o)| o.target == target)
+                .filter(|(_, o)| o.target == target && !(held && o.waits))
                 .map(|(id, _)| id.clone())
                 .collect()
         })

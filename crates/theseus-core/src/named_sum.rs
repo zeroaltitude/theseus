@@ -1,8 +1,11 @@
 //! A sum the owner named, and what it stops (build 306).
 //!
-//! A task's budget is a figure somebody chose: the model that made the task, or its parent's share. Such a one only
-//! notifies, at every depth (`theseus_kernel::overdraw`). A sum the owner named is a limit he set: the work stops there and
+//! A task's budget is a figure somebody chose: the model that made the task, or its parent's share. Such a one
+//! notifies when it is spent, at every depth (`theseus_kernel::overdraw`). A sum the owner named is a limit he set: the work stops there and
 //! asks him, **the task itself and every task below it**, before the call that could pass it is made. What is there:
+//!
+//! Any other task stops at [`ASKS_AT`] times its budget, by what was really spent, with one question about it: the task and
+//! all below it are held until he answers, and his no ends them (issue 325). What is his:
 //!
 //! - a pursuit's budget, where it is his ([`Pursuit::is_his`]: named in his yes, typed on the budget page, or accepted on a
 //!   card). The pursuit's own calls ask through its own line (`turn/pursuit_step.rs`), its tasks' calls here;
@@ -22,6 +25,9 @@ use theseus_store::{kinds, NewRecord};
 
 use crate::pursuit::{self, Pursuit};
 use crate::store::Store;
+
+/// At how many times its own budget a task stops and asks, where he named no sum.
+pub const ASKS_AT: u64 = 2;
 
 /// The META family: `task.sum.<session>`.
 const KEY_PREFIX: &str = "task.sum.";
@@ -51,7 +57,10 @@ pub fn set(store: &Store, session: &str, to: Micros) -> anyhow::Result<Vec<NewRe
     Ok(vec![NewRecord::json(kinds::META, Some(&key), &to)?])
 }
 
-/// A named sum that the next call could pass.
+/// The task whose sum it is, the sum, and whether it is [`ASKS_AT`] times its budget.
+pub(crate) type Sum = (Execution, Micros, bool);
+
+/// A sum that the next call could pass.
 #[derive(Debug, Clone)]
 pub struct Passed {
     /// The task whose sum it is: the one that calls, or one above it.
@@ -60,6 +69,8 @@ pub struct Passed {
     pub spent: Micros,
     /// What calls under way hold of it, and what calls cut short may have cost.
     pub owed: theseus_kernel::Owed,
+    /// No sum of his: [`ASKS_AT`] times the task's budget.
+    pub twice: bool,
 }
 
 impl Passed {
@@ -70,7 +81,7 @@ impl Passed {
 }
 
 /// `e` and every execution above it, nearest first.
-fn chain(kernel: &Kernel, e: &Execution) -> Vec<Execution> {
+pub(crate) fn chain(kernel: &Kernel, e: &Execution) -> Vec<Execution> {
     let mut out = vec![e.clone()];
     let mut at = e.parent.clone();
     while let Some(id) = at.take() {
@@ -86,18 +97,23 @@ fn chain(kernel: &Kernel, e: &Execution) -> Vec<Execution> {
     out
 }
 
-/// The named sums over `e`'s calls, nearest first, with the id of the execution at the top.
+/// The sums over `e`'s calls, nearest first, each with whether it is [`ASKS_AT`] times a budget and none of his, with the id
+/// of the execution at the top. Self-improvement has a budget and a stop of its own.
 pub(crate) fn over(
     store: &Store,
     kernel: &Kernel,
     e: &Execution,
-) -> anyhow::Result<(String, Vec<(Execution, Micros)>)> {
+) -> anyhow::Result<(String, Vec<Sum>)> {
     let chain = chain(kernel, e);
     let top = chain.last().map_or_else(String::new, |x| x.id.clone());
     let mut out = Vec::new();
     for x in chain.into_iter().filter(|x| x.kind == SessionKind::Task) {
-        if let Some(at) = of(store, &x.session_id)? {
-            out.push((x, at));
+        let (his, limit) = (of(store, &x.session_id)?, x.budget.limit_micros);
+        let own = x.authority.principal != crate::rsi::SELF_PRINCIPAL && kernel.overdraws(&x);
+        if let Some(at) = his {
+            out.push((x, at, false));
+        } else if own && limit > 0 {
+            out.push((x, limit.saturating_mul(ASKS_AT), true));
         }
     }
     Ok((top, out))
@@ -107,10 +123,10 @@ pub(crate) fn over(
 /// is spent: a settle between the two is counted twice and never missed, and a sum that seems passed is read once more.
 pub(crate) fn passed(
     kernel: &Kernel,
-    sums: Vec<(Execution, Micros)>,
+    sums: Vec<Sum>,
     need: Micros,
 ) -> anyhow::Result<Option<Passed>> {
-    let judged = |of: &Execution, at: Micros| -> anyhow::Result<Option<Passed>> {
+    let judged = |of: &Execution, at: Micros, twice: bool| -> anyhow::Result<Option<Passed>> {
         let owed = kernel.owed(of);
         let of = kernel.execution(&of.id)?.unwrap_or_else(|| of.clone());
         let p = Passed {
@@ -118,12 +134,17 @@ pub(crate) fn passed(
             spent: of.budget.spent_micros,
             owed,
             of,
+            twice,
         };
-        Ok((p.used().saturating_add(need) > at).then_some(p))
+        let over = match twice {
+            true => p.spent >= at,
+            false => p.used().saturating_add(need) > at,
+        };
+        Ok(over.then_some(p))
     };
-    for (of, at) in sums {
-        if judged(&of, at)?.is_some() {
-            if let Some(p) = judged(&of, at)? {
+    for (of, at, twice) in sums {
+        if judged(&of, at, twice)?.is_some() {
+            if let Some(p) = judged(&of, at, twice)? {
                 return Ok(Some(p));
             }
         }
@@ -149,6 +170,9 @@ pub struct Raise {
     /// It is a sum the owner named.
     #[serde(default)]
     pub his: bool,
+    /// It is [`ASKS_AT`] times the budget of the task `of`, which is held with all below it until he answers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub twice: bool,
     /// The title of the task above, when the sum is not the asking task's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub above: Option<String>,
@@ -171,6 +195,19 @@ impl Raise {
     pub fn of_question(q: &Action) -> Option<Self> {
         Self::of_call(&q.proposal.as_ref()?.args["call"])
     }
+}
+
+/// Whether a question about the budget of the task `id` waits, which holds it.
+pub(crate) fn asked_about(kernel: &Kernel, id: &str) -> bool {
+    let open = kernel.pending_confirms().unwrap_or_default();
+    let mut asks = open.iter().filter_map(Raise::of_question);
+    asks.any(|r| r.twice && r.of == id)
+}
+
+/// The sum he says with his yes ("20", "$20"), if he says one.
+pub(crate) fn said(note: Option<&str>) -> Option<Micros> {
+    let usd: f64 = note?.trim().trim_start_matches('$').parse().ok()?;
+    crate::owner_acts::amount_ok(usd).then(|| theseus_kernel::usd_to_micros(usd))
 }
 
 /// What a yes lets it spend: [`pursuit::MORE_MICROS`] past what it may spend or has, and always enough for the call that waits,

@@ -1,6 +1,7 @@
 //! `task.pause` and `task.resume`: the owner holds a running task at its next
 //! loop and lets it go on.
 //!
+//! - A hold is of the task and of all below it. Everything at once is `hold.rs`, which lies over these.
 //! - **The hold** is the META key `task.paused.<session>` (`true`, or `false`
 //!   once released) and a set in memory (`Pauses`), read back from the keys at
 //!   the first ask after a start. Each change is one frame with its
@@ -18,7 +19,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use theseus_kernel::Execution;
+use theseus_kernel::{Execution, SessionKind};
 use theseus_protocol::task_pause::{TaskPauseParams, TaskPauseResult};
 use theseus_protocol::{error_code, method};
 use theseus_store::{kinds, NewRecord, Store as _};
@@ -29,6 +30,7 @@ use super::Core;
 use crate::approval::Answerer;
 use crate::fact;
 use crate::node::{Node, Origin};
+use crate::session::SessionRecord;
 use crate::turn::TurnRunner;
 
 pub(crate) const KEY: &str = "task.paused.";
@@ -37,9 +39,28 @@ pub(crate) const KEY: &str = "task.paused.";
 pub const RESUMED: &str = "(resumed by the owner)";
 
 impl TurnRunner {
-    /// Whether the task session `session` is held. One atomic load while no
-    /// task is; the first ask after a start reads the stored holds.
+    /// Whether the task session `session` is held: by itself, with a task above it, or with everything.
     pub(crate) fn task_paused(&self, session: &str) -> bool {
+        if self.held_itself(session) {
+            return true;
+        }
+        let pauses = &self.tools.job_waits.steers.pauses;
+        if !pauses.any() && self.kernel.held_since().is_none() {
+            return false;
+        }
+        let rec = self.store.get_session::<SessionRecord>(session);
+        let id = rec.ok().flatten().and_then(|r| r.execution_id);
+        let Some(e) = id.and_then(|id| self.kernel.execution(&id).ok().flatten()) else {
+            return false;
+        };
+        let above = || crate::named_sum::chain(&self.kernel, &e);
+        e.kind == SessionKind::Task
+            && (self.kernel.holds(&e) || above().iter().any(|x| pauses.is(&x.session_id)))
+    }
+
+    /// Whether the task session `session` is held by itself. One atomic load while no
+    /// task is; the first ask after a start reads the stored holds.
+    pub(crate) fn held_itself(&self, session: &str) -> bool {
         let pauses = &self.tools.job_waits.steers.pauses;
         if !pauses.warmed() {
             self.read_pauses();
@@ -72,26 +93,44 @@ impl Core {
     ) -> Result<Value, RpcFailure> {
         route(params, |p: TaskPauseParams| {
             let who = conn.answerer(p.author.clone(), p.discord.clone());
-            self.plan_held(&p.task, m == method::TASK_PAUSE, &who)?;
-            self.task_hold(&p.task, m == method::TASK_PAUSE, &who)
-                .map_err(|e| match e.downcast::<crate::task::NoSuchTask>() {
+            let on = m == method::TASK_PAUSE;
+            if p.task == super::hold::ALL {
+                return self.pause_all(on, &who).map_err(RpcFailure::invalid);
+            }
+            self.pause_task(&p.task, on, &who).map_err(|e| {
+                match e.downcast::<crate::task::NoSuchTask>() {
                     Ok(n) => RpcFailure::new(error_code::NOT_FOUND, n.0),
                     Err(e) => RpcFailure::invalid(e),
-                })
+                }
+            })
         })
     }
 
-    /// The task `name` goes on, for `who`, the owner: what `theseus task resume` does (`owner_acts::again`). `raise` is the new
-    /// limit his card named, if any ([`Self::pursuit_raise`]): with another one now, nothing is done.
-    pub(crate) fn task_let_go(
+    fn pause_all(&self, on: bool, who: &Answerer) -> anyhow::Result<TaskPauseResult> {
+        let (method, what) = (method::TASK_PAUSE, "Pausing or resuming everything");
+        self.judge_act(who, Act::Session { method, what })?;
+        let said = match on {
+            true => Some(self.hold_everything(&who.label, None)?),
+            false => self.let_go(who)?,
+        };
+        Ok(TaskPauseResult {
+            task_id: super::hold::ALL.into(),
+            paused: on,
+            changed: said.is_some(),
+            said,
+        })
+    }
+
+    /// Hold (`on`) or release the task `name` for `who`, the owner, with the task of Theseus's that it is a run of.
+    pub(super) fn pause_task(
         &self,
         name: &str,
+        on: bool,
         who: &Answerer,
-        raise: Option<u64>,
-    ) -> Result<TaskPauseResult, String> {
-        self.plan_held(name, false, who).map_err(|e| e.message)?;
-        self.task_held(name, false, who, Some(raise))
-            .map_err(|e| format!("{e:#}"))
+    ) -> anyhow::Result<TaskPauseResult> {
+        self.plan_held(name, on, who)
+            .map_err(|e| anyhow::anyhow!(e.message))?;
+        self.task_hold(name, on, who)
     }
 
     /// Hold (`on`) or release the task `name` for `who`, the owner.
@@ -100,17 +139,6 @@ impl Core {
         name: &str,
         on: bool,
         who: &Answerer,
-    ) -> anyhow::Result<TaskPauseResult> {
-        self.task_held(name, on, who, None)
-    }
-
-    /// [`Self::task_hold`]; with `seen`, only while a pursuit's new limit is still that.
-    fn task_held(
-        &self,
-        name: &str,
-        on: bool,
-        who: &Answerer,
-        seen: Option<Option<u64>>,
     ) -> anyhow::Result<TaskPauseResult> {
         let (verb, m) = match on {
             true => ("Pausing", method::TASK_PAUSE),
@@ -135,15 +163,15 @@ impl Core {
         // end (`end_and_wake`), which reads the hold in the same lock.
         // A pursuit's record is written under its task's lock, before the execution's, as a cancel's is.
         let _lock = self.pursuit_lock(&id)?;
-        if seen.is_some_and(|seen| seen != self.pursuit_raise(&session_id, found)) {
-            anyhow::bail!("what it may spend changed since the card was made");
-        }
+        let freed = !on && self.runner.task_paused(&session_id);
         if !on {
             self.pursuit_raised(&session_id, found, by);
+            self.free_of_all(&id)?;
         }
         let changed = self
             .kernel
             .frame(&[&id], |k| self.hold_in_frame(k, &id, on, by))?;
+        self.holds_changed();
         if changed {
             let rec = self.rec_for(&session_id);
             match on {
@@ -162,12 +190,13 @@ impl Core {
         Ok(TaskPauseResult {
             task_id: session_id,
             paused: on,
-            changed,
+            changed: changed || freed,
+            said: None,
         })
     }
 
     /// The budget that his Go on would give the pursuit of `session`, whose execution is `e`, where it waits because of money.
-    pub(crate) fn pursuit_raise(&self, session: &str, e: &Execution) -> Option<u64> {
+    fn pursuit_raise(&self, session: &str, e: &Execution) -> Option<u64> {
         let p = crate::pursuit::read(&self.store, session).ok().flatten()?;
         crate::pursuit::raise(&p, &self.kernel, e)
     }
@@ -217,7 +246,7 @@ impl Core {
         };
         self.kernel
             .frame(&[&id], |k| self.hold_in_frame(k, &id, on, by))?;
-        self.admission.notify_waiters();
+        self.holds_changed();
         Ok(())
     }
 
@@ -239,7 +268,7 @@ impl Core {
         // Parked on the hold: a resume wakes it even when the hold is already
         // gone (a resume that raced the park found it running).
         let parked = crate::task::parked_on_hold(&e);
-        if self.runner.task_paused(&e.session_id) == on && (on || !parked) {
+        if self.runner.held_itself(&e.session_id) == on && (on || !parked) {
             return Ok(false);
         }
         let key = format!("{KEY}{}", e.session_id);
@@ -318,7 +347,7 @@ impl Core {
             }
             let node = Node::relayed(&e.session_id, None, Origin::Operator, "the owner", RESUMED);
             self.store.append(&[node.record()?])?;
-            tracing::warn!(execution_id = %e.id, "a task was parked on a hold already let go; woken");
+            tracing::info!(execution_id = %e.id, "a task parked on a hold that was let go goes on");
             Ok(Some(k.wake(id, "resumed")?))
         })
     }

@@ -751,3 +751,24 @@ fn twenty_check_ins_are_held_and_the_twenty_first_is_refused() {
     assert!(err.to_string().contains("20 pending wakes"), "{err}");
     assert_eq!(w.kernel.store().last_position(), before);
 }
+
+/// While he holds everything a due wake is neither queued nor taken, but that of a task let go by itself (issue 325).
+#[test]
+fn a_due_wake_waits_while_everything_is_held() {
+    let w = world();
+    let (e, _) = with_wake(&w, 1_000, "look");
+    w.clock.advance(2_000);
+    w.kernel.hold_all(Some(crate::HoldAll::default()));
+    assert!(w.kernel.fire_due(&e.id).unwrap().is_none());
+    let g = w.kernel.admit_input(&e.id).unwrap();
+    let fired = w.kernel.take_wakes(&g, |_| Ok(vec![])).unwrap();
+    assert!(fired.is_empty(), "his own turn meanwhile does not take it");
+    let wake = TurnEnd::Wait { wake: Wake::Input };
+    assert_eq!(
+        w.kernel.end_turn(g, wake).unwrap().state,
+        ExecState::Waiting
+    );
+    let free = std::collections::HashSet::from([e.id.clone()]);
+    w.kernel.hold_all(Some(crate::HoldAll { at_ms: 0, free }));
+    assert!(w.kernel.fire_due(&e.id).unwrap().is_some());
+}

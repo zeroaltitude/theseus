@@ -231,8 +231,9 @@ pub fn of_wire(wire: &str) -> String {
         // Importing agent notes, the owner's press each time (issue 127): deferred everywhere.
         "import_notes" => "owner-runs",
         // The owner's acts by his own press of a card: deferred everywhere.
-        "grant_end" | "budget_reopen" | "spend_settle" | "self_resume" | "self_retry"
-        | "task_resume" => "owner-acts",
+        "grant_end" | "budget_reopen" | "spend_settle" | "self_resume" | "self_retry" => {
+            "owner-acts"
+        }
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -457,7 +458,7 @@ mod tests {
             ("spend_settle", "owner-acts"),
             ("self_resume", "owner-acts"),
             ("self_retry", "owner-acts"),
-            ("task_resume", "owner-acts"),
+            ("task_hold", "tasks"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("github_thread_reply", "github"),

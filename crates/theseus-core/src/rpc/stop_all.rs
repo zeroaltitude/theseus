@@ -66,7 +66,7 @@ impl Core {
 
     /// The rounds of the walk: each live task under `id`, children first, cancelled and named in `cancelled`
     /// as it ends. A cancel that errors ends the walk with its error, with what was cancelled so far kept.
-    async fn cancel_tasks_under(
+    pub(super) async fn cancel_tasks_under(
         &self,
         id: &str,
         by: &str,

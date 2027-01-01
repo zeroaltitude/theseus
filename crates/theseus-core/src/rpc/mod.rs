@@ -87,6 +87,7 @@ mod digest_promises;
 mod digest_told;
 mod forecast;
 mod grants;
+pub mod hold;
 mod judge_latency;
 mod list_clear;
 mod look;
@@ -1148,7 +1149,7 @@ impl Core {
         core.tools.profile.attach(&core);
         core.tools.card_observed.attach(&core);
         core.tools.self_file.attach(&core);
-        core.tools.self_pause.attach(&core);
+        core.held_at_start();
         core.tools.config_change.attach(&core);
         core.tools.policy.prompt.attach(&core);
         core.tools.root_install.attach(&core);

@@ -389,7 +389,9 @@ impl ToolRuntime {
             crate::card::tool::FAMILY => self.card_observed.run(tc, input),
             // By name: their family is `self`, which both share.
             _ if tool.name() == crate::rsi::backlog::tool::FILE => self.self_file.run(tc, input),
-            _ if tool.name() == crate::rsi::pause_tool::PAUSE => self.self_pause.run(tc, input),
+            _ if tool.name() == crate::rpc::hold::TOOL => {
+                crate::rpc::hold::run(self.jobs.core(), tc, input)
+            }
             _ if tool.name() == crate::tools_defer::describe::DESCRIBE => self.describe(tc, input),
             crate::tools_defer::FAMILY => self.defer.run(tc.session_id, input),
             // A pause, ended at once by a person's message (issue 72).

@@ -22,7 +22,7 @@
 //! The offerer goes away (its client left): the offer withdraws itself.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -103,7 +103,9 @@ pub struct Steer {
     count: AtomicUsize,
     /// Every session's, for the boundary's one load.
     total: Arc<AtomicUsize>,
-    /// An offer arrived: waits return.
+    /// The owner holds the task: its waits return, as for a message.
+    held: AtomicBool,
+    /// An offer arrived, or the hold: waits return.
     raised: Notify,
     /// The turn ended: offers look again.
     closed: Notify,
@@ -255,6 +257,7 @@ impl Steers {
             state: Mutex::default(),
             count: AtomicUsize::new(0),
             total: self.total.clone(),
+            held: AtomicBool::new(false),
             raised: Notify::new(),
             closed: Notify::new(),
             beside: Mutex::default(),
@@ -270,6 +273,20 @@ impl Steers {
             steers: self.clone(),
             session: session.to_string(),
             steer: Some(steer),
+        }
+    }
+
+    /// The waits of each running turn whose session `held` says is held end, and none later waits while it is.
+    pub fn hold(&self, held: impl Fn(&str) -> bool) {
+        let open: Vec<(String, Arc<Steer>)> = (self.open.lock().unwrap().iter())
+            .map(|(s, t)| (s.clone(), t.clone()))
+            .collect();
+        for (session, steer) in open {
+            let on = held(&session);
+            steer.held.store(on, Ordering::Release);
+            if on {
+                steer.raised.notify_waiters();
+            }
         }
     }
 
@@ -410,9 +427,9 @@ impl Drop for Turning {
 pub struct Watch(Option<Arc<Steer>>);
 
 impl Watch {
-    /// A message waits.
+    /// A message waits, or the owner holds the task.
     pub fn pending(&self) -> bool {
-        self.0.as_ref().is_some_and(|s| s.pending())
+        (self.0.as_ref()).is_some_and(|s| s.pending() || s.held.load(Ordering::Acquire))
     }
 
     /// Resolves at the next message to arrive, whatever already waits; never,
@@ -447,7 +464,7 @@ impl Watch {
             let n = s.raised.notified();
             tokio::pin!(n);
             n.as_mut().enable();
-            if s.pending() {
+            if self.pending() {
                 return;
             }
             n.await;

@@ -422,8 +422,6 @@ pub struct ToolRuntime {
     pub card_observed: crate::card::tool::Board,
     /// `self.file` (theseus-cux0o): a person's finding, filed from a chat.
     pub self_file: crate::rsi::backlog::tool::Board,
-    /// `self.pause` (issue 6): pause the loop's new builds, from a chat.
-    pub self_pause: crate::rsi::pause_tool::Board,
     /// Where `config.propose` reads the settings file and keeps its copies
     /// (issue 22): the daemon's own, never a tool's.
     pub config_change: crate::config_change::Where,
@@ -678,7 +676,6 @@ impl ToolRuntime {
             profile: Default::default(),
             card_observed: Default::default(),
             self_file: Default::default(),
-            self_pause: Default::default(),
             config_change: Default::default(),
             root_install: Default::default(),
             defer: Default::default(),
@@ -2119,7 +2116,7 @@ pub fn build_runtime(
         crate::rsi::pr::register(cfg, &mut r);
         crate::rsi::evidence::register(cfg, &mut r);
         crate::rsi::backlog::tool::register(cfg, &mut r);
-        crate::rsi::pause_tool::register(cfg, &mut r);
+        r.register(Arc::new(crate::rpc::hold::HoldTool));
         crate::tools_defer::register(&mut r);
         r
     } else {
@@ -2275,7 +2272,6 @@ pub fn build_runtime(
         profile: Default::default(),
         card_observed: Default::default(),
         self_file: Default::default(),
-        self_pause: Default::default(),
         config_change,
         root_install,
         defer: Default::default(),

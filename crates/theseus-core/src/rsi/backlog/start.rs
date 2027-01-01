@@ -127,7 +127,7 @@ impl Core {
         only: Option<&str>,
     ) -> Result<()> {
         // A pause starts nothing, the night's own start included (`rsi::pause`).
-        if self.self_paused().is_some() {
+        if self.self_held().is_some() {
             return Ok(());
         }
         let mut top: Vec<(u32, String)> = w

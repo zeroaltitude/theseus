@@ -54,6 +54,10 @@ impl Place {
             Control::HaltSelf(why, origin) => self.halt_self(why, origin, by).await,
             Control::ResumeSelf(origin) => self.resume_self(origin, by).await,
             Control::SelfWord(word) => self.self_word(word).await,
+            Control::Steer(text, origin) => {
+                let said = self.steer_work(&text, origin, by).await;
+                said.unwrap_or_else(|| "Nothing changed: no such task is running or paused, or this is no place of yours alone. `/tasks` lists them.".into())
+            }
             _ => String::new(),
         }
     }

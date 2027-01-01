@@ -333,7 +333,7 @@ impl TurnRunner {
 
     /// The hold `task.pause` writes (`rpc/task_pause.rs`): the turn's end parks
     /// on it, and the owner's ▶️ or `task.resume` lets it go.
-    fn hold_record(session: &str) -> Option<theseus_store::NewRecord> {
+    pub(super) fn hold_record(session: &str) -> Option<theseus_store::NewRecord> {
         let key = format!("{}{}", crate::rpc::task_pause::KEY, session);
         let r = theseus_store::NewRecord::json(theseus_store::kinds::META, Some(&key), &true);
         r.map_err(|e| tracing::warn!(error = %format!("{e:#}"), "the pursuit's hold was not built"))
@@ -484,10 +484,15 @@ impl TurnRunner {
                 .saturating_add(owed)
         });
         let most = held.saturating_add(reserve);
+        let spent = e.as_ref().map_or(0, |e| e.budget.spent_micros);
         let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
         match read.filter(Pursuit::is_open) {
             Some(p) => {
-                let past = (e.and_then(|e| p.bound(t.tc.kernel, &e))).filter(|b| most > b.at);
+                let past = (e.and_then(|e| p.bound(t.tc.kernel, &e))).filter(|b| match b.of {
+                    // By what was spent, which a turn's start looks at too (`pursuit_spent`).
+                    crate::pursuit::BoundOf::Times(_) => spent >= b.at,
+                    _ => most > b.at,
+                });
                 t.refused = past.map(|b| Refused { reserve, at: b.at });
                 t.refused.is_some()
             }

@@ -351,7 +351,7 @@ impl Core {
     /// two: a hold on the run itself is a pause of its task (`rpc/task_pause.rs`), so the record says which.
     fn hold_agrees(&self, run: &str, t: &TaskRecord) {
         let on = t.state == TaskState::Suspended;
-        if self.runner.task_paused(run) == on {
+        if self.runner.held_itself(run) == on {
             return;
         }
         if let Err(e) = self.run_held(run, on, "the owner") {

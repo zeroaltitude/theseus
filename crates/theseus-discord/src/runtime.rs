@@ -852,6 +852,8 @@ enum Control {
     /// "resume self": its author's ids; the core counts only the owner's.
     ResumeSelf(Option<DiscordOrigin>),
     SelfWord(self_word::Word),
+    /// "pause everything", "resume", "stop <task>" (issue 325, `runtime/halt.rs`), and its author's ids.
+    Steer(String, Option<DiscordOrigin>),
     NotifyPlace(guilds::notify::Said), // theseus-nuqut, `runtime/guilds/notify.rs`
 }
 
@@ -1369,6 +1371,7 @@ impl Shared {
                     "publish" => Control::Publish(Box::new(PublishAsk::of(&c.options, discord))),
                     "join" => Control::Join(voice::join_option(&c.options), discord),
                     "leave" => Control::Leave,
+                    "pause" | "resume" => halt::steer_control(&c.name, &c.options, discord),
                     "mute" | "unmute" => Control::Mute(c.name == "mute"),
                     _ => Control::Status,
                 };
@@ -1892,14 +1895,17 @@ impl Place {
             PlaceMsg::Inbound(m) => {
                 self.came_in(&m, None);
                 // A bot's words run no control (issue 76): they are a turn's.
-                if let Some(cmd) = parse_control(&m.text).filter(|_| !m.bot) {
-                    let cmd = match cmd {
-                        Control::Trust(None) => Control::Trust(Some(m.origin())),
-                        Control::HaltSelf(why, None) => Control::HaltSelf(why, Some(m.origin())),
-                        Control::ResumeSelf(None) => Control::ResumeSelf(Some(m.origin())),
-                        cmd => cmd,
+                let by = format!("discord:{}", m.author);
+                let steered = match m.bot {
+                    true => None,
+                    false => self.steer_work(&m.text, Some(m.origin()), &by).await,
+                };
+                let cmd = parse_control(&m.text).filter(|_| !m.bot && steered.is_none());
+                if steered.is_some() || cmd.is_some() {
+                    let reply = match cmd {
+                        None => steered.unwrap_or_default(),
+                        Some(cmd) => self.control(cmd.by(m.origin()), &by).await,
                     };
-                    let reply = self.control(cmd, &format!("discord:{}", m.author)).await;
                     self.say(&reply, Some(m.message));
                     // Written down before the place hears another word: no
                     // restart does it again over what came after it.
@@ -2214,9 +2220,10 @@ impl Place {
             Control::Extensions => self.extensions().await,
             c @ (Control::Why | Control::Digest) => self.read_only(c).await,
             Control::Revoke(name, origin) => self.revoke(name, origin, by).await,
-            Control::HaltSelf(..) | Control::ResumeSelf(_) | Control::SelfWord(_) => {
-                self.self_control(cmd, by).await
-            }
+            Control::HaltSelf(..)
+            | Control::ResumeSelf(_)
+            | Control::SelfWord(_)
+            | Control::Steer(..) => self.self_control(cmd, by).await,
             Control::NotifyPlace(said) => self.notify_place(said, by),
             Control::Join(named, origin) => self.join(named, origin, by).await,
             Control::Leave => self.leave(by).await,

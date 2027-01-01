@@ -727,7 +727,8 @@ impl Core {
         let mut pass = Pass::default();
         let g = super::gate(&self.self_ctx());
         pass.gate = g.name().into();
-        if g != Gate::Allowed || self.contribute_first(seams).await? {
+        let held = || self.kernel.held_since().is_some();
+        if g != Gate::Allowed || held() || self.contribute_first(seams).await? {
             return Ok(pass);
         }
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
@@ -765,6 +766,9 @@ impl Core {
         let mut built: Vec<&Built> = seen.built.iter().collect();
         built.sort_by_key(|b| book.goes_on(&b.item, &b.head).is_none());
         for b in built {
+            if held() {
+                break;
+            }
             // What was said on its pull request comes first, and holds no other back.
             let said = (book.find(&b.branch, &b.head)).is_some_and(|c| c.joins() && c.talks());
             if said
