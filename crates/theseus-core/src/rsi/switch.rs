@@ -43,7 +43,8 @@ impl Core {
         s
     }
 
-    /// Halt every self step, by `who`, from wherever it came. Idempotent: a
+    /// Halt every self step, by `who`, from wherever it came: none begins, a build under way is stopped, and any other turn
+    /// of the loop's stands still at its next loop (`TurnRunner::stand_still`) until the resume. Idempotent: a
     /// halted switch stays as it is and nothing is written; a store never
     /// resumed is written halted, with the words, so the log says who.
     pub fn self_halt(&self, p: &SelfHaltParams, who: &Answerer) -> Result<SelfSwitchResult> {

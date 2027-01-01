@@ -44,20 +44,25 @@ impl TurnRunner {
         held || Self::pursuit_spent(t)
     }
 
-    /// The loop boundary of self-improvement's own turn (a build, a review, a repair) while the owner holds everything: it
-    /// stands still, its slot lent, and goes on where it was. It is no task that parks: who runs it waits for its end.
+    /// The loop boundary of self-improvement's own turn, whatever its role, while the owner holds everything or its kill
+    /// switch is halted: it stands still, its slot lent, and goes on where it was. Who runs it waits for its end, so it does
+    /// not park; one that is a task parks on a hold as any (`paused_at`).
     pub(super) async fn stand_still(&self, t: &Turn<'_>) -> Result<()> {
         let id = t.tc.execution_id;
-        let own =
-            || crate::task_graph::principal_of(&self.kernel, id) == crate::rsi::SELF_PRINCIPAL;
-        if self.kernel.held_since().is_none() || t.tc.task.is_some() || !own() {
+        let Some(core) = self.tools.jobs.core() else {
+            return Ok(());
+        };
+        let still = || match t.tc.task {
+            Some(_) => core.self_halted(),
+            None => core.self_still(),
+        };
+        if !still()
+            || crate::task_graph::principal_of(&self.kernel, id) != crate::rsi::SELF_PRINCIPAL
+        {
             return Ok(());
         }
         let lent = self.tools.admission.lend(id);
-        while self.kernel.held_since().is_some()
-            && !self.outbox.stopping()
-            && stopped_by(&t.tc)?.is_none()
-        {
+        while still() && !self.outbox.stopping() && stopped_by(&t.tc)?.is_none() {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         }
         if lent {

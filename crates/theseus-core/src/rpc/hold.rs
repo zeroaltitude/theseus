@@ -307,19 +307,29 @@ impl Core {
         self.admission.notify_waiters();
     }
 
+    /// Whether self-improvement's own turns stand still: he holds everything, or its kill switch is halted.
+    pub(crate) fn self_still(&self) -> bool {
+        self.kernel.held_since().is_some() || self.self_halted()
+    }
+
+    /// Whether somebody halted self-improvement. A switch nobody moved yet starts nothing, and has nothing to hold.
+    pub(crate) fn self_halted(&self) -> bool {
+        matches!(self.rsi.current(&self.store), Ok(Some(r)) if r.halted)
+    }
+
     /// Whether the driver leaves `e` where it is: a held task, whatever woke it; while everything is held a conversation
     /// too, but for what he asked or answered there since.
     pub(crate) fn held_back(&self, e: &Execution) -> bool {
         if e.kind == SessionKind::Task {
             return self.runner.task_paused(&e.session_id);
         }
+        // Self-improvement's own: nothing in it is his word.
+        if e.authority.principal == crate::rsi::SELF_PRINCIPAL {
+            return self.self_still();
+        }
         let Some(at) = self.kernel.held_since() else {
             return false;
         };
-        // Self-improvement's own: nothing in it is his word.
-        if e.authority.principal == crate::rsi::SELF_PRINCIPAL {
-            return true;
-        }
         let since = |a: &Action| {
             let after = |t: Option<u64>| t.is_some_and(|t| t >= at);
             let answered = a.dispatched_at_ms.is_none() || a.tool == BUDGET_TOOL;
