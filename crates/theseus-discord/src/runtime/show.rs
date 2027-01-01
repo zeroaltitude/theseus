@@ -209,13 +209,12 @@ impl View {
                 let over = self.woken.len().saturating_sub(WOKEN_KEPT);
                 self.woken.drain(..over);
             }
-            // No reply's post comes: what it wrote is shown after all.
-            Event::TurnFailed(_) => {
-                let at = self
-                    .woken
-                    .iter()
-                    .position(|(t, _)| Some(t.as_str()) == e.turn_id());
-                said.extend(at.into_iter().flat_map(|i| self.woken.remove(i).1));
+            Event::TurnFailed(_) | Event::TurnEnded(_) => {
+                let at = (self.woken.iter()).position(|(t, _)| Some(t.as_str()) == e.turn_id());
+                let held = at.map(|i| self.woken.remove(i).1);
+                // It failed, or he stopped it: no reply's post comes, and what it wrote is shown after all.
+                let posted = matches!(e, Event::TurnEnded(r) if r.stop_reason != "stopped");
+                said.extend(held.into_iter().flatten().filter(|_| !posted));
             }
             _ => {}
         }
@@ -516,23 +515,36 @@ mod tests {
         };
         assert!(!writes(true, true));
         assert!(writes(true, false) && writes(false, true));
-        // One that fails has no reply's post: what it wrote is shown after all.
-        let mut v = View::new(Show::default()).in_dm(true);
-        let (turn_id, session_id) = ("turn_a".to_string(), String::new());
-        v.on_event(&Event::TurnStarted(TurnStarted {
-            turn_id: turn_id.clone(),
-            continuation: true,
+        // One that fails, or that he stops, has no reply's post: what it wrote is shown after all, once.
+        let end = |e: &Event| {
+            let mut v = View::new(Show::default()).in_dm(true);
+            v.on_event(&Event::TurnStarted(TurnStarted {
+                turn_id: "turn_a".into(),
+                continuation: true,
+                ..Default::default()
+            }));
+            assert!(v.out(vec![up("turn_a:L0:p0")], &r).is_empty());
+            let ops = v.on_event(e);
+            v.out(ops, &r).len()
+        };
+        let ended = |why: &str| {
+            Event::TurnEnded(theseus_protocol::TurnSubmitResult {
+                turn_id: "turn_a".into(),
+                stop_reason: why.into(),
+                ..Default::default()
+            })
+        };
+        let failed = Event::TurnFailed(theseus_protocol::TurnFailed {
+            turn_id: Some("turn_a".into()),
             ..Default::default()
-        }));
-        assert!(v.out(vec![up("turn_a:L0:p0")], &r).is_empty());
-        let ops = v.on_event(&Event::TurnFailed(theseus_protocol::TurnFailed {
-            session_id,
-            turn_id: Some(turn_id),
-            ..Default::default()
-        }));
+        });
         assert_eq!(
-            v.out(ops, &r).first().and_then(|o| o.key()),
-            Some("turn_a:L0:p0")
+            (
+                end(&failed),
+                end(&ended("stopped")),
+                end(&ended("end_turn"))
+            ),
+            (1, 1, 0)
         );
     }
 }

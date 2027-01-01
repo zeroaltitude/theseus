@@ -169,7 +169,9 @@ fn not_live(r: &ChangeRow) -> Option<String> {
 pub(crate) fn text(r: &Read) -> String {
     let mut all = LINES.iter().map(|most| text_of(r, *most));
     let fits = |t: &String| t.encode_utf16().count() <= FITS;
-    all.find(fits).unwrap_or_else(|| text_of(r, 0))
+    // Its numbers alone, and no more of them than fit.
+    all.find(fits)
+        .unwrap_or_else(|| text_of(r, 0).chars().take(FITS).collect())
 }
 
 /// Every list says its number first, and an empty one says so: "nothing runs" is an answer.
