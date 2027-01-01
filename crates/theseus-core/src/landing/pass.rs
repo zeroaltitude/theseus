@@ -379,7 +379,7 @@ impl Core {
     }
 
     /// Main holds each of `all`: told once the program that runs, built from `running`, does too, or that it will not.
-    pub(crate) async fn landings_go_live(
+    pub(super) async fn landings_go_live(
         self: &Arc<Self>,
         all: &[Landing],
         running: Option<&str>,
