@@ -669,17 +669,6 @@ pub(crate) async fn exact_counts(
     })
 }
 
-/// A surface that reads no private text sees the sizes, not the owner's file names.
-pub fn withhold_names(r: &mut ContextCensusResult) {
-    for b in r.system.iter_mut().filter(|b| b.block == "context") {
-        for p in &mut b.parts {
-            if p.name != "joins" {
-                p.name = "context".to_string();
-            }
-        }
-    }
-}
-
 impl crate::rpc::Core {
     /// Flag the persona parts whose soul is over `[context] persona_max_tokens`
     /// (theseus-utfnl): the persona layer's parts are named by their files.

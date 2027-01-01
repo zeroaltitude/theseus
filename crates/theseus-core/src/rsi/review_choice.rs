@@ -321,8 +321,8 @@ fn earlier(core: &Core, p: &Place, named: &Named, of: &Made) -> Result<Earlier, 
                 .into(),
         );
     }
-    let commit = super::owner_work::commit_of(p, &named.commit)
-        .map_err(|e| format!("`review.earlier.commit`: {e:#}"))?;
+    let commit =
+        commit_of(p, &named.commit).map_err(|e| format!("`review.earlier.commit`: {e:#}"))?;
     Ok(Earlier {
         task: id.to_string(),
         title: core.tools.scrubber.scrub(&one_line(&t.title)).0,
@@ -335,3 +335,13 @@ fn earlier(core: &Core, p: &Place, named: &Named, of: &Made) -> Result<Earlier, 
 #[cfg(test)]
 #[path = "tests_review_choice.rs"]
 mod tests;
+
+/// The full id of `from`, a commit or a branch `[self] repo` has.
+fn commit_of(p: &Place, from: &str) -> anyhow::Result<String> {
+    let commit = format!("{}^{{commit}}", from.trim());
+    let found = p.git_ok(
+        &p.repo,
+        &["rev-parse", "--verify", "-q", "--end-of-options", &commit],
+    );
+    found.map_err(|_| anyhow::anyhow!("{from} is no commit of {}", p.repo.display()))
+}

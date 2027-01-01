@@ -2,7 +2,7 @@
 //! `tests_tree`'s throwaway repository and its stand-in gate: a stand-in
 //! model calls the tool, edits the tree with `fs.write`, and calls it again.
 //! - mode off: no tool; mode act: offered;
-//! - a session whose principal is not `"self"` is refused without the owner's words, writing nothing (`tests_owner_work`);
+//! - a session whose principal is not `"self"` is refused, and told how his own work lands, writing nothing;
 //! - a green attempt: one `self.branch.built` row, a frozen report ending
 //!   `<!-- REPORT COMPLETE -->`, the branch kept in `[self] repo` and never
 //!   pushed (issue 53), the tree closed;
@@ -174,12 +174,6 @@ impl Rig {
     }
 
     /// A message in `sid`, for whatever turn hears it.
-    pub(crate) async fn message(&self, sid: &str, text: &str) {
-        let req = self.request(sid, text, None);
-        self.core.runner.run(req).await.unwrap();
-    }
-
-    /// [`Self::turn`], its input arriving with `mark` (a guest's, a bot's).
     pub(crate) async fn turn_as(
         &self,
         sid: &str,
@@ -303,19 +297,34 @@ async fn mode_off_offers_no_tool_and_act_does() {
 }
 
 #[tokio::test]
-async fn a_session_that_is_not_self_needs_the_owners_words() {
+async fn a_session_that_is_not_the_loops_is_told_the_road() {
     let r = rig(SelfMode::Act, None);
     let sid = r.session("operator");
     let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(
-        said.contains("`asked` must quote the owner's own message"),
-        "{said}"
-    );
+    assert!(said.contains("landed with self.land"), "{said}");
     assert!(
         !r.f.place.trees().join("trim-the-sails").exists(),
         "no tree"
     );
     assert!(r.rows().is_empty(), "no row");
+}
+
+/// The loop's own session lands nothing by the road of what he asked for.
+#[tokio::test]
+async fn only_what_he_asked_for_is_landed() {
+    let r = rig(SelfMode::Act, Some("origin"));
+    let sid = r.session("self");
+    let said = r
+        .turn(&sid, "self_land", json!({"title": "Trim the sails"}))
+        .await;
+    assert!(
+        said.contains("not shown to be work that the owner asked for"),
+        "{said}"
+    );
+    assert!(crate::rsi::join::handed::Book::read(&r.core.store)
+        .unwrap()
+        .handed
+        .is_empty());
 }
 
 /// Halted, nothing begins, and no probe of L1 is run: the halt's words are the answer (issue 96:

@@ -356,7 +356,7 @@ impl Read<'_> {
             live: committed.map_or_else(unknown, |c| self.live(&r, c)),
             main: committed.map_or_else(unknown, |c| self.main(&r, c)),
             installing: committed.and_then(|c| self.installing(&r, c)),
-            landing: landing.and_then(|l| l.landing.clone()),
+            landing: landing.map(|l| l.landing.clone()),
             bundle: match committed {
                 Some(c) => self.bundle(seen, &r, lane, c)?,
                 None => None,

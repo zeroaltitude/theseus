@@ -19,6 +19,7 @@ use super::confirms::{Act, EXPIRY};
 use super::server::RpcFailure;
 use super::Core;
 use crate::approval::{Answerer, Refusal};
+use crate::exchange::cause;
 
 /// The note's text: one line, with what the question wanted as its card said it.
 fn note_of(line: &str) -> String {
@@ -81,9 +82,13 @@ impl Core {
             run: WakeRun::Turn,
         };
         let id = theseus_kernel::wake_id(&format!("{}_again", a.correlation_id));
+        // His press made it.
+        let his = cause::record(&id, &[cause::Cause::His])
+            .into_iter()
+            .collect();
         let set = self
             .kernel
-            .create_wake(&a.execution_id, Some(id), new, &who.label)
+            .create_wake_with(&a.execution_id, Some(id), new, &who.label, his)
             .map_err(|e| {
                 RpcFailure::new(
                     error_code::REFUSED,

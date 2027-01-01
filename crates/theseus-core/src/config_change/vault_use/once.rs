@@ -407,7 +407,7 @@ pub(super) async fn run(
     input: &Value,
     correlation_id: &str,
 ) -> Result<(String, Value), String> {
-    if let Some(why) = wall::read_refusal(rt, tc, 0) {
+    if let Some(why) = wall::refusal(tc) {
         return Err(wall::for_tool(why, USE));
     }
     let i: Input = parse(input)?;
@@ -522,7 +522,7 @@ pub(crate) fn hand_over(
     others: usize,
     once: &mut ForJob,
 ) -> Result<(), String> {
-    if wall::read_refusal(rt, tc, others).is_some() {
+    if others > 0 || wall::refusal(tc).is_some() {
         once.withhold_all(NOT_NOW);
         return Ok(());
     }

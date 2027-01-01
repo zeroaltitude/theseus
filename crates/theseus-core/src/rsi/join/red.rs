@@ -85,11 +85,11 @@ impl Seen {
 
 impl Run<'_> {
     /// Main's gate was red on the merge with `base`, `why`: held until main has moved, or, after [`MAINS`] of them, back with its
-    /// builder. What he builds himself stays with his session.
+    /// builder.
     pub(super) async fn red_on_merge(&mut self, why: &str, mut numbers: Value, base: &str) {
         numbers["base"] = json!(base);
         numbers["red"] = json!(self.reds + 1);
-        if self.reds + 1 >= MAINS && !self.owners() {
+        if self.reds + 1 >= MAINS {
             match self.red_back(why, numbers.clone()).await {
                 Ok(()) => return,
                 Err(e) => tracing::warn!(branch = %self.b.branch, error = %format!("{e:#}"),

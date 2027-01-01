@@ -269,7 +269,8 @@ const CARGO: [&str; 14] = [
 ];
 
 /// The scripts that compile: this repository's own (a test holds the list to what `scripts/` has), and a precheck's.
-const SCRIPTS: [&str; 9] = [
+const SCRIPTS: [&str; 10] = [
+    "clock-ahead.sh",
     "gate.sh",
     "precheck.sh",
     "routine-test.sh",

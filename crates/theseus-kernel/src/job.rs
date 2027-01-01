@@ -762,6 +762,10 @@ fn run_l0(
         match exited {
             Ok(Some(status)) => {
                 detail["exit_code"] = serde_json::json!(status.code());
+                let note = args.mask.as_ref().and_then(|m| m.note.as_ref());
+                if let (false, Some(note)) = (status.success(), note) {
+                    detail["covered"] = serde_json::json!(note);
+                }
                 #[cfg(unix)]
                 {
                     use std::os::unix::process::ExitStatusExt;

@@ -1,12 +1,14 @@
 //! What is looked at before the owner is asked about a branch that was handed in: the commit itself, by the readings the join
 //! makes of its own changes. The builder's words are taken as words, and say so on the card.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use base64::Engine as _;
 use theseus_protocol::handed::{GuardedWords, SelfHandInParams, SelfHandInResult};
 
+use super::asked::Asker;
 use super::{Book, Handed, Offered, Step};
 use crate::approval::{Answerer, Refusal, Surface};
 use crate::rpc::Core;
@@ -46,6 +48,9 @@ struct Read {
     signed: bool,
 }
 
+/// One at a time: two fetches into the clone at one moment stop each other.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 impl Core {
     /// `self.hand_in`: look at the branch, and ask the owner about it; or say why not.
     pub async fn self_hand_in(
@@ -53,16 +58,16 @@ impl Core {
         p: SelfHandInParams,
         who: &Answerer,
     ) -> Result<SelfHandInResult> {
-        // Anyone's at the terminal, an agent's process too: it asks for a card, and only his press does anything. A job of Theseus's
-        // own has the loop's road for its changes, with a review of its own.
+        // Anyone's at the terminal, an agent's process too: it asks for a card, and only his press does anything. What he asked
+        // Theseus for needs none, and the turn that does it lands it (`asked`).
         let of_a_job = p.from_job.as_deref().is_some_and(|j| !j.trim().is_empty())
             || who.agent.as_deref() == Some(crate::peer_proc::JOB);
         if who.surface != Surface::Cli || of_a_job {
             return Err(Refusal {
                 who: who.who(),
                 via: who.via(),
-                why: "a branch is handed in by whoever built it, from a terminal of theirs; a change of Theseus's own goes by \
-                      self.propose_change"
+                why: "a branch is handed in by whoever built it, from a terminal of theirs; work that the owner asked Theseus for \
+                      goes by self.land, and a change of the self loop's by self.propose_change"
                     .into(),
             }
             .into());
@@ -70,18 +75,33 @@ impl Core {
         let p = worded(p)?;
         let lines = Lines::read(p.what_changes.as_deref(), p.why_it_matters.as_deref());
         let lines = lines.or_else(no)?.map(|l| l.scrubbed(&self.tools.scrubber));
+        let (offered, code, waits) = self.handed_in(p, lines, who.who(), None).await?;
+        Ok(self.handed_said(offered, code, waits))
+    }
+
+    /// Look at the commit `p` names and take it in: a builder's, which his card asks about, or work he asked for, with who
+    /// called for it and the worktree it is in. What was taken in, whether a press on it takes a code, and whether it waits for Jev.
+    pub(super) async fn handed_in(
+        self: &Arc<Self>,
+        p: SelfHandInParams,
+        lines: Option<Lines>,
+        by: String,
+        his: Option<(Asker, PathBuf)>,
+    ) -> Result<(Offered, bool, bool)> {
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
             return no("this Theseus has no clone of its project ([self] repo)");
         };
         if !self.cfg.contribute.joins_the_root() {
             return no("this Theseus does not merge into the project's main");
         }
-        // One at a time from here: two fetches into the clone at one moment stop each other.
-        static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         let _turn = TURN.lock().await;
         let place = sending::as_sent(&self.tools.self_pr.place(&repo));
-        let (core, by, pl) = (self.clone(), who.who(), place.clone());
-        let looked = blocking(move || core.handed_looked(&pl, &p).map(|read| (p, read)));
+        let (asker, dir) = his.unzip();
+        let (core, pl) = (self.clone(), place.clone());
+        let looked = blocking(move || {
+            core.handed_looked(&pl, &p, dir.as_deref())
+                .map(|read| (p, read))
+        });
         let (p, read) = looked.await?;
         let judged = self.handed_public(&place, &read.main, &p.commit, read.public);
         let judged = judged.await?;
@@ -95,13 +115,17 @@ impl Core {
                     .map(drop)
             })
             .await?;
+            let why = format!("the project is public, and {}", kept.why());
+            if asker.is_some() {
+                return no(why);
+            }
             self.contribute_tell(
                 crate::owner_note::Kind::Fyi,
                 "A builder's branch was not taken in",
                 kept.why(),
                 "Nothing was sent. Whoever handed it in was told the same.",
             );
-            return no(format!("the project is public, and {}", kept.why()));
+            return no(why);
         }
         let installs = Installs::of(
             self.cfg.self_improve.install,
@@ -122,9 +146,15 @@ impl Core {
             changed: read.changed,
             installs,
             signed: read.signed,
+            by_his_request: asker,
         };
         let code = !read.protected.is_empty() && !offered.signed;
         let offered = self.handed_admitted(&place, offered, (read.protected, waits), &p.report)?;
+        Ok((offered, code, waits))
+    }
+
+    /// What whoever handed `offered` in reads.
+    fn handed_said(&self, offered: Offered, code: bool, waits: bool) -> SelfHandInResult {
         let halted = crate::rsi::join::refused(self)
             .map(|why| format!(" It is merged once this clears: {why}."))
             .unwrap_or_default();
@@ -132,7 +162,7 @@ impl Core {
             true => "Jev has not judged yet whether it may be public and is asked again by itself: the owner gets one card, once he has cleared it, about",
             false => "the owner has one card about",
         };
-        Ok(SelfHandInResult {
+        SelfHandInResult {
             words: format!(
                 "Handed in: {card} {} at {}. {}{halted}\n`theseus self handed` says how it stands.",
                 offered.name,
@@ -145,11 +175,12 @@ impl Core {
             name: offered.name,
             commit: offered.commit,
             code,
-        })
+        }
     }
 
     /// The commits fetched and read: what his card says of them, or why there is none.
-    fn handed_looked(&self, p: &Place, h: &SelfHandInParams) -> Result<Read> {
+    /// `dir` is the worktree that holds the commit, when it is work that he asked for.
+    fn handed_looked(&self, p: &Place, h: &SelfHandInParams, dir: Option<&Path>) -> Result<Read> {
         let remote = remote_of(&self.cfg);
         let Some(url) = Road::of(&self.cfg, p, &remote)?.and_then(|l| l.own) else {
             return no("this Theseus does not merge into the project's main");
@@ -159,7 +190,7 @@ impl Core {
         if signers::signs(p, &main)? != Some(true) {
             return no(signers::NOT_LISTED);
         }
-        fetched(p, h, &url)?;
+        fetched(p, h, &url, dir)?;
         let kept = |why: String| -> Result<Read> {
             let _ = p.git(&p.repo, &["update-ref", "-d", &kept_ref(&h.commit)]);
             no(why)
@@ -170,13 +201,18 @@ impl Core {
         if let Some(why) = odd(p, &main, &h.commit)? {
             return kept(why);
         }
-        if let Err(why) = keel::fits(p, &main, &h.commit)? {
+        // Of what he asked for only a conflict is his builder's: main is merged in again by itself (`asked::with_main`).
+        let fits = match dir {
+            Some(_) => git::dry_run(p, &main, &h.commit)?,
+            None => keel::fits(p, &main, &h.commit)?,
+        };
+        if let Err(why) = fits {
             return kept(format!(
                 "it does not go into main of now ({}): {why}. Merge main into it and hand it in again",
                 short(&main)
             ));
         }
-        let message = super::land::message(&h.name, &h.title);
+        let message = super::land::message(&h.name, &h.title, dir.is_some());
         let public = match parts(p, &main, &h.commit, &message)? {
             Ok(public) => public,
             Err(why) => return kept(why),
@@ -204,7 +240,7 @@ impl Core {
         let silent: Vec<&str> = (found.iter().map(String::as_str))
             .filter(|f| !worded(f))
             .collect();
-        if !silent.is_empty() {
+        if !silent.is_empty() && dir.is_none() {
             return kept(format!(
                 "`guarded` says nothing of a guarded file it changes: {}",
                 silent.join(", ")
@@ -256,7 +292,7 @@ impl Core {
     ) -> Result<Result<(), Kept>> {
         let p = sending::as_sent(p);
         let (at, m, c) = (p.clone(), main.to_string(), o.commit.clone());
-        let message = super::land::message(&o.name, &o.title);
+        let message = o.message();
         match blocking(move || parts(&at, &m, &c, &message)).await? {
             Ok(all) => self.handed_public(&p, main, &o.commit, all).await,
             Err(why) => Ok(Err(Kept::Holds(why))),
@@ -279,17 +315,21 @@ impl Core {
             .max();
         let now = theseus_protocol::now_unix_ms();
         o.id = now.max(last.unwrap_or(0) + 1);
-        o.report = kept_report(p, &o, report)?;
+        let his = o.by_his_request.is_some();
+        if !his {
+            o.report = kept_report(p, &o, report)?;
+        }
         let h = Handed {
             offered: o.clone(),
             protected,
             at_ms: now,
-            step: Step::Open,
+            step: if his { Step::Agreed } else { Step::Open },
             merge: None,
             installs: false,
+            live: false,
         };
         Book::update(&self.store, vec![], |b| b.handed.push(h.clone()))?;
-        if !waits {
+        if !waits && !his {
             self.handed_ask_held(&h)?;
         }
         Ok(o)
@@ -372,6 +412,18 @@ pub(super) fn one() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// A title as main will have it, or why it is none.
+pub(super) fn title(t: &str) -> Result<String> {
+    let words = plain(t);
+    let t = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    match t.is_empty() || t.chars().count() > LINE {
+        true => no(format!(
+            "`title` is to say something, in {LINE} characters at most"
+        )),
+        false => Ok(t),
+    }
+}
+
 /// The builder's words as they may stand on a card, or why not.
 fn worded(mut p: SelfHandInParams) -> Result<SelfHandInParams> {
     let ok = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-/".contains(c);
@@ -397,12 +449,8 @@ fn worded(mut p: SelfHandInParams) -> Result<SelfHandInParams> {
     {
         return no("`branch` is no branch's name");
     }
-    p.title = plain(&p.title)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut each = vec![("title", &mut p.title, LINE)];
-    each.push(("what", &mut p.what, WORDS));
+    p.title = title(&p.title)?;
+    let mut each = vec![("what", &mut p.what, WORDS)];
     each.push(("tests", &mut p.tests, WORDS));
     each.push(("review", &mut p.review, WORDS));
     for (field, text, most) in each {
@@ -442,15 +490,19 @@ fn plain(s: &str) -> String {
 }
 
 /// The ref a handed-in commit is kept under.
-fn kept_ref(commit: &str) -> String {
+pub(super) fn kept_ref(commit: &str) -> String {
     format!("refs/theseus/handed/{commit}")
 }
 
 /// Fetch the commit of `h`, from its bundle or from the project at `url`: that one, or nothing.
-fn fetched(p: &Place, h: &SelfHandInParams, url: &str) -> Result<()> {
+fn fetched(p: &Place, h: &SelfHandInParams, url: &str, dir: Option<&Path>) -> Result<()> {
     let to = kept_ref(&h.commit);
     let held = p.gates().join(format!("handed-{}.bundle", h.commit));
     let (from, of) = match (&h.bundle, &h.branch) {
+        _ if dir.is_some() => {
+            let dir = dir.unwrap_or(&p.repo).to_string_lossy().into_owned();
+            (dir, "HEAD".to_string())
+        }
         (Some(b), _) => {
             if b.len() > BUNDLE {
                 return no("the bundle is too large: push the branch and name it instead");
@@ -767,7 +819,7 @@ pub(super) fn card(h: &Handed, goes_in: &str) -> Card {
          the builder's words:\n{}\n\n{touches}{words}\n\nTests, as the builder says:\n{}\n\nReview, as the builder \
          says:\n{}\n\n{tests}\n\nAfter your yes Theseus merges exactly this commit with main, runs the project's whole gate on \
          the merge, and moves main only if that is green. {then} If main has changed one of the same guarded files or tests by \
-         then, nothing is merged and the builder brings it anew.\nThe builder's whole report is kept: ask Theseus for \
+         then, he merges main into it where the two fit, and a new card asks you again if it is guarded.\nThe builder's whole report is kept: ask Theseus for \
          `{}`.\n\nYes: this. No: nothing is merged.",
         o.title,
         o.by,

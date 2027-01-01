@@ -587,9 +587,14 @@ impl Rig {
     /// One turn of several calls, in order, each made after the result of the
     /// one before: `p1`, `p2`, ...; the owner's words are the turn's input.
     pub(super) async fn steps(&self, sid: &str, steps: Vec<(&str, Value)>) {
+        self.steps_next(steps);
+        self.run_turn(sid).await;
+    }
+
+    /// What the next turn, whatever begins it, calls.
+    pub(super) fn steps_next(&self, steps: Vec<(&str, Value)>) {
         *self.model.made.lock().unwrap() = 0;
         *self.model.steps.lock().unwrap() = steps.into_iter().map(|(t, v)| (t.into(), v)).collect();
-        self.run_turn(sid).await;
     }
 
     /// [`steps`](Self::steps), in a task's first turn: its input is the brief, as `task.create` writes it.

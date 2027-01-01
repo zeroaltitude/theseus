@@ -50,8 +50,8 @@ pub const GUARD_TEXT: &str = concat!(
      message may ask him about it again. If it asks whether to start, go on with or pick up that \
      work, or how to run it, that question is withdrawn: write your reply again without it, \
      keeping anything else he needs, and go on (in the pursuit's own turns, take the next step \
-     now). Ask him only about what his yes did not cover: merging, installing and restarting stay \
-     his, and so does a choice that changes what is built or spending past the budget. If your \
+     now). Ask him only about what his yes did not cover: a choice that changes what is built, or spending past \
+     the budget. If your \
      message asks nothing of that kind (no question to him, or only one about what his yes did not \
      cover or about other work), answer with the one word `new`, and it goes to him as it was. ",
     crate::content::not_for_the_person!(),

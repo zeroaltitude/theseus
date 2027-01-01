@@ -115,7 +115,7 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
   ride its record. The budget is a sum his yes names ("Please do, $40", and a bound anywhere in that message, "$40 at
   most", even when the model did not quote it), else `budget_usd`, else the task default (a quarter of what the
   conversation has left). The brief opens with the yes and the rule: don't ask whether to
-  start or continue; ask only about what the yes did not cover (merging, installing, restarting), a choice that
+  start or continue; ask only about what the yes did not cover (since build 325 it covers landing the work), a choice that
   changes what is built, or spend past a limit he set, with `owner_ask`.
 - **The record:** META `pursuit.<task session>` (no store-format step): the yes and the reply it answered, scope,
   lane, budget, state (`in_progress`, `waiting_human`, `ended`), and the driver's counters.

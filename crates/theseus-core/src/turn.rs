@@ -1249,7 +1249,11 @@ impl TurnRunner {
         if let Some(w) = waiting {
             w.held();
         }
-        let steer = self.tools.job_waits.steers.open(&req.session.session_id);
+        let steer = self
+            .tools
+            .job_waits
+            .steers
+            .open(&req.session.session_id, &exec.id);
         self.note_owner_turn(&req, class);
         let f0 = frames_written_here();
         // A `/stop` that landed after this input arrived and before its turn
@@ -2033,6 +2037,7 @@ impl TurnRunner {
                 self.take_late(t)?;
                 self.answers_settled(t).await;
                 self.steer_in(t)?;
+                self.news_in(t)?;
             }
             // What the content check found in an item since: said to the model once, beside it.
             Self::steering_in(t);

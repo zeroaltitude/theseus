@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use theseus_kernel::job::WrapperArgs;
+use theseus_kernel::mask::MaskSpec;
 use theseus_kernel::{Action, ActionState, Completion, Kernel, Outcome, Spool};
 use theseus_store::Store as _;
 use theseus_tools::{JobSpec, Tool};
@@ -150,6 +151,11 @@ fn join_notes(held: Option<String>, brokered: Option<String>) -> Option<String> 
         (h, b) => h.or(b),
     }
 }
+
+/// What a command of his that failed under the mask says first.
+const COVERED: &str = "[this turn has read outside text, so its commands cannot use sudo or see Theseus's own files, his keys or \
+                       his sockets. If that is what failed, it is this turn's and not the code's: proc.sudo runs as root, land \
+                       runs the whole suite outside this, and the next turn has it no more]";
 
 /// What a wait for a turn to compile is answered with when a message ends it.
 const A_MESSAGE: &str = "Not started: a message arrived while this waited for its turn to compile. Read the message, and \
@@ -826,8 +832,15 @@ impl ToolRuntime {
         // A self session's command keeps it (the sealed set is out of reach of every job) and is
         // watched besides; the loop's builds, tests and gates, through its launcher, are bare (issue
         // 99).
-        let mask = (sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN)
-            .then(|| self.sandbox.mask_for(&env));
+        // What his request led to runs as he would run it in his terminal, with no mask (build 325): but for a turn that
+        // has read outside text, whose commands say so where they fail.
+        let shell = sandbox.is_none() && tool.name() == crate::sandbox::PROC_RUN;
+        let his = shell && crate::config_change::wall::his(tc);
+        let covered = his && crate::config_change::wall::read_outside(tc);
+        let mask = (shell && (covered || !his)).then(|| MaskSpec {
+            note: covered.then(|| COVERED.to_string()),
+            ..self.sandbox.mask_for(&env)
+        });
         let mut args = WrapperArgs {
             spool_dir: spool.dir().to_path_buf(),
             correlation_id: correlation_id.into(),
@@ -1458,6 +1471,10 @@ impl ToolRuntime {
             // (theseus-f7tz).
             _ => super::not_started::line(&detail, self.registry.get(crate::term::SEND).is_some())
                 .unwrap_or_default(),
+        };
+        let header = match detail.get("covered").and_then(Value::as_str) {
+            Some(why) => format!("{header}{why}\n"),
+            None => header,
         };
         // A job that printed past the cap kept only the cap's worth: the
         // result says how much it printed, how much was dropped, and how to

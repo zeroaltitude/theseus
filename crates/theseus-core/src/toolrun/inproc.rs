@@ -392,6 +392,10 @@ impl ToolRuntime {
             _ if tool.name() == crate::rpc::hold::TOOL => {
                 crate::rpc::hold::run(self.jobs.core(), tc, input)
             }
+            _ if tool.name() == crate::rsi::join::handed::asked::LAND => {
+                let core = self.self_pr.core();
+                crate::rsi::join::handed::asked::run(core, tc, correlation_id, input, ctx)
+            }
             _ if tool.name() == crate::tools_defer::describe::DESCRIBE => self.describe(tc, input),
             crate::tools_defer::FAMILY => self.defer.run(tc.session_id, input),
             // A pause, ended at once by a person's message (issue 72).

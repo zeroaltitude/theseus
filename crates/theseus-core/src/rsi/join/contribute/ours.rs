@@ -79,8 +79,6 @@ pub struct Joins {
     pub unread: bool,
 }
 
-/// How the names end of those who say what may be public, and are no reviewers of the code.
-pub(in crate::rsi::join) const PUBLIC: &str = "what may be public";
 /// Why a change gets no card at all.
 const ALONE: &str =
     "it changes what only your 1Password signature passes, at the PC, and no press in Discord does";
@@ -726,8 +724,7 @@ impl Run<'_> {
             ),
             false => format!("it is not sent, because this repository is public and {why}. {again}"),
         };
-        // One of his own asking is told by the card that goes with its verdict.
-        if jev && !self.owners() {
+        if jev {
             self.core.contribute_tell(
                 crate::owner_note::Kind::Fyi,
                 "Jev kept a fix back",

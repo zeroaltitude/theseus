@@ -290,6 +290,8 @@ impl TurnRunner {
         for m in &waiting {
             let (node, r) = crate::task_message::delivered(sid, turn_id, m)?;
             records.extend(r);
+            let at = (node.id.as_str(), turn_id);
+            records.push(crate::exchange::cause::of_message(t.tc.store, at, m)?);
             nodes.push(node);
         }
         let ids: Vec<String> = waiting.iter().map(|m| m.id.clone()).collect();

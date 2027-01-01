@@ -108,6 +108,17 @@ impl TurnRunner {
         t.record(&fact::turn::Stopped { by });
     }
 
+    /// What came in while the turn ran (build 325): the reports of its tasks and its wakes that are due, read at this loop
+    /// boundary and not once the turn has ended.
+    pub(super) fn news_in(&self, t: &mut Turn<'_>) -> Result<()> {
+        let steer = self.tools.job_waits.steers.get(t.tc.session_id);
+        if steer.is_some_and(|s| s.take_news()) {
+            self.read_reports(t)?;
+            Self::read_wakes(t)?;
+        }
+        Ok(())
+    }
+
     /// The session's wakes that are due (DD8): each becomes a node the model
     /// reads as the user's, `⏰ wake (set 13:05): <note>`, written in the one
     /// frame that removes them from the execution, so none runs twice. None
@@ -146,13 +157,17 @@ impl TurnRunner {
         for f in &fired {
             tc.record(&fact::turn::WakeCameDue { fired: f });
         }
-        t.wake_target = fired.iter().find_map(|f| f.wake.target.clone());
+        // One that came while the turn ran adds to what it began with (`news_in`).
+        if fired.is_empty() && t.loops > 0 {
+            return Ok(0);
+        }
+        let target = fired.iter().find_map(|f| f.wake.target.clone());
+        t.wake_target = t.wake_target.take().or(target);
         // A wake the harness set for a promise makes this turn the next of its run (issue 73).
         t.promise.took(&fired);
-        t.wakes = fired
+        t.wakes.extend(fired
             .iter()
-            .map(|f| json!({"wake_id": f.wake.id, "text": crate::wake::fired_text(f), "late_ms": f.late_ms}))
-            .collect();
+            .map(|f| json!({"wake_id": f.wake.id, "text": crate::wake::fired_text(f), "late_ms": f.late_ms})));
         // The newest, which a conversation's wake turn is routed by (`wake_step`, issue 79).
         t.wake_node = nodes.last().and_then(|n| match &n.body {
             Body::UserMessage { text, .. } => Some((n.id.clone(), text.clone())),

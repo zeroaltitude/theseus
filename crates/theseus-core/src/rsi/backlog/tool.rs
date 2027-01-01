@@ -101,8 +101,8 @@ impl Tool for SelfFile {
          line the backlog lists it by. The item is marked for good as a person's choice, with who \
          filed it, and it is never confused with one Theseus mined from its own record. The owner \
          is told of each filing, with how to drop it, and with self-improvement off the item sits \
-         and nothing runs. Use it when a person names a defect in Theseus itself; use \
-         self.propose_change to offer a fix for an item that is already on the backlog."
+         and nothing runs. Use it when a person names a defect in Theseus itself for the \
+         loop to mend in its own time; what he asks you to change is done here and landed with self.land."
     }
 
     fn input_schema(&self) -> Value {

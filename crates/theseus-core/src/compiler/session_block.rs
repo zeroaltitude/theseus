@@ -46,7 +46,7 @@ fn builds(root: &str) -> String {
     format!(
         "\nCargo builds: CARGO_TARGET_DIR={root}/<branch>, one folder for a branch and all that is done on it (each \
          try, fix and review, in that branch's one worktree). On a branch, a fast build and the tests of what \
-         changed; the whole suite and a release build run once, where finished branches land together."
+         changed; the whole suite and a release build run once, by the landing itself."
     )
 }
 

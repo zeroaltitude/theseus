@@ -903,12 +903,6 @@ impl Outbox {
         })
     }
 
-    /// Whether `session` is a thread's that answers at some place.
-    pub fn is_shown(&self, session: &str) -> bool {
-        self.with(|ix| ix.shown.contains_key(session))
-            .unwrap_or(false)
-    }
-
     /// The session a place runs on (`dm:<user>`, `channel:<id>`), from its
     /// record.
     pub fn place_session(&self, place: &str) -> Result<Option<String>> {

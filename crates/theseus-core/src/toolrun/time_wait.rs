@@ -26,7 +26,7 @@ impl ToolRuntime {
         };
         let asked = a.secs;
         let secs = asked.min(self.job_wait_max_secs.max(self.proc_sync_secs).max(1));
-        let steer = self.job_waits.steers.watch(tc.session_id);
+        let steer = self.job_waits.steers.watch_all(tc.session_id);
         Box::pin(async move {
             let t0 = Instant::now();
             let interrupted = tokio::select! {
@@ -58,7 +58,7 @@ fn fail(why: String) -> AsyncMediaRun {
 fn said(waited: Duration, secs: u64, asked: u64, interrupted: bool) -> String {
     match (interrupted, asked > secs) {
         (true, _) => format!(
-            "Waited {:.1} s of {secs}: a message arrived, so the wait returned early.",
+            "Waited {:.1} s of {secs}: something new came in, so the wait returned early.",
             waited.as_secs_f64()
         ),
         (false, false) => format!("Waited {secs} s."),
@@ -82,7 +82,7 @@ mod tests {
         );
         assert_eq!(
             s(2_340, 30, 30, true),
-            "Waited 2.3 s of 30: a message arrived, so the wait returned early."
+            "Waited 2.3 s of 30: something new came in, so the wait returned early."
         );
     }
 }

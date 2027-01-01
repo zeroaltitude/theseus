@@ -972,6 +972,7 @@ impl Sandbox {
         let mut veil = self.veiled.lock().unwrap().clone();
         veil.extend(home.veils);
         theseus_kernel::mask::MaskSpec {
+            note: None,
             hide,
             private: private_dirs(),
             veil,

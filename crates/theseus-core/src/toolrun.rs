@@ -1679,6 +1679,15 @@ impl ToolRuntime {
             crate::ask::expiry_of(&a, tc.confirm_ttl_ms),
             std::sync::atomic::Ordering::SeqCst,
         );
+        if let Some(said) = crate::ask::goes_on(tc, &a)? {
+            let r = ResultNode {
+                correlation_id: Some(&a.correlation_id),
+                meta: json!({"ask": {"open": true}}),
+                ..ResultNode::new(&call.id, tool, ResultStatus::Ok, said)
+            };
+            let status = self.answer(tc, r)?;
+            return Ok(CallOutcome::Done { status });
+        }
         Ok(CallOutcome::AwaitingConfirm {
             correlation_id: a.correlation_id,
         })
@@ -2117,6 +2126,7 @@ pub fn build_runtime(
         crate::rsi::evidence::register(cfg, &mut r);
         crate::rsi::backlog::tool::register(cfg, &mut r);
         r.register(Arc::new(crate::rpc::hold::HoldTool));
+        crate::rsi::join::handed::asked::register(cfg, &mut r);
         crate::tools_defer::register(&mut r);
         r
     } else {

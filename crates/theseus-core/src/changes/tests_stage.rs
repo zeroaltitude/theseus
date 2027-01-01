@@ -6,7 +6,7 @@ use theseus_protocol::rsi::SelfPipelineItem;
 use theseus_protocol::work::changes::{ChangeRow, ChangeStage as Stage, ChangeWaits as Waits};
 
 use super::asked::{Asked, Entry};
-use super::looped::{queued, Book};
+use super::looped::queued;
 use super::stage::{place, Bundle, Found, Held, Landing, Placed, Review, Running, Worker};
 
 const MIN: u64 = 60_000;
@@ -390,25 +390,4 @@ fn a_change_waits_on_him_only_by_an_entry_he_can_answer() {
         placed("self:tsk_sails", "", "x", Placed::at(Stage::Live, None)),
         (Stage::Live, None, None)
     );
-}
-
-/// The landing's book as `rsi::join::direct::landing` writes it.
-#[test]
-fn the_landings_book_is_read_and_what_does_not_read_is_left_out() {
-    let landed = |step: serde_json::Value| {
-        json!({"change": {"commit": "c1", "title": "Mend the pier", "session": "ses_1"},
-               "tried": {"commit": "m1", "gate": "green"}, "step": step, "installs": 0})
-    };
-    let steps = [json!("pushing"), json!({"stopped": "red"}), json!("done")];
-    let mut all: Vec<_> = steps.map(landed).to_vec();
-    all.push(json!({"change": 7}));
-    let b = Book::of_value(&json!({ "landed": all }));
-    let got: Vec<_> = b.0.iter().map(|e| e.landing.clone()).collect();
-    let want = [
-        Some(Landing::Pushing),
-        Some(Landing::Stopped("red".into())),
-        None,
-    ];
-    assert_eq!(got, want);
-    assert!(Book::of_value(&json!(null)).0.is_empty());
 }

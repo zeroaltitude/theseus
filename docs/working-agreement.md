@@ -206,9 +206,9 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   - a false "Closes": an issue line called done whose closing condition is plainly not met.
 
   Everything else is a NOTE. A note never causes another round.
-- **Two rounds at most.** Round 2 is the same reviewer checking only the blocking fixes. After that the coordinator
-  decides. The safety pieces (the keel guard and its signers, the sandbox, trust and approvals) may
-  have a fresh reviewer for round 2 and a third round.
+- **One review, then one look at the mends, and no more** (the owner, 2026-12-31). The second looks at the blocking fixes alone. After
+  it only what breaks the order of things, loses money or data, leaks, or acts without permission holds a branch; the rest becomes
+  tickets. Still held then: one question to the owner, in two sentences, and no third round. `task.create { review_of }` counts them.
 - **Mechanical fixes don't go back to the builder.** A stale comment, a wrong word, a rename or a list entry that
   follows from the change: the reviewer applies it as one signed commit, or the coordinator fixes it at landing.
 - **Done is judged by impact, not by rigour.** A branch is done when it does what its issue asked, its tests prove it,
@@ -255,6 +255,9 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   is held before that press. The press counts only with a fresh code from his authenticator app (build 307). A session cannot make
   one: the daemon sets the variable only on the gate it runs on the
   merge it is about to push ([design/self-one-press.md](design/self-one-press.md)).
+- **What the owner asked Theseus for is acknowledged by his request** (build 325): `self.land` carries it to the running program with no
+  card ([design/handed-in.md](design/handed-in.md)), and its note names the guarded files afterwards. This holds for the work of
+  Theseus's own conversations and tasks alone.
 - **A builder's branch may take that road too** (build 307). Its builder hands it in (`theseus self hand-in`,
   [design/handed-in.md](design/handed-in.md)); the owner gets one card, and his press with a code stands for his signature on that
   commit. Theseus then gates, merges and installs it. Hand in once the review, if it has one, is complete and every check but the keel is green, and

@@ -381,7 +381,7 @@ pub fn refusal_at_launch(
 }
 
 /// The refusal of a turn whose input came through an agent's process, or none.
-fn agents_input(tc: &TurnCtx<'_>) -> Option<String> {
+pub(crate) fn agents_input(tc: &TurnCtx<'_>) -> Option<String> {
     // The agent behind this turn's input: on the sink, and, for a turn that
     // goes on after an approval or a wait, as the input path kept it.
     let kept = tc

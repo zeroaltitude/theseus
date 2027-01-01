@@ -101,6 +101,11 @@ pub struct Steer {
     /// Messages offered and not yet taken: the flag a wait or a loop boundary
     /// reads.
     count: AtomicUsize,
+    /// Something else came in for the turn: a task's report, a wake of its own that is due, another task's message
+    /// (build 325). Its waits return for it, and its next loop boundary reads it.
+    news: AtomicBool,
+    /// The turn's execution: where news of its own is read.
+    exec: String,
     /// Every session's, for the boundary's one load.
     total: Arc<AtomicUsize>,
     /// The owner holds the task: its waits return, as for a message.
@@ -180,6 +185,11 @@ impl Steer {
         self.count.load(Ordering::Acquire) > 0
     }
 
+    /// Whether news came in since the turn last asked: it reads it now.
+    pub fn take_news(&self) -> bool {
+        self.news.swap(false, Ordering::AcqRel)
+    }
+
     /// The messages offered so far, in arrival order, for the turn to write
     /// as its own. They are out of the queue now, so nobody else takes them;
     /// `joined` (or dropping the guards) settles what they were owed.
@@ -252,10 +262,12 @@ impl Steers {
 
     /// A turn of `session` begins, taking the messages offered to it: a
     /// person's message sent while a turn runs always joins it (issue 46).
-    pub fn open(self: &Arc<Self>, session: &str) -> Turning {
+    pub fn open(self: &Arc<Self>, session: &str, exec: &str) -> Turning {
         let steer = Arc::new(Steer {
             state: Mutex::default(),
             count: AtomicUsize::new(0),
+            news: AtomicBool::new(false),
+            exec: exec.to_string(),
             total: self.total.clone(),
             held: AtomicBool::new(false),
             raised: Notify::new(),
@@ -333,9 +345,32 @@ impl Steers {
         self.joined.lock().unwrap().remove(session);
     }
 
-    /// What a wait of `session`'s turn yields to.
+    /// What a call of `session`'s turn yields to: a person's message.
     pub fn watch(&self, session: &str) -> Watch {
-        Watch(self.get(session))
+        Watch(self.get(session), false)
+    }
+
+    /// What a wait yields to, which does nothing but wait: news of any kind.
+    pub fn watch_all(&self, session: &str) -> Watch {
+        Watch(self.get(session), true)
+    }
+
+    /// News came in for `session`: its running turn, if it has one, reads it at its next loop boundary, and its waits
+    /// return now. One that the owner holds is not told: it parks, and reads it when it goes on.
+    pub fn tell(&self, session: &str) {
+        let told = |s: &Arc<Steer>| !s.held.load(Ordering::Acquire);
+        if let Some(s) = self.get(session).filter(told) {
+            s.news.store(true, Ordering::Release);
+            s.raised.notify_waiters();
+        }
+    }
+
+    /// The running turns that have not been told of news: each one's session and execution.
+    pub fn untold(&self) -> Vec<(String, String)> {
+        (self.open.lock().unwrap().iter())
+            .filter(|(_, s)| !s.news.load(Ordering::Acquire))
+            .map(|(id, s)| (id.clone(), s.exec.clone()))
+            .collect()
     }
 
     /// Offer a message to `session`'s running turn. `None`: no turn takes
@@ -424,12 +459,13 @@ impl Drop for Turning {
 
 /// What a wait reads: whether a message waits for its turn, and a signal for
 /// when one arrives. A wait outside a turn that takes offers never yields.
-pub struct Watch(Option<Arc<Steer>>);
+pub struct Watch(Option<Arc<Steer>>, bool);
 
 impl Watch {
-    /// A message waits, or the owner holds the task.
+    /// A message waits, the owner holds the task, or other news came where this yields to it.
     pub fn pending(&self) -> bool {
-        (self.0.as_ref()).is_some_and(|s| s.pending() || s.held.load(Ordering::Acquire))
+        let on = |f: &AtomicBool| f.load(Ordering::Acquire);
+        (self.0.as_ref()).is_some_and(|s| s.pending() || on(&s.held) || self.1 && on(&s.news))
     }
 
     /// Resolves at the next message to arrive, whatever already waits; never,
@@ -592,7 +628,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn an_offer_raises_a_wait_and_is_taken_in_order() {
         let steers = Arc::new(Steers::default());
-        let turning = steers.open("ses_a");
+        let turning = steers.open("ses_a", "exe_a");
         let watch = steers.watch("ses_a");
         assert!(!watch.pending() && !steers.any());
         let waiting = tokio::spawn(async move {
@@ -630,7 +666,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_turn_that_ends_untaken_withdraws_its_offers() {
         let steers = Arc::new(Steers::default());
-        let turning = steers.open("ses_a");
+        let turning = steers.open("ses_a", "exe_a");
         let offer = steers.offer("ses_a", message("late")).unwrap();
         let settling = tokio::spawn(offer.settle());
         tokio::task::yield_now().await;
@@ -645,11 +681,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_dropped_offer_leaves_nothing_and_the_switch_off_takes_none() {
         let steers = Arc::new(Steers::default());
-        let turning = steers.open("ses_a");
+        let turning = steers.open("ses_a", "exe_a");
         drop(steers.offer("ses_a", message("gone")).unwrap());
         assert!(!steers.any() && turning.steer().unwrap().take().is_empty());
         drop(turning);
-        let other = steers.open("ses_b");
+        let other = steers.open("ses_b", "exe_a");
         let offer = steers.offer("ses_b", message("yes"));
         assert!(other.steer().is_some() && offer.is_some());
         assert!(steers.watch("ses_b").pending());
