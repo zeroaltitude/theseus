@@ -488,7 +488,8 @@ test('what is not shown now is a drawer away on Ops, each with its number, and N
     await b.go(url('/'), '#ops-needs .simple-row')
     assert.ok(!(await text('#ops-talk')).includes('photographs'), 'an agent’s conversation is not among his')
     assert.ok(!(await text('#ops-talk')).includes('lifeboat'), 'nor is a quiet one')
-    for (const d of ['agents', 'quiet', 'failed']) {
+    assert.equal(await b.eval(`document.querySelectorAll('[data-drawer="quiet"]').length`), 0, 'a place that is quiet has no drawer of old conversations')
+    for (const d of ['agents', 'failed']) {
       const n = await b.eval<number>(`Number(document.querySelector('[data-drawer="${d}"] .num').textContent)`)
       await b.click(`[data-drawer="${d}"]`)
       await b.settle(60)
@@ -499,9 +500,9 @@ test('what is not shown now is a drawer away on Ops, each with its number, and N
     }
     assert.ok((await text('[data-drawer="agents"]')).includes('1 working'))
     // Several at once, in the address; Now closes them.
-    await b.click('[data-drawer="agents"]'); await b.click('[data-drawer="quiet"]')
+    await b.click('[data-drawer="agents"]'); await b.click('[data-drawer="failed"]')
     await b.settle(60)
-    assert.equal(await b.eval('new URLSearchParams(location.search).get("show")'), 'agents,quiet')
+    assert.equal(await b.eval('new URLSearchParams(location.search).get("show")'), 'failed,agents')
     assert.ok(await lines('#ops-flight') === 0)
     await b.click('[data-testid="ops-drawers"] button')
     await b.settle(60)
