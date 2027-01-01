@@ -560,7 +560,7 @@ pub(crate) fn holder_of(nodes: &crate::store::Transcript, correlation_id: &str) 
 const FAULT: &str = "Not started, the harness failed: ";
 
 /// A fault of the harness's own inside `task.create`, as the model reads it.
-fn fault(e: impl std::fmt::Display) -> String {
+pub(crate) fn fault(e: impl std::fmt::Display) -> String {
     format!("{FAULT}{e:#}")
 }
 

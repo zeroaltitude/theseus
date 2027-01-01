@@ -5,7 +5,7 @@
 use std::time::Instant;
 
 use anyhow::Result;
-use serde_json::{json, Value};
+use serde_json::Value;
 use theseus_kernel::{Accepted, Completion};
 use theseus_tools::Tool;
 
@@ -342,7 +342,7 @@ impl ToolRuntime {
             ResultNode {
                 correlation_id: Some(correlation_id),
                 duration_ms: Some(dur),
-                meta: meta.clone(),
+                meta,
                 external,
                 ..ResultNode::new(&call.id, tool, status, text)
             },
