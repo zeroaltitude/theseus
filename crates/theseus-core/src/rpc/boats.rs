@@ -38,7 +38,7 @@ impl Boat {
 impl Core {
     /// When the run of `e` ended; none while it goes on. To dismiss a failure, or to try it again, is written on the failed run
     /// with the time it was done (`theseus-kernel/src/retry.rs`): that run ended with its session's last turn.
-    fn end_of(&self, e: &Execution) -> Option<u64> {
+    pub(super) fn end_of(&self, e: &Execution) -> Option<u64> {
         if !e.state.is_terminal() {
             return None;
         }

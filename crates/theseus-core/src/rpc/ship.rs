@@ -17,8 +17,11 @@ use theseus_protocol::{
 use super::boats::Boat;
 use super::server::{or_empty, parse, reply, Conn, RpcFailure};
 use super::Core;
+use crate::node::Node;
 use crate::part::{Belongs, Sorter};
 
+/// What `rpc_ship` answers.
+pub(super) const OWN: [&str; 3] = [method::SHIP_DECK, method::FLEET_NOW, method::LOG_READ];
 /// What is drawn at most (design 340): her benches, the boats, and the benches of each.
 const BENCHES: usize = 40;
 const BOATS: usize = 20;
@@ -28,10 +31,10 @@ const SAILS: usize = 400;
 /// How much of a turn's last words a row shows.
 const SAID: usize = 200;
 /// The kinds of row that book a turn.
-const BOOKED: [&str; 2] = ["turn.ended", "turn.failed"];
+pub(super) const BOOKED: [&str; 2] = ["turn.ended", "turn.failed"];
 /// The turns read back at a time, and how many times: a stretch of work longer than this hides her older turns.
-const PAGE: usize = 300;
-const PAGES: usize = 20;
+pub(super) const PAGE: usize = 300;
+pub(super) const PAGES: usize = 20;
 
 fn sail_of(b: Boat) -> DeckSail {
     let last = b.hands.into_iter().max_by_key(|e| e.updated_at_ms);
@@ -47,7 +50,7 @@ fn sail_of(b: Boat) -> DeckSail {
     }
 }
 
-fn turn_of(r: LedgerEntry, place: Option<String>) -> Option<DeckTurn> {
+pub(super) fn turn_of(r: LedgerEntry, place: Option<String>) -> Option<DeckTurn> {
     let d = r.data;
     let n = |k: &str| d[k].as_u64().unwrap_or(0);
     Some(DeckTurn {
@@ -81,6 +84,10 @@ impl Core {
             self.push.ensure(&self).await?;
             let p: FleetNowParams = parse(or_empty(params))?;
             return reply(super::import::blocking(move || Ok(self.fleet_now(&p))).await??);
+        }
+        if name == method::LOG_READ {
+            let p = parse(params)?;
+            return reply(super::import::blocking(move || Ok(self.log_read(&p))).await??);
         }
         let p: ShipDeckParams = parse(params)?;
         let read = super::import::blocking(move || Ok(self.ship_deck(&p)));
@@ -182,12 +189,11 @@ impl Core {
                 continue;
             }
             let (key, name) = sorter.of(&turn.session_id, Some(&turn.turn_id));
-            let reply = crate::exchange::exchange(&self.store, &turn.turn_id)?
-                .and_then(|x| x.reply)
-                .map(|id| self.store.get_node(&id));
-            let text = (reply.transpose()?.flatten())
-                .and_then(|(_, node)| crate::ladder::did::words(&node))
-                .unwrap_or_default();
+            let reply =
+                crate::exchange::exchange(&self.store, &turn.turn_id)?.and_then(|x| x.reply);
+            let text = self
+                .words_at(reply.as_deref())?
+                .map_or(String::new(), |(.., text)| text);
             let said = crate::scrub::safe::first_line(&text, SAID, SAID).0;
             out.push(FleetTurn {
                 what: self.what_is(&key)?.into(),
@@ -202,6 +208,15 @@ impl Core {
             }
         }
         Ok(out)
+    }
+
+    /// The node `id` with where it stands and its words, masked before anybody cuts them.
+    pub(super) fn words_at(&self, id: Option<&str>) -> anyhow::Result<Option<(u64, Node, String)>> {
+        let read = id.map_or(Ok(None), |id| self.store.get_node(id))?;
+        Ok(read.map(|(at, node)| {
+            let text = crate::ladder::did::words(&node).unwrap_or_default();
+            (at, node, self.exits.text(&text).0.into_owned())
+        }))
     }
 
     /// The small word for what `key` names.
@@ -234,7 +249,7 @@ impl Core {
     }
 
     /// The newest `n` rows of `kinds` before `before` by `now`, the oldest first, and where the next page ends.
-    fn newest_rows(
+    pub(super) fn newest_rows(
         &self,
         kinds: &[&str],
         session: Option<&str>,

@@ -1,0 +1,96 @@
+//! `log.read` (352): one stretch of time with every place in it: what was said to him and what he answered, and the tasks
+//! that began, worked and ended beside the talk. What is a talk, and what is drawn of it, is the page's (`lib/log.ts`).
+
+use serde::{Deserialize, Serialize};
+
+use crate::fleet::FleetState;
+use crate::ship::DeckTurn;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct LogReadParams {
+    /// The turns that ended from then on.
+    pub since_ms: u64,
+    /// And no later than then; up to now when absent, with the turns that go on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub until_ms: Option<u64>,
+    /// Only the turns whose row comes after this one: what is new since the last read (`LogResult::last`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub after: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct LogResult {
+    /// The turns of his places, in the order they began; those of the self-improvement that is gone among them, without words.
+    /// A turn from before the stretch is here when one in it goes on from it.
+    pub turns: Vec<LogTurn>,
+    /// The tasks that began, ended or worked in the stretch.
+    pub boats: Vec<LogBoat>,
+    /// The newest turn's row that was read.
+    pub last: u64,
+    /// When the newest turn that is older than all of these ended: where the next read back goes on. None: there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub older_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct LogTurn {
+    /// As its row books it; of one that goes on, when it began.
+    pub turn: DeckTurn,
+    /// As in `FleetRow`.
+    pub key: String,
+    pub name: String,
+    /// Nobody spoke and nothing new came: he went on from the turn before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub runs: bool,
+    /// What woke him, where nobody spoke: `A reminder`, `A report came back`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub woke: Option<String>,
+    /// Who spoke: `You`, a person's name, a program's; none where no record says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub who: Option<String>,
+    /// The beginning of what was said to him, and of his answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub said: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub answer: Option<String>,
+    /// Where its first node stands in its session's history; its last is before `turn.position`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub from: Option<u64>,
+}
+
+/// A task, or one run of a routine; its helpers and its checks count in it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct LogBoat {
+    /// Its own session.
+    pub session_id: String,
+    pub name: String,
+    pub state: FleetState,
+    pub start_ms: u64,
+    /// None while it is out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub end_ms: Option<u64>,
+    pub usd: f64,
+    /// What came of it, in one line, when it ended in the stretch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub line: Option<String>,
+    /// When each of its turns that this read holds ended.
+    pub turns: Vec<u64>,
+}
