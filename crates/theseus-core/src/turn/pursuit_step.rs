@@ -203,6 +203,7 @@ impl TurnRunner {
         // Resumed by other than the owner's ▶️ (which reopens it at once, `pursuit::resumed`): a fresh count.
         let resumed = p.state == State::WaitingHuman;
         if resumed {
+            p.his_pause = false;
             (p.state, p.question, p.asked_for, p.idle) = (State::InProgress, None, None, 0);
         }
         p.retries = 0;
@@ -333,7 +334,7 @@ impl TurnRunner {
 
     /// The hold `task.pause` writes (`rpc/task_pause.rs`): the turn's end parks
     /// on it, and the owner's ▶️ or `task.resume` lets it go.
-    pub(super) fn hold_record(session: &str) -> Option<theseus_store::NewRecord> {
+    fn hold_record(session: &str) -> Option<theseus_store::NewRecord> {
         let key = format!("{}{}", crate::rpc::task_pause::KEY, session);
         let r = theseus_store::NewRecord::json(theseus_store::kinds::META, Some(&key), &true);
         r.map_err(|e| tracing::warn!(error = %format!("{e:#}"), "the pursuit's hold was not built"))

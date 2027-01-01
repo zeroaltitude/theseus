@@ -188,6 +188,10 @@ impl Run<'_> {
     /// The review, or by the choice of the model that handed the change in none (`unreviewed`): the verdict written, or
     /// none when a halt stopped it.
     pub(super) async fn review(&mut self) -> Result<Option<String>> {
+        // None begins while he holds everything; a pass that runs ends here.
+        if self.core.kernel.held_since().is_some() {
+            return Ok(None);
+        }
         match self.chosen_unread().await? {
             Some(c) => self.unreviewed(c).await,
             None => self.read_by_another().await,

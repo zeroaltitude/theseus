@@ -1296,7 +1296,10 @@ impl Outbox {
             "reminder" => body["purpose"] != "remind",
             // Only his own turns run in a conversation meanwhile: what is said in its place since is about one of them.
             "notice"
-                if target_of(a) != OPERATOR_TARGET && !a.session_id.is_empty() && !of_task() =>
+                if target_of(a) != OPERATOR_TARGET
+                    && !a.session_id.is_empty()
+                    && body["pursuit"].is_null()
+                    && !of_task() =>
             {
                 let since = self
                     .kernel
@@ -1308,31 +1311,35 @@ impl Outbox {
         }
     }
 
-    /// What waited goes, as a line each for the one summary of the resume: settled here, never sent. A question that is
-    /// still open, a report and DEFCON's alert stay, to be posted whole.
-    pub fn fold_waiting(&self) -> Result<Vec<String>> {
+    /// What waited and is to be one line each of the resume's summary: the posts, and the lines. A question that is still
+    /// open, a report and DEFCON's alert are not among them: they are posted whole.
+    pub fn waited(&self) -> Result<(Vec<String>, Vec<String>)> {
         let ids: Vec<String> = self.with(|ix| {
             let waits = ix.open.iter().filter(|(_, o)| o.waits);
             waits.map(|(id, _)| id.clone()).collect()
         })?;
-        let mut lines: Vec<String> = Vec::new();
-        let mut more = 0;
+        let (mut posts, mut lines, mut more) = (Vec::new(), Vec::new(), 0);
         for id in ids {
             let Some(a) = self.kernel.outbox_action(&id)? else {
                 continue;
             };
             let body = body_of(&a);
-            let asks = match body["question"].as_str() {
-                Some(q) => self.kernel.action(q)?.is_some_and(|q| q.awaits_confirm()),
-                None => false,
+            // A pursuit's question is a notice with its answers under it.
+            let of = body["pursuit"].as_str().unwrap_or_default();
+            let asks = match (body["question"].as_str(), body["buttons"][0] == "answer") {
+                (Some(q), _) => self.kernel.action(q)?.is_some_and(|q| q.awaits_confirm()),
+                (None, true) => match self.kernel.execution(of)? {
+                    Some(e) => crate::pursuit::read(&self.store, &e.session_id)?
+                        .is_some_and(|p| p.state == crate::pursuit::State::WaitingHuman),
+                    None => false,
+                },
+                _ => false,
             };
-            let kind = kind_of(&a);
-            if asks || a.state == ActionState::Dispatched || matches!(kind, "report" | "defcon") {
+            let whole = asks || matches!(kind_of(&a), "report" | "defcon");
+            if whole || a.state == ActionState::Dispatched {
                 continue;
             }
-            let said = json!({"summed_up": "at the resume"});
-            let (how, by) = (Outcome::Succeeded, "resume");
-            self.settle(&id, how, Receipt::NeverPosted, None, said, by)?;
+            posts.push(id);
             let text = body["text"].as_str().unwrap_or_default();
             let Some(line) = text.lines().map(str::trim).find(|l| !l.is_empty()) else {
                 continue;
@@ -1348,7 +1355,17 @@ impl Outbox {
         if more > 0 {
             lines.push(format!("and {more} more, in the ledger"));
         }
-        Ok(lines)
+        Ok((posts, lines))
+    }
+
+    /// The posts the summary stands for, once it is written: settled, never sent.
+    pub fn summed_up(&self, posts: &[String]) -> Result<()> {
+        for id in posts {
+            let said = json!({"summed_up": "at the resume"});
+            let (how, by) = (Outcome::Succeeded, "resume");
+            self.settle(id, how, Receipt::NeverPosted, None, said, by)?;
+        }
+        Ok(())
     }
 
     /// Whoever delivers looks at what is open again.

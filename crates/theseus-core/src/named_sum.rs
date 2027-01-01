@@ -197,17 +197,24 @@ impl Raise {
     }
 }
 
-/// Whether a question about the budget of the task `id` waits, which holds it.
-pub(crate) fn asked_about(kernel: &Kernel, id: &str) -> bool {
-    let open = kernel.pending_confirms().unwrap_or_default();
-    let mut asks = open.iter().filter_map(Raise::of_question);
-    asks.any(|r| r.twice && r.of == id)
-}
-
-/// The sum he says with his yes ("20", "$20"), if he says one.
-pub(crate) fn said(note: Option<&str>) -> Option<Micros> {
-    let usd: f64 = note?.trim().trim_start_matches('$').parse().ok()?;
-    crate::owner_acts::amount_ok(usd).then(|| theseus_kernel::usd_to_micros(usd))
+/// The sum he says with his yes ("20", "$20"), if he says one; what is no sum, or none that is more than was spent, is no yes
+/// to another.
+pub(crate) fn said(note: Option<&str>, spent: Micros) -> anyhow::Result<Option<Micros>> {
+    let Some(note) = note
+        .map(str::trim)
+        .filter(|n| n.contains(|c: char| c.is_ascii_digit()))
+    else {
+        return Ok(None);
+    };
+    let usd: Option<f64> = note.trim_start_matches('$').parse().ok();
+    let to = usd
+        .filter(|u| crate::owner_acts::amount_ok(*u))
+        .map(theseus_kernel::usd_to_micros);
+    let more = to.filter(|to| *to > spent);
+    let was = crate::owner_note::money(theseus_kernel::micros_to_usd(spent));
+    more.map(Some).ok_or_else(|| {
+        anyhow::anyhow!("\"{note}\" is no sum it can go on with: it has spent {was}. Say the whole sum alone, as `20`")
+    })
 }
 
 /// What a yes lets it spend: [`pursuit::MORE_MICROS`] past what it may spend or has, and always enough for the call that waits,

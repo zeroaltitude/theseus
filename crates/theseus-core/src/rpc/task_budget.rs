@@ -81,6 +81,7 @@ impl Core {
             (pursuit.as_ref()).is_some_and(|p| p.state == crate::pursuit::State::WaitingHuman);
         let more = crate::named_sum::set(&self.store, &sid, to)?;
         let c = self.kernel.change_task_limit_with(&e.id, to, &by, more)?;
+        self.holds_changed();
         let note = match (c.unchanged, c.spent > c.to) {
             _ if waits => "it waits on you still: let it go on when you like".into(),
             (true, _) => format!("it has a budget of {} already", usd(c.to)),

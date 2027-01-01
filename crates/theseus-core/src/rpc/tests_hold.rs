@@ -187,6 +187,26 @@ async fn an_answered_card_wakes_no_held_task() {
     assert_eq!(child_calls(&r), 2);
 }
 
+/// A wait of its own ends with the hold: the task parks at once, not when the ten minutes are over.
+#[tokio::test]
+async fn a_wait_of_a_held_task_ends() {
+    let mut r = rig_of(("time_wait", json!({"secs": 600})), 1.5, 1);
+    let (_, task) = started(&mut r).await;
+    r.model.gate.add_permits(1);
+    let waits = || !exec(&r.core, &task.id).outstanding.is_empty();
+    until("the task waits", || child_calls(&r) == 1 && waits()).await;
+    a_while().await;
+    r.core
+        .steer_words("pause everything", &him())
+        .await
+        .unwrap();
+    until("the task parks", || {
+        crate::task::parked_on_hold(&exec(&r.core, &task.id))
+    })
+    .await;
+    assert_eq!(child_calls(&r), 1);
+}
+
 /// Seen live on 2026-12-31: four notes queued before the pause still moved his threads after it.
 #[tokio::test]
 async fn nothing_is_posted_while_it_holds_and_the_resume_says_it_once() {
@@ -212,17 +232,22 @@ async fn nothing_is_posted_while_it_holds_and_the_resume_says_it_once() {
         .outbox
         .post(&task.session_id, &task.id, &target, note("a reef was seen"))
         .unwrap();
+    // A pursuit's line stands in his conversation and is a task's all the same.
+    let mut line = note("a reef was seen");
+    line["pursuit"] = json!(task.id);
+    r.core.outbox.post(&parent, "", &target, line).unwrap();
     assert_eq!(out(OPERATOR_TARGET), 0);
     // What is said in his conversation is about his own turn, and goes out.
     let mine = note("⚠️ his turn failed");
     r.core.outbox.post(&parent, "", &target, mine).unwrap();
     assert_eq!(out(&target), before + 1);
-    let said = r.core.steer_words("resume", &him()).await.unwrap();
-    assert!(
-        said.ends_with("While it was paused:\n- ℹ️ FYI · the tide turned\n- a reef was seen"),
-        "{said}"
-    );
-    assert_eq!(out(OPERATOR_TARGET), 0, "said once, never posted");
+    r.core.steer_words("resume", &him()).await.unwrap();
+    let posts = r.core.outbox.open_for(OPERATOR_TARGET);
+    let said: Vec<&str> = (posts.iter())
+        .filter_map(|p| crate::outbox::body_of(p)["text"].as_str())
+        .collect();
+    let want = "While everything was paused:\n- ℹ️ FYI · the tide turned\n- a reef was seen";
+    assert_eq!(said, [want], "said once, in one post");
     r.model.gate.add_permits(2);
     ends(&r, &task).await;
 }
@@ -250,10 +275,7 @@ async fn one_task_is_paused_let_go_and_stopped_by_its_title() {
         .await
         .unwrap();
     let said = r.core.steer_words("resume", &him()).await.unwrap();
-    assert!(
-        said.contains("Still paused, each by itself: \"Tide count\""),
-        "{said}"
-    );
+    assert!(said.contains("Still paused: \"Tide count\""), "{said}");
     assert!(r.core.runner.task_paused(&task.session_id));
     let said = r.core.steer_words("resume", &him()).await.unwrap();
     assert!(said.starts_with("▶️ Going on: \"Tide count\""), "{said}");
@@ -328,7 +350,7 @@ async fn at_twice_its_budget_a_task_is_held_with_one_question() {
     .await;
     assert_eq!(child_calls(&r), 1);
     assert!(
-        r.core.runner.held_itself(&task.session_id),
+        r.core.runner.task_paused(&task.session_id),
         "and all below it with it"
     );
     let q = asked().unwrap();
@@ -348,9 +370,35 @@ async fn at_twice_its_budget_a_task_is_held_with_one_question() {
         .unwrap();
     assert!(said.contains("waits on your answer"), "{said}");
     r.model.gate.add_permits(1);
+    // A sum that is no more than it spent is no yes to another one: the question stays.
+    let low = r.core.confirm_action(&q, true, Some("0.10"), "test");
+    assert!(format!("{:#}", low.unwrap_err()).contains("is no sum it can go on with"));
+    assert!(asked().is_some() && r.core.runner.task_paused(&task.session_id));
     r.core
         .confirm_action(&q, true, Some("$20"), "test")
         .unwrap();
     ends(&r, &task).await;
     assert_eq!(exec(&r.core, &task.id).budget.limit_micros, 20_000_000);
+}
+
+/// The budget page's raise withdraws the question, and the hold goes with it.
+#[tokio::test]
+async fn a_raise_on_the_budget_page_lets_a_task_held_at_twice_its_budget_go_on() {
+    let mut r = rig_of(("proc_run", json!({"argv": ["true"]})), 0.2, 45_000);
+    let (_, task) = started(&mut r).await;
+    r.model.gate.add_permits(2);
+    until("the task asks", || {
+        let e = exec(&r.core, &task.id);
+        e.budget.question.is_some() && e.state == ExecState::Waiting
+    })
+    .await;
+    let p = theseus_protocol::ops::TaskBudgetParams {
+        task: task.session_id.clone(),
+        limit_usd: 20.0,
+        author: None,
+        discord: None,
+    };
+    let me = crate::test_support::owner_cli();
+    r.core.task_budget(&p, &me).unwrap();
+    ends(&r, &task).await;
 }

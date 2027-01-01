@@ -150,22 +150,7 @@ pub async fn drive(core: Arc<Core>) {
         // which leave out a parked one; the read below takes up its wake.
         let _tick =
             crate::resident::activity::ran(crate::resident::activity::Kind::Job, "driver.tick");
-        if core.kernel.held_since().is_some() {
-            // He holds everything (`rpc/hold.rs`): his own reminders alone.
-            core.fire_notices();
-        } else {
-            core.expire_questions_if_due();
-            // A task claim whose lease lapsed is freed, from the claims kept in
-            // memory (39b).
-            core.free_expired_leases_if_due();
-            // A task of Theseus's that nothing holds gets its run, and an ended run is worked into its task.
-            core.drive_if_due();
-            // Due reminders post at once, due watches check, and routines' runs that
-            // ended or went unanswered are told: no model call.
-            core.due_and_routines().await;
-            // The week's self-improvement digest, while `[self]` posts it (theseus-pw1q.4).
-            core.post_self_digest_if_due();
-        }
+        what_is_due(&core).await;
         // The queued executions and those a due time may wake, by their
         // terms: a tick reads none of the parked ones (theseus-lv2).
         let Some(execs) = unlisted.runnable(&core) else {
@@ -233,6 +218,26 @@ pub async fn drive(core: Arc<Core>) {
                 c.admission.notify_waiters();
             });
         }
+    }
+}
+
+/// What a tick does beside the turns it starts.
+async fn what_is_due(core: &Arc<Core>) {
+    if core.kernel.held_since().is_some() {
+        // He holds everything (`rpc/hold.rs`): his own reminders alone.
+        core.fire_notices();
+    } else {
+        core.expire_questions_if_due();
+        // A task claim whose lease lapsed is freed, from the claims kept in
+        // memory (39b).
+        core.free_expired_leases_if_due();
+        // A task of Theseus's that nothing holds gets its run, and an ended run is worked into its task.
+        core.drive_if_due();
+        // Due reminders post at once, due watches check, and routines' runs that
+        // ended or went unanswered are told: no model call.
+        core.due_and_routines().await;
+        // The week's self-improvement digest, while `[self]` posts it (theseus-pw1q.4).
+        core.post_self_digest_if_due();
     }
 }
 

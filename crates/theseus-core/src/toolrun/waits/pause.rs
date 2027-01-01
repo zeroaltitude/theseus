@@ -12,6 +12,8 @@ pub struct Pauses {
     held: Mutex<HashSet<String>>,
     count: AtomicUsize,
     warmed: AtomicBool,
+    /// The question about twice its budget, by the execution it is about: while it is open, that one is held with all below it.
+    pub asks: Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl Pauses {

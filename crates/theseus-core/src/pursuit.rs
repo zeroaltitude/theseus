@@ -323,6 +323,9 @@ pub struct Pursuit {
     /// while it asked about it ([`Pursuit::set`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_for: Option<String>,
+    /// He paused it himself while it waited on a question: what it started is held too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub his_pause: bool,
     /// The adviser's last course, for the next turn's note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub advice: Option<String>,
@@ -1013,6 +1016,7 @@ pub fn resumed(
         p.today = 0;
     }
     (p.state, p.question, p.asked_for) = (State::InProgress, None, None);
+    p.his_pause = false;
     (p.idle, p.retries) = (0, 0);
     let r = p.record()?;
     Ok(Some((p, r)))

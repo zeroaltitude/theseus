@@ -1210,9 +1210,11 @@ impl Core {
         via: &str,
     ) -> Result<theseus_protocol::ActionConfirmResult> {
         let correlation_id = q.correlation_id.as_str();
-        // The sum he said with his yes, where it lets the work go on.
-        let to =
-            (crate::named_sum::said(note).filter(|to| *to > r.at_micros)).unwrap_or(r.to_micros);
+        let said = match r.twice {
+            true => crate::named_sum::said(note, r.spent_micros)?,
+            false => None,
+        };
+        let to = said.unwrap_or(r.to_micros);
         let fact = fact::answer::BudgetAnswered {
             question: q,
             approve: true,
@@ -1236,11 +1238,11 @@ impl Core {
         }
         self.kernel
             .raise_for(correlation_id, (&r.of, to), by, more)?;
-        if waits || r.twice {
+        if waits {
             self.kernel
                 .frame(&[&r.of], |k| self.hold_in_frame(k, &r.of, false, by))?;
-            self.holds_changed();
         }
+        self.holds_changed();
         let rec = self.session_rec(&q.session_id);
         rec.record(&fact::answer::SpendRaised {
             by,

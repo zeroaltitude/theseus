@@ -162,7 +162,12 @@ async fn pause_everything_in_the_dm_is_answered_by_the_daemon_and_quiet_until_re
     assert!(said(&r, ANA_DM, "The tide turned").is_none());
     r.say((ANA, "ana"), Some(ANA_DM), "resume");
     r.until("the summary", || {
-        said(&r, ANA_DM, "While it was paused:\n- The tide turned").is_some()
+        said(
+            &r,
+            ANA_DM,
+            "While everything was paused:\n- The tide turned",
+        )
+        .is_some()
     })
     .await;
     assert!(!r.core.work_held().on);

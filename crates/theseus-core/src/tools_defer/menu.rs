@@ -73,7 +73,7 @@ pub const SENTENCE: &str = "Other tools you may use here, by group, are not load
 
 /// What stands after the task tools' names (issue 167): a real model answered "I need to buy milk" with "Noted", and had
 /// written nothing down. The tools are out of its sight until it asks for them, so their line says when to.
-const TASKS: &str = " (any to-do goes in task_create)";
+const TASKS: &str = " (any to-do goes in task_create; pause, resume or stop work: task_hold)";
 
 /// The menu's lines for `defs` (a place's catalog), leaving out the `shown` groups (loaded in full, or listed in
 /// brief); `gloss` gives a glossed name its ten words. Empty when nothing is left to list.

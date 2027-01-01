@@ -45,7 +45,8 @@ impl TurnRunner {
             return true;
         }
         let pauses = &self.tools.job_waits.steers.pauses;
-        if !pauses.any() && self.kernel.held_since().is_none() {
+        let asks = || !pauses.asks.lock().unwrap().is_empty();
+        if !pauses.any() && self.kernel.held_since().is_none() && !asks() {
             return false;
         }
         let rec = self.store.get_session::<SessionRecord>(session);
@@ -56,9 +57,9 @@ impl TurnRunner {
         let above = || crate::named_sum::chain(&self.kernel, &e);
         e.kind == SessionKind::Task
             && (self.kernel.held_since().is_some()
-                || above()
-                    .iter()
-                    .any(|x| pauses.is(&x.session_id) && self.holds_below(x)))
+                || above().iter().any(|x| {
+                    self.asks_twice(&x.id) || (pauses.is(&x.session_id) && self.holds_below(x))
+                }))
     }
 
     /// Whether the hold of `e` is one of all below it: not once it has ended, nor where a pursuit waits on a question that is
@@ -66,9 +67,19 @@ impl TurnRunner {
     fn holds_below(&self, e: &Execution) -> bool {
         let p = crate::pursuit::read(&self.store, &e.session_id);
         let waits = (p.ok().flatten()).filter(|p| p.state == crate::pursuit::State::WaitingHuman);
-        let of_all =
-            |p: crate::pursuit::Pursuit| !p.is_his() && p.asked_for.as_deref() == Some("budget");
+        let of_all = |p: crate::pursuit::Pursuit| {
+            p.his_pause || (!p.is_his() && p.asked_for.as_deref() == Some("budget"))
+        };
         !e.state.is_terminal() && waits.is_none_or(of_all)
+    }
+
+    /// Whether the task `id` is held, with all below it, for the open question about twice its budget. The question is the
+    /// hold: answered, withdrawn by a raise on the budget page, or ended, it holds nothing.
+    pub(crate) fn asks_twice(&self, id: &str) -> bool {
+        let asks = &self.tools.job_waits.steers.pauses.asks;
+        let q = asks.lock().unwrap().get(id).cloned();
+        q.and_then(|q| self.kernel.action(&q).ok().flatten())
+            .is_some_and(|a| a.awaits_confirm())
     }
 
     /// Whether the task session `session` is held by itself. One atomic load while no
@@ -84,6 +95,13 @@ impl TurnRunner {
     fn read_pauses(&self) {
         let read =
             theseus_store::blocking(|| self.store.inner().latest_with_prefix(kinds::META, KEY));
+        let asked = self.kernel.pending_confirms().unwrap_or_default();
+        let asked = asked.iter().filter_map(|q| {
+            let r = crate::named_sum::Raise::of_question(q).filter(|r| r.twice)?;
+            Some((r.of, q.correlation_id.clone()))
+        });
+        let pauses = &self.tools.job_waits.steers.pauses;
+        pauses.asks.lock().unwrap().extend(asked);
         match read {
             Ok(records) => {
                 let held = records.into_iter().filter_map(|r| {
@@ -174,9 +192,11 @@ impl Core {
         if !on {
             self.pursuit_raised(&session_id, found, by);
         }
+        let over = on && self.pause_over_question(&session_id, true)?;
         let changed = self
             .kernel
-            .frame(&[&id], |k| self.hold_in_frame(k, &id, on, by))?;
+            .frame(&[&id], |k| self.hold_in_frame(k, &id, on, by))?
+            || over;
         self.holds_changed();
         if changed {
             let rec = self.rec_for(&session_id);
@@ -199,6 +219,19 @@ impl Core {
             changed,
             said: None,
         })
+    }
+
+    /// His own pause (`on`) of a pursuit that waits on a question, which holds what it started too, or the end of it. Under
+    /// the pursuit's lock. Whether that changed anything.
+    pub(super) fn pause_over_question(&self, session: &str, on: bool) -> anyhow::Result<bool> {
+        let p = crate::pursuit::read(&self.store, session)?;
+        let waits = crate::pursuit::State::WaitingHuman;
+        let Some(mut p) = p.filter(|p| p.state == waits && p.his_pause != on) else {
+            return Ok(false);
+        };
+        p.his_pause = on;
+        self.store.append(&[p.record()?])?;
+        Ok(true)
     }
 
     /// The budget that his Go on would give the pursuit of `session`, whose execution is `e`, where it waits because of money.

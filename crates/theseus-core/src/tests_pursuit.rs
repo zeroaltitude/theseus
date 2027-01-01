@@ -1238,6 +1238,46 @@ async fn a_sum_raised_before_the_refused_turn_has_ended_asks_nothing() {
     assert!(asked.is_empty(), "{asked:?}");
 }
 
+/// A pursuit that waits on his answer lets what it started go on, until he pauses it himself; and its question outlives a
+/// pause of everything whole, with its answers under it (issue 325).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_own_pause_of_a_waiting_pursuit_holds_what_it_started() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, "child_late", YES).await;
+    let p = pursuits(&r).pop().expect("the pursuit");
+    let kid = child(&r, &p).await;
+    until_or_dump(&r, &p, "both wait", || {
+        let now = r.core.kernel.execution(&kid.id).unwrap().unwrap();
+        let p = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+        now.budget.question.is_some() && p.state == State::WaitingHuman
+    })
+    .await;
+    let held = || r.core.runner.task_paused(&kid.session_id);
+    assert!(!held());
+    let say = |t: String| {
+        let core = r.core.clone();
+        async move { core.steer_words(&t, &cli()).await.unwrap() }
+    };
+    say(format!("pause {}", p.short())).await;
+    assert!(held());
+    let said = say(format!("resume {}", p.short())).await;
+    assert!(said.contains("waits on your answer") && !held(), "{said}");
+    let place = r.core.outbox.target(&sid).unwrap();
+    let asks = || {
+        let open = r.core.outbox.open_for(&place);
+        open.iter()
+            .filter(|a| crate::outbox::body_of(a)["buttons"][0] == "answer")
+            .count()
+    };
+    assert_eq!(asks(), 1);
+    say("pause everything".into()).await;
+    assert_eq!(asks(), 0, "it waits");
+    say("resume".into()).await;
+    assert_eq!(asks(), 1, "and is posted whole");
+}
+
 /// Stop is Stop: the task that asked ends, and the work above it does not.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stop_on_a_budgets_card_ends_the_task_that_asked() {

@@ -1001,7 +1001,7 @@ fn update<'a>(
     }
     if i.patch.beside() {
         return Err(format!(
-            "Refused: task {} is a run: a priority, a start, notes, links and an order are a task's. Nothing changed",
+            "Refused: task {} is a run: a priority, a start, notes, links and an order are a task's (task_hold pauses or stops it). Nothing changed",
             i.id
         ));
     }

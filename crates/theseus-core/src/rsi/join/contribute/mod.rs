@@ -213,6 +213,10 @@ impl Run<'_> {
 
     /// An accepted change, as far along its road as it goes now. True once nothing more is asked of it.
     pub(super) async fn contribute(&mut self, remote: &str) -> Result<bool> {
+        // He may have held everything while its review ran: the verdict is kept, and no join begins.
+        if self.core.kernel.held_since().is_some() {
+            return Ok(false);
+        }
         let (cfg, p, r) = (
             self.core.cfg.clone(),
             self.place.clone(),

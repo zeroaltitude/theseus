@@ -6,7 +6,7 @@
 //! - **Held**: each task and all below it park at their next loop, and a wait of theirs ends; the driver takes none on,
 //!   whatever wakes it (a job's result, an answered card); no wake, routine or question's time falls due; no self build,
 //!   review or join begins. A call already made ends. His own message is answered, and his own reminders come.
-//! - **Quiet**: what would tell him something waits in the outbox (`Outbox::waits`), and the resume's answer says it, once.
+//! - **Quiet**: what would tell him something waits in the outbox (`Outbox::waits`), and is one summary at the resume.
 //! - **The words are commands**, exact ones ([`words`]). Anything else is the model's to read, with [`TOOL`] for the same acts.
 
 use std::sync::Arc;
@@ -141,6 +141,7 @@ impl Core {
             }
             Act::Resume if !paused => format!("{name} is not paused."),
             Act::Resume if self.waits_on_answer(&e) => {
+                self.let_below_go(&e)?;
                 format!("{name} waits on your answer to its question: answer that, and it goes on.")
             }
             Act::Resume => {
@@ -191,9 +192,8 @@ impl Core {
                  nothing is posted until you resume; your own reminders still come.{ends}\n`resume` lets it all go on."
             )));
         }
-        let (mut still, mut go, mut told) = (alone, rest, Vec::new());
+        let (mut still, mut go) = (alone, rest);
         if was.on {
-            told = self.outbox.fold_waiting()?;
             let gone = Held {
                 on,
                 until_ms: now,
@@ -201,11 +201,17 @@ impl Core {
             };
             self.write_held(&gone, &go, &who.label)?;
             self.rsi.pipeline.kick();
-            go.retain(|e| !self.runner.task_paused(&e.session_id));
+            let held = |e: &Execution| self.runner.task_paused(&e.session_id);
+            let (more, goes) = go.into_iter().partition(held);
+            go = goes;
+            still.extend::<Vec<Execution>>(more);
         } else {
             (still, go) = still.into_iter().partition(|e| self.waits_on_answer(e));
             for e in &go {
                 self.pause_task(&e.id, on, who)?;
+            }
+            for e in &still {
+                self.let_below_go(e)?;
             }
             if go.is_empty() && still.is_empty() {
                 return Ok(None);
@@ -219,11 +225,8 @@ impl Core {
         if !still.is_empty() {
             let still = self.names_of(&still);
             out += &format!(
-                "\nStill paused, each by itself: {still}. `resume <task>` lets one go on."
+                "\nStill paused: {still}. `resume <task>` lets one go on, or your answer where it asks."
             );
-        }
-        if !told.is_empty() {
-            out += &format!("\nWhile it was paused:\n- {}", told.join("\n- "));
         }
         Ok(Some(out))
     }
@@ -233,10 +236,20 @@ impl Core {
         let p = crate::pursuit::read(&self.store, &e.session_id);
         let waits = crate::pursuit::State::WaitingHuman;
         (p.ok().flatten()).is_some_and(|p| p.is_open() && p.state == waits)
-            || crate::named_sum::asked_about(&self.kernel, &e.id)
+            || self.runner.asks_twice(&e.id)
     }
 
-    /// The hold's record with a row for each task it changes, in one frame; then the kernel and the waits hear it.
+    /// What the pursuit `e` started goes on, where he had paused that too; it waits on his answer itself.
+    fn let_below_go(&self, e: &Execution) -> Result<()> {
+        let _lock = self.pursuit_lock(&e.id)?;
+        if self.pause_over_question(&e.session_id, false)? {
+            self.holds_changed();
+        }
+        Ok(())
+    }
+
+    /// The hold's record with a row for each task it changes, and the resume's summary of what waited, in one frame; then
+    /// what the summary stands for is settled, and the kernel and the waits hear of it.
     fn write_held(&self, held: &Held, changed: &[Execution], by: &str) -> Result<()> {
         let mut frame = vec![NewRecord::json(kinds::META, Some(KEY), held)?];
         for e in changed {
@@ -262,7 +275,23 @@ impl Core {
                 )?,
             });
         }
+        let (posts, lines) = match held.on {
+            true => Default::default(),
+            false => self.outbox.waited()?,
+        };
+        let mut summary = None;
+        if !lines.is_empty() {
+            let text = format!("While everything was paused:\n- {}", lines.join("\n- "));
+            let body = json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false});
+            let (post, more) = self.outbox.stage_to_operator(None, body)?;
+            frame.extend(more);
+            summary = Some(post);
+        }
         self.store.append(&frame)?;
+        if let Some(post) = &summary {
+            self.outbox.posted(post);
+        }
+        self.outbox.summed_up(&posts)?;
         self.kernel.hold_all(held.on.then_some(held.at_ms));
         self.holds_changed();
         Ok(())
