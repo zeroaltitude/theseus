@@ -89,10 +89,6 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Show how welcome it is when Theseus speaks first, and let you say so.',
     'The numbers are the last seven days: how often Theseus spoke first, how many you welcomed and how many not, and how many promised follow-ups it kept. The two buttons mark the latest message Theseus sent first as welcome or not. Each is one press.',
     'Your answers are what Theseus counts when it decides how often to speak up. A run of thumbs down is a reason to set a persona to speak first less, in this tab’s personas panel.'),
-  'simple.config.selfpause': e(
-    'Let you pause Theseus’s self-improvement builds, and resume it after a halt.',
-    'The line says whether the loop is halted. Pause new builds holds back builds that have not started; those running finish, and a restart of Theseus clears the pause. Let builds start again takes two presses. Resume after the halt appears only while halted, and asks first, because it lets every self step run again.',
-    'A pause is the light way to say not now, and anyone can set it. A halt is the kill switch, and only you can resume from one. A halt and its resume are written to the record with who did it; a pause is held only while Theseus runs.'),
   'simple.config.servers': e(
     'Show each tool server Theseus started and let you restart one that has stopped working.',
     'One row is one server, with its state, how many tools it offers, and how many calls, errors and crashes it has had. Restart asks first: a call to it that is running right now is cut off, and its tools come back when it is up again.',
@@ -628,8 +624,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'It is the same protocol the CLI uses, for checking what a view is built on.'),
   'systems.selfchanges': e(
     'Show what Theseus changed about itself.',
-    'The kill switch’s state with a Halt button, then the newest changes with what, why, the numbers and an undo.',
-    'Self-changes are the riskiest thing Theseus does. Halt stops them; only the owner can resume.'),
+    'The newest changes: how it judges, what was added to it, and which model takes what. Each with what, why, its numbers and its undo.',
+    'What Theseus learns changes how it works, so each change is written down with the way back.'),
   'systems.startphases': e(
     'Show what each start phase found, and how much of the start nothing names.',
     'Serving time after the process started, any time between phases that no phase names, then one row per phase: when it began, how long it took and what it found.',

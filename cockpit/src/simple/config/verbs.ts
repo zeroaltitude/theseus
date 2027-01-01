@@ -30,12 +30,9 @@ export const CONFIG_VERBS: readonly VerbDef[] = [
   { id: 'persona_set', label: 'Change a persona’s fields', on, methods: ['persona.set'], posture: 'do' },
   // The ontology: retire a kind, and answer one proposal at a time.
   { id: 'kind_retire', label: 'Retire a kind', on, methods: ['ontology.kind.retire'], posture: 'ask' },
-  // What Theseus does on its own: rate it, and pause or resume its self-improvement builds.
+  // What Theseus does on its own: rate it.
   { id: 'initiative_up', label: 'Say a message Theseus sent first was welcome', on, methods: ['initiative.rate'], posture: 'do' },
   { id: 'initiative_down', label: 'Say a message Theseus sent first was not welcome', on, methods: ['initiative.rate'], posture: 'do' },
-  { id: 'self_pause', label: 'Pause new self-improvement builds', on, methods: ['self.pause'], posture: 'do' },
-  { id: 'self_unpause', label: 'Let self-improvement builds start again', on, methods: ['self.pause'], posture: 'arm' },
-  { id: 'self_resume', label: 'Resume after a halt', on, methods: ['self.resume'], posture: 'ask' },
 ]
 
 export const configVerb = (id: string): VerbDef => {
@@ -45,6 +42,6 @@ export const configVerb = (id: string): VerbDef => {
 }
 
 /** The acts that destroy something or cannot be taken back: each must be `ask`, in words that name the effect. */
-export const DESTROYS: readonly string[] = ['import_erase', 'index_rebuild', 'kind_retire', 'mcp_restart', 'project_trust', 'profile_unpin', 'self_resume']
+export const DESTROYS: readonly string[] = ['import_erase', 'index_rebuild', 'kind_retire', 'mcp_restart', 'project_trust', 'profile_unpin']
 
 export const postureOf = (id: string): Posture => configVerb(id).posture

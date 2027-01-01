@@ -61,9 +61,3 @@ export function personaChanges(p: Pick<PersonaInfo, 'name' | 'emoji' | 'card' | 
 }
 
 export const retireKindWords = (name: string): string => `Theseus takes the kind “${name}” away. This works only for a kind that nothing holds: if a category or a conversation still uses it, Theseus refuses and says which. Bringing it back means adding it again.`
-
-export const PAUSE_WORDS = 'No new self-improvement build starts until you let them start again. Builds already running finish, and reviews and joins go on. A restart of Theseus clears the pause.'
-
-export const UNPAUSE_WORDS = 'New self-improvement builds may start again, from the next time the loop looks.'
-
-export const RESUME_WORDS = 'Theseus’s self-improvement was stopped by a halt. Resuming lets every self step run again, including builds that change Theseus’s own code. Only you can do this, and it is written to the record with your name.'

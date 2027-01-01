@@ -12,7 +12,7 @@ import { cn } from '@/lib/format'
 import { useNotes } from './notes'
 import { Google } from './controls/Google'
 import { Imports } from './controls/Imports'
-import { Initiative, SelfPause } from './controls/Itself'
+import { Initiative } from './controls/Itself'
 import { Judging } from './controls/Judging'
 import { Kinds } from './controls/Kinds'
 import { Personas } from './controls/Personas'
@@ -51,7 +51,6 @@ export default function Controls() {
       {at('kinds', <Kinds />)}
       {at('judging', <Judging />)}
       {at('initiative', <Initiative />)}
-      {at('selfpause', <SelfPause h={h} />)}
       {at('servers', <Servers h={h} />)}
       {at('index', <Index h={h} />)}
       {at('pins', <Pins />)}

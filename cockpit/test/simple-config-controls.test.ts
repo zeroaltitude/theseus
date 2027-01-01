@@ -22,7 +22,6 @@ const EXPECT: Record<string, string> = {
   persona_preview: 'persona.import|do', persona_import: 'persona.import|ask', persona_set: 'persona.set|do',
   kind_retire: 'ontology.kind.retire|ask',
   initiative_up: 'initiative.rate|do', initiative_down: 'initiative.rate|do',
-  self_pause: 'self.pause|do', self_unpause: 'self.pause|arm', self_resume: 'self.resume|ask',
 }
 
 test('each verb is pinned to its method and posture, and no verb is left unpinned', () => {
@@ -58,7 +57,7 @@ test('each live row that points at the controls tab names a panel that is there,
   const ids = new Set(readFileSync(join(ROOT, 'cockpit/src/simple/config/Controls.tsx'), 'utf8').matchAll(/at\('(\w+)'/g).map((m) => m[1]))
   const called = new Set(CONFIG_VERBS.flatMap((v) => v.methods))
   const rows = LIVE.filter((s) => 'tab' in s.at && s.at.tab === 'controls')
-  assert.equal(rows.length, 10)
+  assert.equal(rows.length, 9)
   for (const s of rows) {
     assert.ok('tab' in s.at && s.at.section && ids.has(s.at.section), s.id)
     for (const m of s.methods) assert.ok(called.has(m), `${s.id}: ${m}`)
