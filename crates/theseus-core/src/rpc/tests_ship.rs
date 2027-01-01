@@ -3,8 +3,9 @@
 use serde_json::json;
 use theseus_kernel::ExecState;
 use theseus_protocol::ship::ShipDeckParams;
+use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::SessionKind::{Conversation, Task};
-use theseus_protocol::{TaskKind, TaskRecord, SENT_BACK};
+use theseus_protocol::SENT_BACK;
 use theseus_store::kinds;
 
 use super::tests_spend_part::Rig;

@@ -16,7 +16,6 @@ const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 pub(super) struct Boat {
     /// The session its key in the sums names: `work:<session>`.
     pub(super) session: String,
-    pub(super) name: String,
     /// Its own run; none for a routine.
     pub(super) own: Option<Execution>,
     /// The runs of what helps it, checks it, or is a run of it.
@@ -52,7 +51,7 @@ impl Core {
         let mut boats: Vec<Boat> = Vec::new();
         let mut place: HashMap<String, usize> = HashMap::new();
         for e in self.kernel.tasks(None)? {
-            let (key, name) = sorter.of(&e.session_id, None);
+            let (key, _) = sorter.of(&e.session_id, None);
             let its = key.strip_prefix("work:").filter(|s| s.starts_with("ses_"));
             let Some(session) = its.filter(|_| e.created_at_ms <= now) else {
                 continue;
@@ -61,7 +60,6 @@ impl Core {
             if i == boats.len() {
                 boats.push(Boat {
                     session: session.into(),
-                    name,
                     own: None,
                     hands: Vec::new(),
                     out: false,
