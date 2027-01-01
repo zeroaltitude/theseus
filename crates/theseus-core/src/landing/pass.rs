@@ -319,7 +319,7 @@ impl Core {
         }
         // Once more, now that Jev has had an hour for what its work read.
         if !crate::exchange::cause::owners_call(&self.store, &l.session, &l.call)
-            && super::tool::steered(&self.store, &self.kernel, &l.execution)?
+            && super::tool::steered(&self.store, &self.kernel, &l.execution, true)?
         {
             return Ok(Try::Stopped(super::tool::STEERED.into()));
         }

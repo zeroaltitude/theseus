@@ -19,7 +19,7 @@ use theseus_kernel::{usd, usd_to_micros, ExecState, Execution, Kernel, Micros};
 use theseus_protocol::today::one_line;
 use theseus_store::{kinds, NewRecord};
 
-use crate::landing::{book, git, remote_of, short, Place};
+use crate::landing::{book, git, remote_of, short, tool, Place};
 use crate::project::look::last_word;
 use crate::rpc::Core;
 use crate::store::Store;
@@ -184,8 +184,22 @@ pub(crate) fn is_its(store: &Store, kernel: &Kernel, e: &Execution) -> Result<bo
 }
 
 /// Whether something that `session` read is marked as trying to steer him, or does not read.
-pub(crate) fn marked(store: &Store, session: &str) -> Result<bool> {
-    use crate::item_labels::{labelled_in, standing};
+/// `strict`: so does outside text that Jev gave no answer on.
+pub(crate) fn marked(store: &Store, session: &str, strict: bool) -> Result<bool> {
+    use crate::item_labels::{labelled_in, of_node_in, standing};
+    let outside = match strict {
+        true => store.session_nodes(session)?,
+        false => vec![],
+    };
+    for (_, n) in outside
+        .iter()
+        .filter(|(_, n)| crate::external::is_outside(n))
+    {
+        let state = of_node_in(store, None, &n.id, session)?.state;
+        if state == "failed" || state == "not_judged" {
+            return Ok(true);
+        }
+    }
     for v in labelled_in(store, session)? {
         let steers = standing(store, &v.node, session, crate::content::Flag::Injection)?;
         if v.state == "failed" || steers.is_some() {
@@ -388,8 +402,12 @@ impl Core {
     /// It is switched off: what is under way ends, and a landing of it that waits is called off with its task.
     async fn improve_ends(&self) -> Result<u64> {
         for r in read(&self.store)?.runs {
-            let open = run_of(&self.kernel, &r.session)?;
-            if let Some(e) = open.filter(|e| !e.state.is_terminal()) {
+            let Some(e) = run_of(&self.kernel, &r.session)? else {
+                continue;
+            };
+            let mut all = self.kernel.task_tree(&e.id)?;
+            all.insert(0, e);
+            for e in all.iter().filter(|e| !e.state.is_terminal()) {
                 self.cancel_if_open(&e.id, "[landing] improve").await?;
             }
         }
@@ -488,7 +506,7 @@ impl Core {
             let Some(said) = said else { return Ok(true) };
             let look = b.look.take().unwrap_or_default();
             // What seems to steer is not worked on; that he hears with the mark itself.
-            let said = match marked(&self.store, &look)? {
+            let said = match marked(&self.store, &look, false)? {
                 true => String::new(),
                 false => said,
             };
@@ -510,8 +528,12 @@ impl Core {
         let all = book::read(&self.store)?;
         let landed = all.into_iter().rev().find(|l| l.session == run);
         let guarded = landed.as_ref().is_some_and(|l| !l.guarded.is_empty());
-        let steered = marked(&self.store, &run)?;
-        let stopped = run_of(&self.kernel, &run)?.is_some_and(|e| e.state == ExecState::Cancelled);
+        let e = run_of(&self.kernel, &run)?;
+        let id = e.as_ref().map_or("", |e| &e.id);
+        // What the look before the push stopped is his to let go, also where Jev had no answer.
+        let held = matches!(landed.as_ref().map(|l| &l.step), Some(book::Step::Stopped(w)) if w == tool::STEERED);
+        let steered = held || tool::steered(&self.store, &self.kernel, id, false)?;
+        let stopped = e.is_some_and(|e| e.state == ExecState::Cancelled);
         c.state = match landed.map(|l| l.step) {
             Some(book::Step::Waits | book::Step::Merged) => return Ok(true),
             Some(book::Step::Live) => State::Mended,

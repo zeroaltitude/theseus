@@ -244,6 +244,74 @@ async fn what_read_a_planted_instruction_asks_the_owner() {
     );
 }
 
+/// KEY (second look): what a helper of the task read counts, and it counts after `work.land` was called: marked, or outside text that
+/// Jev gave no answer on. Main is as it was, and the owner is asked once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_helper_read_stops_it_right_before_the_push() {
+    for marks in [true, false] {
+        let (y, ..) = day(Some(("sails.txt", "trimmed")), |_| {});
+        let (core, main) = (&y.core, y.main());
+        // The gate waits for this file, so the landing is under way.
+        let go = y.place.state.join("go").display().to_string();
+        y.builds("sails", &[("slow.txt", &go)]);
+        let b = until_book(&y, "task", run_open).await;
+        let run = b.causes[0].run.clone().unwrap();
+        let begun = std::path::PathBuf::from(format!("{go}.begun"));
+        crate::test_support::until_within("the gate", 60, || begun.exists()).await;
+        let (k, e) = (&core.kernel, run_of(&core.kernel, &run).unwrap().unwrap());
+        let how = theseus_kernel::Opening::default();
+        let helper = k.open_task_owned(&e.id, "act_helper1", 1_000_000, how, |_| Ok(vec![]));
+        let helper = helper.unwrap().task.session_id;
+        let kind = theseus_kernel::SessionKind::Task;
+        let rec = crate::session::SessionRecord::with_id(helper.clone(), kind, None);
+        core.store.put_session(&helper, &rec).unwrap();
+        let nodes = core.store.session_nodes(&run).unwrap();
+        let (_, read) = (nodes.iter())
+            .find(|(_, n)| n.kind_str() == "tool_result")
+            .unwrap();
+        let mut read = read.clone();
+        (read.id, read.session_id) = ("nod_helper".into(), helper.clone());
+        let crate::node::Body::ToolResult { external, .. } = &mut read.body else {
+            unreachable!()
+        };
+        let url = "https://site.test/a".into();
+        *external = (!marks).then_some(theseus_tools::External { url });
+        core.store.append(&[read.record().unwrap()]).unwrap();
+        if marks {
+            let (kind, flag) = (
+                crate::content::ItemKind::ToolResult,
+                crate::content::Flag::Injection,
+            );
+            let label =
+                crate::content::deterministic::label(flag, &read.id, kind, "http.fetch".into(), 1);
+            core.runner
+                .judge
+                .land_deterministic(&helper, vec![(label, 1)]);
+        }
+        let counts = |strict| tool::steered(&core.store, k, &e.id, strict).unwrap();
+        assert_eq!(
+            (counts(false), counts(true)),
+            (marks, true),
+            "marks: {marks}"
+        );
+        std::fs::write(&go, "").unwrap();
+        until_book(&y, "end of the cause", stopped).await;
+        let landings = book::read(&core.store).unwrap();
+        let steps: Vec<_> = landings.iter().map(|l| &l.step).collect();
+        assert_eq!(
+            steps,
+            [&book::Step::Stopped(tool::STEERED.into())],
+            "marks: {marks}"
+        );
+        assert_eq!(y.main(), main);
+        let asked = crate::tests_day_ceiling::posts(core, "notice");
+        let asked = asked
+            .iter()
+            .filter(|b| b["text"].as_str().unwrap().starts_with("Shall this land?"));
+        assert_eq!(asked.count(), 1, "marks: {marks}");
+    }
+}
+
 /// KEY: where the clone cannot be pushed to it is off, calls no model, and says what would turn it on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_clone_that_cannot_be_pushed_to_is_off() {

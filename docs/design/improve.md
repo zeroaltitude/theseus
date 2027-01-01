@@ -20,7 +20,7 @@ improve = true           # false turns it off
 improve_day_usd = 30.0   # the most that a day of it may cost
 ```
 
-- **Switched off,** a task that is under way is cancelled at the next start, and lands no more.
+- **Switched off,** a task that is under way is cancelled at the next start with its helpers, and lands no more.
 - **One Theseus to a clone.** The first that may push writes its state directory into the clone's git settings (`theseus.improves`).
   Another one with a copy of the same settings is off, and says whose the clone is. `theseusd --scratch` is always off.
 - **The day's money is a hard end.** The look, the tasks and all below them count together, by the clock day in which the money is
@@ -50,7 +50,8 @@ A failed call can hold somebody else's words, and they must not become a task.
 - All other words from the records are quoted beside the brief, as text of others, and are never in it. So Jev's injection question is
   asked of them, which it is not of a brief.
 - A look that read something marked names no cause.
-- A task that read something marked does not land on this word: `work.land` refuses it, and asks again right before the push. It
+- A task that read something marked does not land on this word, and what its helpers read counts as well. `work.land` refuses it, and
+  asks again right before the push. By then outside text that Jev gave no answer on counts as marked. The task
   reports, and the owner gets one line: "Shall this land? …". His "land it" is a request of his own, and that lands it. The same holds
   for the work of a project that he gave.
 
