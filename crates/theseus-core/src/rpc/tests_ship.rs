@@ -108,3 +108,31 @@ fn her_benches_are_the_places_turns_and_the_tasks_are_boats() {
     let d = r.core.ship_deck(&then).unwrap();
     assert!(d.turns.is_empty() && d.boats.is_empty());
 }
+
+/// Every boat that a count has is told: twenty whole, and the others by their name, how they stand and when.
+#[test]
+fn the_boats_past_twenty_are_told_as_sails_and_add_up_to_the_counts() {
+    let r = Rig::new();
+    let talk = r.open(Conversation, "operator", "How is it going?", None);
+    for i in 0..25 {
+        let mut e = r.open(Task, "operator", &format!("Chart {i}"), Some(&talk));
+        e.state = [ExecState::Complete, ExecState::Failed][i % 2];
+        e.updated_at_ms = r.now - 1000 - i as u64 * 5 * 3_600_000;
+        r.put(&e.id, kinds::EXECUTION, &e);
+    }
+    let d = r.core.ship_deck(&ShipDeckParams::default()).unwrap();
+    assert_eq!((d.boats.len(), d.far.len()), (20, 5));
+    assert_eq!((d.out, d.back_day, d.back_week), (0, 5, 25));
+    let told: Vec<_> = (d.far.iter())
+        .map(|s| (s.title.as_str(), s.state.as_str(), s.at_ms))
+        .collect();
+    let at = |i: u64| r.now - 1000 - i * 5 * 3_600_000;
+    assert_eq!(told[0], ("Chart 20", "complete", at(20)));
+    assert_eq!(told[4], ("Chart 24", "complete", at(24)));
+    assert!(d.far.windows(2).all(|w| w[0].at_ms > w[1].at_ms));
+    // Nothing else is read for them: no session of theirs comes along.
+    assert!(d
+        .far
+        .iter()
+        .all(|s| d.sessions.iter().all(|x| x.session_id != s.session_id)));
+}

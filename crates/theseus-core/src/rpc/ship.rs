@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use theseus_kernel::ExecState;
-use theseus_protocol::ship::{DeckBoat, DeckTurn, ShipDeckParams, ShipDeckResult};
+use theseus_protocol::ship::{DeckBoat, DeckSail, DeckTurn, ShipDeckParams, ShipDeckResult};
 use theseus_protocol::{
     error_code, now_unix_ms, sent_back, LedgerEntry, LedgerTailParams, SessionListParams,
 };
@@ -20,11 +20,27 @@ use crate::part::{Belongs, Sorter};
 const BENCHES: usize = 40;
 const BOATS: usize = 20;
 const BOAT_BENCHES: usize = 12;
+/// The boats further out, of which only a sail is seen.
+const SAILS: usize = 400;
 /// The kinds of row that book a turn.
 const BOOKED: [&str; 2] = ["turn.ended", "turn.failed"];
 /// The turns read back at a time, and how many times: a stretch of work longer than this hides her older turns.
 const PAGE: usize = 300;
 const PAGES: usize = 20;
+
+fn sail_of(b: Boat) -> DeckSail {
+    let last = b.hands.into_iter().max_by_key(|e| e.updated_at_ms);
+    let run = b.own.or(last);
+    let why = run.as_ref().and_then(|e| e.ended_reason.as_deref());
+    DeckSail {
+        sent_back: !b.out && sent_back(why),
+        state: run.map_or(String::new(), |e| e.state.as_str().into()),
+        session_id: b.session,
+        title: b.name,
+        out: b.out,
+        at_ms: b.at_ms,
+    }
+}
 
 fn turn_of(r: LedgerEntry, place: Option<String>) -> Option<DeckTurn> {
     let d = r.data;
@@ -186,7 +202,8 @@ impl Core {
         let asks: HashSet<String> = asks.into_iter().map(|s| s.session_id).collect();
         let rank = |b: &Boat| (b.out, b.out && asks.contains(&b.session), b.at_ms);
         all.sort_by(|a, b| (rank(b), &a.session).cmp(&(rank(a), &b.session)));
-        all.truncate(BOATS);
+        let far = all.split_off(all.len().min(BOATS));
+        out.far = far.into_iter().take(SAILS).map(sail_of).collect();
         for b in all {
             let why = b.own.as_ref().and_then(|e| e.ended_reason.as_deref());
             out.boats.push(DeckBoat {

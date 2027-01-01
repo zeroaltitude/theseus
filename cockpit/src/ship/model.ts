@@ -10,7 +10,7 @@
 //
 // Positions are deterministic. `asOf` is the time machine's moment: it shows the chart as it was.
 import type { Attention, ConfirmRequest, ExecutionInfo, NodeInfo, SessionInfo, SessionLink, SessionRetired, SessionState, TaskInfo } from '@protocol'
-import { chart, type Port } from './chart.ts'
+import { chart, type Port, type Sail } from './chart.ts'
 
 export type LightKind = 'user' | 'model' | 'call' | 'result'
 /** How a vessel is rigged: at anchor (nothing running), under sail (working), a lantern (waiting for the
@@ -178,6 +178,8 @@ export interface Formation {
   radius: number
   members: number[]
   port?: Port
+  /** The sails of one day: its name stands before their row. */
+  day?: boolean
   /** A lit port's line ends at the bench its words reached. */
   to?: { x: number; z: number }
 }
@@ -194,6 +196,8 @@ export interface ShipModel {
   formations: Formation[]
   /** Her newest planks, the last one first. */
   planks: Plank[]
+  /** The boats further out, of which only a sail is seen. */
+  sails: Sail[]
   /** The moment it shows. */
   now: number
   /** What a session with no vessel of its own is called: the place it talks in. */
@@ -243,6 +247,7 @@ export interface ShipInput {
   /** The places, and her newest planks. */
   ports?: Port[]
   planks?: Plank[]
+  sails?: Sail[]
   /** What `ship.deck` says of each boat, by its session. */
   boats?: Map<string, Pick<Vessel, 'out' | 'project' | 'sentBack'>>
 }
@@ -554,7 +559,7 @@ export function buildModel(input: ShipInput): ShipModel {
     currents.push({ from: a, to: b, fromLight: lightById.get(r.fromNode), toLight: lightById.get(r.toNode), via: r.via })
   }
 
-  const formations = chart(vessels, benches, input.ports ?? [])
+  const formations = chart(vessels, benches, input.ports ?? [], input.sails)
   const bounds = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity }
   for (const v of vessels) {
     const r = v.length / 2 + 4
@@ -566,10 +571,11 @@ export function buildModel(input: ShipInput): ShipModel {
     bounds.minX = Math.min(bounds.minX, f.x - f.radius); bounds.maxX = Math.max(bounds.maxX, f.x + f.radius)
     bounds.minZ = Math.min(bounds.minZ, f.z - f.radius * 1.12 - 3); bounds.maxZ = Math.max(bounds.maxZ, f.z + f.radius)
   }
+  for (const s of input.sails ?? []) { bounds.minX = Math.min(bounds.minX, s.x - 2); bounds.maxX = Math.max(bounds.maxX, s.x + 2); bounds.minZ = Math.min(bounds.minZ, s.z - 3) }
   if (!vessels.length) Object.assign(bounds, { minX: -40, maxX: 40, minZ: -30, maxZ: 30 })
 
   return {
-    vessels, lights, benches, tethers, currents, formations, planks: input.planks ?? [], now, bounds, byId, lightById,
+    vessels, lights, benches, tethers, currents, formations, planks: input.planks ?? [], sails: input.sails ?? [], now, bounds, byId, lightById,
     stats: {
       sessions: vessels.length,
       nodes: lights.length,

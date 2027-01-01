@@ -4,7 +4,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Hit } from './engine'
 import type { Bench, Light, Plank, ShipModel, Vessel } from './model'
-import type { Port } from './chart'
+import type { Port, Sail } from './chart'
 import { authorWord, benchLine, benchState, count, LIGHT_NOUN, LIGHT_SEA, outcome, rawState, SHAPES, span, stateWord, type Tone, usdShort, vesselNoun, vesselSea } from './words'
 import { placeCard } from './placement'
 import { instrumentRects } from './instrumentRects'
@@ -49,6 +49,18 @@ function PortBody({ p, now }: { p: Port; now: number }) {
       <div className="mt-0.5 font-display text-[13.5px] font-semibold leading-snug text-ivory">{p.name}</div>
       {p.line && <div className="mt-0.5 line-clamp-2 text-[12px] leading-snug text-ink">{p.yours ? 'You' : 'Theseus'}: “{p.line}”</div>}
       <div className="mt-1 text-[10.5px] text-ink-faint">click to open the talk there</div>
+    </>
+  )
+}
+
+/** A boat further out: its name, how it stands, and when. */
+function SailBody({ s, now }: { s: Sail; now: number }) {
+  return (
+    <>
+      <Head noun={SHAPES.task.noun} sea="sail" right={ago(s.at, now)} />
+      <div className="mt-0.5 font-display text-[13.5px] font-semibold leading-snug text-ivory">{s.title}</div>
+      <div className={`num text-[11.5px] ${TONE[s.tone]}`}>{s.word}</div>
+      <div className="mt-1 text-[10.5px] text-ink-faint">click to open it</div>
     </>
   )
 }
@@ -139,6 +151,7 @@ export function HoverCard({ hover, model }: { hover: { hit: Hit; x: number; y: n
       {h.kind === 'bench' && <BenchBody b={model.benches[h.bench]} model={model} />}
       {h.kind === 'light' && <LightBody l={model.lights[h.light]} model={model} />}
       {h.kind === 'port' && <PortBody p={model.formations[h.port].port!} now={model.now} />}
+      {h.kind === 'sail' && <SailBody s={model.sails[h.sail]} now={model.now} />}
       {h.kind === 'plank' && <PlankBody p={model.planks[h.plank]} />}
     </div>
   )

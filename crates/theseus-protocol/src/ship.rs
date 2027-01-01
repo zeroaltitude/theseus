@@ -25,6 +25,9 @@ pub struct ShipDeckResult {
     pub places: BTreeMap<String, String>,
     /// The boats that are out, then those back in the last seven days, the newest first: twenty at most.
     pub boats: Vec<DeckBoat>,
+    /// The boats after those twenty, in the same order: a few hundred at most.
+    #[serde(default)]
+    pub far: Vec<DeckSail>,
     /// How many boats are out, came back in the last day, and in the last seven, drawn or not.
     pub out: u32,
     pub back_day: u32,
@@ -79,4 +82,19 @@ pub struct DeckBoat {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub project: Option<String>,
+}
+
+/// A boat further out: what its sail says, and nothing that is read for it alone.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DeckSail {
+    pub session_id: String,
+    pub title: String,
+    /// How its run stands, as `SessionInfo.execution_state`; of a routine, its last run.
+    pub state: String,
+    pub out: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub sent_back: bool,
+    pub at_ms: u64,
 }

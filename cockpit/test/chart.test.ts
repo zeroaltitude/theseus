@@ -1,7 +1,7 @@
 // Where things lie on the Ship's chart (344), and her planks.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chart, type Port } from '../src/ship/chart.ts'
+import { chart, type Port, type Sail } from '../src/ship/chart.ts'
 import type { Bench, Vessel } from '../src/ship/model.ts'
 import { planksOf } from '../src/ship/planks.ts'
 import type { LedgerEntry } from '../src/protocol.gen/index.ts'
@@ -24,6 +24,21 @@ test('nothing lies on anything else: she, twenty boats and eight ports', () => {
   const convoy = rings.filter((r) => !r.port)
   assert.deepEqual(convoy.map((r) => [r.label, r.members.length]), [['A chart', 3]])
   for (const v of all.slice(4)) assert.ok(Math.hypot(v.x - convoy[0].x, v.z - convoy[0].z) > convoy[0].radius, `${v.id} is in no convoy`)
+})
+
+test('the sails stand beyond the ports, a row for each day, the older the farther, and none on another', () => {
+  const now = new Date(2027, 0, 1, 12).getTime()
+  const sails = Array.from({ length: 400 }, (_, i) => ({ id: `s${i}`, title: '', at: now - i * 1_500_000, out: false, word: '', tone: 'ok', x: 0, z: 0, size: 1 }) as Sail)
+  const rings = chart([vessel('theseus', { kind: 'conversation', length: 54, beam: 9 })], [], [port('p0')], sails)
+  const quay = rings.find((r) => r.port)!
+  for (const [i, s] of sails.entries()) {
+    assert.ok(s.z < quay.z - quay.radius, 'past the ports')
+    const next = sails[i + 1]
+    if (next) assert.ok(next.z < s.z - s.size || (next.z === s.z && next.x > s.x + s.size * 0.7), `${i}`)
+  }
+  const days = rings.filter((r) => r.day)
+  assert.equal(days.length, new Set(sails.map((s) => new Date(s.at).getDate())).size)
+  assert.ok(days.every((d, i) => i === 0 || d.z < days[i - 1].z), 'each day named before its row')
 })
 
 const row = (position: number, kind: string, data: object, session_id: string | null = null) => ({ position, at_unix_ms: position * 1000, kind, session_id, turn_id: null, data }) as LedgerEntry
