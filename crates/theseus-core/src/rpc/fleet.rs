@@ -8,7 +8,7 @@ use theseus_kernel::{left_usd, micros_to_usd, ExecState, Execution};
 use theseus_protocol::work::card::StartedBy;
 use theseus_protocol::{fleet::*, now_unix_ms, LedgerSpendParams, SpendGroup};
 
-use super::boats::{ended, Boat};
+use super::boats::Boat;
 use super::server::RpcFailure;
 use super::spend::micros;
 use super::Core;
@@ -169,14 +169,14 @@ impl Core {
         p: &FleetListParams,
     ) -> Result<FleetRow, RpcFailure> {
         let its = g.key.strip_prefix("work:").unwrap_or_default();
-        let own = match boat.own {
+        let own = match boat.own.take() {
             // A routine's own conversation is no task.
             None => self.run_of(Some(its))?,
             own => own,
         };
         let routine = crate::routine::spec_of(&self.store, its).is_some();
         let state = match (&own, routine) {
-            (Some(e), false) => stands(e, p.at_ms),
+            (Some(e), false) => self.stands(e, p.at_ms),
             (_, true) if boat.out => FleetState::Working,
             _ => FleetState::Quiet,
         };
@@ -217,7 +217,7 @@ impl Core {
                 under: up.map_or(its.into(), |u| u.session_id),
                 name: (rec.title.or(rec.label)).unwrap_or_else(|| crate::task::short(&h.id)),
                 check: rec.task.is_some_and(|t| t.check.is_some()),
-                state: stands(h, p.at_ms),
+                state: self.stands(h, p.at_ms),
                 turns: rec.turns,
                 tools: rec.tool_calls,
                 usd: micros(rec.cost_usd),
@@ -248,6 +248,24 @@ impl Core {
             return Some(format!("asked in {}", bound_name(self, &place)?));
         }
         Some(started.words())
+    }
+
+    fn stands(&self, e: &Execution, at: Option<u64>) -> FleetState {
+        let over = self.ended(e, at);
+        match e.state {
+            // A review that did not pass did its work, and the work is not done.
+            ExecState::Complete if over => {
+                match theseus_protocol::sent_back(e.ended_reason.as_deref()) {
+                    true => FleetState::SentBack,
+                    false => FleetState::Reported,
+                }
+            }
+            ExecState::Cancelled if over => FleetState::Stopped,
+            _ if over => FleetState::Failed,
+            _ if at.is_some() => FleetState::Out,
+            ExecState::Running => FleetState::Working,
+            _ => FleetState::Waiting,
+        }
     }
 }
 
@@ -288,21 +306,4 @@ fn join(ship: &mut SpendGroup, port: &SpendGroup) {
     ship.tools = Some(ship.tools.unwrap_or(0) + port.tools.unwrap_or(0));
     ship.last_ms = ship.last_ms.max(port.last_ms);
     ship.flows.extend(port.flows.iter().cloned());
-}
-
-fn stands(e: &Execution, at: Option<u64>) -> FleetState {
-    match e.state {
-        // A review that did not pass did its work, and the work is not done.
-        ExecState::Complete if ended(e, at) => {
-            match theseus_protocol::sent_back(e.ended_reason.as_deref()) {
-                true => FleetState::SentBack,
-                false => FleetState::Reported,
-            }
-        }
-        ExecState::Cancelled if ended(e, at) => FleetState::Stopped,
-        _ if ended(e, at) => FleetState::Failed,
-        _ if at.is_some() => FleetState::Out,
-        ExecState::Running => FleetState::Working,
-        _ => FleetState::Waiting,
-    }
 }

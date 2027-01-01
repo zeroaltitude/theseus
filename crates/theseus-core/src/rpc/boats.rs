@@ -8,6 +8,7 @@ use theseus_protocol::now_unix_ms;
 
 use super::Core;
 use crate::part::Sorter;
+use crate::session::SessionRecord;
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -34,12 +35,24 @@ impl Boat {
     }
 }
 
-/// Whether `e` had ended `at` then, or has by now.
-pub(super) fn ended(e: &Execution, at: Option<u64>) -> bool {
-    e.state.is_terminal() && at.is_none_or(|at| e.updated_at_ms <= at)
-}
-
 impl Core {
+    /// When the run of `e` ended; none while it goes on. To dismiss a failure, or to try it again, is written on the failed run
+    /// with the time it was done (`theseus-kernel/src/retry.rs`): that run ended with its session's last turn.
+    fn end_of(&self, e: &Execution) -> Option<u64> {
+        if !e.state.is_terminal() {
+            return None;
+        }
+        let touched = e.dismissed.is_some_and(|d| d.at_ms == e.updated_at_ms);
+        let rec = || self.store.get_session::<SessionRecord>(&e.session_id);
+        let its = touched.then(rec).and_then(|r| r.ok().flatten());
+        Some(its.map_or(e.updated_at_ms, |r| r.last_active_ms.max(e.created_at_ms)))
+    }
+
+    /// Whether `e` had ended `at` then, or has by now.
+    pub(super) fn ended(&self, e: &Execution, at: Option<u64>) -> bool {
+        (self.end_of(e)).is_some_and(|end| at.is_none_or(|at| end <= at))
+    }
+
     /// Every boat there was `at` then, or is now, in the order they were launched. The old self loop is none.
     pub(super) fn boats_at(
         &self,
@@ -70,13 +83,9 @@ impl Core {
         }
         for b in &mut boats {
             let runs = b.own.as_ref().map_or(&b.hands[..], std::slice::from_ref);
-            b.out = runs.iter().any(|e| !ended(e, at));
-            b.at_ms = runs
-                .iter()
-                .map(|e| e.updated_at_ms)
-                .max()
-                .unwrap_or(0)
-                .min(now);
+            b.out = runs.iter().any(|e| !self.ended(e, at));
+            let last = |e: &Execution| self.end_of(e).unwrap_or(e.updated_at_ms);
+            b.at_ms = runs.iter().map(last).max().unwrap_or(0).min(now);
         }
         Ok(boats)
     }
