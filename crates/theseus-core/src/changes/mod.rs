@@ -405,7 +405,7 @@ impl Core {
         let core = Arc::clone(self);
         tokio::task::spawn_blocking(move || {
             let now = theseus_protocol::now_unix_ms();
-            core.changes_as(crate::build().commit, now)
+            core.changes_as(core.runs_commit(), now)
         })
         .await?
     }
