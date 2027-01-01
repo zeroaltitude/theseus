@@ -4,7 +4,7 @@
 // nodes instead: what was said and done, every session's or one's. The two charts follow the chart method (`lib/viz.ts`,
 // theseus-hnof), each with its table view.
 //
-// The rows are the page's one copy of the ledger (`useHistoryRows`), the whole of it, followed: this view has no loop of
+// The rows are the page's one copy of the ledger (`useHistoryRows`), its newest day, followed: this view has no loop of
 // its own. The filter lives in the address and can be saved under a name in the browser; `follow` keeps the newest rows
 // in view as they land, and stops while you scroll away; the rows shown can be downloaded as JSON.
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
