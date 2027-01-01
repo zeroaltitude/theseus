@@ -833,6 +833,8 @@ mod tests_task_claims;
 #[cfg(test)]
 mod tests_task_close;
 #[cfg(test)]
+mod tests_task_create_refusal;
+#[cfg(test)]
 mod tests_task_fan_out;
 #[cfg(test)]
 mod tests_task_graph;
