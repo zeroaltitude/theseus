@@ -1,11 +1,13 @@
 //! What he asked for lands with no card (`asked`), on the same made-up yard as the branches that are handed in.
 
+use serde_json::Value;
 use theseus_kernel::{wake_id, Authority, NewWake, SessionKind};
 
-use super::asked::Asker;
+use super::asked::{Asker, LAND};
 use super::tests::{desk, desk_of, Desk};
 use super::{Book, Step};
 use crate::config::self_improve::SelfInstall;
+use crate::node::{Body, Node};
 use crate::rsi::join::install::{Installer, Started};
 use crate::rsi::join::tests::git;
 use crate::rsi::join::tests_publish::cards;
@@ -53,7 +55,8 @@ impl Desk {
     /// What the task that called heard.
     fn heard(&self, by: &Asker) -> String {
         let e = self.r.core.kernel.execution(&by.execution).unwrap();
-        let w = e.unwrap().wakes.into_iter().find(|w| w.id == wake_id(CALL));
+        let id = wake_id(&by.call);
+        let w = e.unwrap().wakes.into_iter().find(|w| w.id == id);
         w.unwrap().note
     }
 }
@@ -160,22 +163,90 @@ async fn main_that_moved_in_the_same_file_is_merged_in_by_itself() {
     assert!(now.contains("3 == 3") && now.contains("4 == 4"), "{now}");
 }
 
-/// A guarded change says plainly what is missing, and where: nothing is asked of him, and main is as it was.
+/// A turn of `person`'s that calls `self.land`, as the record has it, and that call.
+fn calls(d: &Desk, person: &str) -> Asker {
+    let (c, sid, turn) = (&d.r.core, "ses_talk", "turn_land");
+    crate::tests_security::history_exchange(c, sid, turn, ("cli", person), "trim the sails");
+    let who = Authority {
+        principal: crate::turn::OPERATOR.into(),
+        delegated_by: None,
+        ceilings: Default::default(),
+    };
+    let (k, conversation) = (&c.kernel, SessionKind::Conversation);
+    let e = k
+        .open_execution(sid, conversation, who, None, None)
+        .unwrap();
+    let guard = k.admit_input(&e.id).unwrap();
+    let p = theseus_kernel::Proposal {
+        tool: LAND.into(),
+        args: Value::Null,
+        resource: None,
+        policy_context: Value::Null,
+    };
+    let once = theseus_kernel::RetryClass::NonRepeatable;
+    let call = k
+        .plan_action(&guard, &p, once, None, 0)
+        .unwrap()
+        .correlation_id;
+    let body = Body::ToolCall {
+        tool_use_id: "t1".into(),
+        tool: LAND.into(),
+        wire_name: "self_land".into(),
+        input: Value::Null,
+        assistant_node: "msg_1".into(),
+        correlation_id: Some(call.clone()),
+        gate: None,
+    };
+    let node = Node::assistant(sid, turn, 0, body);
+    c.store.append(&[node.record().unwrap()]).unwrap();
+    let wake = NewWake {
+        due_at_ms: k.now_ms() + 3_600_000,
+        note: "nothing was heard yet".into(),
+        ..NewWake::default()
+    };
+    k.create_wake(&e.id, Some(wake_id(&call)), wake, "test")
+        .unwrap();
+    Asker {
+        session: sid.into(),
+        execution: e.id,
+        call,
+    }
+}
+
+/// A guarded change lands by his request, and the note names what was guarded. A record that does not lead from the call to his
+/// own message passes nothing, whatever the book says.
 #[tokio::test]
-async fn a_guarded_change_says_what_it_waits_for() {
-    let d = desk();
-    let main = d.main();
-    let raised = "crates/demo/src/big.rs 3200 it is long\n";
-    d.builds("reef", &[("scripts/long-files.txt", raised)]);
-    let by = d.lands().await.unwrap();
-    assert_eq!(d.goes_on(0).await, 0);
-    let heard = d.heard(&by);
-    assert!(
-        heard.contains("guarded code") && heard.contains("signed by him"),
-        "{heard}"
-    );
-    assert!(cards(&d.r.core).is_empty() && d.r.posts().is_empty());
-    assert_eq!(d.main(), main);
+async fn a_guarded_change_lands_by_his_request_and_by_no_one_elses() {
+    for (person, lands) in [(crate::exchange::OWNER, true), ("discord:7", false)] {
+        let d = desk();
+        let main = d.main();
+        let raised = "crates/demo/src/big.rs 3200 it is long\n";
+        let c = d.builds("reef", &[("scripts/long-files.txt", raised)]);
+        let by = calls(&d, person);
+        let said = (d.r.core)
+            .land(by.clone(), "Trim the sails", d.at.clone())
+            .await;
+        said.unwrap();
+        for _ in 0..3 {
+            d.goes_on(0).await;
+        }
+        assert!(cards(&d.r.core).is_empty(), "{person}: he is not asked");
+        let told = d.r.posts().join("\n");
+        if lands {
+            assert_eq!(git(&d.r.f.upstream, &["rev-parse", "main^2"]), c);
+            assert!(
+                told.contains("Guarded: ") && told.contains("long-files.txt"),
+                "{told}"
+            );
+        } else {
+            assert_eq!(d.main(), main);
+            let heard = d.heard(&by);
+            assert!(
+                heard.contains("not shown to be his request's work"),
+                "{heard}"
+            );
+        }
+    }
 }
 
 /// How often an install was begun.

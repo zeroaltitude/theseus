@@ -168,6 +168,13 @@ pub fn owners(store: &Store, session: &str, turn: &str) -> bool {
     walk(store, session, turn).is_some()
 }
 
+/// Whether the call `call` was made in a turn of `session` that is the owner's own doing.
+pub fn owners_call(store: &Store, session: &str, call: &str) -> bool {
+    store.transcript(session).is_ok_and(
+        |nodes| matches!(made_in(&nodes, call), From::Turn(t) if owners(store, session, &t)),
+    )
+}
+
 /// The walk of [`owners`]: `Some` once every end of it is his, `None` at the first that is not shown to be.
 fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
     let mut read: HashMap<String, Transcript> = HashMap::new();

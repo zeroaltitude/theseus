@@ -380,10 +380,7 @@ impl Run<'_> {
 impl Core {
     fn handed_pressed(&self, o: &Offered) -> Result<Result<Pressed, &'static str>> {
         if o.by_his_request.is_some() {
-            return Ok(Err(
-                "it changes guarded code, and the door to main does not take his request for his word on that yet: the change to \
-                 owner_proof/press.rs that teaches it waits for his signature. Until then a guarded change lands signed by him"
-            ));
+            return Pressed::asked(&self.store, &self.kernel, o);
         }
         self.contribute_pressed_as("handed", &o.name, &o.commit)
     }
