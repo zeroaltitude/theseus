@@ -60,4 +60,6 @@ test('the page sums no rows, and says places and tasks', () => {
   assert.match(page, /'ledger\.spend', \{ by: 'part'/)
   assert.doesNotMatch(page.replace(/\/session\//g, ''), /session|conversation/i)
   assert.match(readFileSync(new URL('../src/components/Budgets.tsx', import.meta.url), 'utf8'), /'task' : 'place'/)
+  assert.match(page, /reading = !spend \|\| spend\.building/)
+  assert.match(page, /reading \? '—' : usd\(n\)/, 'no sum stands while the ledger is read')
 })

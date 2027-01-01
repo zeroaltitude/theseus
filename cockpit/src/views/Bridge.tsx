@@ -117,7 +117,7 @@ export function Bridge() {
           title="tool calls planned and not yet settled; a click opens the actions" />
         <StatTile label="Spent" icon={<Coins size={12} />} value={allSpent(h) ?? 0} format={(n) => usd(n)} tone="money"
           hint={k?.spend_limit_usd ? `limit per session ${usd(k.spend_limit_usd)}` : undefined} spark={spendHist} onClick={() => nav('/economics')}
-          title="every session's spend, and its running total over the record; a click opens Economics" />
+          title="all he has spent, his upkeep and speech too; the line is his model calls over the record; a click opens Economics" />
         <StatTile label="Tokens · last hour" icon={<Bot size={12} />} value={tokHour} format={tokens} tone="model"
           hint={`${lastHour.length} model calls`} spark={tokSpark} onClick={() => nav('/economics')}
           title="tokens in and out of the last hour's model calls, in five-minute bins; a click opens Economics" />

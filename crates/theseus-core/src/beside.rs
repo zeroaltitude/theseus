@@ -2,9 +2,11 @@
 //!
 //! Jev alone writes about 2,000 rows a day, so a page never sums them: they are kept in one META record, by six hours and by
 //! whose they are, with the position read so far. The day-total thread reads on every minute and writes it each [`PAGE`]
-//! rows, so a start reads at most a page again. A window takes its whole steps from here, and its two ends from the rows.
+//! rows, so a start reads at most a page again; while the past is read for the first time, each [`PAST`] pages. A window
+//! takes its whole steps from here, and its two ends from the rows.
 //!
-//! Not here, since no row says what they cost: the conversations' summaries and the nightly guidance (today's sum alone is kept).
+//! Not here, since no row says what they cost: the conversations' summaries and the nightly guidance (today's sum alone is
+//! kept), and a replay of a past turn and a self-exam's review (`day_unbooked.rs`).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -24,6 +26,8 @@ const KEY: &str = "spend.beside.1";
 pub(crate) const STEP: u64 = 6 * 3_600_000;
 /// Rows read at a time, and the most a start reads again.
 const PAGE: usize = 512;
+/// Pages between two writes of the record while there are more to read.
+const PAST: usize = 20;
 
 /// The kinds: what the day's own spend counts beside a turn's calls, and Jev's.
 fn kinds() -> impl Iterator<Item = &'static str> {
@@ -113,7 +117,7 @@ impl Beside {
         }
         k.through = last.unwrap_or(k.through);
         k.unkept += rows.len();
-        if k.unkept >= PAGE {
+        if k.unkept >= if more { PAST * PAGE } else { PAGE } {
             store.put_meta(KEY, k)?;
             k.unkept = 0;
         }

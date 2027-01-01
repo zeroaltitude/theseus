@@ -315,7 +315,8 @@ fn every_hard_case_has_one_place_to_go_and_the_parts_add_up() {
     let t = all.groups.iter().find(|g| g.key == task).unwrap();
     assert_eq!(
         (t.sessions, t.turns, t.open.as_ref()),
-        (2, 3, Some(&by["check"].session_id))
+        (2, 3, Some(&by["task"].session_id)),
+        "a press opens the task, not its check, which spoke last"
     );
     assert!(
         t.flows.iter().any(|f| f.model == "ears" && f.usd == 0.04),
@@ -337,6 +338,14 @@ fn every_hard_case_has_one_place_to_go_and_the_parts_add_up() {
             ..Default::default()
         });
         adds_up(&few);
+        let upkeep = |r: &LedgerSpendResult| {
+            r.groups
+                .iter()
+                .filter(|g| g.part.as_deref() == Some("upkeep"))
+                .map(|g| g.label.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(upkeep(&few), upkeep(&all), "upkeep never folds");
         let names: u64 = few.groups.iter().map(|g| g.folded.unwrap_or(1)).sum();
         assert_eq!(
             names,
