@@ -3,15 +3,15 @@
 /**
  * One place he and Theseus talk in, with the last line either of them wrote there (`place.list`).
  */
-export type PlaceSaid = {
+export type PlaceSaid = { 
 /**
  * Its binding's target, or `web` or `cli`.
  */
-place: string, name: string,
+place: string, name: string, 
 /**
  * The session the line is in: what opens when the place is opened.
  */
-session: string,
+session: string, 
 /**
  * He wrote it, else Theseus did.
  */

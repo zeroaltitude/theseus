@@ -14,8 +14,6 @@ import { rankOf } from '../../lib/plans.ts'
 
 /** The drawers of this page: every one but his quiet conversations, which the places stand for. */
 export const DRAWERS: readonly Shelf[] = ALL.filter((d) => d !== 'quiet')
-/** A place's last line, with who said it. */
-export const lineWords = (p: PlaceSaid): string => `${p.yours ? 'You' : 'Theseus'}: ${p.line.replace(/\*\*|`/g, '')}`
 
 export interface WorkSetInput {
   views: readonly WorkView[]

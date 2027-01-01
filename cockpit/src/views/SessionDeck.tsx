@@ -57,6 +57,8 @@ import { SessionSide, useAround } from '@/simple/session/Side'
 import { tabsOf, type TabId } from '@/simple/session/tabs'
 import { KindWord } from '@/components/KindTile'
 import type { Kind } from '@/lib/kinds'
+import { PLACE } from '@/lib/places'
+import { usePlaceName } from '@/ops/usePlaces'
 import { AttentionPill, Btn, Empty, Field, LiveDot, Meter, Panel, Pill } from '@/components/ui'
 
 type Rows = LedgerEntry[] | undefined
@@ -266,7 +268,8 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
   }
   const b = exec?.budget
   const u = s.usage
-  const name = named({ title: s.title || s.label || 'untitled session' })
+  const place = usePlaceName(s)
+  const name = named({ title: place || s.title || s.label || 'untitled session' })
   return (
     <div className="panel sf-shead relative z-20 flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
       <button onClick={onBack} className="rounded-md p-1 text-ink-faint hover:bg-white/5 hover:text-ink"><ArrowLeft size={16} /></button>
@@ -274,10 +277,10 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
         <div className="flex items-center gap-2">
           <h1 className="truncate text-[17px] font-semibold text-ink">{name.lead}</h1>
           <AttentionPill a={s.attention} state={s.execution_state} />
-          <KindWord kind={kind}>{name.panel && `, in the panel ${name.panel}`}</KindWord>
+          <KindWord kind={kind} word={place && PLACE}>{name.panel && `, in the panel ${name.panel}`}</KindWord>
           <StateBadge state={s.state} retired={s.retired} />
         </div>
-        {s.title_was?.length ? <div className="truncate text-[11px] text-ink-faint" title={s.title_was.join(' · ')}>was: {s.title_was.join(' · ')}</div> : null}
+        {!place && s.title_was?.length ? <div className="truncate text-[11px] text-ink-faint" title={s.title_was.join(' · ')}>was: {s.title_was.join(' · ')}</div> : null}
         <SessionLinks by={s.superseded_by} replaces={s.supersedes} />
         {s.kind === 'conversation' && <FilingOf sessionId={s.session_id} className="mt-1.5" />}
         <LabelledItems session={s.session_id} />

@@ -1,20 +1,19 @@
 // Where he and Theseus talk (build 338): one row a place, his DM, each channel and thread, the web and the terminal, with
 // the last line either of them wrote there. The daemon says which and in what order (`place.list`), for Work and Ops alike.
 import { Link } from 'react-router'
-import type { PlaceListResult, PlaceSaid, SessionListResult } from '@protocol'
+import type { PlaceSaid, SessionListResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { ago } from '@/lib/format'
+import { lineWords, PLACE } from '@/lib/places'
 import { Empty, Panel } from '@/components/ui'
 import { JoinPane } from '@/ops/JoinPane'
+import { usePlaces } from '@/ops/usePlaces'
 import { FullWidth } from '../frame/Columns'
-import { lineWords } from '../ops/workset'
 import { Back } from './ItemPane'
 
 /** What opens a place in the Work page's right panel (`?sel=`), and the place such a choice names. */
 export const placeSel = (p: PlaceSaid): string => `place:${p.place}`
 export const placeIn = (sel: string | null): string | null => (sel?.startsWith('place:') ? sel.slice(6) : null)
-
-export const usePlaces = () => useRpc<PlaceListResult>('place.list', undefined, 0)
 
 export function Places({ now, at, onPick }: { now: number; /** is this the open one */ at: (p: PlaceSaid) => boolean; onPick: (p: PlaceSaid) => void }) {
   const { data, error } = usePlaces()
@@ -39,7 +38,7 @@ export function PlacePane({ id, onBack }: { id: string; onBack: () => void }) {
   const { data: sl } = useRpc<SessionListResult>('session.list', undefined, 0)
   const p = data?.places.find((x) => x.place === id)
   return (
-    <Panel help="simple.places" className="sf-fill" title={p?.name ?? 'A place'} icon={<Back onBack={onBack} />} actions={<FullWidth id="item" />} bodyClassName="flex min-h-0 flex-col overflow-hidden">
+    <Panel help="simple.places" className="sf-fill" title={<span className="op-head"><b>{PLACE}</b> {p?.name}</span>} icon={<Back onBack={onBack} />} actions={<FullWidth id="item" />} bodyClassName="flex min-h-0 flex-col overflow-hidden">
       {p ? <div className="op-talk"><JoinPane key={p.session} sessionId={p.session} session={sl?.sessions.find((x) => x.session_id === p.session)} /></div>
         : <Empty>{data ? 'Nothing was said there in the last seven days.' : 'Reading…'}</Empty>}
     </Panel>

@@ -24,13 +24,12 @@ test('the drawers are what is not shown now, and an address or a pin names them'
 
 const session = (id: string, over: Partial<SessionInfo>): SessionInfo => ({ session_id: id, kind: 'conversation', turns: 3, created_at_unix_ms: 1, last_active_ms: 5, tool_calls: 0, pending_confirms: 0, cost_usd: 0, labels: [], title: id, usage: {}, ...over } as unknown as SessionInfo)
 
-test('an agent’s and a quiet conversation are in their drawers, a person’s in the list, each with its number', () => {
+test('an agent’s conversations are in their drawer with its number, and a person’s are in none', () => {
   const i = store()
   const w = workSetOf({ ...i, sessions: [session('ses_mine', { shelf: 'conversation' }), session('ses_claude', { shelf: 'agents' }), session('ses_busy', { shelf: 'agents', execution_state: 'running' }), session('ses_old', { shelf: 'quiet' })], views: [], tasks: [], records: [], confirms: [] })
-  assert.deepEqual(w.resting.map((x) => x.session_id), ['ses_mine'])
-  assert.deepEqual([w.drawers.agents?.n, w.drawers.agents?.working, w.drawers.quiet?.n, w.drawers.done?.n], [2, 1, 1, 0])
-  assert.deepEqual(w.order, ['ses_mine'])
-  assert.deepEqual(orderOf(w, ['agents', 'quiet']), ['ses_busy', 'ses_claude', 'ses_old'], 'the keys walk the drawers that are open')
+  assert.deepEqual([w.drawers.agents?.n, w.drawers.agents?.working, w.drawers.quiet, w.drawers.done?.n], [2, 1, undefined, 0])
+  assert.deepEqual(w.order, [], 'his own are places, never a row a session')
+  assert.deepEqual(orderOf(w, ['agents']), ['ses_busy', 'ses_claude'], 'the keys walk the drawers that are open')
 })
 
 test('what waits for him is listed first whatever is open, whoever started it', () => {

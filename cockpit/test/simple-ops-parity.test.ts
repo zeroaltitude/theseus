@@ -95,7 +95,9 @@ test('the order j and k walk is every entry of every list once, top to bottom', 
   assert.deepEqual(w.order, shown)
   const ended = orderOf(w, DRAWERS)
   for (const r of w.cols.done) assert.ok(ended.includes(r.id) && !w.order.includes(r.id), `${r.id} ended: it is in a drawer, not in what is shown now`)
-  assert.ok(w.resting.some((x) => x.session_id === 'ses_rest'), 'a conversation at rest is listed')
+  const said = (session: string) => ({ place: session, name: session, session, yours: true, line: 'x', at_ms: 1 })
+  const talked = workSetOf({ ...i, places: [said('ses_rest'), said(w.order[0])] })
+  assert.deepEqual(talked.order, [...w.order, 'ses_rest'], 'the keys reach a place, and one at work once')
 })
 
 test('each page still runs the steps this test runs: the simple page one work set, the Ship’s its own pipeline', () => {

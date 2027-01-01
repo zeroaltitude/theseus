@@ -6,12 +6,13 @@
 // does for a calendar event, theseus-jid7t.5).
 import { useRef, useState } from 'react'
 import { Send } from 'lucide-react'
-import type { ProfileListResult, SessionInfo, TaskStartResult } from '@protocol'
+import type { ProfileListResult, TaskStartResult } from '@protocol'
 import { call, useRpc } from '@/lib/rpc'
-import { cn, short, usd } from '@/lib/format'
+import { cn, usd } from '@/lib/format'
 import { useOpsAct } from './act'
 import { FIELD, Sheet } from './Sheet'
 import { dollarsOf, EMPTY_FORM, profileChoices, startParams } from './newtask'
+import { usePlaces } from './usePlaces'
 
 export function NewTask({ home: initialHome = '', profile: initialProfile = '', brief: initialBrief = '', title: initialTitle = '', onStarted, onClose }: {
   home?: string; profile?: string; brief?: string; title?: string; onStarted: (taskId: string) => void; onClose: () => void
@@ -22,9 +23,8 @@ export function NewTask({ home: initialHome = '', profile: initialProfile = '', 
   const [busy, setBusy] = useState(false)
   const starting = useRef(false)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
-  const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)
+  const places = usePlaces().data?.places ?? []
   const { data: pl } = useRpc<ProfileListResult>('profile.list', undefined, 0)
-  const open = (sl?.sessions ?? []).filter((s) => s.kind === 'conversation' && !s.retired && (s.shelf !== 'agents' || s.session_id === initialHome))
   const { choices } = profileChoices(pl?.profiles ?? [])
   const profile = f.profile
   const chosen = choices.find((c) => c.name === profile)
@@ -55,8 +55,9 @@ export function NewTask({ home: initialHome = '', profile: initialProfile = '', 
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <select value={f.home} onChange={set('home')} aria-label="Where it goes" className={cn(FIELD, 'max-w-64')}>
-          <option value="">Home conversation</option>
-          {open.map((s) => <option key={s.session_id} value={s.session_id}>{s.title || s.label || short(s.session_id)}</option>)}
+          <option value="">Home</option>
+          {initialHome && !places.some((p) => p.session === initialHome) && <option value={initialHome}>The one that is open</option>}
+          {places.map((p) => <option key={p.place} value={p.session}>{p.name}</option>)}
         </select>
         <select value={profile} onChange={set('profile')} aria-label="Profile" className={cn(FIELD, 'max-w-64', chosen?.grey && 'ring-fault/60')}>
           <option value="">Profile: the parent’s model</option>

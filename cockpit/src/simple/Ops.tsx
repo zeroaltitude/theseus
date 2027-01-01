@@ -49,7 +49,9 @@ import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
 import { opsHref } from './work/ops'
 import { State } from './work/parts'
-import { Places, usePlaces } from './work/Places'
+import { Places } from './work/Places'
+import { usePlaceName, usePlaces } from '@/ops/usePlaces'
+import { PLACE, placeName } from '@/lib/places'
 import './work/work.css'
 import { INBOX, isEnded, LEFT, leftBy, placeOf, placeWords } from '@/lib/plans'
 import { DragPlan, Grip, useLine, useStill } from '@/plan/Drag'
@@ -210,6 +212,7 @@ export default function SimpleOps() {
   const [presses, setPresses] = useState<Readonly<Record<string, number>>>({})
   const jump = (id: string) => { setPresses((p) => ({ ...p, [id]: (p[id] ?? 0) + 1 })); grid.current?.restore(); requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))) }
 
+  const placeOf = (r?: OpsRow) => placeName(r?.session, places)
   const ofGroup = (g: (typeof work.groups)[number]) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} actions={<Reviewed r={tasksOf(g)[0].row} groups={work.groups} />} />
   const ofRow = (r: OpsRow) => <WorkRow key={r.id} r={r} all={rows} now={now} current={lit === r.id} onPick={pick} />
   const ofTalk = (x: SessionInfo) => <RowButton key={x.session_id} current={lit === x.session_id} onPick={() => pick(x.session_id)} kind="conversation" state={<State {...talkStand(x)} />} title={x.title || x.label || short(x.session_id)}
@@ -259,8 +262,8 @@ export default function SimpleOps() {
           <div id="ops-needs" className="shrink-0 scroll-mt-2">
             <Panel help="simple.ops.needs" icon={<Inbox size={14} />} bodyClassName="p-1.5" title={counted('Needs you', lines.needs, lines.needs > 0)}>
               <Rows empty={ready ? 'Nothing waits for you.' : 'Reading the board…'}>
-                {queue.map((i) => <ItemRow key={i.key} i={i} kind={kindOfRow(rowFor(rows, i.sessionId ?? ''), rows)} now={now} current={lit === i.key} onPick={pick} need={needOfItem(tl?.needs ?? {}, i)} />)}
-                {waiting.map((r) => { const need = needOfRow(tl?.needs ?? {}, r); const w = waitingFacts(r, now, need); return <RowButton key={r.id} need={need} age={w.age} r={r.record} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="needs" word={tl?.stages?.[r.recordId ?? '']?.line} />} title={w.title} sub={tl?.stages?.[r.recordId ?? ''] ? w.age : `${w.why} · ${w.age}`} /> })}
+                {queue.map((i) => <ItemRow key={i.key} i={i} word={placeOf(rowFor(rows, i.sessionId ?? '')) && PLACE} kind={kindOfRow(rowFor(rows, i.sessionId ?? ''), rows)} now={now} current={lit === i.key} onPick={pick} need={needOfItem(tl?.needs ?? {}, i)} />)}
+                {waiting.map((r) => { const need = needOfRow(tl?.needs ?? {}, r); const w = waitingFacts(r, now, need); return <RowButton key={r.id} need={need} age={w.age} r={r.record} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} word={placeOf(r) && PLACE} state={<State stand="needs" word={tl?.stages?.[r.recordId ?? '']?.line} />} title={placeOf(r) ?? w.title} sub={tl?.stages?.[r.recordId ?? ''] ? w.age : `${w.why} · ${w.age}`} /> })}
                 {work.needsGroups.map((g) => <div key={g.id} data-context=""><PanelGroupView g={g} sel={lit} onPick={pick} /></div>)}
               </Rows>
             </Panel>
@@ -405,11 +408,11 @@ function Planned({ stages, all, next, scheduled, paused, pausedPanels, rows, now
   )
 }
 
-function RowButton({ r, current, onPick, kind, state, title, sub, badge, need, age = '' }: { /** why it waits for him: its three parts in place of its state */ need?: NeedsReason; age?: string; /** its task, where it is one: it can be taken, and dropped on */ r?: TaskRecord; current: boolean; onPick: () => void; kind: Kind; /** how it stands, or what it asks: a circle and a word */ state: ReactNode; title: string; sub: string; badge?: ReactNode }) {
+function RowButton({ r, current, onPick, kind, word, state, title, sub, badge, need, age = '' }: { /** why it waits for him: its three parts in place of its state */ need?: NeedsReason; age?: string; /** its task, where it is one: it can be taken, and dropped on */ r?: TaskRecord; current: boolean; onPick: () => void; kind: Kind; /** what it is called in place of its kind */ word?: string; /** how it stands, or what it asks: a circle and a word */ state: ReactNode; title: string; sub: string; badge?: ReactNode }) {
   const line = useLine(r)
   const body = (
     <button type="button" onClick={onPick} aria-current={current ? 'true' : undefined} className="simple-row op-row" {...kindOf(kind)}>
-      <KindTile kind={kind} />
+      <KindTile kind={kind} word={word} />
       {need ? <span className="min-w-0 flex-1"><NeedsLines need={need} title={title} age={age} /></span> : <span className="min-w-0 flex-1">
         <span className="simple-row-title op-title">{title}</span>
         <span className="simple-row-sub op-sub">{state}<span>{sub}</span></span>
@@ -428,19 +431,20 @@ function WorkRow({ r, all, now, current, onPick, aged }: { r: OpsRow; /** every 
   const f = cardFacts(r, now)
   const doing = f.told ? [f.told.outcome, f.told.left && `for you: ${f.told.left}`].filter(Boolean).join(' · ') : f.doing ?? f.waitsOn ?? f.outcome ?? f.progress
   const life = aged ? lifeWords(r, now) : undefined
+  const place = usePlaceName(r.kind === 'conversation' ? r.session : undefined)
   const by = r.started && othersRow(r) ? f.startedBy : undefined
   const sub = [doing, by, f.model && `◇ ${f.model}`, f.due ? `due ${f.due}` : life ? undefined : f.activity, life].filter(Boolean).join(' · ')
   return (
-    <RowButton r={r.record} current={current} onPick={() => onPick(r.id)} kind={kindOfRow(r, all ?? NONE)} state={<State {...standOf(r)} />} title={f.title} sub={sub}
+    <RowButton r={r.record} current={current} onPick={() => onPick(r.id)} kind={kindOfRow(r, all ?? NONE)} state={<State {...standOf(r)} />} word={place && PLACE} title={place ?? f.title} sub={sub}
       badge={r.asks > 0 ? <span className="num mt-0.5 shrink-0 rounded-full bg-wait/15 px-1.5 text-[11px] font-medium text-wait" title={`${r.asks} ${r.asks === 1 ? 'ask waits' : 'asks wait'} on you`}>{r.asks}</span> : undefined} />
   )
 }
 
 /** Something that waits on the owner: what is asked, who asks, and for how long. */
-function ItemRow({ i, kind, now, current, onPick, need }: { need?: NeedsReason; i: QueueItem; /** the kind of what asks */ kind: Kind; now: number; current: boolean; onPick: (key: string) => void }) {
+function ItemRow({ i, kind, word, now, current, onPick, need }: { need?: NeedsReason; i: QueueItem; /** the kind of what asks */ kind: Kind; word?: string; now: number; current: boolean; onPick: (key: string) => void }) {
   const f = itemFacts(i, now)
   const sub = i.kind === 'failure' ? `${f.age} · ${f.owner}` : `${f.owner} · waiting ${f.age}`
-  return <RowButton need={need} age={f.age} current={current} onPick={() => onPick(i.key)} kind={kind} state={<Asks i={i} word={i.kind === 'failure' ? 'failed' : f.kind} />} title={f.title} sub={sub} />
+  return <RowButton need={need} age={f.age} current={current} onPick={() => onPick(i.key)} kind={kind} word={word} state={<Asks i={i} word={i.kind === 'failure' ? 'failed' : f.kind} />} title={f.title} sub={sub} />
 }
 
 /** The selected piece of work, whole: an ask with its answers, or a session to talk to and its details. */
@@ -456,6 +460,8 @@ function Detail({ stages, needs, item, row, session, rows, records, confirms, no
   // An ask shows its answers over its conversation; a session shows the conversation or its details.
   const shown: PaneTab = item || session ? 'talk' : talks && tab === 'talk' ? 'talk' : 'details'
   const title = item ? itemNames(item).title : row ? fullName(row) : session ? session.title || session.label || short(session.session_id) : 'Nothing is selected'
+  // A place is told by its own name: a stream that never ends has no title.
+  const place = usePlaceName((item ? rowFor(rows, item.sessionId ?? '') : row)?.session ?? session)
   const rowNeed = !item && row ? needOfRow(needs ?? {}, row) : undefined
   const mine = sid ? confirms.filter((c) => c.session_id === sid) : NONE
   const kind: Kind | undefined = item ? kindOfRow(rowFor(rows, item.sessionId ?? ''), rows) : row ? kindOfRow(row, rows) : session ? 'conversation' : undefined
@@ -467,8 +473,8 @@ function Detail({ stages, needs, item, row, session, rows, records, confirms, no
   )
   return (
     <div className="op-pane" data-marked={marked ? '' : undefined} onPointerDownCapture={onHere} onFocusCapture={onHere}>
-    <Panel help="simple.ops.session" className="sf-fill" title={<span className="op-head">{kind && <><b>{KINDS[kind].word}</b> </>}{title}</span>}
-      icon={<>{onBack && <button type="button" className="sf-back" onClick={onBack} aria-label="Back to the lists"><ArrowLeft size={15} aria-hidden /></button>}{kind && <KindTile kind={kind} say={false} />}</>}
+    <Panel help="simple.ops.session" className="sf-fill" title={<span className="op-head">{kind && <><b>{place ? PLACE : KINDS[kind].word}</b> </>}{(!item && place) || title}</span>}
+      icon={<>{onBack && <button type="button" className="sf-back" onClick={onBack} aria-label="Back to the lists"><ArrowLeft size={15} aria-hidden /></button>}{kind && <KindTile kind={kind} say={false} word={place && PLACE} />}</>}
       actions={<>{tabs}{onKeep && <button type="button" className="sf-icon" onClick={onKeep} aria-label="Keep it beside the next one" title="Keep it beside the next one you open"><Columns2 size={14} aria-hidden /></button>}{onClose && <button type="button" className="sf-icon" onClick={onClose} aria-label="Close it" title="Close it"><X size={14} aria-hidden /></button>}<FullWidth id={onClose ? 'beside' : 'open'} /></>} bodyClassName="flex min-h-0 flex-col overflow-hidden">
       {!item && !row && !session && <Empty>Choose anything on the left to watch it and to guide it.</Empty>}
       {item && (

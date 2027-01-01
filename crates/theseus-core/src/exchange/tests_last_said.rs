@@ -130,8 +130,8 @@ fn listed(r: &Rig, private: bool) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn a_place_is_listed_once_with_his_or_theseuss_last_line_and_a_stale_one_is_not() {
+#[tokio::test]
+async fn a_place_is_listed_once_with_his_or_theseuss_last_line_and_a_stale_one_is_not() {
     let r = bound();
     said(
         &r,
@@ -194,8 +194,8 @@ fn a_place_is_listed_once_with_his_or_theseuss_last_line_and_a_stale_one_is_not(
     );
 }
 
-#[test]
-fn another_persons_words_are_not_his_and_a_picture_alone_says_so() {
+#[tokio::test]
+async fn another_persons_words_are_not_his_and_a_picture_alone_says_so() {
     let r = bound();
     let picture = serde_json::from_value::<Attachment>(json!({"name": "a.png",
         "content": {"kind": "image", "digest": "d", "width": 1, "height": 1}}))
@@ -224,8 +224,8 @@ fn another_persons_words_are_not_his_and_a_picture_alone_says_so() {
     );
 }
 
-#[test]
-fn a_value_of_the_vault_is_masked_in_the_line() {
+#[tokio::test]
+async fn a_value_of_the_vault_is_masked_in_the_line() {
     let r = bound();
     let key = "the key is jev-test-key-0123456789, keep it";
     said(
@@ -243,8 +243,8 @@ fn a_value_of_the_vault_is_masked_in_the_line() {
 }
 
 /// The read costs what the last line does, however much was said before it.
-#[test]
-fn a_long_stream_is_not_walked() {
+#[tokio::test]
+async fn a_long_stream_is_not_walked() {
     let r = bound();
     for i in 0..400 {
         said(

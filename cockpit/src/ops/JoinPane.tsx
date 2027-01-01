@@ -31,12 +31,14 @@ import { useOpsUi } from './ui'
 import { FilingOf } from '@/components/Filing'
 import { StickyChip } from './ModelMenu'
 import { useWatchedSession } from './watch'
+import { usePlaceName } from './usePlaces'
 
 export function JoinPane({ sessionId, compact = false, session, focus = false, onMenu }: { sessionId?: string; compact?: boolean; session?: SessionInfo; focus?: boolean; onMenu?: (m: 'model' | 'mode', sid: string) => void }) {
   const qc = useQueryClient()
   const { act, post, on } = useOpsAct()
   const sid = sessionId
   useWatchedSession(sid)
+  const place = usePlaceName(session)
   const { data: hist } = useRpc<SessionHistoryResult>('session.history', { session_id: sid, n: compact ? 12 : 60 }, 0, { enabled: !!sid })
   const { data: mode } = useRpc<SessionModeResult>('session.mode', { session_id: sid }, 0, { enabled: !!sid })
   const { data: health } = useRpc<Health>('health', undefined, 5000)
@@ -134,7 +136,7 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
       {!compact && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-1.5 text-[12px]">
           <span className="panel-title">join</span>
-          <span className="truncate text-ink">{session?.title || sid}</span>
+          {!place && <span className="truncate text-ink">{session?.title || sid}</span>}
           {sid && <StickyChip sessionId={sid} />}
           {mode && <span className="num rounded bg-white/5 px-1.5 text-[11px] text-ink-dim" title="⇧⇥ in the box cycles it">{mode.mode}</span>}
           {sid && onMenu && <button onClick={() => onMenu('model', sid)} disabled={!on('model_menu')} title="m: the model menu (outside the box)" className="rounded px-1.5 text-[11px] text-model ring-1 ring-line hover:text-ink">◇ model</button>}
