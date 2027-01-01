@@ -425,12 +425,16 @@ impl Core {
                 let running = running.map(str::to_string);
                 // It brings all of main since the program that serves, and not only what was landed here.
                 let open = blocking(move || unsigned(&at, &r, running.as_deref(), &n, &all));
-                let open = open.await?;
-                if !open.is_empty() {
-                    return not_live(&format!(
+                match open.await {
+                    Ok(open) if open.is_empty() => {}
+                    Ok(open) => return not_live(&format!(
                         "what it would install changes guarded files that nobody signed for ({}). Sign for them on main, or install it by hand",
                         open.join(", ")
-                    ));
+                    )),
+                    // Waiting would not mend it: he hears it, and the next install by hand ends it.
+                    Err(why) => return not_live(&format!(
+                        "what it would install could not be checked from the program that serves: {why:#}. Install it by hand"
+                    )),
                 }
                 match self.install(newest, &left[left.len() - 1].0.title).await {
                     Ok(()) => Ok(()),

@@ -467,6 +467,26 @@ async fn an_install_brings_no_guarded_change_that_nobody_signed_for() {
     }
 }
 
+/// KEY (review): a program that serves from a commit which the clone cannot find holds no landing back for ever: he hears it once.
+#[tokio::test]
+async fn an_install_that_cannot_be_checked_is_told_and_over() {
+    let y = yard(|c| c.landing.install = true);
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let l = y.lands().await.unwrap();
+    y.pass().await;
+    book::of(&y.core.store, &l.call, |l| l.step = Step::Merged).unwrap();
+    let (all, before) = (vec![y.one()], y.told().len());
+    let gone = "0123456789abcdef0123456789abcdef01234567";
+    (y.core.landings_go_live(&all, Some(gone))).await.unwrap();
+    let told = y.told();
+    assert_eq!(told.len(), before + 1, "{told:?}");
+    let said = told
+        .iter()
+        .filter(|t| t.contains("could not be checked from the program that serves"));
+    assert_eq!(said.count(), 1, "{told:?}");
+    assert!(!y.one().goes_on());
+}
+
 /// His word on a guarded file is for it as the commit has it: where main moved, that is with main taken into it.
 #[tokio::test]
 async fn a_guarded_change_takes_main_in_before_it_is_judged() {
