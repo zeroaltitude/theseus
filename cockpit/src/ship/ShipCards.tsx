@@ -1,11 +1,11 @@
 // What a press on the chart opens (344). Her own card stands at the left, as does a boat's facts; what was said, a turn
 // and a plank open in the panel at the right. Every number here is the daemon's own count, never of what is drawn.
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, type SetURLSearchParams } from 'react-router'
 import { Telescope } from 'lucide-react'
-import type { Health, LedgerSpendResult, SessionHistoryResult, ShipDeckResult } from '@protocol'
+import type { Health, LedgerSpendResult, ShipDeckResult } from '@protocol'
 import { Drawer } from '@/components/CallInspector'
-import { Transcript } from '@/components/Transcript'
+import { TurnSaid } from '@/components/TurnSaid'
 import { HeldTalk } from '@/ops/HeldTalk'
 import { ago, cn, clock, short, stamp } from '@/lib/format'
 import { notesHeld } from '@/lib/upkeep'
@@ -153,11 +153,6 @@ export function ShipPanel({ params, set, model, deck, h }: { params: URLSearchPa
 }
 
 function TurnPanel({ turn: t, h, head, onClose }: { turn: ShipDeckResult['turns'][number]; h?: Health; head: React.ReactNode; onClose: () => void }) {
-  // The same read as its lights' (useShipData.ts).
-  const { data } = useRpc<SessionHistoryResult>('session.history', { session_id: t.session_id, n: 200, before: t.position + 1 }, 0)
-  const nodes = useMemo(() => (data?.nodes ?? []).filter((n) => n.turn_id === t.turn_id), [data, t.turn_id])
-  const rows = useMemo(() => new Map(), [])
-  const tightened = useMemo(() => new Map((h?.tightenings ?? []).map((x) => [x.tool, x])), [h])
   return (
     <Drawer onClose={onClose} head={head}>
       <div className="num flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 text-[11.5px] text-ink-dim">
@@ -166,9 +161,7 @@ function TurnPanel({ turn: t, h, head, onClose }: { turn: ShipDeckResult['turns'
         <Link className="text-live" to={`/session/${t.session_id}?turn=${encodeURIComponent(t.turn_id)}`}>Its page</Link>
         <Link className="text-live" to={contextHref(t.session_id, t.turn_id)}>Its context</Link>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-        {nodes.length ? <Transcript nodes={nodes} turns={rows} tightened={tightened} deck={t.session_id} partial /> : <p className="p-3 text-[12px] text-ink-faint">{data ? 'Nothing of it is among the nodes read.' : 'Reading…'}</p>}
-      </div>
+      <TurnSaid turn={t} h={h} />
     </Drawer>
   )
 }

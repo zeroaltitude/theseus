@@ -10,6 +10,7 @@ import { AlertTriangle, ArrowLeft, ChartColumn, Clock, Coins, Cpu, Gauge, ListEn
 import type { ConfirmRequest, FleetNowResult, FleetTurn, Health, LedgerEntry } from '@protocol'
 import { ChartPanel, type TableSpec } from '@/components/ChartPanel'
 import { KindTile } from '@/components/KindTile'
+import { TurnSaid } from '@/components/TurnSaid'
 import { HeldTalk } from '@/ops/HeldTalk'
 import { Segmented } from '@/components/ui'
 import { allSpent } from '@/lib/money'
@@ -59,7 +60,14 @@ export default function TelemetryBoard() {
   const today = useParts(midnight(now), 1)
   const failures = useMemo(() => failuresOf(inRange), [inRange])
   const newest = useRpc<FleetNowResult>('fleet.now', { turns: 40 }, 0).data?.turns ?? NONE
-  const turn = newest.find((t) => t.turn.turn_id === params.get('turn'))
+  // The turn that was pressed is held: newer ones push it off the list, and he may be writing beside it. Its talk, with the box,
+  // is there where it is the newest of that talk, or goes on; an older one is read by itself.
+  const asked = params.get('turn')
+  const found = newest.find((t) => t.turn.turn_id === asked)
+  const [held, hold] = useState<{ t: FleetTurn; talk: boolean } | null>(null)
+  if (found && held?.t.turn.turn_id !== asked) hold({ t: found, talk: !!found.runs || newest.find((t) => t.turn.session_id === found.turn.session_id) === found })
+  if (!asked && held) hold(null)
+  const turn = held?.t.turn.turn_id === asked ? found ?? held?.t : undefined
   const openTurn = (id: string | null) => setParams((p) => { if (id) p.set('turn', id); else p.delete('turn'); return p })
   // The failures and the questions are named by the place or the task each was for.
   const { name: title } = useNames(useMemo(() => [...failures.all.slice().reverse(), ...(cl?.confirms ?? NONE)], [failures, cl]))
@@ -93,7 +101,7 @@ export default function TelemetryBoard() {
         <HoursPane id="t-hours-turns" what="turns" hours={hours} className="sf-double-extra" />
         <NewestPane turns={newest} now={now} open={turn} onOpen={openTurn} className="sf-double-extra" />
       </div>
-      {turn && <TurnAside key={turn.turn.turn_id} t={turn} onClose={() => openTurn(null)} />}
+      {turn && <TurnAside key={turn.turn.turn_id} t={turn} talk={!!held?.talk} h={h} onClose={() => openTurn(null)} />}
     </div>
   )
 }
@@ -370,8 +378,8 @@ function NewestPane({ turns, now, open, onOpen, className }: { turns: readonly F
   )
 }
 
-/** That very turn, in what was said around it, at the right: on a phone over the page. */
-function TurnAside({ t, onClose }: { t: FleetTurn; onClose: () => void }) {
+/** That very turn at the right, on a phone over the page: in its talk, to go on in, or by itself. */
+function TurnAside({ t, talk, h, onClose }: { t: FleetTurn; talk: boolean; h?: Health; onClose: () => void }) {
   const box = useRef<HTMLElement>(null)
   const id = t.turn.turn_id
   useEffect(() => {
@@ -390,7 +398,7 @@ function TurnAside({ t, onClose }: { t: FleetTurn; onClose: () => void }) {
         <button type="button" onClick={onClose} aria-label="Close" className="sf-turnside-x"><ArrowLeft size={15} aria-hidden /></button>
         <span><b>{t.name}</b><small>{WHAT_WORD[t.what] ?? t.what} · {t.runs ? 'goes on' : `${ms(t.turn.ms)} · ${usd(t.turn.usd, 2)} · ended ${stamp(t.turn.at_ms)}`} · <Link to={`/session/${t.turn.session_id}/turn/${id}`}>what it was shown</Link></small></span>
       </header>
-      <HeldTalk sid={t.turn.session_id} />
+      {talk ? <HeldTalk sid={t.turn.session_id} /> : <TurnSaid turn={t.turn} h={h} />}
     </aside>
   )
 }

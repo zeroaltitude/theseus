@@ -151,7 +151,7 @@ export function HoverCard({ hover, model }: { hover: { hit: Hit; x: number; y: n
       {h.kind === 'bench' && <BenchBody b={model.benches[h.bench]} model={model} />}
       {h.kind === 'light' && <LightBody l={model.lights[h.light]} model={model} />}
       {h.kind === 'port' && <PortBody p={model.formations[h.port].port!} now={model.now} />}
-      {h.kind === 'sail' && <SailBody s={model.sails[h.sail]} now={model.now} />}
+      {h.kind === 'sail' && model.sails[h.sail] && <SailBody s={model.sails[h.sail]} now={model.now} />}
       {h.kind === 'plank' && <PlankBody p={model.planks[h.plank]} />}
     </div>
   )
