@@ -1,8 +1,9 @@
 // What the Ship reads, and when (GitHub issue 37). Pure but for the reader's one `call`: `npm test` runs it
 // (test/ship-readplan.test.ts).
 //
-// - The Ship always opens on Live, and reads the nodes of the live ships only. A ship at rest is read when its state
-//   is chosen: its newest `STATE_READ_N` by last activity, and the rest only when "Load all" is pressed.
+// - The Ship always opens on Live. Of any state the newest `STATE_READ_N` ships by last activity are drawn, and the rest
+//   only when "Load all" is pressed; one that works or waits for him is always drawn.
+// - Their benches come from their turns' rows (`benches.ts`); nodes are read of a ship at work or selected.
 // - A conversation that waits on the operator or works is busy, and a busy session reads as live (`busyOf`), so a
 //   waiting question never leaves the sea because its conversation is old.
 // - What is drawn is what was read: `drawnIds` keeps the ships whose nodes arrived, and the visitors (the selected
@@ -10,7 +11,7 @@
 import type { NodeInfo, SessionInfo } from '@protocol'
 import { busyOf, shownIds, stateOf, type ShipFilter } from '../lib/sessionState.ts'
 
-/** How many ships of a state at rest are read before "Load all": the newest by last activity. */
+/** How many ships of a state are drawn before "Load all": the newest by last activity (design 340's ceiling). */
 export const STATE_READ_N = 20
 
 /** How many nodes of one session are read (`node.list`'s newest). */
@@ -44,18 +45,17 @@ export interface ReadPlan {
 
 type Planned = Pick<SessionInfo, 'session_id' | 'kind' | 'state' | 'parent_session_id' | 'last_active_ms' | 'execution_state' | 'pending_confirms' | 'attention'>
 
-/** The sessions to read under `filter`: every live one, and of the other states at most `STATE_READ_N` conversations
- *  (the newest) unless `all`. A task is read with the conversation that started it. */
+/** The sessions to draw under `filter`: every busy one, and at most `STATE_READ_N` conversations of the live and of the
+ *  others (the newest) unless `all`. A task is read with the conversation that started it. */
 export function readPlan(sessions: Planned[], filter: ShipFilter, all: boolean): ReadPlan {
   const lived = sessions.map((s) => ({ ...s, state: busyOf(s) ? ('live' as const) : stateOf(s) }))
   const shown = shownIds(lived, filter)
   const byId = new Map(lived.map((s) => [s.session_id, s]))
   const newest = (a: Planned, b: Planned) => b.last_active_ms - a.last_active_ms || a.session_id.localeCompare(b.session_id)
   const convs = lived.filter((s) => s.kind !== 'task' && shown.has(s.session_id))
-  const sea = convs.filter((s) => s.state === 'live')
-  const rest = convs.filter((s) => s.state !== 'live').sort(newest)
-  const taken = all ? rest : rest.slice(0, STATE_READ_N)
-  const chosen = new Set([...sea, ...taken].map((s) => s.session_id))
+  const some = (of: typeof convs) => of.sort(newest).filter((s, i) => all || i < STATE_READ_N || busyOf(s))
+  const taken = [...some(convs.filter((s) => s.state === 'live')), ...some(convs.filter((s) => s.state !== 'live'))]
+  const chosen = new Set(taken.map((s) => s.session_id))
   const rootOf = (s: Planned): string => {
     let r = s
     for (let i = 0; i < 16 && r.parent_session_id; i++) {
@@ -66,7 +66,7 @@ export function readPlan(sessions: Planned[], filter: ShipFilter, all: boolean):
     return r.session_id
   }
   const ids = lived.filter((s) => shown.has(s.session_id) && chosen.has(s.kind === 'task' ? rootOf(s) : s.session_id)).sort(newest).map((s) => s.session_id)
-  return { ids, total: convs.length, rest: rest.length - taken.length }
+  return { ids, total: convs.length, rest: convs.length - taken.length }
 }
 
 type Fleetish = Parameters<typeof shownIds>[0][number]

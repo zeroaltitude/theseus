@@ -106,6 +106,13 @@ test('choosing quiet reads exactly the newest twenty quiet ships, and no more', 
   assert.equal(retired.rest, 175)
 })
 
+test('of very many live ships the newest twenty are drawn, and every one that works', () => {
+  const sessions = Array.from({ length: 50 }, (_, i) => session(`l${i}`, 'live', { last_active_ms: NOW - i, ...(i === 45 ? { execution_state: 'running' } : {}) }))
+  const plan = readPlan(sessions, 'live', false)
+  assert.deepEqual([plan.ids.length, plan.ids.includes('l45'), plan.ids.includes('l20'), plan.total, plan.rest], [STATE_READ_N + 1, true, false, 50, 29])
+  assert.equal(readPlan(sessions, 'live', true).ids.length, 50)
+})
+
 test('"All" reads every live ship and the newest twenty of the rest', () => {
   const plan = readPlan(fleet(), 'all', false)
   assert.equal(plan.ids.length, 5 + STATE_READ_N)

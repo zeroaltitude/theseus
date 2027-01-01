@@ -24,11 +24,6 @@ ended?: boolean,
  */
 since_ms?: number, 
 /**
- * With `since_ms`: every task that has not ended too, whatever its age
- * (what is open now or ended lately, in one read; branch 339).
- */
-open?: boolean, 
-/**
  * Words, in any case, that must all appear in a task's title, its
  * objective (the brief) or its report's first line.
  */

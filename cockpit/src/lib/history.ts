@@ -56,9 +56,10 @@ class Copy {
   private readonly holds = (r: LedgerEntry) => (!this.of.kinds || this.of.kinds.includes(r.kind)) && (!this.of.session_id || r.session_id === this.of.session_id)
 
   private page(at: { before: number } | { after: number }) {
-    // A turn's trace is about 80 KB, and the daemon closes a connection that has too much to send.
-    const traces = this.of.kinds?.includes('turn.trace')
-    return call<LedgerTailResult>('ledger.tail', { n: traces ? 100 : 1000, ...at, ...this.of, ...(!traces && { brief: BRIEF }) })
+    // As many as a reader wants at least, when it says: a turn's trace is about 80 KB, and the daemon closes a connection
+    // that has too much to send.
+    const n = this.part ? Math.min(1000, Math.max(...[...this.asks].map((a) => a.least)) || 1000) : 1000
+    return call<LedgerTailResult>('ledger.tail', { n, ...at, ...this.of, ...(!this.of.kinds?.includes('turn.trace') && { brief: BRIEF }) })
   }
 
   /** Read one way at a time each: back from the oldest row, and on from the last. */
