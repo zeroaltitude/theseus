@@ -125,7 +125,8 @@ of its job is left, so one killed from outside (`kill -9`, the memory running ou
 job's cgroup, or in the session its wrapper led, holds the key within the job's limit and is ended at it, when all of it
 shows a runtime directory of its own. Where there never was a cgroup nothing says that all of it is gone: the key waits
 15 minutes. A wrapper killed before the daemon's start is in no look for wrappers: its job is found by the jobs' cgroups
-and the spool's records. The owner is told what holds the key the first
+and the spool's records. Where a session alone speaks, only what runs under a mask counts, since its number comes again
+after a reboot. A look that cannot tell of such a job keeps the key locked, until the job's limit. The owner is told what holds the key the first
 time a signature fails for it, and once more if it comes to need him (`signing/held.rs`).
 
 A job's report is what its writer said: nothing authenticates it, and running as the daemon's user is not the reason it is
