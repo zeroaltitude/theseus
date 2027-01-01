@@ -244,8 +244,9 @@ impl Core {
             help.is_some_and(|h| h.keeps())
         };
         let today = MorningDay::of(&read, now, &kept, &owed);
-        // Of the work on Theseus himself, one line of the daemon's own (`landing/day.rs`).
-        let own = self.landings_line(now);
+        // Of the work on Theseus himself, a line each of the daemon's own (`landing/day.rs`, `improve`).
+        let own = [self.landings_line(now), self.improved_line(now)];
+        let own: Vec<String> = own.into_iter().flatten().collect();
         // The day's marks, with the first `said` words of what was owed told by `post`.
         let marks = |said: usize, post: &str| -> anyhow::Result<Vec<NewRecord>> {
             let mut m = vec![NewRecord::json(kinds::META, Some(MARK), &json!(day))?];
@@ -256,13 +257,13 @@ impl Core {
             Ok(m)
         };
         let written = (|| {
-            if facts.is_none() && !today.brings && own.is_none() {
+            if facts.is_none() && !today.brings && own.is_empty() {
                 return self.store.append(&marks(0, "")?).map(drop);
             }
             let head = headed("morning", "").encode_utf16().count() + 1;
             let before = Before {
                 said: &spoken.text,
-                night: &[ontology, own.into_iter().collect()].concat().join("\n"),
+                night: &[ontology, own].concat().join("\n"),
             };
             let note = fitted(&before, &today, head);
             spoken.text = note.text;

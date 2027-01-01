@@ -107,6 +107,10 @@ pub(crate) fn over(
     let chain = chain(kernel, e);
     let top = chain.last().map_or_else(String::new, |x| x.id.clone());
     let mut out = Vec::new();
+    // What a day of his work on himself may cost is its own hard end, and asks nobody (`improve`).
+    if crate::improve::is_its(store, kernel, e)? {
+        return Ok((top, out));
+    }
     for x in chain.into_iter().filter(|x| x.kind == SessionKind::Task) {
         let (his, limit) = (of(store, &x.session_id)?, x.budget.limit_micros);
         let own = kernel.overdraws(&x);

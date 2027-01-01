@@ -213,7 +213,16 @@ impl Core {
         by: &str,
     ) -> Result<(Execution, Vec<String>, Vec<theseus_protocol::CancelVerdict>)> {
         let cancel = self.cancel_frame(id, by)?;
+        if cancel.ended {
+            self.pursuit_lost_a_task(id);
+        }
         self.cancel_backends(id, by, cancel.to_kill).await
+    }
+
+    /// The same for a task that goes with what started it, which is cancelled next: nobody is woken for it.
+    pub(super) async fn cancel_with_its_parent(&self, id: &str, by: &str) -> Result<()> {
+        let cancel = self.cancel_frame(id, by)?;
+        self.cancel_backends(id, by, cancel.to_kill).await.map(drop)
     }
 
     /// `cancel_execution`, of a run that is ended only if it still goes on (a closed task's,
@@ -223,6 +232,7 @@ impl Core {
     pub(crate) async fn cancel_if_open(&self, id: &str, by: &str) -> Result<bool> {
         let cancel = self.cancel_frame(id, by)?;
         if cancel.ended {
+            self.pursuit_lost_a_task(id);
             self.cancel_backends(id, by, cancel.to_kill).await?;
         }
         Ok(cancel.ended)

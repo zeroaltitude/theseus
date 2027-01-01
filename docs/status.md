@@ -6,7 +6,7 @@ _Updated 2026-11-14 11:5x MST. Workspace version 1.0.6; newest release tag `rele
 
 **The north star:** [the plan](design/north-star-plan.md) to match or beat Claude Code at coding and delight, then crush it on memory, personality, speed, scale and task horizons ([PDF](design/north-star-plan.pdf)).
 
-**Work on Theseus itself** is a task like any other since build 326. The self-improvement loop that ran beside ordinary work from 2026-10-18 is removed; finished work lands with [`work.land`](design/landing.md). Entries below that name the loop are history.
+**Work on Theseus itself** is a task like any other since build 326. The self-improvement loop that ran beside ordinary work from 2026-10-18 is removed; finished work lands with [`work.land`](design/landing.md). Once a day he looks at his own records and [mends what he finds](design/improve.md), in such tasks. Entries below that name the loop are history.
 
 **The killer features:** [one page](design/killer-features.md): for each feature, the sentence a developer would repeat and where it stands.
 

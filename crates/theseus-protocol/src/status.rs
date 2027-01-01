@@ -32,6 +32,10 @@ pub struct HealthResult {
     /// accepted (or none is accepted), naming `theseus own-file accept --file PATH`. Empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub held_files: Vec<String>,
+    /// Whether Theseus improves himself, in one line: on, or off and what would turn it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub improves: Option<String>,
     pub uptime_secs: u64,
     /// The owner's own sessions: the imported and erased ones are `imported`'s (theseus-revl).
     pub sessions: u64,

@@ -143,6 +143,7 @@ pub(crate) fn yard_with(
     let tweak = |c: &mut crate::Config| {
         c.landing.repo = Some(named);
         c.index.enabled = false;
+        c.landing.improve = false;
         edit(c);
     };
     let r = crate::tests_task_graph::rig_parts(dir, tweak, |p| {
@@ -424,6 +425,66 @@ async fn a_guarded_change_lands_by_his_request_and_by_no_one_elses() {
             false => assert!(y.heard(&l).contains("not shown to be his request's work")),
         }
     }
+}
+
+/// KEY: an install brings all of main since the program that serves. What is guarded in it and was pushed by hand, unsigned, stops it
+/// and he is told; what his request landed does not.
+#[tokio::test]
+async fn an_install_brings_no_guarded_change_that_nobody_signed_for() {
+    for by_hand in [true, false] {
+        let y = yard(|c| c.landing.install = true);
+        let serves = y.main();
+        if by_hand {
+            y.main_has(&[LIMITS]);
+            y.builds("sails", &[("sails.txt", "trimmed\n")]);
+        } else {
+            y.builds("reef", &[LIMITS, ("guard.txt", "x\n")]);
+        }
+        let l = y.lands().await.unwrap();
+        // As far as main: what serves here names no commit.
+        y.core.landing_pass().await.unwrap();
+        let all = book::read(&y.core.store).unwrap();
+        let l = all.into_iter().find(|o| o.call == l.call).unwrap();
+        let open = super::pass::unsigned(
+            &y.place,
+            "origin",
+            Some(&serves),
+            l.merge.as_deref().unwrap(),
+            std::slice::from_ref(&l),
+        );
+        let want: &[&str] = if by_hand { &[LIMITS.0] } else { &[] };
+        assert_eq!(open.unwrap(), want, "by hand: {by_hand}");
+        let before = y.told().len();
+        (y.core.landings_go_live(&[l], Some(&serves)))
+            .await
+            .unwrap();
+        let told = y.told();
+        assert_eq!(told.len(), before + 1, "{told:?}");
+        let stopped = told
+            .iter()
+            .any(|t| t.contains("that nobody signed for (scripts/long-files.txt)"));
+        assert_eq!(stopped, by_hand, "{told:?}");
+    }
+}
+
+/// KEY (review): a program that serves from a commit which the clone cannot find holds no landing back for ever: he hears it once.
+#[tokio::test]
+async fn an_install_that_cannot_be_checked_is_told_and_over() {
+    let y = yard(|c| c.landing.install = true);
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let l = y.lands().await.unwrap();
+    y.pass().await;
+    book::of(&y.core.store, &l.call, |l| l.step = Step::Merged).unwrap();
+    let (all, before) = (vec![y.one()], y.told().len());
+    let gone = "0123456789abcdef0123456789abcdef01234567";
+    (y.core.landings_go_live(&all, Some(gone))).await.unwrap();
+    let told = y.told();
+    assert_eq!(told.len(), before + 1, "{told:?}");
+    let said = told
+        .iter()
+        .filter(|t| t.contains("could not be checked from the program that serves"));
+    assert_eq!(said.count(), 1, "{told:?}");
+    assert!(!y.one().goes_on());
 }
 
 /// His word on a guarded file is for it as the commit has it: where main moved, that is with main taken into it.

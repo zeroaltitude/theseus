@@ -1699,6 +1699,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # remote = "origin"                       # the remote main is read from and pushed to
 # install = false                         # true: what landed is installed, where the service runs a build the administrator's helper put in (docs/root-install.md)
 # lock = "~/.theseus/self/join.lock"      # the lock on main, a directory: whoever lands by hand takes the same one
+# improve = true                          # once a day Theseus looks at his own records, mends what he finds and lands it, where that clone may be pushed to (docs/design/improve.md); false: never
+# improve_day_usd = 30.0                  # the most that a day of it may cost
 # min_free_gb = 40                        # the free GB kept on the disk of [judge] build_root: no build starts there under it, and unused build folders go
 
 # ---------------------------------------------------------------- sandbox

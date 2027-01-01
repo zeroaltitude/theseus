@@ -973,6 +973,28 @@ impl crate::rpc::Core {
         }
     }
 
+    /// The task `id` was cancelled, which wakes no parent: a pursuit that sleeps until its report takes its turn now, and reads
+    /// what became of it. Not one that asks, is held, or is in a turn, whose end sees it.
+    pub(crate) fn pursuit_lost_a_task(&self, id: &str) {
+        let wake = || -> anyhow::Result<()> {
+            let parent = self.kernel.execution(id)?.and_then(|e| e.parent);
+            let parent = parent.map(|p| self.kernel.execution(&p)).transpose()?;
+            let Some(e) = parent.flatten().filter(theseus_kernel::wakes::free) else {
+                return Ok(());
+            };
+            let works =
+                read(&self.store, &e.session_id)?.is_some_and(|p| p.state == State::InProgress);
+            if works && !self.runner.task_paused(&e.session_id) {
+                self.kernel.wake(&e.id, "report")?;
+                self.admission.notify_waiters();
+            }
+            Ok(())
+        };
+        if let Err(e) = wake() {
+            tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a cancelled task's pursuit was not woken");
+        }
+    }
+
     /// [`next_in_line`], unless he holds everything.
     pub(crate) fn pursuits_in_line(&self) {
         if self.kernel.held_since().is_some() {

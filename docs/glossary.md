@@ -53,7 +53,7 @@ names (see *mode*).
 ## E
 
 **execution**: the kernel's durable record of a session's work, with its state, turns, outstanding actions and budget
-(`crates/theseus-kernel/AGENTS.md`). One per session. `theseus sessions --state` lists them.
+(`crates/theseus-kernel/src/types.rs`). One per session. `theseus sessions --state` lists them.
 
 ## F
 
@@ -210,7 +210,7 @@ made of loops, each one provider request (spec §3.3a).
 
 **wake**: a pending turn or note scheduled for a time (`wake.at`), with a purpose (`Check`, `Remind`, `Routine`, `Watch`)
 and a run. `theseus wakes` lists them; `pause`, `resume`, `snooze` and `cancel` act on them
-(`crates/theseus-kernel/AGENTS.md`).
+(`crates/theseus-kernel/src/types.rs`).
 
 **watch** / **watches**: `theseus watch SESSION` follows a session live. `theseus watches` are something else: a wake of
 purpose `Watch` that checks a command, URL or file on a timer, with no model, until a condition holds

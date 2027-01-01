@@ -93,6 +93,13 @@ async fn a_project_has_its_tasks_taken_one_after_another() {
     assert_eq!(stands(&r, &not_yet).stage, Stage::Scheduled);
     let kept = doing::get(&r.core.store, &first).unwrap().unwrap();
     assert_eq!(kept.taken.map(|t| t.project), Some(harbour.clone()));
+    // What came of it may land (issue 334), and it is no request of his for anything else.
+    let run = kept.run.unwrap();
+    let nodes = r.core.store.session_nodes(&run).unwrap();
+    let turn = nodes.iter().rev().find_map(|(_, n)| n.turn_id.clone());
+    let (s, turn) = (&r.core.store, turn.unwrap());
+    assert!(crate::exchange::cause::given(s, &run, &turn));
+    assert!(!crate::exchange::cause::owners(s, &run, &turn));
     assert_eq!(
         kept.budget_micros,
         Some(5_000_000),

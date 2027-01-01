@@ -611,6 +611,8 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         return Ok(Exit::Done);
     }
     tracing::info!(source = %source, from, model = %cfg.model.model, "config loaded");
+    // A scratch one may have the owner's settings, and his repository is not its to mend.
+    cfg.landing.improve &= !cli.scratch;
     if !cli.scratch {
         cfg.lacks =
             theseus_core::config::needs::refusal(&cfg, &source, &init::mend(&source, &cli.named()));

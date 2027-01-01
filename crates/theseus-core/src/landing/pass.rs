@@ -317,6 +317,12 @@ impl Core {
         if self.landing_called_off(l)? {
             return Ok(Try::Stopped("it was called off".into()));
         }
+        // Once more, now that Jev has had an hour for what its work read.
+        if !crate::exchange::cause::owners_call(&self.store, &l.session, &l.call)
+            && super::tool::steered(&self.store, &self.kernel, &l.execution, true)?
+        {
+            return Ok(Try::Stopped(super::tool::STEERED.into()));
+        }
         let (at, main, of) = (p.clone(), m.main.clone(), merge.clone());
         let judged = blocking(move || door::judged(&at, &main, &of, pressed.as_ref()));
         let judged = match judged.await? {
@@ -419,10 +425,28 @@ impl Core {
             Some(i) if i.merge == *newest => not_live(i.why.as_deref().unwrap_or(
                 "the new program did not answer healthy, and the one before serves again",
             )),
-            _ => match self.install(newest, &left[left.len() - 1].0.title).await {
-                Ok(()) => Ok(()),
-                Err(why) => not_live(&format!("{why:#}")),
-            },
+            _ => {
+                let all = book::read(&self.store)?;
+                let (at, r, n) = (p.clone(), remote.clone(), newest.clone());
+                let running = running.map(str::to_string);
+                // It brings all of main since the program that serves, and not only what was landed here.
+                let open = blocking(move || unsigned(&at, &r, running.as_deref(), &n, &all));
+                match open.await {
+                    Ok(open) if open.is_empty() => {}
+                    Ok(open) => return not_live(&format!(
+                        "what it would install changes guarded files that nobody signed for ({}). Sign for them on main, or install it by hand",
+                        open.join(", ")
+                    )),
+                    // Waiting would not mend it: he hears it, and the next install by hand ends it.
+                    Err(why) => return not_live(&format!(
+                        "what it would install could not be checked from the program that serves: {why:#}. Install it by hand"
+                    )),
+                }
+                match self.install(newest, &left[left.len() - 1].0.title).await {
+                    Ok(()) => Ok(()),
+                    Err(why) => not_live(&format!("{why:#}")),
+                }
+            }
         }
     }
 
@@ -480,6 +504,39 @@ impl Core {
                 || !e.state.is_terminal() && (!waits || e.stopped.is_some())
         }))
     }
+}
+
+/// The guarded files that an install of `newest` would change from the program that serves, with neither a signature for them nor a
+/// landing in `book` that passed them: somebody pushed main by hand. The guard is the one of the program that serves. A program that
+/// names no commit is a developer's own, and is not looked at.
+pub(super) fn unsigned(
+    p: &Place,
+    remote: &str,
+    running: Option<&str>,
+    newest: &str,
+    book: &[Landing],
+) -> Result<Vec<String>> {
+    let Some(running) = running else {
+        return Ok(vec![]);
+    };
+    if !git::has(p, running) {
+        git::fetch(p, remote)?;
+    }
+    let mut files = match door::guarded(p, running, newest)? {
+        Guarded::Signature(files) => return Ok(files),
+        Guarded::Files(files) => files,
+    };
+    let at = |c: &str, f: &str| p.git_ok(&p.repo, &["rev-parse", &format!("{c}:{f}")]).ok();
+    // His request passed it at the door (`Pressed`), for the file as that landing had it.
+    files.retain(|f| {
+        !book.iter().any(|l| {
+            l.green.is_some()
+                && l.merge.is_some()
+                && l.guarded.contains(f)
+                && at(&l.commit, f) == at(newest, f)
+        })
+    });
+    Ok(files)
 }
 
 /// A merge in the landing's tree.

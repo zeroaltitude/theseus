@@ -12,7 +12,7 @@ byte was changed, dropped or reworded in the move** -- the five sections are byt
 unseen.
 
 What stayed in `scripts/AGENTS.md`: the script list, the gate's phases in order, the keel guard, the shape
-budget, the flaky list, the daily deny job, and the test clock. What is here is the operational half -- the
+budget, the flaky list, and the daily deny job. What is here is the operational half -- the
 answers you need when the gate refuses, waits, or takes longer than you expected.
 
 This file is not an `AGENTS.md` or a `CLAUDE.md`, so no session loads it as project context and it has no
