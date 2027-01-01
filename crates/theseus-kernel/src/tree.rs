@@ -231,16 +231,32 @@ fn all_below_with(
     Ok(out)
 }
 
+/// Every process there is, with its session: one read of `/proc`, for any number of [`orphans_in`].
+pub fn sessions() -> std::io::Result<Vec<(u32, u32)>> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir("/proc")? {
+        let pid = e?.file_name().to_str().and_then(|n| n.parse().ok());
+        out.extend(pid.and_then(|p| stat(p).map(|s| (p, s.session))));
+    }
+    Ok(out)
+}
+
 /// Every live process of a job whose wrapper `wrapper` is gone: those in its `cgroup`, and those in the session the
 /// wrapper led, whose id no other process can have while one of them lives. An error when a look failed.
 pub fn orphans(wrapper: Proc, cgroup: Option<&std::path::Path>) -> std::io::Result<BTreeSet<Proc>> {
+    orphans_in(wrapper, cgroup, &sessions()?)
+}
+
+/// [`orphans`], by the `sessions` read before.
+pub fn orphans_in(
+    wrapper: Proc,
+    cgroup: Option<&std::path::Path>,
+    sessions: &[(u32, u32)],
+) -> std::io::Result<BTreeSet<Proc>> {
     let mut pids = cgroup.map_or(Ok(BTreeSet::new()), crate::cgroup::members)?;
     // Where a later process has the wrapper's pid, a session of that id is that one's.
     if stat(wrapper.pid).is_none_or(|s| s.start == wrapper.start) {
-        for e in std::fs::read_dir("/proc")? {
-            let pid = e?.file_name().to_str().and_then(|n| n.parse().ok());
-            pids.extend(pid.filter(|p| stat(*p).is_some_and(|s| s.session == wrapper.pid)));
-        }
+        pids.extend(sessions.iter().filter(|s| s.1 == wrapper.pid).map(|s| s.0));
     }
     let live = |pid| {
         let s = stat(pid).filter(|s| !dead(s.state))?;

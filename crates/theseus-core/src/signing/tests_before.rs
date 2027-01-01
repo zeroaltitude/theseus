@@ -242,6 +242,37 @@ fn a_job_whose_wrapper_was_killed_holds_while_it_may_live_and_never_for_good() {
     assert_eq!(stage(early, now, None, false), None);
 }
 
+/// A job whose cgroup the kernel calls populated, and in which no look finds a process, is said at the start and holds the
+/// key until its limit; not where its wrapper runs, which another look finds.
+#[test]
+fn a_look_that_fails_at_the_start_is_said_and_bounded() {
+    let (dir, spool) = spool();
+    let now = theseus_protocol::now_unix_ms();
+    let id = format!("c-unseen-{}", std::process::id());
+    let job = dir.path().join(format!("jobs/job-{id}"));
+    std::fs::create_dir_all(&job).unwrap();
+    std::fs::write(job.join("cgroup.threads"), "").unwrap();
+    std::fs::write(job.join("cgroup.events"), "populated 1\n").unwrap();
+    let said = |deadline: u64| {
+        let action = |id: &str| {
+            let a = serde_json::json!({"correlation_id": id, "schema": 4, "execution_id": "e", "session_id": "s",
+                "tool": "proc.run", "args_digest": "", "retry_class": {"class": "non_repeatable"}, "state": "dispatched",
+                "deadline_at_ms": deadline, "planned_at_ms": 1, "completions_seen": 0});
+            serde_json::from_value(a).ok()
+        };
+        let mut failed = None;
+        let jobs = dir.path().join("jobs");
+        let found = unwatched(&spool, Some(&jobs), u64::MAX, &action, &mut failed);
+        assert!(found.is_empty());
+        failed
+    };
+    assert!(said(now + 3_600_000).is_some_and(|w| w.contains(&id)));
+    assert_eq!(said(now - 1), None, "bounded");
+    let w = StandIn::named(dir.path(), &spool, &id);
+    spool.write_pid(&id, w.0.id()).unwrap();
+    assert_eq!(said(now + 3_600_000), None);
+}
+
 /// Which command lines may be the front of a wrapper's of this spool: none of another program's, whole or not, so
 /// a title a program gave itself never keeps the key locked.
 #[test]

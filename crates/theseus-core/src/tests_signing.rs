@@ -1171,13 +1171,19 @@ async fn a_job_whose_wrapper_is_killed_holds_the_key_while_anything_of_it_may_ru
 
 /// A wrapper killed before the daemon started is in no look for wrappers, and what it watched holds the key all the same:
 /// it is found by the spool's record and the session, and by the session's own end it is over. A shell command with no
-/// mask, his own request's, never holds it.
+/// mask, his own request's, never holds it; nor does a program with none in a session of that number, whatever tool the
+/// record names: after a reboot the number is another's.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_job_whose_wrapper_was_killed_before_the_start_holds_the_key_too() {
     if !can_run() {
         return;
     }
-    for (view, holds) in [(View::Own, true), (View::Operators, false)] {
+    let shell = crate::sandbox::PROC_RUN;
+    for (view, tool, holds) in [
+        (View::Own, shell, true),
+        (View::Operators, shell, false),
+        (View::Operators, "proc.sudo", false),
+    ] {
         let (dir, base) = base();
         let g = gnupg(&dir);
         relaunched(&g);
@@ -1192,7 +1198,7 @@ async fn a_job_whose_wrapper_was_killed_before_the_start_holds_the_key_too() {
         std::thread::sleep(std::time::Duration::from_millis(100));
         let r = rig(dir, base.clone(), &g.fpr, vec![]);
         let a = json!({"correlation_id": id, "schema": 4, "execution_id": "exe_earlier", "session_id": "ses_earlier",
-            "tool": crate::sandbox::PROC_RUN, "args_digest": "", "retry_class": {"class": "non_repeatable"}, "state": "dispatched",
+            "tool": tool, "args_digest": "", "retry_class": {"class": "non_repeatable"}, "state": "dispatched",
             "deadline_at_ms": theseus_protocol::now_unix_ms() + 3_600_000, "planned_at_ms": 1, "completions_seen": 0});
         let kind = theseus_store::kinds::ACTION;
         let rec = theseus_store::NewRecord::json(kind, Some(&id), &a).unwrap();
