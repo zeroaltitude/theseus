@@ -220,7 +220,10 @@ impl<'a> Quoting<'a> {
         for (sid, _) in kept {
             if out.is_empty() {
                 let nodes = store.session_nodes(sid).unwrap_or_default();
-                let nodes = crate::import::shown(store, nodes).unwrap_or_default();
+                // Each by its newest record: an erased one is its tombstone.
+                let newest =
+                    |(_, n): (u64, crate::node::Node)| store.get_node(&n.id).ok().flatten();
+                let nodes: Vec<_> = nodes.into_iter().filter_map(newest).collect();
                 self.naming(g, &nodes, (most, chars), &mut out);
             }
         }
