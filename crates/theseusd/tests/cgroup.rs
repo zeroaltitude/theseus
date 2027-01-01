@@ -702,12 +702,67 @@ fn a_unit_with_a_jobs_group_restarts_while_a_job_lives_in_it() {
         1,
         "the job lives on"
     );
+    another_daemon_in_the_unit_takes_nothing(&path("daemon-of-another"), &jobs, main());
     let v = job::terminate(&rig.spool, wrapper, "act_alive", Duration::from_millis(300));
     assert!(v.verified(), "{v:?}");
     drop(stop);
     for d in ["jobs/job-act_alive", "jobs", "daemon", ""] {
         let _ = std::fs::remove_dir(jobs.dir.parent().unwrap().join(d));
     }
+}
+
+/// A scratch daemon that runs in the unit of the daemon `main`, as one started in a terminal of that one's does, with the
+/// pid systemd gave `main` in its environment: it takes neither the group of `jobs` nor its bound for its own.
+fn another_daemon_in_the_unit_takes_nothing(dir: &Path, jobs: &Jobs, main: i32) {
+    let theseusd = PathBuf::from(env!("CARGO_BIN_EXE_theseusd"));
+    std::fs::create_dir_all(dir.join("projects")).unwrap();
+    let mut note: toml::Table = common::safe_note(&theseusd, &dir.join("projects"), 100.0)
+        .parse()
+        .unwrap();
+    common::table(&mut note, "tools").insert("jobs_memory_percent".into(), 3.into());
+    std::fs::write(dir.join("config.toml"), toml::to_string(&note).unwrap()).unwrap();
+    let bound = || std::fs::read_to_string(jobs.dir.join("memory.max")).unwrap();
+    let before = bound();
+    let mut other = Command::new("sh")
+        .args(["-c", "echo $$ > \"$0\" && : > moved && exec \"$@\""])
+        .arg(jobs.dir.parent().unwrap().join("daemon/cgroup.procs"))
+        .arg(&theseusd)
+        .args([
+            "--scratch",
+            "--config",
+            "config.toml",
+            "--state-dir",
+            "state",
+        ])
+        .args(["--socket", "sock"])
+        .env("SYSTEMD_EXEC_PID", main.to_string())
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(dir.join("log")).unwrap())
+        .spawn()
+        .unwrap();
+    let t0 = Instant::now();
+    let said = loop {
+        let h = call(&dir.join("sock"), "health").unwrap_or_default();
+        let p = (h["startup"].as_array().into_iter().flatten())
+            .find(|p| p["name"] == "cgroup" && p["end_us"].is_u64())
+            .map(|p| p["detail"].clone());
+        let ended = other.try_wait().unwrap().is_some();
+        if p.is_some() || ended || t0.elapsed() > Duration::from_secs(20) {
+            break p;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let _ = other.kill();
+    let _ = other.wait();
+    if !dir.join("moved").exists() {
+        return skip("another_daemon_in_the_unit_takes_nothing (no process may be moved there)");
+    }
+    let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+    let said = said.unwrap_or_else(|| panic!("no cgroup phase\n{log}"));
+    assert_eq!(said["state"], "none", "{said}");
+    assert_eq!(bound(), before, "{said}");
 }
 
 /// `theseusd` on `common::safe_note` in `dir`, as a transient user service
