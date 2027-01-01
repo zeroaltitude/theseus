@@ -61,7 +61,13 @@ async fn he_asks_for_a_change_pauses_it_asks_lets_it_go_on_and_it_serves() {
     *model.hold.lock().unwrap() = Some("CHILD:".into());
     let told = model.clone();
     let d = desk_parts(
-        |c| c.self_improve.install = SelfInstall::Off,
+        |c| {
+            c.self_improve.install = SelfInstall::Off;
+            // The DM these helpers bind is his.
+            c.places.owner = None;
+            // A daemon started from a file has the looks (`look::register`).
+            c.config_file = Some("/nowhere/theseus.toml".into());
+        },
         move |p| p.providers.values_mut().for_each(|m| *m = told.clone()),
         true,
     );
@@ -88,16 +94,23 @@ async fn he_asks_for_a_change_pauses_it_asks_lets_it_go_on_and_it_serves() {
     .await;
     let asked = model.requests.lock().unwrap().len();
     turn(core, &dm, "What are you doing?").await;
-    let asks = model.requests.lock().unwrap().clone();
-    let asks: Vec<_> = (asks.iter().filter(|q| !first_user(q).contains("CHILD:")))
-        .map(|q| json!(q.messages).to_string())
-        .collect();
     let text = (posts(core, "notice").iter())
         .map(|a| body_of(a).clone())
         .filter(|b| b["status"].is_string() && b[NOW_KEY] == true)
         .map(|b| b["text"].as_str().unwrap().to_string())
         .next_back()
-        .unwrap_or_else(|| panic!("no text of the daemon's own: {}", asks.last().unwrap()));
+        .unwrap_or_else(|| {
+            let said = core.store.session_nodes(&dm).unwrap();
+            let said = said
+                .iter()
+                .rev()
+                .take(6)
+                .map(|(_, n)| format!("{:.300}", format!("{:?}", n.body)));
+            panic!(
+                "no text of the daemon's own:\n{}",
+                said.collect::<Vec<_>>().join("\n")
+            )
+        });
     assert!(text.starts_with("**Everything is paused since "), "{text}");
     assert!(
         text.contains("**Held or blocked: 1**\n- Trim the sails"),
