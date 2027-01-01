@@ -397,6 +397,11 @@ pub struct TaskListParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub since_ms: Option<u64>,
+    /// With `since_ms`: every task that has not ended too, whatever its age
+    /// (what is open now or ended lately, in one read; branch 339).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub open: bool,
     /// Words, in any case, that must all appear in a task's title, its
     /// objective (the brief) or its report's first line.
     #[serde(default, skip_serializing_if = "Option::is_none")]

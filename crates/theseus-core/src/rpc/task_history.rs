@@ -120,7 +120,8 @@ impl Core {
         for t in tasks {
             let is_ended = ended(&t.state);
             if p.ended.is_some_and(|want| want != is_ended)
-                || p.since_ms.is_some_and(|ms| t.updated_at_ms < ms)
+                || p.since_ms
+                    .is_some_and(|ms| t.updated_at_ms < ms && (is_ended || !p.open))
             {
                 continue;
             }
