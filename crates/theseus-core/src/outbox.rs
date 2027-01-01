@@ -1277,8 +1277,8 @@ impl Outbox {
     // ------------------------------------------------------------ while he holds everything
 
     /// Whether the post `a` waits while the owner holds everything (`rpc/hold.rs`): all but what answers him, which is a
-    /// conversation's reply and its questions, words under his own message, and a reminder he set; and how a card closed,
-    /// once the card is out.
+    /// conversation's reply and its questions, words under his own message or about the turn it began, and a reminder he
+    /// set; and how a card closed, once the card is out.
     fn waits(&self, a: &Action) -> bool {
         let body = body_of(a);
         let of_task = || {
@@ -1294,7 +1294,17 @@ impl Outbox {
                 card.is_some_and(|c| !c.state.is_settled() && self.waits(&c))
             }
             "reminder" => body["purpose"] != "remind",
-            _ => !(body["reply_to"].is_string() || body[NOW_KEY] == true),
+            // Only his own turns run in a conversation meanwhile: what is said in its place since is about one of them.
+            "notice"
+                if target_of(a) != OPERATOR_TARGET && !a.session_id.is_empty() && !of_task() =>
+            {
+                let since = self
+                    .kernel
+                    .held_since()
+                    .is_some_and(|at| a.planned_at_ms >= at);
+                !(since || body["reply_to"].is_string() || body[NOW_KEY] == true)
+            }
+            _ => true,
         }
     }
 

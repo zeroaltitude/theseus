@@ -145,3 +145,25 @@ async fn with_the_mode_off_both_say_so_and_give_the_rows_so_far() {
     })
     .await;
 }
+
+/// "pause everything" in his DM (issue 325): the daemon answers, no model does; a note waits, and "resume" says it.
+#[tokio::test]
+async fn pause_everything_in_the_dm_is_answered_by_the_daemon_and_quiet_until_resume() {
+    let r = rig(SelfMode::Off).await;
+    r.say((ANA, "ana"), Some(ANA_DM), "Pause everything");
+    r.until("the answer", || {
+        said(&r, ANA_DM, "Everything is paused.").is_some()
+    })
+    .await;
+    assert!(r.core.work_held().on);
+    let note = json!({"kind": "notice", "text": "The tide turned"});
+    r.core.outbox.to_operator(None, note).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    assert!(said(&r, ANA_DM, "The tide turned").is_none());
+    r.say((ANA, "ana"), Some(ANA_DM), "resume");
+    r.until("the summary", || {
+        said(&r, ANA_DM, "While it was paused:\n- The tide turned").is_some()
+    })
+    .await;
+    assert!(!r.core.work_held().on);
+}

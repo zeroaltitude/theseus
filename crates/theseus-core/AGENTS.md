@@ -3238,6 +3238,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
 - **The store's WAL and index**: `crates/theseus-store/src/wal.rs`, `index.rs`, and `store.rs`.
 - **The turn loop**: `crates/theseus-core/src/turn.rs`, with `advancer.rs`; the harness loop in `harness.rs`, and
   what it drives (continuations, the heartbeat) in `rpc/driver.rs`.
+- **What he holds** (issue 325): `rpc/hold.rs` (everything, and his words for it) over `rpc/task_pause.rs` (one task and all below it). Ask
+  `TurnRunner::task_paused`, or `Kernel::held_since` for everything; whatever starts work by itself, or tells him of it, asks one of them.
 - **The compiler**: `crates/theseus-core/src/compiler.rs` and `context_files.rs`.
 - **Tool calls**: `crates/theseus-core/src/toolrun.rs`; the gate's postures in `policy.rs`, `external.rs`, and
   `broker.rs`.

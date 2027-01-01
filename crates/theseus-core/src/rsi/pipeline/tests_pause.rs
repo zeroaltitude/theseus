@@ -100,3 +100,14 @@ fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
         }
     }
 }
+
+/// His hold of everything (issue 325) holds the loop's builds and a join or review not begun, as a pause does.
+#[tokio::test]
+async fn the_hold_of_everything_holds_builds_and_joins() {
+    let r = rig_with(2, 30.0);
+    r.core.kernel.hold_all(Some(1));
+    let t = r.tick().await;
+    assert_eq!((t.started.len(), t.hold.as_deref()), (0, Some("paused")));
+    r.core.kernel.hold_all(None);
+    assert!(!r.tick().await.started.is_empty());
+}

@@ -213,9 +213,8 @@ async fn nothing_is_posted_while_it_holds_and_the_resume_says_it_once() {
         .post(&task.session_id, &task.id, &target, note("a reef was seen"))
         .unwrap();
     assert_eq!(out(OPERATOR_TARGET), 0);
-    // A conversation's answer, and words under his own message, go out.
-    let mut mine = note("here");
-    mine["reply_to"] = json!("1");
+    // What is said in his conversation is about his own turn, and goes out.
+    let mine = note("⚠️ his turn failed");
     r.core.outbox.post(&parent, "", &target, mine).unwrap();
     assert_eq!(out(&target), before + 1);
     let said = r.core.steer_words("resume", &him()).await.unwrap();
