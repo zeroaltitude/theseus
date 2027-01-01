@@ -113,6 +113,15 @@ async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
     let (y, model, _) = day(Some(("sails.txt", "trimmed")), |_| {});
     let (core, main) = (&y.core, y.main());
     let (dm, tasks) = (core.home().unwrap().target.unwrap(), "discord:channel:77");
+    // As the binding does where that channel stands: it is his alone.
+    core.runner.place_rule.bind_more(crate::places::BoundPlace {
+        target: tasks.into(),
+        name: "tasks".into(),
+        private: true,
+        guild: None,
+        ceiling: None,
+        persona: None,
+    });
     let at = crate::outbox::TaskHome {
         target: tasks.into(),
         label: "#tasks".into(),

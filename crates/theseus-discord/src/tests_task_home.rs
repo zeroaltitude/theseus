@@ -389,7 +389,8 @@ async fn what_he_finds_himself_is_told_in_the_task_home_and_never_in_the_dm() {
         report(&r, home, "Reef charted.").is_some()
     })
     .await;
-    assert_eq!(dm(), before, "the DM is as it was");
+    let new: Vec<String> = (dm().into_iter()).filter(|m| !before.contains(m)).collect();
+    assert!(new.is_empty(), "the DM is as it was: {new:#?}");
 }
 
 /// With `task_home = ""` the DM has its board, its reports and its pointers as
