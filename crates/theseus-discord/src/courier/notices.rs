@@ -103,7 +103,11 @@ impl Lane {
         {
             return Ok(Plan::nothing("told again, or taken back, while it waited"));
         }
-        self.plan(a).await
+        let plan = self.plan(a).await?;
+        if body[theseus_core::outbox::AGAIN_OF_KEY].is_string() {
+            (plan.writes.iter()).for_each(|w| self.write_anew(&w.key, id));
+        }
+        Ok(plan)
     }
 
     /// Where post `a` goes ([`Lane::informed`]): the DM, once the notices place

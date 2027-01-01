@@ -28,7 +28,14 @@ pub(crate) struct View {
     steps: Steps,
     process: Process,
     folds: Folds,
+    /// The owner's DM: a turn that nobody's message began streams no words here (`out`).
+    dm: bool,
+    /// Such turns, the newest last, and the words each holds back, a message each.
+    woken: Vec<(String, Vec<Op>)>,
 }
+
+/// How many of them are kept: more than run at once.
+const WOKEN_KEPT: usize = 16;
 
 /// Why a press on a fold shows nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +105,13 @@ impl View {
             steps: s.steps,
             process: Process::default(),
             folds: Folds::default(),
+            ..Self::default()
         }
+    }
+
+    pub(crate) fn in_dm(mut self, dm: bool) -> Self {
+        self.dm = dm;
+        self
     }
 
     /// The bindings file changed the place's words (theseus-ocwt). When
@@ -189,8 +202,26 @@ impl View {
     /// turns are followed either way, so a place shown thinking again holds
     /// the renderer's turns.
     pub(crate) fn on_event(&mut self, e: &Event) -> Vec<Op> {
+        let mut said = Vec::new();
+        match e {
+            Event::TurnStarted(t) if self.dm && t.continuation => {
+                self.woken.push((t.turn_id.clone(), Vec::new()));
+                let over = self.woken.len().saturating_sub(WOKEN_KEPT);
+                self.woken.drain(..over);
+            }
+            // No reply's post comes: what it wrote is shown after all.
+            Event::TurnFailed(_) => {
+                let at = self
+                    .woken
+                    .iter()
+                    .position(|(t, _)| Some(t.as_str()) == e.turn_id());
+                said.extend(at.into_iter().flat_map(|i| self.woken.remove(i).1));
+            }
+            _ => {}
+        }
         let s = self.shown();
-        self.process.on_event(e, tokio::time::Instant::now(), s)
+        said.extend(self.process.on_event(e, tokio::time::Instant::now(), s));
+        said
     }
 
     /// The turns the renderer holds now: the thinking and the folds of the
@@ -217,10 +248,27 @@ impl View {
     /// What the place writes, last (`Place::apply`): as it was in a place
     /// bound `steps = "open"`; in a folded one, each turn's process messages
     /// as its one fold, closed by its line (`render/fold.rs`).
-    pub(crate) fn out(&mut self, ops: Vec<Op>, r: &Renderer) -> Vec<Op> {
+    ///
+    /// In his DM a turn that a wake or a report began shows its fold, and says what it has to say once, in its reply's post:
+    /// each loop's words used to stream as a message of their own, with a ping, and go again when the post called them
+    /// planning (136 of a day's 366 messages, build 325).
+    pub(crate) fn out(&mut self, mut ops: Vec<Op>, r: &Renderer) -> Vec<Op> {
         if self.steps == Steps::Open {
             return ops;
         }
+        ops.retain(|o| {
+            let key = o
+                .key()
+                .filter(|k| crate::policy::is_text_part(k))
+                .unwrap_or("");
+            let turn = key.split(':').next().unwrap_or("");
+            let Some((_, held)) = self.woken.iter_mut().find(|(t, _)| t == turn) else {
+                return true;
+            };
+            held.retain(|h| h.key() != Some(key));
+            held.push(o.clone());
+            false
+        });
         let s = self.shown();
         let Self { process, folds, .. } = self;
         folds.take(ops, |turn| head_of(process, turn, r, s))
@@ -448,6 +496,43 @@ mod tests {
                 Some("turn_a:notice:tu_1".to_string()),
                 None
             ]
+        );
+    }
+
+    /// In his DM a turn that no message of his began streams no words: its reply's post says them, once. His own turn's do,
+    /// and so does any turn's elsewhere.
+    #[test]
+    fn a_woken_turn_streams_no_words_in_his_dm() {
+        let r = Renderer::new(false);
+        let writes = |dm: bool, woken: bool| {
+            let mut v = View::new(Show::default()).in_dm(dm);
+            v.on_event(&Event::TurnStarted(TurnStarted {
+                turn_id: "turn_a".into(),
+                continuation: woken,
+                ..Default::default()
+            }));
+            let ops = v.out(vec![up("turn_a:L0:p0"), up("turn_a:footer")], &r);
+            ops.iter().any(|o| o.key() == Some("turn_a:L0:p0"))
+        };
+        assert!(!writes(true, true));
+        assert!(writes(true, false) && writes(false, true));
+        // One that fails has no reply's post: what it wrote is shown after all.
+        let mut v = View::new(Show::default()).in_dm(true);
+        let (turn_id, session_id) = ("turn_a".to_string(), String::new());
+        v.on_event(&Event::TurnStarted(TurnStarted {
+            turn_id: turn_id.clone(),
+            continuation: true,
+            ..Default::default()
+        }));
+        assert!(v.out(vec![up("turn_a:L0:p0")], &r).is_empty());
+        let ops = v.on_event(&Event::TurnFailed(theseus_protocol::TurnFailed {
+            session_id,
+            turn_id: Some(turn_id),
+            ..Default::default()
+        }));
+        assert_eq!(
+            v.out(ops, &r).first().and_then(|o| o.key()),
+            Some("turn_a:L0:p0")
         );
     }
 }

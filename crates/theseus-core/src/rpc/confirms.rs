@@ -73,6 +73,9 @@ pub struct Rides<'a> {
     pub grant: Option<&'a theseus_protocol::grants::GrantAnswer>,
 }
 
+/// Why a question that no answer can help any more goes by itself (`wake::moot_at`).
+const MOOT: &str = "the time it asked for has passed";
+
 impl Core {
     /// A waiting action as the question the operator sees: the one place a
     /// pending confirm becomes a `ConfirmRequest` (theseus-0g4). A tool call
@@ -822,7 +825,13 @@ impl Core {
             // (theseus-x29x3): no one is left to answer its question, so it
             // ends here instead of being noticed at every further life, by
             // the decline that also releases any reservation it holds.
-            let ended = if super::question_waits::held_past_life(a) {
+            // Nor for a wake whose own time has passed (build 325): a question about a full disk stood there for a day after the
+            // disk had room.
+            let moot = crate::wake::moot_at(a);
+            next = next.min(moot.filter(|t| *t > now).unwrap_or(u64::MAX));
+            let ended = if moot.is_some_and(|t| t <= now) {
+                self.decline_expired(a, ttl, MOOT)
+            } else if super::question_waits::held_past_life(a) {
                 if !self.session_retired(&a.session_id) {
                     next = next.min(self.question_waits_or_soon(a, ttl, now));
                     continue;
@@ -911,11 +920,15 @@ impl Core {
             crate::fact::task_graph::announce(&task_rec, "change_expired", c);
         }
         self.session_rec(&a.session_id).announce(&fact);
+        let (how, note) = match why {
+            MOOT => ("withdrawn", MOOT.to_string()),
+            _ => ("expired", fact::answer::within(ttl_ms)),
+        };
         self.card_closed(
             &a.correlation_id,
             Closed {
-                note: Some(fact::answer::within(ttl_ms)),
-                ..Closed::new("expired", None)
+                note: Some(note),
+                ..Closed::new(how, None)
             },
         );
         self.admission.notify_waiters();

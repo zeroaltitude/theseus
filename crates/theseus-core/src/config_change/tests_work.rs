@@ -16,6 +16,9 @@ async fn the_owner_reads_this_conversations_work_and_is_asked_nothing() {
     let (status, text) = r.result(&sid);
     assert_eq!(status, ResultStatus::Ok, "{text}");
     for part in [
+        // The daemon's one text leads (build 325); it counted conversations alone.
+        "**Running: no task**",
+        "**Waits for you: nothing**",
         "Tasks: none have been started.",
         "Waiting on the owner: nothing waits anywhere.",
         "- the owner: change a setting",
@@ -365,4 +368,34 @@ async fn a_conversation_that_said_it_and_looked_back_is_told_once() {
         .filter(|(_, n)| n.author.as_deref() == Some(crate::retract::NOTE_AUTHOR))
         .count();
     assert_eq!(notes, 1);
+}
+
+/// A question of his about the work is answered by the daemon's own text, in his place, before the model's words (build
+/// 325): silent, one message a turn, and the model is told that he has it.
+#[tokio::test]
+async fn he_is_told_how_the_work_stands_by_the_daemon_itself() {
+    let r = rig();
+    r.in_person();
+    let sid = r.session_at("dm:4100000000000000001");
+    r.turn_with("look_work", &sid, json!({"what": ["running"]}))
+        .await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    assert!(
+        text.starts_with("How the work stands. The daemon has just written this to the owner"),
+        "{text}"
+    );
+    let posts = r.core.kernel.outbox_actions().unwrap();
+    let told: Vec<_> = (posts.iter().map(crate::outbox::body_of))
+        .filter(|b| b["status"].is_string())
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(
+        told[0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("**Running: no task**"),
+        "{told:?}"
+    );
+    assert_eq!(told[0]["quiet"], true);
 }

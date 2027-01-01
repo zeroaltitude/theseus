@@ -1591,10 +1591,9 @@ async fn a_change_from_an_unwatched_session_reaches_its_homes_board() {
 
 /// theseus-8phq: a disk crossing's operator notice reaches Discord. With a
 /// DM that takes approvals (its user an owner), each crossing (low from ok,
-/// below the floor, low again from below the floor, back to ok) posts one
-/// message in that DM, `disk_note`'s words for its body, under the key
-/// `note:<corr>`: the key its settle keeps and its create's nonce is made
-/// from.
+/// below the floor, low again from below the floor, back to ok) is told
+/// in that DM, `disk_note`'s words for its body, under the key `disk`:
+/// each that is worse in a message of its own.
 #[tokio::test]
 async fn each_disk_crossing_posts_one_note_in_the_dm_approvals_go_to() {
     let d = tempfile::tempdir().unwrap();
@@ -1626,18 +1625,22 @@ async fn each_disk_crossing_posts_one_note_in_the_dm_approvals_go_to() {
         })
         .await;
         let got = replies(&fake);
-        assert_eq!(got.len(), i + 1, "one message per crossing: {got:?}");
-        assert_eq!(got[i].content, crate::diskwords::disk_note(&body));
-        // Each notifies, unless `[discord] silent` names `disk` (theseus-l1y1).
-        assert!(!got[i].silent(), "{state}: {:?}", got[i]);
+        // Worse is a message of its own, and notifies; room again is written over the warning, which goes with it (build 325).
+        let worse = i < 2;
+        let m = got.last().unwrap();
+        assert_eq!(got.len(), if worse { i + 1 } else { 2 }, "{got:?}");
+        assert_eq!(m.content, crate::diskwords::disk_note(&body));
+        assert!(!m.silent(), "{state}: {m:?}");
         let settled = core.kernel.outbox_action(&corr).unwrap().unwrap();
         let messages = settled.detail.unwrap()["messages"].clone();
-        let key = format!("note:{corr}");
         assert_eq!(messages.as_array().map(Vec::len), Some(1), "{messages}");
-        assert_eq!(messages[0]["key"], key.as_str());
+        assert_eq!(messages[0]["key"], "disk");
         assert_eq!(messages[0]["channel"], DM.to_string());
-        assert_eq!(messages[0]["id"].as_str(), Some(got[i].id.as_str()));
-        assert_eq!(got[i].nonce.as_deref(), Some(crate::nonce(&key).as_str()));
+        assert_eq!(messages[0]["id"].as_str(), Some(m.id.as_str()));
+        if worse {
+            let nonce = crate::nonce(&format!("disk@{corr}"));
+            assert_eq!(m.nonce.as_deref(), Some(nonce.as_str()));
+        }
     }
     assert_eq!(pending(&core), 0);
 }

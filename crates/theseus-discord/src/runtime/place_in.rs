@@ -33,6 +33,14 @@ impl Shared {
         self.say_body(target, body, from);
     }
 
+    /// [`Shared::say_beside`] of what a person said: a message of its own, which no later word of the work is written over.
+    pub(super) fn say_beside_apart(&self, target: &str, text: String, (from, task): (&str, &str)) {
+        let beside = theseus_core::outbox::BESIDE_KEY;
+        let body =
+            json!({"kind": "notice", "text": text, "quiet": true, beside: task, "apart": true});
+        self.say_body(target, body, from);
+    }
+
     fn say_body(&self, target: &str, body: serde_json::Value, from: &str) -> Option<String> {
         match self.core.outbox.post(from, "", target, body) {
             Ok(a) => Some(a.correlation_id),

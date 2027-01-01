@@ -156,7 +156,7 @@ impl Lane {
         let comps: Vec<Value> =
             serde_json::from_str(content).map_err(|e| SendErr::refused(e.to_string()))?;
         let mut body = v2::body(&comps, !ping);
-        body["nonce"] = json!(super::nonce(key));
+        body["nonce"] = json!(self.nonce_of(key));
         body["enforce_nonce"] = json!(true);
         let mut allowed = json!({"parse": [], "replied_user": false});
         if !mentions.is_empty() {

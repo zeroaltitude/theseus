@@ -351,3 +351,42 @@ async fn the_list_says_where_the_card_of_a_question_stands() {
         .unwrap();
     assert!(cards(Surface::Web).await.is_null(), "a note is no card");
 }
+
+/// Seen live on 2026-12-31: three questions whether a wake may be set, about a disk that had long had room, waited in the
+/// owner's list all day. Once the wake's own time has passed, a yes would set nothing of use: the question goes by itself,
+/// its card says why, and the call is answered so, so its work goes on.
+#[tokio::test]
+async fn a_question_about_a_wake_goes_when_the_wakes_time_has_passed() {
+    let script = vec![
+        Scripted::tools(
+            "",
+            &[(
+                "t1",
+                "wake_at",
+                json!({"after": "40m", "note": "look whether the disk has room"}),
+            )],
+        ),
+        Scripted::text("Done."),
+    ];
+    let r = rig_with(script, |cfg| {
+        cfg.policy
+            .tools
+            .insert("wake.at".into(), crate::policy::Posture::Approve);
+    });
+    let res = turn(&r.core, None, "look later").await;
+    let corr = res.awaiting_confirm.expect("the wake waits");
+    let planned = r.core.kernel.action(&corr).unwrap().unwrap().planned_at_ms;
+    let minutes = |n: u64| planned + n * 60_000;
+    assert_eq!(r.core.expire_questions(minutes(39)), 0, "it still matters");
+    assert_eq!(r.core.expire_questions(minutes(41)), 1);
+    let a = r.core.kernel.action(&corr).unwrap().unwrap();
+    assert!(!a.awaits_confirm(), "{a:?}");
+    assert!(
+        a.resolution
+            .as_deref()
+            .unwrap_or("")
+            .contains("the time it asked for has passed"),
+        "{a:?}"
+    );
+    assert!(r.core.confirm_list().unwrap().is_empty());
+}

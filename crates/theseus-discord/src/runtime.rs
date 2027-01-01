@@ -96,6 +96,7 @@ mod live;
 mod live_board;
 mod made_places;
 mod missed;
+mod needs_me;
 pub(crate) mod notify_channel;
 mod place_in;
 pub(crate) mod presence;
@@ -818,6 +819,8 @@ enum Control {
     StopAll(Option<DiscordOrigin>),
     New,
     Status,
+    /// Every question that waits for him, its card brought to the bottom of his DM (`needs_me.rs`).
+    NeedsMe,
     /// This place's tasks (DD7).
     Tasks,
     /// This place's pending wakes (DD8).
@@ -907,9 +910,11 @@ fn parse_control(text: &str) -> Option<Control> {
         "/cancel" => Some(Control::Cancel(words.next().map(str::to_string))),
         "/new" => Some(Control::New),
         "/status" => Some(Control::Status),
+        "/needs" => Some(Control::NeedsMe),
         "/tasks" => Some(Control::Tasks),
         "/wakes" => Some(Control::Wakes),
         "/trust" => Some(Control::Trust(None)),
+        _ if needs_me::words(text) => Some(Control::NeedsMe),
         _ => guilds::notify::words(text).or_else(|| self_word::words(text).map(Control::SelfWord)),
     }
 }
@@ -1146,7 +1151,9 @@ impl Shared {
             mention_only,
             session_id,
             renderer,
-            view: show::View::new(show).with_exits(self.core.exits.clone()),
+            view: show::View::new(show)
+                .in_dm(kind == "dm")
+                .with_exits(self.core.exits.clone()),
             lane,
             inflight: false,
             steering: Default::default(),
@@ -1364,6 +1371,7 @@ impl Shared {
                     "new" => Control::New,
                     "tasks" => Control::Tasks,
                     "wakes" => Control::Wakes,
+                    "needs" => Control::NeedsMe,
                     // As the presser, as a card's press is.
                     "trust" => Control::Trust(discord),
                     "publish" => Control::Publish(Box::new(PublishAsk::of(&c.options, discord))),
@@ -2087,26 +2095,9 @@ impl Place {
                 self.run_prompt(*r, by, origin)
             }
             Control::Prompt(..) => "No session could be opened here for the prompt.".into(),
-            Control::Status if self.fresh => format!(
-                "No session yet here ({}): a fresh one starts with your next message.",
-                self.label
-            ),
-            Control::Status => {
-                let Some(s) = self.shared.session_info(&self.session_id).await else {
-                    return format!("Session `{}` is not in the store.", self.session_id);
-                };
-                format!(
-                    "Session `{}` ({}) · execution {} · {} turn(s) · ${:.4} · {} tool call(s) · {} waiting for approval{}",
-                    s.session_id,
-                    self.label,
-                    s.execution_state.as_deref().unwrap_or("?"),
-                    s.turns,
-                    s.cost_usd,
-                    s.tool_calls,
-                    s.pending_confirms,
-                    s.model.map(|m| format!(" · last model {m}")).unwrap_or_default()
-                )
-            }
+            Control::Status => self.status().await,
+            Control::NeedsMe if self.his_alone() => self.shared.needs_me().await,
+            Control::NeedsMe => needs_me::NOT_HERE.into(),
             Control::New => {
                 self.start_fresh();
                 self.new_answer()

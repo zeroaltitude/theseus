@@ -167,6 +167,15 @@ pub(super) struct Ask {
     /// `routines`: one routine's runs, and how many.
     routine: Option<String>,
     runs: usize,
+    /// The turn in which he asked, where the daemon answers him itself with how the work stands (`running`).
+    pub(super) answers: Option<Answers>,
+}
+
+/// Whom the daemon tells how the work stands, beside what the model says of it: the place of his turn.
+pub(super) struct Answers {
+    pub session: String,
+    pub execution: String,
+    pub turn: String,
 }
 
 impl Ask {
@@ -277,6 +286,7 @@ pub(super) fn ask_of(input: &Value) -> Result<Ask, String> {
         project,
         routine,
         runs: i.runs.unwrap_or(RUNS).clamp(1, RUNS_MAX) as usize,
+        answers: None,
     })
 }
 
@@ -332,7 +342,7 @@ pub(super) async fn words(
                 "{}: not tied to one conversation; ask for scope `all` to see them.\n",
                 part[..1].to_uppercase() + &part[1..]
             ),
-            ("running", _) => running::running(core, &r, ask.here).await,
+            ("running", _) => running::running(core, &r, ask).await,
             ("tasks", here) => {
                 // His own first; they are tied to no conversation.
                 let (his, told) = match here {
@@ -414,7 +424,7 @@ fn within(spans: Vec<Shown>, kept: usize) -> impl Iterator<Item = Shown> {
 
 /// `s` as one line of at most `max` characters: control characters and line breaks gone. The cut never falls
 /// inside a known value (`cuts`), and a value the rewrite would change is cut away before the rewrite.
-fn clip(s: &str, max: usize, cuts: &Cuts) -> String {
+pub(crate) fn clip(s: &str, max: usize, cuts: &Cuts) -> String {
     clip_kept(s, max, cuts).0
 }
 

@@ -26,7 +26,11 @@ pub(super) fn commands() -> Vec<twilight_model::application::command::Command> {
         ),
         (
             "status",
-            "This place's session: state, turns, dollars, waiting confirms",
+            "How the work stands: what runs, waits for you, landed and cost today; and this place's session",
+        ),
+        (
+            "needs",
+            "Bring every question that waits for you to the bottom of your DM, with its buttons",
         ),
         (
             "tasks",

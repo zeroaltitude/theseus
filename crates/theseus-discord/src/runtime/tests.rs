@@ -16,8 +16,8 @@ fn the_slash_commands_list_tasks_and_wakes_and_cancel_one_by_name() {
     let cmds = commands();
     let names: Vec<&str> = cmds.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(
-        names[..8],
-        ["stop", "new", "status", "tasks", "wakes", "trust", "cancel", "publish"]
+        names[..9],
+        ["stop", "new", "status", "needs", "tasks", "wakes", "trust", "cancel", "publish"]
     );
     // One required option names a task or a wake (DD8; DD7 called it `task`).
     let cancel = cmds.iter().find(|c| c.name == "cancel").unwrap();

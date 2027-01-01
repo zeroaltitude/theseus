@@ -213,6 +213,10 @@ pub fn conversational(body: &Value) -> bool {
     body[ANNOUNCE_KEY].as_bool() == Some(false)
 }
 
+/// On a card that is posted again ([`Outbox::bring_card`]): the post it stood in before. Its message is a new one, though its
+/// question, and so its key, is the same.
+pub const AGAIN_OF_KEY: &str = "again_of";
+
 /// How a card's question closed, as its settle says.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Closed {
@@ -1222,6 +1226,49 @@ impl Outbox {
             how: "moved".into(),
             by: None,
             note: Some(place.into()),
+        };
+        let (session, execution) = (card.session_id.as_str(), card.execution_id.as_str());
+        let settle =
+            json!({"kind": "settle", "question": question, "card": card.post, "closed": how});
+        let (old, mut frame) = self.stage(session, execution, &card.target, settle)?;
+        let (new, more) = self.stage(session, execution, to, body)?;
+        frame.extend(more);
+        self.store.append(&frame)?;
+        self.posted(&old);
+        self.posted(&new);
+        Ok(true)
+    }
+
+    /// The card of the open question `question`, posted again at the bottom of `dm`, the owner's direct messages, whatever
+    /// place it stands in, and the one before it settled as moved, without buttons: he asked what waits for him, and a card of
+    /// yesterday is far up. In one frame, as [`Outbox::move_card`]. One posted in the last `low_ms` is at the bottom still and
+    /// stays. False when the question has no card.
+    pub fn bring_card(&self, question: &str, dm: &str, low_ms: u64) -> Result<bool> {
+        let Some(card) = self.with(|ix| ix.cards.get(question).cloned())? else {
+            return Ok(false);
+        };
+        let Some(was) = self.kernel.outbox_action(&card.post)? else {
+            return Ok(false);
+        };
+        // A needs-you post is the operator's lane's, which writes it in his DM; a place's card moves to the DM's lane.
+        let to = match kind_of(&was) {
+            "needs_you" => card.target.as_str(),
+            "card" => dm,
+            _ => return Ok(false),
+        };
+        let low = self.kernel.now_ms().saturating_sub(was.planned_at_ms) < low_ms;
+        if low && (kind_of(&was) == "needs_you" || card.target == dm) {
+            return Ok(true);
+        }
+        let mut body = body_of(&was).clone();
+        body[AGAIN_OF_KEY] = json!(card.post);
+        if kind_of(&was) == "needs_you" {
+            // He just asked: no second buzz, and the pacer's window is not his question's to spend.
+            body["silent"] = json!(true);
+        }
+        let how = Closed {
+            note: Some("your direct messages with me, further down".into()),
+            ..Closed::new("moved", None)
         };
         let (session, execution) = (card.session_id.as_str(), card.execution_id.as_str());
         let settle =

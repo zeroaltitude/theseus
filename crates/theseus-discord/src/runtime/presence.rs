@@ -1,5 +1,5 @@
 //! The bot's status line (theseus-2j2ka): its presence reads the counts of
-//! what needs the owner and what runs, `🔴 1 needs you · ⚙️ 3 running`, and is
+//! what needs the owner and what runs, `🔴 1 needs you (/needs) · ⚙️ 3 running`, and is
 //! cleared when nothing works or waits. A task set to start later is not
 //! running (`tasks::counts_of`): with nothing else going the line is cleared,
 //! and only the next reminder's time shows of what is coming. A child of
@@ -60,7 +60,8 @@ fn every() -> Duration {
 pub(crate) fn line(c: Counts) -> Option<String> {
     let mut parts = Vec::new();
     if c.needs_you > 0 {
-        parts.push(format!("🔴 {} needs you", c.needs_you));
+        // The word that brings them: a count leads to what it counts.
+        parts.push(format!("🔴 {} needs you (/needs)", c.needs_you));
     }
     if c.running > 0 {
         parts.push(format!("⚙️ {} running", c.running));
@@ -208,10 +209,13 @@ mod tests {
     fn the_line_is_counts_only_and_a_quiet_bot_has_none() {
         assert_eq!(
             line(counts(1, 3)).as_deref(),
-            Some("🔴 1 needs you · ⚙️ 3 running")
+            Some("🔴 1 needs you (/needs) · ⚙️ 3 running")
         );
         assert_eq!(line(counts(0, 3)).as_deref(), Some("⚙️ 3 running"));
-        assert_eq!(line(counts(2, 0)).as_deref(), Some("🔴 2 needs you"));
+        assert_eq!(
+            line(counts(2, 0)).as_deref(),
+            Some("🔴 2 needs you (/needs)")
+        );
         assert_eq!(line(counts(0, 0)), None);
     }
 
@@ -229,7 +233,7 @@ mod tests {
                 reminder: Some(9 * 60 + 5)
             })
             .as_deref(),
-            Some("🔴 1 needs you · ⚙️ 3 running · ⏰ 09:05")
+            Some("🔴 1 needs you (/needs) · ⚙️ 3 running · ⏰ 09:05")
         );
     }
 

@@ -167,7 +167,7 @@ async fn a_turn_of_several_calls_is_one_closed_fold_and_one_answer() {
             assert!(!v.contains(never), "{never} in the closed line: {v:?}");
         }
     }
-    assert!(!f.silent(), "it pings as the tool line did: {f:#?}");
+    assert!(f.silent(), "a fold never pings, the answer does: {f:#?}");
     let answer = dm
         .iter()
         .find(|m| m.content.contains("the dm chart is at 06:12."))
