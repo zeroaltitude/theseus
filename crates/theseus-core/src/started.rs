@@ -208,13 +208,14 @@ fn inherits(kernel: &Kernel, e: &Execution, theirs: &str) -> bool {
     matches!(up, Some(Ok(Some(up))) if up.authority.principal == theirs)
 }
 
-/// Whether the task `e`, which Theseus started, is listed as any other: his work on himself (`improve`) is. The run of a planned
-/// task is told by that task, and what the self loop opened until build 326 stays where it was.
+/// Whether the task `e`, which Theseus started, is listed as any other: his work on himself (`improve`) is, and so is the
+/// run of a planned task until it ends: then the task tells what came of it. What the self loop opened until build 326 stays where it
+/// was.
 fn is_ordinary(store: &Store, e: &Execution) -> bool {
     let record = || crate::task_graph::get(store, &crate::task_graph::of_session(&e.session_id));
     e.kind == SessionKind::Task
         && e.authority.principal != "self"
-        && matches!(record(), Ok(Some(t)) if t.parent.is_none())
+        && matches!(record(), Ok(Some(t)) if t.parent.is_none() || !e.state.is_terminal())
 }
 
 pub(crate) fn own(store: &Store, kernel: &Kernel, e: &Execution) -> Option<Started> {

@@ -93,10 +93,14 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   const cards = unaskedCards(rows).filter((r) => r.shelf !== 'paused')
   const waiting = waitingOf([...cards, ...rows.filter((r) => r.shelf === 'needs_you' && r.asks === 0 && r.kind !== 'ask' && !r.panel && !cards.includes(r))], rows, queue, i.needs)
   // Each list is the daemon's own word for each row (`shelf`, issue 166): what is shown now, and what is in a drawer.
-  const on = (of: Shelf) => rows.filter((r) => r.shelf === of && !(r.record?.kind === 'project'))
-  // A task of his whose run is at work is told by that run, once.
-  const ran = new Set(on('in_flight').filter((r) => r.kind === 'task').map((r) => i.records.find((x) => x.session === r.sessionId)?.parent))
-  const flight = byFamily(on('in_flight').filter((r) => r.kind !== 'job' && !(r.kind === 'step' && ran.has(r.recordId))), rows)
+  // A task of his and its run are one line: the run while it works or waits for its time, the task where it is held.
+  const over = new Map(i.records.flatMap((x) => (x.session && x.parent ? [[x.session, x.parent] as const] : [])))
+  const taskOf = (r: OpsRow) => (r.kind === 'task' ? over.get(r.sessionId ?? '') : undefined)
+  const ran = new Set(rows.flatMap((r) => (r.shelf === 'in_flight' || r.shelf === 'scheduled' ? taskOf(r) ?? [] : [])))
+  const held = new Set(rows.flatMap((r) => (r.shelf === 'paused' && r.kind === 'step' ? r.recordId ?? [] : [])))
+  const twice = (r: OpsRow) => (r.shelf === 'paused' ? held.has(taskOf(r) ?? '') : r.kind === 'step' && r.shelf !== 'needs_you' && ran.has(r.recordId ?? ''))
+  const on = (of: Shelf) => rows.filter((r) => r.shelf === of && !(r.record?.kind === 'project') && !twice(r))
+  const flight = byFamily(on('in_flight').filter((r) => r.kind !== 'job'), rows)
   // A job of a turn that has ended has no card in flight to be inside, so it is listed on its own.
   const loose = on('in_flight').filter((r) => r.kind === 'job')
   // Planned and not yet started: those whose plan is in flight first (the nodes that come after the running ones in the
