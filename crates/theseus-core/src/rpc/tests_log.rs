@@ -349,10 +349,7 @@ fn the_reads_meet_and_what_is_new_comes_alone() {
     };
     let before = r.core.log_read(&p).unwrap();
     let two = [&ids["opened"], &ids["on before"]].map(String::clone);
-    assert_eq!(
-        (ids_of(&before), before.older),
-        (HashSet::from(two), None)
-    );
+    assert_eq!((ids_of(&before), before.older), (HashSet::from(two), None));
     let later = r.him(&dm, DM, "discord", 0, "One more.");
     let p = LogReadParams {
         since_ms: r.now - DAY,
