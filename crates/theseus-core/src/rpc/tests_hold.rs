@@ -371,6 +371,32 @@ async fn nothing_is_posted_while_it_holds_and_the_resume_says_it_once() {
     ends(&r, &task).await;
 }
 
+/// A serious alert is no note: at level 2 or lower, or for a hard signal, it goes out while all is held. Another waits.
+#[tokio::test]
+async fn a_serious_defcon_alert_goes_out_while_it_holds() {
+    let r = counting();
+    r.core
+        .steer_words("pause everything", &him())
+        .await
+        .unwrap();
+    let mut out = 0;
+    for (level, hard, goes) in [
+        (3, false, false),
+        (2, false, true),
+        (1, false, true),
+        (3, true, true),
+    ] {
+        let alert = json!({"kind": "defcon", "text": "⚠️ DEFCON", "level": level, "hard": hard});
+        r.core.outbox.post("", "", OPERATOR_TARGET, alert).unwrap();
+        out += usize::from(goes);
+        let now = r.core.outbox.open_for(OPERATOR_TARGET).len();
+        assert_eq!(now, out, "level {level}, hard {hard}");
+    }
+    r.core.steer_words("resume", &him()).await.unwrap();
+    let all = r.core.outbox.open_for(OPERATOR_TARGET);
+    assert_eq!(all.len(), out + 1, "the one that waited is posted whole");
+}
+
 #[tokio::test]
 async fn one_task_is_paused_let_go_and_stopped_by_its_title() {
     let mut r = counting();

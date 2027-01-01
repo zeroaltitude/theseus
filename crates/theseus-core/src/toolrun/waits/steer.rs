@@ -700,4 +700,21 @@ mod tests {
         assert!(other.steer().is_some() && offer.is_some());
         assert!(steers.watch("ses_b").pending());
     }
+
+    /// What only waits is over for news and for a hold, and a command that runs for neither; a held task is not told.
+    #[tokio::test]
+    async fn news_and_a_hold_end_what_only_waits_and_a_held_task_is_not_told() {
+        let steers = Arc::new(Steers::default());
+        let turning = steers.open("ses_a", "exe_a");
+        let (steer, watch) = (turning.steer().unwrap().clone(), steers.watch("ses_a"));
+        steers.tell("ses_a");
+        assert!(watch.over() && !watch.pending());
+        watch.ends().await;
+        assert!(steer.take_news() && !watch.over());
+        steers.hold(|_| true);
+        assert!(watch.over() && !watch.pending());
+        steers.tell("ses_a");
+        steers.hold(|_| false);
+        assert!(!steer.take_news() && !watch.over());
+    }
 }

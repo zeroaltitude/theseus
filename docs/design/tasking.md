@@ -367,6 +367,6 @@ the same with `work.hold`, in a turn his own message led to. A guest, an agent's
   of what runs (so does `theseus self halt`, for its reviews and repairs; a build under way it stops). A start reads the record before it wakes anything. A call or a job that was begun ends,
   and the answer names it. What he says or answers in a conversation goes on, and his own reminders come.
 - **Quiet**: notes wait in the outbox (`Outbox::waits`) and are one post at the resume. Open questions, reports and
-  DEFCON's alert are posted whole after it.
+  a DEFCON alert are posted whole after it; an alert at level 2 or lower, or for a hard signal, is posted at once.
 - **A hold is of the task and all below it**, but for a pursuit that waits on a question of its own that is not about
   the money of all of it: what it started goes on.
