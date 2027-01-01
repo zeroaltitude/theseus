@@ -199,7 +199,8 @@ async fn a_checkpoint_in_a_wakes_turn_leaves_his_conversation_on_its_model() {
     );
     let mut script = tide_tables();
     script.truncate(2);
-    script.extend(crate::tests_turn_checkpoint::loops(8));
+    // One checkpoint and no second, which would take the turn back.
+    script.extend(crate::tests_turn_checkpoint::loops(5));
     let claude = Arc::new(FakeProvider {
         delay_ms: 60,
         ..FakeProvider::scripted(script)
@@ -212,9 +213,11 @@ async fn a_checkpoint_in_a_wakes_turn_leaves_his_conversation_on_its_model() {
         crate::tests_judge::kinds(&r.core.store, "turn.ended").len() == 2
     })
     .await;
-    assert!(
-        claude.requests().iter().any(|q| q.model == OPUS),
-        "the turn moved"
+    let last = claude.requests().pop().map(|q| q.model);
+    assert_eq!(
+        last.as_deref(),
+        Some(OPUS),
+        "the turn moved, and ended there"
     );
     let s = crate::tests_route::session(&r.core, &sid);
     assert!(
