@@ -89,7 +89,7 @@ pub(crate) mod fold;
 pub(crate) mod forum;
 mod guild_thread;
 mod guilds;
-mod halt;
+mod hold;
 mod inbound;
 mod jev;
 mod live;
@@ -121,8 +121,6 @@ mod prompt;
 mod publish;
 pub(crate) mod refold;
 pub(crate) mod route;
-pub(crate) mod self_note;
-mod self_word;
 mod show;
 mod slash;
 use slash::commands;
@@ -850,12 +848,7 @@ enum Control {
     /// What the last turn was shown, and why (theseus-ighf, `runtime/why.rs`).
     Why,
     Digest, // theseus-qkoi3, `runtime/digest.rs`
-    /// "halt self" (theseus-pw1q.2, `runtime/halt.rs`): why, and its author's ids.
-    HaltSelf(Option<String>, Option<DiscordOrigin>),
-    /// "resume self": its author's ids; the core counts only the owner's.
-    ResumeSelf(Option<DiscordOrigin>),
-    SelfWord(self_word::Word),
-    /// "pause everything", "resume", "stop <task>" (issue 325, `runtime/halt.rs`), and its author's ids.
+    /// "pause everything", "resume", "stop <task>" (issue 325, `runtime/hold.rs`), and its author's ids.
     Steer(String, Option<DiscordOrigin>),
     NotifyPlace(guilds::notify::Said), // theseus-nuqut, `runtime/guilds/notify.rs`
 }
@@ -900,12 +893,6 @@ fn stop_answer(r: &theseus_protocol::ExecutionStopResult) -> String {
 }
 
 fn parse_control(text: &str) -> Option<Control> {
-    if let Some(why) = halt::words(text) {
-        return Some(Control::HaltSelf(why, None));
-    }
-    if halt::resume_words(text) {
-        return Some(Control::ResumeSelf(None));
-    }
     let mut words = text.split_whitespace();
     match words.next()? {
         "/stop" => Some(Control::Stop),
@@ -917,7 +904,7 @@ fn parse_control(text: &str) -> Option<Control> {
         "/wakes" => Some(Control::Wakes),
         "/trust" => Some(Control::Trust(None)),
         _ if needs_me::words(text) => Some(Control::NeedsMe),
-        _ => guilds::notify::words(text).or_else(|| self_word::words(text).map(Control::SelfWord)),
+        _ => guilds::notify::words(text),
     }
 }
 
@@ -1358,7 +1345,7 @@ impl Shared {
             }
             Some(InteractionData::ApplicationCommand(c)) => {
                 let cmd = match c.name.as_str() {
-                    "stop" => halt::stop_control(&c.options, discord),
+                    "stop" => hold::stop_control(&c.options, discord),
                     // `/cancel id:<id>` (DD8), a task's or a wake's; a
                     // client that still has DD7's `task:` option sends that.
                     "cancel" => Control::Cancel(c.options.iter().find_map(|o| {
@@ -1379,7 +1366,7 @@ impl Shared {
                     "publish" => Control::Publish(Box::new(PublishAsk::of(&c.options, discord))),
                     "join" => Control::Join(voice::join_option(&c.options), discord),
                     "leave" => Control::Leave,
-                    "pause" | "resume" => halt::steer_control(&c.name, &c.options, discord),
+                    "pause" | "resume" => hold::steer_control(&c.name, &c.options, discord),
                     "mute" | "unmute" => Control::Mute(c.name == "mute"),
                     _ => Control::Status,
                 };
@@ -1911,8 +1898,6 @@ impl Place {
                 if let Some(cmd) = parse_control(&m.text).filter(|_| !m.bot && reply.is_none()) {
                     let cmd = match cmd {
                         Control::Trust(None) => Control::Trust(Some(m.origin())),
-                        Control::HaltSelf(why, None) => Control::HaltSelf(why, Some(m.origin())),
-                        Control::ResumeSelf(None) => Control::ResumeSelf(Some(m.origin())),
                         cmd => cmd,
                     };
                     reply = Some(self.control(cmd, &by).await);
@@ -2141,11 +2126,11 @@ impl Place {
                     .rpc
                     .call::<_, theseus_protocol::ExecutionStopResult>(
                         theseus_protocol::method::EXECUTION_STOP,
-                        halt::stop_params(eid, by, &cmd),
+                        hold::stop_params(eid, by, &cmd),
                     )
                     .await
                 {
-                    Ok(r) => halt::stop_words(&r),
+                    Ok(r) => hold::stop_words(&r),
                     Err(e) => format!("⚠️ Could not stop: {e}."),
                 }
             }
@@ -2215,10 +2200,7 @@ impl Place {
             Control::Extensions => self.extensions().await,
             c @ (Control::Why | Control::Digest) => self.read_only(c).await,
             Control::Revoke(name, origin) => self.revoke(name, origin, by).await,
-            Control::HaltSelf(..)
-            | Control::ResumeSelf(_)
-            | Control::SelfWord(_)
-            | Control::Steer(..) => self.self_control(cmd, by).await,
+            Control::Steer(text, origin) => self.steer_answer(&text, origin, by).await,
             Control::NotifyPlace(said) => self.notify_place(said, by),
             Control::Join(named, origin) => self.join(named, origin, by).await,
             Control::Leave => self.leave(by).await,

@@ -456,8 +456,8 @@ fn never_folded(r: &Rig, ours: impl Fn(&Msg) -> bool) {
 
 /// N4: in a DM that folds, none of these is folded, each written as ever:
 /// a question with its buttons, an alert, a reminder, a decision and an
-/// action note, a met watch, the mint and a told note with their Undo, a
-/// self note with its Halt. A plain FYI beside them is folded, so the rule
+/// action note, a met watch, the mint and a told note with their
+/// Undo. A plain FYI beside them is folded, so the rule
 /// is live in this rig.
 #[tokio::test]
 async fn what_needs_the_owner_and_what_has_a_button_is_never_folded() {
@@ -474,7 +474,6 @@ async fn what_needs_the_owner_and_what_has_a_button_is_never_folded() {
                "text": n(Kind::Fyi, "never-met-watch")}),
         json!({"kind": "onto_card", "write": "jdg_mint", "undo": true,
                "text": n(Kind::Fyi, "never-mint")}),
-        json!({"kind": "self_join", "text": n(Kind::Fyi, "never-self-join")}),
     ];
     for b in staged {
         stage(&r, b);
@@ -500,18 +499,12 @@ async fn what_needs_the_owner_and_what_has_a_button_is_never_folded() {
         "never-action",
         "never-met-watch",
         "never-mint",
-        "never-self-join",
         "never-told",
     ];
     for w in open_words {
         r.until(w, || first_with(&r, ANA_DM, w).is_some()).await;
     }
-    for w in [
-        "never-question",
-        "never-mint",
-        "never-self-join",
-        "never-told",
-    ] {
+    for w in ["never-question", "never-mint", "never-told"] {
         let m = first_with(&r, ANA_DM, w).unwrap();
         assert!(!m.buttons.is_empty(), "{w} keeps its buttons: {m:#?}");
     }

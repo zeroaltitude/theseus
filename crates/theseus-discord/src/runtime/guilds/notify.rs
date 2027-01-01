@@ -14,7 +14,7 @@
 //! session, turn or ledger row is involved. It takes precedence over the
 //! bindings file's `notify = true`, because it is the later word.
 //!
-//! **Who may say it** is `self_word`'s gate exactly: the place rule must call
+//! **Who may say it** is the place rule's gate: it must call
 //! this place private, and the message's author must be one the bindings file
 //! lets drive it (`Routes::resolve`, before `control` is ever reached). It
 //! never names a place the file does not bind, and it moves announcements

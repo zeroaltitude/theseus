@@ -11,10 +11,18 @@ use super::Shared;
 const RETIRED: &str = "Standing records are retired, so this button does nothing. A rule for every conversation is a \
                        line of your own instruction file: tell Theseus the line, and it asks you to add it.";
 
-/// Whether a button is one of a standing record's cards or of the list with Revoke, which nothing makes now.
-fn of_a_standing_record(custom_id: &str) -> bool {
-    custom_id.starts_with("standing:") || custom_id.starts_with("orders-revoke:")
+/// What a press on a card that nothing makes now says, by whose button it is: a standing record's, or a note's about his own work.
+fn of_what_is_gone(custom_id: &str) -> Option<&'static str> {
+    match custom_id.split(':').next() {
+        Some("standing" | "orders-revoke") => Some(RETIRED),
+        Some("snote") => Some(ONE_WORK),
+        _ => None,
+    }
 }
+
+/// What a press on an old note about work on himself says.
+const ONE_WORK: &str = "This button does nothing any more: Theseus's work on himself is work like any other. `/pause` holds it all, and \
+                        `/tasks` lists it.";
 
 impl Shared {
     /// A press on one of the owner's DM notices: Jev's label, a question's, an old card's. Whether it was one of them.
@@ -65,8 +73,6 @@ impl Shared {
             self.aws_alerts_press(i).await;
         } else if super::content::parse(custom_id) {
             self.content_press(i).await;
-        } else if let Some(press) = super::self_note::parse(custom_id) {
-            self.self_note_press(i, press, who).await;
         } else if let Some(press) = super::ask::parse(custom_id) {
             self.ask_press(i, press, who, discord).await;
         } else if let Some(q) = super::ask::parse_again(custom_id) {
@@ -94,11 +100,11 @@ impl Shared {
             self.code_press(i, &q, open, discord).await;
         } else if let Some((verb, task)) = super::pursuit_press::parse(custom_id) {
             self.pursuit_press(i, verb, &task, who, discord).await;
-        } else if of_a_standing_record(custom_id) {
+        } else if let Some(said) = of_what_is_gone(custom_id) {
             self.respond(
                 i,
                 InteractionResponseType::ChannelMessageWithSource,
-                Some(RETIRED.into()),
+                Some(said.into()),
                 true,
             )
             .await;
@@ -114,15 +120,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_old_standing_cards_buttons_are_known() {
+    fn the_buttons_of_old_cards_are_known() {
         for id in [
             "standing:undo:std_1",
             "standing:keep:ask_1",
             "orders-revoke:std_1",
         ] {
-            assert!(of_a_standing_record(id), "{id}");
+            assert_eq!(of_what_is_gone(id), Some(RETIRED), "{id}");
         }
-        assert!(!of_a_standing_record("card:keep:cdp_1"));
+        assert_eq!(of_what_is_gone("snote:halt"), Some(ONE_WORK));
+        assert_eq!(of_what_is_gone("card:keep:cdp_1"), None);
         assert!(RETIRED.contains("instruction file"));
     }
 }

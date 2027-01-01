@@ -10,13 +10,11 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use theseus_core::approval::{Answerer, Surface};
 use theseus_core::config::discord::Category;
 use theseus_core::config::self_improve::SelfMode;
 use theseus_core::owner_note::{note, Kind};
 use theseus_core::provider::{FakeProvider, Provider};
 use theseus_kernel::ActionState;
-use theseus_protocol::rsi::SelfResumeParams;
 use theseus_sim::fake_discord::{FakeDiscord, Guild, Mode, DEFAULT_GUILD};
 
 use super::{Rig, ANA, ANA_DM, BEN, CY, LAB};
@@ -270,36 +268,19 @@ fn told(r: &Rig, pressed: &str, start: &str) -> impl Fn() -> bool {
     }
 }
 
-/// The self note of a join that conflicted: an FYI with Halt alone.
-fn conflicted() -> serde_json::Value {
-    json!({"kind": "self_join",
-           "text": note(Kind::Fyi, "Self branch self/pier conflicted with main",
-                        "its join found a conflict (tsk_pier)",
-                        "fyi-join-conflict. Nothing waits for you.")})
-}
-
 /// Presses in the notices place, private and shared, by the owner and by an
 /// admitted guest. Undo on the moved mint is the owner's from a private place
 /// alone (the write is invented, so the owner's press that counts is answered
 /// that the undo was not made: it passed the gate and found no such write).
-/// Halt on a moved self note is anyone admitted's, wherever, as it is today.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn presses_in_the_notices_place_are_judged_as_any_press_is() {
     for private in [true, false] {
         let r = rig(true, private, false).await;
         stage(&r, mint("fyi-press-mint"));
-        stage(&r, conflicted());
         landed(&r, NOTICES, "fyi-press-mint").await;
-        landed(&r, NOTICES, "fyi-join-conflict").await;
-        let find = |w: &str| {
-            r.posted(NOTICES)
-                .into_iter()
-                .find(|m| m.versions[0].contains(w))
-                .unwrap()
-        };
-        let (mint, join) = (find("fyi-press-mint"), find("fyi-join-conflict"));
-        let labels: Vec<&str> = join.buttons.iter().map(|b| b.label.as_str()).collect();
-        assert_eq!(labels, ["Halt self-improvement"], "{join:?}");
+        let mint = (r.posted(NOTICES).into_iter())
+            .find(|m| m.versions[0].contains("fyi-press-mint"))
+            .unwrap();
 
         // Undo: a guest never counts; the owner counts in a private place only.
         let p = r.press(&mint.id, "Undo", (BEN, "ben"));
@@ -322,31 +303,6 @@ async fn presses_in_the_notices_place_are_judged_as_any_press_is() {
                 .await
             }
         }
-
-        // Halt: anyone admitted, here as in the DM. A store never resumed is
-        // halted, so the owner resumes it first, from his own shell.
-        r.core
-            .self_resume(
-                &SelfResumeParams::default(),
-                &Answerer {
-                    label: "the CLI".into(),
-                    surface: Surface::Cli,
-                    discord: None,
-                    agent: None,
-                },
-            )
-            .unwrap();
-        assert!(!r.core.self_state().halted);
-        let p = r.press(&join.id, "Halt self-improvement", (BEN, "ben"));
-        r.until("ben halted", told(&r, &p, "🛑 Self-improvement halted"))
-            .await;
-        assert!(r.core.self_state().halted, "private = {private}");
-        let p = r.press(&join.id, "Halt self-improvement", (ANA, "ana"));
-        r.until(
-            "already",
-            told(&r, &p, "🛑 Self-improvement was already halted"),
-        )
-        .await;
         r.stop();
     }
 }

@@ -6,7 +6,7 @@ use twilight_model::application::command::CommandType;
 use twilight_util::builder::command::CommandBuilder;
 
 use super::{
-    digest, extensions, halt, horizon_cmds, project_trust, prompt, remind, task_cmds, voice, why,
+    digest, extensions, hold, horizon_cmds, project_trust, prompt, remind, task_cmds, voice, why,
 };
 
 /// The slash commands every place answers, one effect each (the owner's rule):
@@ -46,7 +46,7 @@ pub(super) fn commands() -> Vec<twilight_model::application::command::Command> {
         ),
     ]
     .into_iter()
-    .map(|(n, d)| halt::command(n, d))
+    .map(|(n, d)| hold::command(n, d))
     .collect();
     cmds.push(
         CommandBuilder::new(
@@ -95,6 +95,6 @@ pub(super) fn commands() -> Vec<twilight_model::application::command::Command> {
     cmds.extend(horizon_cmds::commands());
     cmds.extend(voice::commands());
     cmds.extend(task_cmds::commands());
-    cmds.extend(halt::steer_commands());
+    cmds.extend(hold::steer_commands());
     cmds
 }

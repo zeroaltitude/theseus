@@ -444,7 +444,7 @@ mod tests {
     }
 
     /// A bot's words that a person's would run as a control are a turn's
-    /// words: its `/new` starts no new conversation and its `halt self` halts
+    /// words: its `/new` starts no new conversation and its `/stop` stops
     /// nothing; a person's `/new` is the control, as ever.
     #[tokio::test]
     async fn a_bots_typed_control_runs_nothing() {
@@ -452,7 +452,7 @@ mod tests {
         let core = core_edited(d.path(), vec![], |_| {});
         let sid = bound(&core);
         let (mut place, mut rx) = place_for_tests(&core, &sid);
-        for text in ["/new", "halt self now"] {
+        for text in ["/new", "/stop now"] {
             place
                 .handle_in(PlaceMsg::Inbound(message(text, true)))
                 .await;
@@ -462,7 +462,7 @@ mod tests {
             place.handle(PlaceMsg::SubmitDone(Ok(()))).await;
         }
         // Each is a message of the session's, which a control never is.
-        assert_eq!(said(&core, &sid), ["/new", "halt self now"]);
+        assert_eq!(said(&core, &sid), ["/new", "/stop now"]);
         place
             .handle_in(PlaceMsg::Inbound(message("/new", false)))
             .await;

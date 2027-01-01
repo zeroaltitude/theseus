@@ -123,10 +123,6 @@ pub enum Buttons {
     Proposal((String, bool, String)),
     /// Google's consent card (issue 59): Connect Google and Revoke Google.
     Consent(String),
-    /// A self note's Drop for each started item `(id, title)` and its Halt (theseus-o1h3f.7).
-    SelfNote(Vec<(String, String)>),
-    /// The self-halt note's Resume (theseus-6s7ll).
-    SelfResume,
     /// What Theseus changed of his plan (issue 157): the undo's id; and what he is asked about the new ones of it (issue 167).
     Plan(String, Vec<theseus_protocol::help::PlanAsk>),
     /// A live owner-card question (theseus-6f8t0): its proposal's id.

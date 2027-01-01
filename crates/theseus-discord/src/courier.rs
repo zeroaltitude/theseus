@@ -1843,18 +1843,6 @@ impl Lane {
                 format!("psoul:{}", a.correlation_id),
                 Buttons::PersonaSoul(crate::runtime::persona_soul::key_of(body)),
             ),
-            // The self notes: Drop for each started item, and Halt (theseus-o1h3f.7).
-            k @ ("self_digest" | "self_join") => (
-                body["text"].as_str().unwrap_or("").to_string(),
-                format!("self:{}", a.correlation_id),
-                Buttons::SelfNote(crate::runtime::self_note::items_of(k, body)),
-            ),
-            // The self-build halt: pings, and carries Resume (theseus-6s7ll).
-            "self_halt" => (
-                body["text"].as_str().unwrap_or("").to_string(),
-                format!("self:{}", a.correlation_id),
-                Buttons::SelfResume,
-            ),
             // A live owner-card question (theseus-6f8t0).
             "card_question" => {
                 let id = crate::runtime::card_question::card_of(body);
@@ -2025,11 +2013,6 @@ impl Lane {
             Buttons::Ask(_, choices) | Buttons::Card(_, choices) => {
                 for label in choices {
                     *label = self.shared.core.exits.text(label).0.into_owned();
-                }
-            }
-            Buttons::SelfNote(items) => {
-                for (_, title) in items {
-                    *title = self.shared.core.exits.text(title).0.into_owned();
                 }
             }
             _ => {}
@@ -2518,8 +2501,6 @@ mod tests_planning;
 mod tests_post;
 #[cfg(test)]
 mod tests_recall;
-#[cfg(test)]
-mod tests_self_note;
 #[cfg(test)]
 mod tests_subagent;
 #[cfg(test)]
