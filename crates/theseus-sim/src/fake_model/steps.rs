@@ -9,7 +9,25 @@
 //! results came after the opening one. Reminders (`<system-reminder>`) never
 //! open a turn.
 
+use std::path::Path;
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
+
+/// Hold a step's answer until `gate` exists, saying so in `<gate>.up`. It also ends once the
+/// gate's directory is gone (the test ended), or in 300 s (a test killed outright leaves it).
+pub fn hold_at(gate: &Path) {
+    let mut up = gate.as_os_str().to_owned();
+    up.push(".up");
+    let _ = std::fs::write(up, "");
+    let t0 = Instant::now();
+    while !gate.exists()
+        && gate.parent().is_some_and(Path::is_dir)
+        && t0.elapsed() < Duration::from_secs(300)
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
 
 /// A text block a harness adds, not the person's words.
 fn harness_text(t: &str) -> bool {

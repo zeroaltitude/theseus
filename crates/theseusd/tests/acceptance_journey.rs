@@ -44,13 +44,16 @@ const GULLS: &str = "Count the gulls";
 const PAUSE: &str = "\u{23f8}\u{fe0f}";
 const RESUME: &str = "\u{25b6}\u{fe0f}";
 
-/// The scripted model. The DM's request starts the quay task, which asks which pace, then runs a job
-/// that waits for the `join` gate (a working task the owner joins), then counts. The join's reply
+/// The scripted model. The DM's request starts the quay task, which asks which pace, then waits on a
+/// model call held at the `join` gate (a working task the owner joins), then looks at a file and, at
+/// the loop boundary after it, takes what he said (with no word of his it counts). The join's reply
 /// runs a job that waits for the `pause` gate (a working task the owner pauses). The CLI's task asks
 /// once and ends. A task's prompt quotes the message that started it, and the stand-in matches on a
 /// turn's last plain text, so the DM's own turn is the one that begins `[Discord DM`. The gates are
-/// files the test creates: a wait for one is in the daemon's job, not in a timer, so a slow machine
-/// moves no window.
+/// files the test creates: a wait for one is in the daemon's job or in the stand-in's answer, not
+/// in a timer, so a slow machine moves no window. The join's wait is the model's and not a job's:
+/// a job a second old gives way to a waiting message (`STEER_AFTER`), and its end then comes out
+/// of the script's order.
 fn rules(gates: &std::path::Path) -> Value {
     let ask = |q: &str| {
         json!({"calls": [{"name": "owner_ask", "input": {"question": q, "default": 1, "options":
@@ -68,6 +71,7 @@ fn rules(gates: &std::path::Path) -> Value {
         json!({"calls": [{"name": "proc_run", "input": {"argv": ["sh", "-c", script],
             "timeout_secs": 600}}]})
     };
+    let look = json!({"calls": [{"name": "fs_stat", "input": {"path": gates}}]});
     json!([
         {"when": "[Discord DM", "steps": [
             {"calls": [{"name": "task_create", "input": {"brief": QUAY,
@@ -79,7 +83,10 @@ fn rules(gates: &std::path::Path) -> Value {
             {"text": "Noted: berth nine is skipped. Quay surveyed: four berths."}]},
         {"when": "Please start a quay task", "steps": [
             ask("Which pace for the quay survey?"),
-            wait_for("join"),
+            // Answered at once: a message into a turn is answered beside it from a request of
+            // that turn whose answer has begun.
+            look.clone(),
+            {"calls": look["calls"], "gate": gates.join("join")},
             {"text": "Berths counted."}]},
         {"when": GULLS, "steps": [
             ask("Which gulls first?"),
@@ -422,7 +429,7 @@ impl Rig {
             .unwrap_or_else(|| h.to_string())
     }
 
-    /// Whether the job that waits for gate `name` has started.
+    /// Whether the job or the model call that waits for gate `name` has started.
     fn gate_is_waited_for(&self, name: &str) -> bool {
         self.scratch
             .path()
@@ -431,7 +438,16 @@ impl Rig {
             .exists()
     }
 
-    /// Open a gate a job of the script waits at.
+    /// How many requests the model has been sent that carry `words`.
+    fn requests_with(&self, words: &str) -> usize {
+        std::fs::read_dir(self.scratch.path().join("requests"))
+            .unwrap()
+            .flatten()
+            .filter(|f| std::fs::read_to_string(f.path()).is_ok_and(|t| t.contains(words)))
+            .count()
+    }
+
+    /// Open a gate the script waits at.
     fn open_gate(&self, name: &str) {
         std::fs::write(self.scratch.path().join("gates").join(name), "").unwrap();
     }
@@ -863,6 +879,10 @@ impl Journey {
             1000,
             || r.task(QUAY).unwrap()["state"] == "running",
         );
+        // `running` is true before the call is out: the words are for a turn that waits on it.
+        within("the model call the owner joins", 10_000, || {
+            r.gate_is_waited_for("join")
+        });
         r.say(Some(self.post().id), "Skip berth nine.");
         let board = within("the board row to leave needs you", 2500, || {
             r.board_section(&self.quay)
@@ -888,13 +908,21 @@ impl Journey {
                 .is_some_and(|m| m.versions.last().unwrap().contains("by discord:ana"))
         });
         // The core steers a message into a running task at the task's next loop, so the join waits
-        // in the quay task, whose job holds at the gate, and is in its history once the job ends. It
+        // in the quay task, whose model call holds at the gate, and is in its history once it ends. It
         // is the task's own next loop and not a turn queued behind it: the report carrying the
         // join's answer (step 7) is the proof.
         assert!(
             r.latest("Berths counted").is_none(),
             "step 5: the task has not gone on without the owner's word"
         );
+        // The gate opens only once the daemon holds the words: typing returns before the binding
+        // has sent them, and a turn that goes on first ends without them. The owner's words into a
+        // running turn are offered to it and then answered beside it, so while the call is held, a
+        // model request that carries them says the offer is in.
+        within("the daemon to hold the join", 10_000, || {
+            r.requests_with("Skip berth nine") > 0
+        });
+        let beside = r.requests_with("Skip berth nine");
         let released = Instant::now();
         r.open_gate("join");
         let session = r.task(QUAY).unwrap()["task_id"]
@@ -907,14 +935,11 @@ impl Journey {
                     .unwrap();
             h.to_string().contains("Skip berth nine")
         });
-        within("a model request carrying the join", 2000, || {
-            std::fs::read_dir(r.scratch.path().join("requests"))
-                .unwrap()
-                .flatten()
-                .any(|f| {
-                    std::fs::read_to_string(f.path()).is_ok_and(|t| t.contains("Skip berth nine"))
-                })
-        });
+        within(
+            "the task's own model request carrying the join",
+            2000,
+            || r.requests_with("Skip berth nine") > beside,
+        );
         let request = released.elapsed().as_millis() as u64;
         self.ms.extend([
             ("card_cleared", card),
