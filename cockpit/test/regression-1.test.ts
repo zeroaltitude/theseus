@@ -18,6 +18,7 @@ test('a bubbling task shortcut dispatches once even before busy rerenders', asyn
     './act': { useOpsAct: () => ({ on: () => true }) },
     './Sheet': { Sheet: 'Sheet', FIELD: '' },
     '@/components/Help': { HelpButton: 'HelpButton' }, './ActBtn': { ActBtn: 'ActBtn' },
+    './usePlaces': { usePlaces: () => ({}) },
     './newtask': { EMPTY_FORM: {}, dollarsOf: () => ({}), profileChoices: () => ({ choices: [] }), startParams: () => ({ brief: 'test' }) },
   }
   const load = (file: string) => {

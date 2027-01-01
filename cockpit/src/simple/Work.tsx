@@ -1,6 +1,6 @@
 // Work, the simple page (GitHub issue 157): every project and everything in it, the Inbox, what is finished, and all the
 // rest, searchable. What he plans is changed here by a press: a task, a milestone and a project by `project.act`
-// (`plan/Acts.tsx`), and which project a conversation files its work under (`work/Filings.tsx`). Opening, choosing and
+// (`plan/Acts.tsx`), and which project a place's new work goes to (`work/Places.tsx`). Opening, choosing and
 // searching write nothing, mark nothing reviewed and ask nobody but Theseus: the reads are `project.list`,
 // `project.show` (the chosen project alone), `project.changes`, `project.attachments`, `project.today`, `task.list` and the
 // page's one `work.watch`, read again when Theseus says something changed and after a reconnect. A run is acted on on Ops, and
@@ -36,6 +36,8 @@ import { wordsOf } from '@/ops/refusal'
 import { isClosed, Rail, VIEWS, type View } from './work/Rail'
 import { Outline, type Folds } from './work/Outline'
 import { ItemPane } from './work/ItemPane'
+import { usePlaces } from '@/ops/usePlaces'
+import { placeIn, PlacePane, placeSel } from './work/Places'
 import { opsHref } from './work/ops'
 import { Inbox, type Choosing } from './work/Inbox'
 import { Today, TodayLeft } from './work/Today'
@@ -78,7 +80,8 @@ export default function SimpleWork() {
   const day = useStill(td.data)
   // What the conversations are called, for where a task came from: the list the first column reads anyway.
   const at = useRpc<ProjectAttachmentsResult>('project.attachments', EVERY, 0)
-  const talksBy = useMemo(() => new Map((at.data?.conversations ?? []).map((a) => [a.session, a.title])), [at.data])
+  const places_ = usePlaces().data?.places
+  const talksBy = useMemo(() => new Map([...(at.data?.conversations ?? []).map((a) => [a.session, a.title] as const), ...(places_ ?? []).map((p) => [p.session, p.name] as const)]), [at.data, places_])
   const projects = useStill(pl.data)?.projects ?? NONE
   const records = list_?.records ?? NONE
   const shelves = list_?.shelves
@@ -147,6 +150,7 @@ export default function SimpleWork() {
   const lists = view === 'waiting' && !searching
   const first = useMemo(() => (lists ? waiting[0] && { id: waiting[0].key } : list ? list[0] : show && firstOf(outlineOf(show, book, now, undefined, rank))), [lists, waiting, list, show, book, now, rank])
   const sel = picked ?? (roomy ? first?.id ?? null : null)
+  const talk = placeIn(picked)
   const e = sel ? book.byId.get(sel) ?? book.byRecord.get(sel) : undefined
   // What waits and is no task of the book: a question, or work that failed.
   const w = sel ? waiting.find((x) => x.key === sel && (x.item || x.view)) : undefined
@@ -271,7 +275,7 @@ export default function SimpleWork() {
       <DragPlan records={drawn} his={stages ?? NOBODY} next={next} projects={projects} looked={project} open={picked ? e?.record?.id : undefined} beside={b?.record?.id} chosen={chosenIds} onDone={c.clear}>
       <Columns page="work" handle={grid} level={level} className={[b && more && 'has-beside', holding && 'is-holding'].filter(Boolean).join(' ') || undefined}>
         <Col id="rail" name="Projects" grip>
-          <Rail projects={projects} shelves={shelves} counts={{ today: countOf(day, now), finished: over.length, waiting: owedOf(waiting), changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
+          <Rail projects={projects} shelves={shelves} counts={{ today: countOf(day, now), finished: over.length, waiting: owedOf(waiting), changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} talk={talk} onTalk={(p) => open(placeSel(p))} />
         </Col>
         <Col id="main" name={searching ? 'What was found' : making ? 'A new project' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
           {searching ? <Found q={q} found={found} onProject={onProject} {...common} onBack={phone ? home : back} />
@@ -286,7 +290,7 @@ export default function SimpleWork() {
             : <Panel help="simple.work.project" title="Project" className="sf-fill"><Empty>{reading || chosen.isFetching ? 'Reading…' : project ? 'Theseus has no project by that name now.' : 'No project is open. The search and the lists still hold all work.'}</Empty></Panel>}
         </Col>
         <Col id="item" name="What is open">
-          {w ? <WaitPane id="item" w={w} a={answering} now={now} onPick={open} onBack={back} /> : <ItemPane id="item" asks={asksOf(waiting, e?.record?.id, e?.task?.task_id)} a={answering} need={whyOf(e?.record?.id)} records={records} e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => beside(e?.id ?? id, id) : open} onBack={back} />}
+          {talk ? <PlacePane id={talk} onBack={back} /> : w ? <WaitPane id="item" w={w} a={answering} now={now} onPick={open} onBack={back} /> : <ItemPane id="item" asks={asksOf(waiting, e?.record?.id, e?.task?.task_id)} a={answering} need={whyOf(e?.record?.id)} records={records} e={e} missing={!!picked && !reading} book={book} projects={projects} now={now} active={two && !!b} onPick={pick} onProject={onProject} onBeside={two ? (id) => beside(e?.id ?? id, id) : open} onBack={back} />}
         </Col>
         {b && <Col id="beside" name="Beside it"><ItemPane id="beside" asks={asksOf(waiting, b.record?.id, b.task?.task_id)} a={answering} need={whyOf(b.record?.id)} records={records} e={b} book={book} projects={projects} now={now} onPick={(id) => go({ beside: id })} onProject={onProject} onBeside={(id) => beside(b.id, id)} onClose={() => go({ beside: null })} /></Col>}
         {feed && <Col id="feed" name="Across every project"><Feed today={day && view !== 'today' && <TodayLeft data={day} now={now} onOpen={() => onView('today')} />} book={book} working={working} finished={view === 'finished' && !searching ? undefined : unmarked} marked={once.length - unmarked.length} projects={projects} now={now} sel={e?.id ?? null} onPick={open} onProject={onProject} /></Col>}

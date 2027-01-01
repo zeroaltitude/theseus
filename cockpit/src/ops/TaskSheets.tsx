@@ -10,13 +10,15 @@ import { useOpsAct } from './act'
 import { FIELD, Sheet } from './Sheet'
 import { budgetWords } from './rehome'
 import { useOpsUi } from './ui'
+import { usePlaces } from './usePlaces'
+import { placeName } from '@/lib/places'
 
 export function RehomeSheet({ task, title, home, onClose }: { task: string; title: string; home?: string; onClose: () => void }) {
   const { post, busy } = useOpsAct()
   const say = useOpsUi((s) => s.say)
   const { data } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)
   const [to, setTo] = useState('')
-  const open = (data?.sessions ?? []).filter((s) => s.kind === 'conversation' && !s.retired && s.shelf !== 'agents' && s.session_id !== home)
+  const places = (usePlaces().data?.places ?? []).filter((p) => p.session !== home)
   const parent = (data?.sessions ?? []).find((s) => s.session_id === home)
   const go = async () => {
     try {
@@ -25,10 +27,10 @@ export function RehomeSheet({ task, title, home, onClose }: { task: string; titl
     } catch (e: any) { say(e?.message ?? String(e)) }
   }
   return (
-    <Sheet title={`Re-home ${title}`} note={`Its report goes to the new home from now on. ${budgetWords(parent ? parent.title || parent.label || short(parent.session_id) : undefined)}`} verb="rehome" submit="Re-home it" busy={!!busy} disabled={!to} onClose={onClose} onSubmit={() => void go()}>
+    <Sheet title={`Re-home ${title}`} note={`Its report goes to the new home from now on. ${budgetWords(parent ? placeName(parent) || parent.title || parent.label || short(parent.session_id) : undefined)}`} verb="rehome" submit="Re-home it" busy={!!busy} disabled={!to} onClose={onClose} onSubmit={() => void go()}>
       <select autoFocus value={to} onChange={(e) => setTo(e.target.value)} aria-label="New home" className={FIELD}>
-        <option value="">Choose a conversation</option>
-        {open.map((s) => <option key={s.session_id} value={s.session_id}>{s.title || s.label || short(s.session_id)}</option>)}
+        <option value="">Choose a place</option>
+        {places.map((p) => <option key={p.place} value={p.session}>{p.name}</option>)}
       </select>
     </Sheet>
   )

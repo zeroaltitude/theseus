@@ -195,13 +195,13 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Show what waits: tasks that are yours to do, what has a time, and what is blocked or paused, each with what ends the wait.',
     'The first are the tasks that wait for nothing but a person; the line under each says how it stands and where it is. On the clock is work with a time set: wakes, routines, watches and deferred starts, soonest first. Paused is work you or Theseus put on hold.',
     'It tells you what will happen without your asking. A step you do not want, or a wake at the wrong time, is cheaper to change here than after it runs.'),
-  'simple.ops.conversations': k(
-    'List your own conversations of these days, so any of them can be picked up again.',
-    'One row is one conversation you wrote in, or have open, in which something happened in the last three days (a setting) and nothing is running right now, the one most recently active first. Older ones are in the drawer Quiet; those that only an agent or Theseus itself took part in are in Agents. The moment you write in one of those it is here, and it stays with you.',
-    'This is how you start something from here: open the conversation it belongs in and say what you want. A message there starts a turn, which then shows under In flight.'),
+  'simple.places': k(
+    'List where you and Theseus talk, each place once, with the last line either of you wrote there.',
+    'A place is your direct messages, a channel or a thread, the web, or the terminal. It is listed while its last line is at most seven days old, the newest first. A line is what you or Theseus said: not a tool’s work, a notice, or what somebody else wrote. Press one to read on and to write there; at its top stands which project new work from it goes to. All places leads to every place Theseus is in, and what it may do there.',
+    'It is one stream wherever you write, so what matters is where you last spoke and what was said.'),
   'simple.ops.drawer': k(
     'Show one of the drawers: what is not shown until you ask for it.',
-    'The page shows what matters now. Everything else is in a drawer, with its number on the button: Done, Failed, Dismissed and Won’t do hold what ended, the newest first; Agents holds what no person takes part in; Quiet holds your conversations in which nothing happened for three days. Press one or several to see them in place of the lists, and Now to go back. Keep open has it open with the page every time.',
+    'The page shows what matters now. Everything else is in a drawer, with its number on the button: Done, Failed, Dismissed and Won’t do hold what ended, the newest first; Agents holds what no person takes part in. Press one or several to see them in place of the lists, and Now to go back. Keep open has it open with the page every time.',
     'Nothing that waits for you is ever only in a drawer: a question or a failure is under Needs you, whoever started it.'),
   'simple.ops.details': e(
     'Show the facts and the controls of the piece of work whose conversation is open beside this.',

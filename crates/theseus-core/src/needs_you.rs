@@ -40,7 +40,7 @@ use theseus_protocol::ConfirmRequest;
 
 use crate::rpc::Core;
 
-mod plain;
+pub(crate) mod plain;
 mod words;
 
 pub use plain::{card_clause, plain, rule_clause, what_of, Gloss};

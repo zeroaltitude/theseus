@@ -154,7 +154,6 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
     count_needs(&mut conn, a.short, &mut sum).await;
     if !a.short && !json {
         sum.system = system_words(&mut conn).await;
-        sum.landings = landings(&mut conn).await;
         digest = crate::digest::read_since_look(&mut conn).await;
         sum.promises_unkept = crate::digest::unkept(digest.as_ref());
     }
@@ -214,10 +213,12 @@ fn mark_shown(board: &Board) {
 }
 
 /// What needs him is the daemon's one list, as the bot's status line and his pages count it. The board's own count of runs
-/// stands where the daemon does not answer in time, and for `--short`, which is drawn at every prompt.
+/// stands where the daemon does not answer in time, and for `--short`, which is drawn at every prompt. What is landing is the
+/// daemon's to say too.
 async fn count_needs(conn: &mut Conn, short: bool, sum: &mut Summary) {
     if !short {
         sum.needs_you = needs_counted(conn).await.unwrap_or(sum.needs_you);
+        sum.landings = landings(conn).await;
     }
 }
 

@@ -59,7 +59,7 @@ for (const [id, path] of Object.entries(PAGES)) {
 }
 
 /** What the Work page may ask for: its reads, and the frame's own. */
-const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'project.changes', 'project.habits', 'project.today', 'project.takers', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
+const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'place.list', 'session.history', 'session.mode', 'session.watch', 'session.list', 'ledger.tail', 'content.list', 'session.unwatch', 'project.changes', 'project.habits', 'project.today', 'project.takers', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
 
 test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
   await b.size(2560, 1440)
@@ -103,18 +103,21 @@ test('the Work page writes nothing and asks nobody else: opened, chosen, searche
 
 test('a conversation’s project is seen and changed in place, on Work and on its own page, from what was shown', { skip }, async () => {
   await b.size(1440, 900)
-  await b.go(url('/work'), '.wk-filing')
+  await b.go(url('/work'), '.wk-place')
   s.asked.length = 0
-  const row = `[...document.querySelectorAll('.wk-filing')].find((e) => e.textContent.includes('in A tide table'))`
-  const under = await b.eval<string>(`${row}.querySelector('.wk-filing-t').textContent`)
-  await b.eval(`${row}.querySelector('button').click()`)
+  const row = (at: string) => `document.querySelector('.wk-place${at}')`
+  assert.deepEqual(await b.eval(`[...document.querySelectorAll('.wk-place')].map((e) => e.textContent.replace(/\\d.*?ago|now/, ''))`), ['DM @anaTheseus: The table is printed. Shall I send it to the harbour office?', 'The webYou: Which lens is the lighter one, and what does each weigh with its frame on?', '#harbourYou: a picture'])
+  await b.eval(`${row('')}.click()`)
   await b.until(`document.querySelector('[data-testid="filing"]')`)
+  assert.equal(await b.eval(`document.querySelector('[data-col="item"] .op-head').textContent`), 'Active place DM @ana')
+  assert.ok(!(await b.eval<string>(`document.querySelector('[data-testid="join-pane"] > div').textContent`)).includes('The tide table'), 'a stream that never ends has no title')
   const said = () => b.eval<string>(`document.querySelector('[data-testid="filing"] [role="status"]')?.textContent ?? ''`)
   const press = (w: string) => b.eval(`[...document.querySelectorAll('[data-testid="filing"] button')].find((e) => e.textContent.includes(${JSON.stringify(w)})).click()`)
   await press('Detach')
   await b.until(`document.querySelector('[data-testid="filing"] [role="status"]')`)
   assert.match(await said(), /is in no project now\. It was under .*Future work only\./)
-  await b.until(`document.querySelector('[data-testid="filing"]').textContent.includes('Project: none')`)
+  assert.match(await b.eval(`location.pathname + location.search`), /^\/work\?.*sel=place%3Adiscord%3Adm%3A1$/, 'the page he is on stays')
+  await b.until(`document.querySelector('[data-testid="filing"]').textContent.includes('New work from here goes to: no project')`)
   assert.equal(await b.eval<number>(`document.querySelectorAll('[data-testid="filing"] button').length`), 1, 'nothing is left to detach from')
   await press('Attach to')
   await press('shore birds')
@@ -126,7 +129,6 @@ test('a conversation’s project is seen and changed in place, on Work and on it
   assert.deepEqual([...new Set(s.asked.map((a) => a.method))].filter((m) => !READS.has(m)), ['project.attach'])
   await b.go(url(`/session/${sent[0].session}`), '[data-testid="filing"]')
   assert.match(await b.eval<string>(`document.querySelector('[data-testid="filing"]').textContent`), /^Project: .*shore birds/)
-  assert.ok(under.length > 0)
   // Changed from somewhere else while this page is open: it is told, and shows it.
   s.answers('project.attach', { session: sent[0].session, project: 'none', was: 'tsk_birds' })
   s.push('session.project', { session_id: sent[0].session, by: 'the CLI' })
@@ -486,7 +488,8 @@ test('what is not shown now is a drawer away on Ops, each with its number, and N
     await b.go(url('/'), '#ops-needs .simple-row')
     assert.ok(!(await text('#ops-talk')).includes('photographs'), 'an agent’s conversation is not among his')
     assert.ok(!(await text('#ops-talk')).includes('lifeboat'), 'nor is a quiet one')
-    for (const d of ['agents', 'quiet', 'failed']) {
+    assert.equal(await b.eval(`document.querySelectorAll('[data-drawer="quiet"]').length`), 0, 'a place that is quiet has no drawer of old conversations')
+    for (const d of ['agents', 'failed']) {
       const n = await b.eval<number>(`Number(document.querySelector('[data-drawer="${d}"] .num').textContent)`)
       await b.click(`[data-drawer="${d}"]`)
       await b.settle(60)
@@ -497,9 +500,9 @@ test('what is not shown now is a drawer away on Ops, each with its number, and N
     }
     assert.ok((await text('[data-drawer="agents"]')).includes('1 working'))
     // Several at once, in the address; Now closes them.
-    await b.click('[data-drawer="agents"]'); await b.click('[data-drawer="quiet"]')
+    await b.click('[data-drawer="agents"]'); await b.click('[data-drawer="failed"]')
     await b.settle(60)
-    assert.equal(await b.eval('new URLSearchParams(location.search).get("show")'), 'agents,quiet')
+    assert.equal(await b.eval('new URLSearchParams(location.search).get("show")'), 'failed,agents')
     assert.ok(await lines('#ops-flight') === 0)
     await b.click('[data-testid="ops-drawers"] button')
     await b.settle(60)

@@ -5,7 +5,9 @@ export const PAGES: Record<string, string> = {
   ops: '/',
   'ops-open': '/?sel=ses_typeface',
   'ops-beside': '/?sel=ses_revi02&beside=ses_talk1',
+  'ops-place': '/?sel=ses_talk1',
   work: '/work',
+  'work-place': '/work?sel=place:discord:dm:1',
   'work-open': '/work?p=tsk_tide&sel=ses_revi02',
   'work-beside': '/work?p=tsk_tide&sel=tsk_frameit&beside=ses_paper',
   'work-finished': '/work?view=finished',
@@ -31,7 +33,7 @@ export const TABS: Record<string, string> = Object.fromEntries([
 ])
 
 /** What must be drawn before a page's picture is taken: its own columns, or else the page. */
-export const readyOf = (id: string): string => (id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id.startsWith('ops') ? '.simple-row, [data-turn]' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
+export const readyOf = (id: string): string => (id.endsWith('-place') ? '[data-testid="filing"]' : id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id.startsWith('ops') ? '.simple-row, [data-turn]' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
 
 /** What must be in sight on a page, whatever its size, for a person to use it (on a phone, at the step its address opens). */
 export function sightOf(id: string, arr: Arrangement): string[] {
