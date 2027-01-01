@@ -15,4 +15,8 @@ paused: boolean,
 /**
  * False when it was in that state already (nothing is written).
  */
-changed: boolean, };
+changed: boolean,
+/**
+ * What the daemon says of it, where it was everything.
+ */
+said?: string, };

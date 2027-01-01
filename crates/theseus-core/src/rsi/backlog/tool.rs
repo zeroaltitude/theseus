@@ -254,45 +254,6 @@ pub(crate) fn staged(
     crate::owner_note::told::stage(&core.outbox, Some(session), title, &by, body, undo)
 }
 
-/// `staged`, written now, alone: for an act with no frame of its own (an unpause, whose caller
-/// applies it only once this is written).
-pub(crate) fn told(
-    core: &Core,
-    session: &str,
-    title: &str,
-    did: &str,
-    body: &str,
-    undo: &Undo,
-) -> anyhow::Result<()> {
-    let (post, records) = staged(core, session, title, did, body, undo)?;
-    core.store.append(&records)?;
-    core.outbox.posted(&post);
-    Ok(())
-}
-
-/// The owner told of what a chat tool did on his behalf that has no undo (issue 57: a pause,
-/// which only does less): an FYI note to the operator, where announcements go when a place for
-/// them is bound, written now. `did` and `body` are the tool's own words. The caller applies the
-/// act only once this is written.
-pub(crate) fn tell(
-    core: &Core,
-    session: &str,
-    title: &str,
-    did: &str,
-    body: &str,
-) -> anyhow::Result<()> {
-    #[cfg(test)]
-    fail::injected()?;
-    let text =
-        crate::owner_note::note(crate::owner_note::Kind::Fyi, title, &by(session, did), body);
-    core.outbox.to_operator(
-        Some(session),
-        // Said in his turn: the conversation's, in his DM (issue 100; it announced before).
-        json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
-    )?;
-    Ok(())
-}
-
 /// A test's word that the next note cannot be staged (issue 57: an act whose note cannot be
 /// written is not done). A process-wide flag: nextest runs each test in a process of its own.
 #[cfg(test)]
@@ -328,8 +289,7 @@ pub(crate) enum Wall {
 }
 
 /// The whole wall, read from the turn: its place's class, and whether the
-/// owner is alone in the session's place and it is not a task's. Shared by
-/// every tool that acts as the owner in chat (`self.file`, `self.pause`).
+/// owner is alone in the session's place and it is not a task's.
 pub(crate) fn wall(core: &Core, private: bool, session: &str) -> Option<Wall> {
     if !private {
         return Some(Wall::NotAlone);
