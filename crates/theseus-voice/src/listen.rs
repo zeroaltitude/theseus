@@ -102,15 +102,6 @@ impl ListenLog {
         self.pushes(speaker).len()
     }
 
-    /// The frames pushed for `speaker` that were all zeros: the engine's fill
-    /// for a quiet speaker.
-    pub fn zero_frames(&self, speaker: Speaker) -> usize {
-        self.pushes(speaker)
-            .iter()
-            .filter(|(_, zero)| *zero)
-            .count()
-    }
-
     /// Each frame pushed for `speaker`: the tick it came on, and whether it
     /// was all zeros.
     pub fn pushes(&self, speaker: Speaker) -> Vec<(u64, bool)> {

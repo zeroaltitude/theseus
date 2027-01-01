@@ -7,6 +7,11 @@ children now run with the floor's paths hidden by the OS, in a user namespace wh
 So root's work has one road, and it is this tool's: what runs as root is never decided by reading a shell line, and the
 owner sees every command that runs as root.
 
+**Since build 325 the shell has sudo too where the work is his:** a `proc.run` command of a turn that his request led to runs with no
+mask and no namespace of its own, as in his terminal (`config_change::wall::his`). The mask stays on everybody else's, on a turn of his
+that has read outside text (that turn alone; a command that fails there says so), and on terminals, which outlive their turn. What
+he gives up: such a command can read the vault's token, the store and his app's secret, as `proc.sudo` could before.
+
 ## The principle: it runs, and he is told
 
 Until 2026-12-30 every call waited for the owner's own press, and no setting lowered that. He changed it that day. Asked
@@ -79,7 +84,7 @@ What stays as it was:
 **The call** is refused at the gate, before the judge or any card (`sudo::refusal`), unless all of these hold:
 
 1. the settings' wall (`config_change::wall`): a private place (his DM, his terminal, the web UI, or a guild channel he
-   bound `private = true`), his own conversation (not a task's session, a routine's run, the self-improvement loop's or
+   bound `private = true`), his own conversation or a task that his request led to, at any depth (build 325; not another task's session, a routine's run, the self-improvement loop's or
    an MCP client's), and, since issue 91, his own turn: the wall itself refuses another participant's (below);
 2. no agent's or job's process submitted the turn's input (`EventSink::agent`, kept per session for the turns that go
    on after an approval, as `mcp.attach`'s wall keeps it): a `theseus ask` from a job, or an agent at the terminal;

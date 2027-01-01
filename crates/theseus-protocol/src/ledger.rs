@@ -206,7 +206,6 @@ ledger_kinds! {
     GoogleRevoked = "google.revoked",
     JudgeShed = "judge.shed",
     JudgeSpendSuppressed = "judge.spend.suppressed",
-    KeepWarm = "keep_warm",
     LedgerChainStarted = "ledger.chain_started",
     LedgerHistoryPinned = "ledger.history_pinned",
     LedgerUnverified = "ledger.unverified",

@@ -67,7 +67,7 @@ impl Run<'_> {
         if !self.phase("lock") {
             return Ok(None);
         }
-        let core = self.core.clone();
+        let (core, his) = (self.core.clone(), self.his);
         let holder = format!(
             "theseusd self-join {} (pid {})",
             self.b.branch,
@@ -78,7 +78,7 @@ impl Run<'_> {
             &holder,
             self.seams.lock_wait,
             self.seams.lock_every,
-            || refused(&core),
+            || refused(&core).filter(|_| !his),
         )
         .await?;
         let held = match held {
@@ -178,9 +178,11 @@ impl Run<'_> {
     /// The place an install builds in: it ends in a restart, and its build may wait long for its turn to compile, so his
     /// halt reaches it there.
     pub(super) fn place_to_install(&self) -> tree::Place {
-        let core = self.core.clone();
+        let (core, his) = (self.core.clone(), self.his);
         let mut p = self.place.clone();
-        p.stop = Some(tree::Stop::new(move || super::refused(&core)));
+        p.stop = Some(tree::Stop::new(move || {
+            super::refused(&core).filter(|_| !his)
+        }));
         p
     }
 
@@ -541,18 +543,13 @@ impl Run<'_> {
             self.b.branch,
             &self.b.head[..self.b.head.len().min(12)]
         );
-        // The owner's own change stays with the session that has it: never dropped, and no tree is made for the loop.
-        let owners = self.owners();
-        let dropped = !owners && prior + 1 >= MAX_CONFLICTS;
-        let brought = if dropped || owners {
+        let dropped = prior + 1 >= MAX_CONFLICTS;
+        let brought = if dropped {
             None
         } else {
             self.main_into_tree(remote).await
         };
         let mut text = match (dropped, &brought) {
-            _ if owners => {
-                crate::rsi::owner_work::back_card(&self.b.branch, &item, "no longer fits main", why)
-            }
             (true, _) => conflict_dropped_card(&self.b.branch, &item, why),
             (false, Some(_)) => moved::moved_card(&self.b.branch, &item, why),
             (false, None) => conflict_card(&self.b.branch, &item, why),
@@ -566,14 +563,12 @@ impl Run<'_> {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(mut task) = crate::task_graph::get(&self.core.store, &item)? {
                 let now = theseus_protocol::now_unix_ms();
-                if !owners {
-                    task.state = if dropped {
-                        TaskState::Failed
-                    } else {
-                        TaskState::Proposed
-                    };
-                    task.session = None;
-                }
+                task.state = if dropped {
+                    TaskState::Failed
+                } else {
+                    TaskState::Proposed
+                };
+                task.session = None;
                 task.version += 1;
                 task.updated_at_ms = now;
                 task.evidence.push(TaskEvidence {

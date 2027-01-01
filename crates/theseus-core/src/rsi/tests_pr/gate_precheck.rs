@@ -100,6 +100,7 @@ async fn a_halt_ends_the_checks_wait_for_its_turn() {
         }
         let who = Answerer::from("the CLI");
         r.core.self_halt(&SelfHaltParams::default(), &who).unwrap();
+        r.goes_on(&sid).await;
     };
     let (said, ()) = tokio::join!(r.turn(&sid, WIRE, propose()), halts);
     assert!(

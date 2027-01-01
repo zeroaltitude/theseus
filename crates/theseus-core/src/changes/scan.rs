@@ -16,9 +16,6 @@ use crate::store::Store;
 
 /// How far back jobs are read.
 pub const WINDOW_MS: u64 = 7 * 86_400_000;
-/// A landing on the owner's word (`docs/design/direct-authority.md`), read by its name: the build that writes it may be
-/// a later one.
-pub const OWNER_LANDED: &str = "owner.landed";
 pub const SELF_JOINED: &str = "self.joined";
 
 /// A job, as its start row says it.
@@ -33,13 +30,11 @@ pub struct Job {
 #[derive(Debug, Clone)]
 pub struct Landed {
     pub at_ms: u64,
-    pub kind: String,
     pub head: String,
     pub merge: String,
     pub branch: String,
     pub title: Option<String>,
     pub item: Option<String>,
-    pub session: Option<String>,
 }
 
 /// A branch of a repository.
@@ -132,7 +127,6 @@ impl Seen {
             LedgerKind::ToolJobStarted.as_str(),
             LedgerKind::TaskCheckOpened.as_str(),
             LedgerKind::ServerStarted.as_str(),
-            OWNER_LANDED,
             SELF_JOINED,
         ]
         .map(ledger_kind)
@@ -188,15 +182,17 @@ impl Seen {
             k if k == LedgerKind::ServerStarted.as_str() => {
                 self.starts.push((row.at_unix_ms, s(&d["build"], "commit")));
             }
-            kind => self.landed.extend(s(d, "merge").map(|merge| Landed {
+            _ => self.landed.extend(s(d, "merge").map(|merge| Landed {
                 at_ms: row.at_unix_ms,
-                kind: kind.into(),
                 head: s(d, "head").unwrap_or_else(|| merge.clone()),
                 merge,
                 branch: s(d, "branch").unwrap_or_default(),
-                title: s(d, "title"),
+                // One that was handed in has no item; its row's reason is its title.
+                title: s(d, "why").filter(|_| {
+                    let named = |b: &str| b.starts_with(crate::rsi::join::handed::NAMED);
+                    d["branch"].as_str().is_some_and(named)
+                }),
                 item: s(d, "item"),
-                session: s(d, "session"),
             })),
         }
     }

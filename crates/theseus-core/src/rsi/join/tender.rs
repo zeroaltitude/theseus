@@ -25,6 +25,7 @@ const INDEX_TRIES: u32 = 120;
 impl Core {
     /// The tender, after serving: nothing with the mode off.
     pub fn self_join_after_serving(self: &Arc<Self>) {
+        self.land_goes_on(Seams::default());
         if self.cfg.self_improve.mode != SelfMode::Act {
             return;
         }

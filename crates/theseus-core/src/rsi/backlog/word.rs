@@ -243,10 +243,6 @@ impl Core {
         let Some(mined) = mined.filter(|_| same) else {
             return Err(BadItem(CHANGED.into()).into());
         };
-        if crate::rsi::owner_work::attempting(id) {
-            let busy = "Something works on it right now. Say it again when that has ended.";
-            return Err(BadItem(busy.into()).into());
-        }
         match how {
             OwnEnd::Drop => w.drop_item(id, by, "dropped by the owner's word", mined),
             OwnEnd::Done => w.clear_item(id, by, "closed as done by the owner's word"),
@@ -472,14 +468,7 @@ impl Core {
             }
             queues::Held::No => {}
         }
-        if crate::rsi::owner_work::attempting(&id) {
-            return Err(BadItem(format!(
-                "{id}: something works on it right now, an attempt from a conversation or the loop as it clears the last one away; ask \
-                 again when that has ended"
-            ))
-            .into());
-        }
-        // One taken up outside the loop is given back to it (`owner_work`), unless its change waits at the join.
+        // One taken up outside the loop before build 325 is given back to it (`owner_work`), unless its change waits at the join.
         let owners = crate::rsi::owner_work::taken(&w.tasks[&id])
             && queues::spoken_for(&self.store, &id)?.is_none();
         if w.tasks[&id].state != TaskState::Failed && !owners && !aside::is_set_aside(&w.tasks[&id])

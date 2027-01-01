@@ -11,6 +11,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::UnixListener;
 
 use crate::Core;
+use theseus_kernel::{wakes::wake_due, Execution};
 
 /// Where job wrappers poke after spooling a result.
 pub fn notify_socket_path(core: &Core) -> std::path::PathBuf {
@@ -242,6 +243,19 @@ async fn what_is_due(core: &Arc<Core>) {
         core.due_and_routines().await;
         // The week's self-improvement digest, while `[self]` posts it (theseus-pw1q.4).
         core.post_self_digest_if_due();
+    }
+}
+
+/// Tell each running turn of what came in for it since (build 325): a report that asked for a turn of its, or a wake that is
+/// due. Its waits return, and it reads them at its next loop boundary, not once it has ended hours later.
+pub(crate) fn tell_running(core: &Core) {
+    let steers = &core.tools.job_waits.steers;
+    let now = core.kernel.now_ms();
+    for (session, exec) in steers.untold() {
+        let due = |e: &Execution| !e.report_wakes.is_empty() || wake_due(e, now);
+        if matches!(core.kernel.execution(&exec), Ok(Some(e)) if due(&e)) {
+            steers.tell(&session);
+        }
     }
 }
 

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{Book, Handed, Offered, Step, NAMED};
 use crate::owner_note::Kind as Note;
@@ -18,6 +18,10 @@ use crate::rsi::join::{blocking, git, keel, remote_of, short, Built, Pass, Run, 
 use crate::rsi::signers;
 use crate::rsi::tree::{KeelRange, Place};
 
+/// What a card says of a commit that main was merged into since its review.
+const WITH_MAIN: &str =
+    "\n\n(Theseus: main moved since. It was merged in cleanly, with no new review.)";
+
 /// What the join merges here instead of a change of its own.
 #[derive(Debug, Clone)]
 pub(in crate::rsi::join) struct Landing {
@@ -28,7 +32,12 @@ pub(in crate::rsi::join) struct Landing {
 }
 
 /// The message of the merge of the branch `name`, as main will have it.
-pub(super) fn message(name: &str, title: &str) -> String {
+pub(super) fn message(name: &str, title: &str, asked: bool) -> String {
+    if asked {
+        return format!(
+            "{title}\n\nThe owner asked for this work. The project's gate accepted this merge."
+        );
+    }
     format!(
         "Merge {name}: {title}\n\nA builder's finished branch. The owner said yes to this commit, and the project's gate \
          accepted this merge."
@@ -38,15 +47,17 @@ pub(super) fn message(name: &str, title: &str) -> String {
 impl Landing {
     /// The message of the merge: no word of the builder's but the title, which was looked at with the rest.
     pub fn message(&self) -> String {
-        message(&self.offered.name, &self.offered.title)
+        self.offered.message()
     }
 
-    /// Whether his yes still is what the book has.
+    /// Whether his yes still is what the book has, and nothing holds all work: read right before the push, so that what he
+    /// paused meanwhile is tried again after the resume.
     pub fn still(&self, core: &Core) -> Result<Still> {
         let agreed = Book::read(&core.store)?
             .of(self.offered.id)
             .is_some_and(|h| h.step == Step::Agreed);
-        Ok(match agreed {
+        let goes = agreed && core.kernel.held_since().is_none();
+        Ok(match goes && !core.land_called_off(&self.offered)? {
             true => Still::Open,
             false => Still::Ended,
         })
@@ -106,7 +117,9 @@ impl Core {
                 _ => {}
             }
         }
-        for h in Book::read(&self.store)?.handed {
+        // What he asked for has a pass of its own (`asked`).
+        let theirs = Book::read(&self.store)?.handed.into_iter();
+        for h in theirs.filter(|h| h.offered.by_his_request.is_none()) {
             let mut run = Run::of(self, seams, place, &built(&h), seen, pass);
             let told = |t: &Tried| seen.merges.iter().any(|m| m.merge == t.commit);
             let told = h.merge.as_ref().is_some_and(told);
@@ -151,8 +164,17 @@ impl Core {
     }
 
     /// `h` is not merged, `why`: written and told in one frame. The builder reads it in `self handed`.
-    fn handed_refused(&self, h: &Handed, why: &str) -> Result<()> {
+    pub(super) fn handed_refused(&self, h: &Handed, why: &str) -> Result<()> {
         let o = &h.offered;
+        if o.by_his_request.is_some() {
+            self.handed_kept(o, vec![], |h| h.step = Step::Refused(why.to_string()))?;
+            let words = format!("\"{}\" is not landed, and main is as it was: {why}. Land it again once that is mended.", o.title);
+            if !self.land_heard(o, &words) {
+                self.outbox
+                    .to_operator(None, json!({"kind": "self_join", "text": words}))?;
+            }
+            return Ok(());
+        }
         let note = crate::owner_note::note(
             Note::Fyi,
             &format!("Not merged: {}", o.title),
@@ -176,7 +198,7 @@ impl Core {
 }
 
 /// A handed-in branch as the join's steps know a change: it has no item of the backlog.
-fn built(h: &Handed) -> Built {
+pub(super) fn built(h: &Handed) -> Built {
     Built {
         branch: format!("{NAMED}{}", h.offered.name),
         head: h.offered.commit.clone(),
@@ -188,7 +210,7 @@ fn built(h: &Handed) -> Built {
 
 impl Run<'_> {
     /// Merge `h`. True when main holds it.
-    async fn handed(&mut self, h: &Handed, told: bool) -> Result<bool> {
+    pub(super) async fn handed(&mut self, h: &Handed, told: bool) -> Result<bool> {
         if h.merge.is_none() && self.core.kernel.held_since().is_some() {
             return Ok(false);
         }
@@ -201,6 +223,7 @@ impl Run<'_> {
             o.commit.clone(),
         );
         let merge = h.merge.as_ref().map(|t| t.commit.clone());
+        let of = o.clone();
         let read = blocking(move || {
             let road = Road::of(&cfg, &p, &r)?.and_then(|l| l.own);
             git::fetch(&p, &r)?;
@@ -209,9 +232,14 @@ impl Run<'_> {
                 Some(m) => git::known(&p, m)? && git::holds(&p, &main, m)?,
                 None => false,
             };
-            Ok((road, by_us, git::holds(&p, &main, &c)?))
+            let there = git::holds(&p, &main, &c)?;
+            let again = match by_us || there {
+                true => None,
+                false => super::asked::with_main(&p, &main, &of)?,
+            };
+            Ok((road, by_us, there, again))
         });
-        let (own, by_us, there) = read.await?;
+        let (own, by_us, there, again) = read.await?;
         if let (true, Some(t)) = (by_us, &h.merge) {
             // A stop, or a lost answer, came after main was moved.
             self.handed_merged(h, t, told).await?;
@@ -231,10 +259,23 @@ impl Run<'_> {
             )?;
             return Ok(false);
         };
+        // Main moved under it, in a file of its own that is guarded or a test, and the two fit: merged and tested again with main in
+        // it, with no new review. Where his press named the commit before, he is asked about this one.
+        if let Some(c) = again {
+            core.handed_kept(o, vec![], |h| {
+                h.offered.commit = c;
+                h.offered.review.push_str(WITH_MAIN);
+            })?;
+            return Ok(false);
+        }
         self.keel = match h.protected.trim().is_empty() || o.signed {
             true => KeelRange::Main,
             false => match core.handed_pressed(o)? {
                 Ok(pressed) => KeelRange::Pressed(pressed),
+                Err(why) if o.by_his_request.is_some() => {
+                    core.handed_refused(h, why)?;
+                    return Ok(false);
+                }
                 Err(why) => {
                     tracing::info!(name = %o.name, why, "self-handed: his yes is asked for again");
                     core.handed_kept(o, vec![], |h| h.step = Step::Open)?;
@@ -274,6 +315,12 @@ impl Run<'_> {
             Installs::Asks => "A card asks about installing it.",
             Installs::No => "It is not installed.",
         };
+        if o.by_his_request.is_some() {
+            // He hears once it serves.
+            self.core
+                .handed_kept(o, vec![], |h| h.step = Step::Merged(m.clone()))?;
+            return self.handed_installs(h, &t.commit).await;
+        }
         let note = crate::owner_note::note(
             Note::Fyi,
             &format!("Merged: {}", o.title),
@@ -287,7 +334,7 @@ impl Run<'_> {
         self.handed_installs(h, &t.commit).await
     }
 
-    async fn handed_installs(&mut self, h: &Handed, merge: &str) -> Result<()> {
+    pub(super) async fn handed_installs(&mut self, h: &Handed, merge: &str) -> Result<()> {
         let remote = remote_of(&self.core.cfg);
         if (self.install_agreed(merge, &remote, h.offered.installs)).await? {
             (self.core).handed_kept(&h.offered, vec![], |h| h.installs = false)?;
@@ -316,7 +363,9 @@ impl Run<'_> {
         self.core.handed_kept(&l.offered, vec![], |h| {
             h.protected = now;
             h.offered.signed = signed;
-            h.step = Step::Open;
+            if h.offered.by_his_request.is_none() {
+                h.step = Step::Open;
+            }
         })?;
         Ok(false)
     }
@@ -335,6 +384,9 @@ impl Run<'_> {
 
 impl Core {
     fn handed_pressed(&self, o: &Offered) -> Result<Result<Pressed, &'static str>> {
+        if o.by_his_request.is_some() {
+            return Pressed::asked(&self.store, &self.kernel, o);
+        }
         self.contribute_pressed_as("handed", &o.name, &o.commit)
     }
 }

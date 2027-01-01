@@ -211,13 +211,11 @@ async fn while_it_holds_he_hears_how_it_stands_and_gets_the_card_he_asks_for() {
 
     let now = r.core.work_now().await;
     assert!(now.starts_with("**Everything is paused since "), "{now}");
-    assert!(
-        now.contains("**Running: no task**")
-            && now.contains("**Held or blocked: 1**\n- Tide count"),
-        "{now}"
-    );
+    assert!(now.contains("**Running: no task**"), "{now}");
     assert!(now.contains("**Waits for you: 1 "), "{now}");
-    assert!(r.core.outbox.bring_card(&q, &target, 0).unwrap());
+    assert!(now.contains("may still finish"), "{now}");
+    // As `/needs` asks: a card posted in the last two minutes is at the bottom still, and this one is not out.
+    assert!(r.core.outbox.bring_card(&q, &target, 120_000).unwrap());
     assert_eq!(out(), before + 1, "the card he asked for is out");
 
     r.core.steer_words("resume", &him()).await.unwrap();
@@ -373,6 +371,32 @@ async fn nothing_is_posted_while_it_holds_and_the_resume_says_it_once() {
     assert_eq!(said, [want], "said once, in one post");
     r.model.gate.add_permits(2);
     ends(&r, &task).await;
+}
+
+/// A serious alert is no note: at level 2 or lower, or for a hard signal, it goes out while all is held. Another waits.
+#[tokio::test]
+async fn a_serious_defcon_alert_goes_out_while_it_holds() {
+    let r = counting();
+    r.core
+        .steer_words("pause everything", &him())
+        .await
+        .unwrap();
+    let mut out = 0;
+    for (level, hard, goes) in [
+        (3, false, false),
+        (2, false, true),
+        (1, false, true),
+        (3, true, true),
+    ] {
+        let alert = json!({"kind": "defcon", "text": "⚠️ DEFCON", "level": level, "hard": hard});
+        r.core.outbox.post("", "", OPERATOR_TARGET, alert).unwrap();
+        out += usize::from(goes);
+        let now = r.core.outbox.open_for(OPERATOR_TARGET).len();
+        assert_eq!(now, out, "level {level}, hard {hard}");
+    }
+    r.core.steer_words("resume", &him()).await.unwrap();
+    let all = r.core.outbox.open_for(OPERATOR_TARGET);
+    assert_eq!(all.len(), out + 1, "the one that waited is posted whole");
 }
 
 #[tokio::test]

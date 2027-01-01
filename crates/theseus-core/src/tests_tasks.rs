@@ -37,6 +37,22 @@ pub(crate) struct Model {
     pub(crate) gate: tokio::sync::Semaphore,
 }
 
+impl Model {
+    pub(crate) fn of(
+        script: impl Fn(&ProviderRequest) -> Scripted + Send + Sync + 'static,
+    ) -> (Arc<Self>, tokio::sync::mpsc::UnboundedReceiver<String>) {
+        let (tx, entered) = tokio::sync::mpsc::unbounded_channel();
+        let model = Self {
+            script: Box::new(script),
+            requests: Mutex::default(),
+            hold: Mutex::default(),
+            entered: tx,
+            gate: tokio::sync::Semaphore::new(0),
+        };
+        (Arc::new(model), entered)
+    }
+}
+
 impl Provider for Model {
     fn name(&self) -> &str {
         "fake"
@@ -183,14 +199,7 @@ fn rig_defer(
     let mut cfg = config(&root.canonicalize().unwrap(), dir.path());
     tweak(&mut cfg);
     let store = Store::open(&dir.path().join("store")).unwrap();
-    let (tx, entered) = tokio::sync::mpsc::unbounded_channel();
-    let model = Arc::new(Model {
-        script: Box::new(script),
-        requests: Mutex::default(),
-        hold: Mutex::default(),
-        entered: tx,
-        gate: tokio::sync::Semaphore::new(0),
-    });
+    let (model, entered) = Model::of(script);
     let wanted = cfg.tools.defer.enabled;
     let mut parts = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
     parts.cfg.tools.defer.enabled = deferring && wanted;

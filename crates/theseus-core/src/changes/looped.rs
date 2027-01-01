@@ -1,32 +1,27 @@
 //! The changes that reached main through the daemon: the landings on the owner's word, from their book and rows, and
 //! the self loop's own, from its queues and rows. What a branch here already shows is not shown twice.
 
-use serde_json::Value;
 use theseus_protocol::rsi::{SelfMode, SelfPipelineItem, SelfPipelineParams};
 use theseus_protocol::work::changes::{ChangeRow, ChangeStage as Stage, ChangeWaits as Waits};
 
 use super::asked::Asked;
 use super::repo::{self, Known};
-use super::scan::{Landed, Seen, OWNER_LANDED};
+use super::scan::{Landed, Seen};
 use super::stage::{self, Held, Landing, Placed};
 use super::{row, Read};
+use crate::rsi::join::handed::{self, Step};
 use crate::rsi::pipeline::view::LATER;
 use crate::rsi::tree::Place;
 use crate::store::Store;
 
-/// The landings on the owner's word keep how far each came under this name (`rsi::join::direct`,
-/// `docs/design/direct-authority.md`). It is read as it stands, since the build that writes it may be a later one: an
-/// entry that does not read is left out.
-const BOOK: &str = "owner.land.book";
-
-/// One landing, as the book has it.
+/// A finished commit that is landed (`join::handed`: what he asked for, and what a builder handed in), where that says more
+/// than git does: it is on its way to main, or was stopped.
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub commit: String,
-    pub merge: String,
     pub title: String,
     pub session: Option<String>,
-    pub landing: Option<Landing>,
+    pub landing: Landing,
 }
 
 #[derive(Debug, Default)]
@@ -34,37 +29,26 @@ pub struct Book(pub Vec<Entry>);
 
 impl Book {
     pub fn read(store: &Store) -> Self {
-        let v = store.get_meta::<Value>(BOOK).ok().flatten();
-        Self::of_value(&v.unwrap_or_default())
-    }
-
-    pub fn of_value(v: &Value) -> Self {
-        let entry = |l: &Value| {
-            let text = |v: &Value| v.as_str().map(str::to_string);
-            let step = &l["step"];
+        let entry = |h: handed::Handed| {
+            let landing = match h.step {
+                Step::Agreed => Landing::Pushing,
+                Step::Refused(why) => Landing::Stopped(why),
+                _ => return None,
+            };
             Some(Entry {
-                commit: text(&l["change"]["commit"])?,
-                merge: text(&l["tried"]["commit"])?,
-                title: text(&l["change"]["title"])?,
-                session: text(&l["change"]["session"]),
-                landing: match (step.as_str(), step["stopped"].as_str()) {
-                    (Some("pushing"), _) => Some(Landing::Pushing),
-                    (_, Some(why)) => Some(Landing::Stopped(why.into())),
-                    _ => None,
-                },
+                commit: h.offered.commit,
+                title: h.offered.title,
+                session: h.offered.by_his_request.map(|by| by.session),
+                landing,
             })
         };
-        let all = v["landed"].as_array().into_iter().flatten();
-        Self(all.filter_map(entry).collect())
+        let all = handed::Book::read(store).unwrap_or_default().handed;
+        Self(all.into_iter().filter_map(entry).collect())
     }
 
     /// The newest landing of a branch whose last commit is `tip`. After a commit made since, it is no longer it.
     pub fn of(&self, known: &Known, p: &Place, tip: &str) -> Option<&Entry> {
-        // Only one that is on its way or stopped says more than git does.
-        let holds = |e: &&Entry| {
-            e.commit == tip
-                || (e.landing.is_some() && known.contains(p, &e.commit, tip) == Some(true))
-        };
+        let holds = |e: &&Entry| e.commit == tip || known.contains(p, &e.commit, tip) == Some(true);
         self.0.iter().rfind(holds)
     }
 }
@@ -96,7 +80,6 @@ impl Read<'_> {
                 continue;
             };
             rows.push(ChangeRow {
-                session_id: l.session.clone(),
                 branch: Some(l.branch.clone()).filter(|b| !b.is_empty()),
                 commit: Some(l.head.clone()),
                 ..row(format!("landed:{}", l.merge), self.title_of(l), p)
@@ -105,9 +88,14 @@ impl Read<'_> {
         // One that has not reached main, of a commit no branch here has.
         for e in book.0.iter().rev() {
             let shown = |x: &ChangeRow| {
-                x.commit.as_ref() == Some(&e.commit) || x.id == format!("landed:{}", e.merge)
+                let c = x.commit.as_deref();
+                c.is_some_and(|c| {
+                    c == e.commit
+                        || self.known().contains(&r.place, &e.commit, c) == Some(true)
+                            && !x.stage.is_over()
+                })
             };
-            if e.landing != Some(Landing::Pushing) || rows.iter().any(shown) {
+            if e.landing != Landing::Pushing || rows.iter().any(shown) {
                 continue;
             }
             let p = Placed::at(Stage::Merging, None);
@@ -123,10 +111,7 @@ impl Read<'_> {
         let task = l.item.as_deref();
         let task = task.and_then(|t| crate::task_graph::get(&self.core.store, t).ok()?);
         let said = l.title.clone().or(task.map(|t| t.title));
-        said.unwrap_or_else(|| match l.kind.as_str() {
-            OWNER_LANDED => "A change the owner asked for".into(),
-            _ => "A change of the self loop's".into(),
-        })
+        said.unwrap_or_else(|| "A change of the self loop's".into())
     }
 
     /// The self loop's changes under way, by the queue each is in.

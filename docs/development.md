@@ -62,7 +62,7 @@ Six other documents go deeper, and this page links to them rather than repeating
 - **The owner decides the keel and the install; everything else acts, then tells.** Some changes need the owner's
   signed yes: deleting or loosening a test, budget or ceiling; a one-way store change; a security, policy or spend
   change. Everything else is built, gated and landed, and the owner is told afterwards what changed. An agent's land
-  is installed only on the owner's go ([working-agreement.md](working-agreement.md#8-land-trains-builds-and-installs));
+  is installed once at the end of a round ([working-agreement.md](working-agreement.md#8-rounds-builds-and-installs));
   Theseus's own loop installs its joins where `[self] install` lets it.
 
 ## Where work happens
@@ -440,9 +440,9 @@ A finding is fixed before the join, or recorded as an issue.
 
 ## Joins
 
-A join takes reviewed work onto `main`. Only one join runs at a time. The agents land reviewed branches together as a
-land train: one integration branch, one main gate, one build
-([working-agreement.md](working-agreement.md#8-land-trains-builds-and-installs)). Theseus's own loop joins too, so
+A join takes reviewed work onto `main`. Only one join runs at a time. Finished branches go together in
+bundles: one integration branch and one main gate for each, and one build for the round
+([working-agreement.md](working-agreement.md#8-rounds-builds-and-installs)). Theseus's own loop joins too, so
 fetch `origin/main` again before the push and merge in whatever it landed.
 
 1. **Dry run.** `git merge-tree --write-tree origin/main <branch>` (git 2.38 or newer) shows the conflicts without
@@ -487,14 +487,13 @@ fetch `origin/main` again before the push and merge in whatever it landed.
    push, redo the dry run, the merge and the gate.
 7. **Clean up.** Delete each joined branch, remote and local, together with its worktree and build directory, when
    you created them ([Branch hygiene](#branch-hygiene)).
-8. **Record.** Tick the issue's lines and build the release. The install waits for the owner's go
+8. **Record.** Tick the issue's lines and build the release once for the round, then install it
    ([Installing](#installing)).
 
 ## Installing
 
-The owner runs Theseus as a systemd user service. A landed build is installed only on the owner's go: one install per
-land train, run by the coordinating agent, agreed with the Theseus agent, and never while a turn runs. The standing yes
-for installs that this section once recorded is withdrawn.
+The owner runs Theseus as a systemd user service. A round is installed once, after its last bundle
+landed ([How we build Theseus](../AGENTS.md#how-we-build-theseus)), by whoever runs the round, and never while a turn runs.
 
 1. **Build** the joined commit, from a clean `main` equal to `origin/main`:
    - Run `scripts/build.sh --profile release`. It builds the cockpit first (`npm ci`, then `npm run build`, in
@@ -684,8 +683,8 @@ its count (issue 101: a version landed on a day the one before had been rolled b
   - Its item is an open problem: what is wrong or wanted, the evidence, and how anyone would know it is done, with
     no list of what not to do. The builder and the fixer have the whole tree, its tests and the gate's own scripts
     included; the review, the gate and the keel judge what they change.
-  - It pushes nothing. The branch stays on this machine. Only the join sends anything to the remote, and only after
-    the owner has read the change and said yes to its card (below). The scrub of every added line and commit message
+  - It pushes nothing to the public repository. An unfinished branch has a copy in a private place, so that it does not live on
+    one machine alone. Only the join sends anything to the public one, and only after the owner has read the change and said yes to its card (below). The scrub of every added line and commit message
     still runs, where the push used to and again before the card.
 - **It reviews and joins them.** Each branch goes through, in order:
   1. a planted revert, run by code: if no test fails with the fix undone, the branch is rejected. A test that

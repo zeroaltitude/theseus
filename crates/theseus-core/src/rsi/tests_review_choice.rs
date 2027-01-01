@@ -10,33 +10,16 @@ use crate::rsi::tests_pr::{rig, rig_on, Rig};
 use crate::rsi::tests_tree::{fixture, git};
 
 const WIRE: &str = "self_propose_change";
-const HIS: &str = "Please teach the rigging to hum when the wind is fair.";
 const GUARD: &str = "print('keel: test: crates/sails/src/lib.rs:7: test-changed: the_jib_holds')\n\
                      print('keel: tests named: 1')\n";
 
-/// The owner's conversation, his item in the graph, and a commit that changes it, in a worktree of its own.
-fn his(r: &Rig) -> (String, String) {
-    let sid = r.session("operator");
-    r.core
-        .store
-        .append(&crate::rsi::owner_work::tests::his_words(&sid, HIS))
-        .unwrap();
-    record(r, "tsk_hum", "Humming rigging", None);
-    let repo = &r.f.place.repo;
-    let dir = repo.parent().unwrap().join("hum");
-    let to = dir.to_str().unwrap();
-    git(
-        repo,
-        &["worktree", "add", "-q", "-b", "hum", to, "origin/main"],
-    );
-    (sid, commit(&dir, "hum\n"))
-}
-
-fn commit(dir: &std::path::Path, text: &str) -> String {
-    std::fs::write(dir.join("hum.txt"), text).unwrap();
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "-m", "wip: hum"]);
-    git(dir, &["rev-parse", "HEAD"])
+/// A builder's session of the loop's with its tree open and changed, and a commit there is beside it.
+async fn built(r: &Rig) -> (String, String) {
+    let sid = r.session("self");
+    call(r, &sid, Value::Null).await;
+    let t = crate::rsi::tree::find(&r.f.place, "tsk_hum").expect("its tree is open");
+    std::fs::write(t.dir.join("hum.txt"), "hum\n").unwrap();
+    (sid, git(&r.f.place.repo, &["rev-parse", "origin/main"]))
 }
 
 fn record(r: &Rig, id: &str, title: &str, session: Option<&str>) {
@@ -53,7 +36,7 @@ fn record(r: &Rig, id: &str, title: &str, session: Option<&str>) {
 }
 
 async fn call(r: &Rig, sid: &str, review: Value) -> String {
-    let mut v = json!({"item": "tsk_hum", "issue": "theseus-hum1", "why": "The rigging hums.", "commit": "hum", "asked": HIS});
+    let mut v = json!({"item": "tsk_hum", "issue": "theseus-hum1", "why": "The rigging hums."});
     if !review.is_null() {
         v["review"] = review;
     }
@@ -78,7 +61,7 @@ fn guarded() -> crate::rsi::tests_tree::Fixture {
 #[tokio::test]
 async fn no_review_is_kept_with_the_branch_and_said_in_the_report() {
     let r = rig(SelfMode::Act, Some("origin"));
-    let (sid, _) = his(&r);
+    let (sid, _) = built(&r).await;
     let said = call(
         &r,
         &sid,
@@ -94,10 +77,8 @@ async fn no_review_is_kept_with_the_branch_and_said_in_the_report() {
     let c = &row["numbers"]["review"];
     assert_eq!(c["decision"], "no review", "{row}");
     assert_eq!(c["why"], "One word, undone in a minute.");
-    assert_eq!(
-        (&c["of"], &c["by"]),
-        (&row["head"], &row["numbers"]["builder_model"])
-    );
+    assert_eq!(c["of"], row["head"]);
+    assert!(c["by"].as_str().is_some_and(|m| !m.is_empty()), "{row}");
     let report = std::fs::read_to_string(row["report"].as_str().unwrap()).unwrap();
     assert!(report.contains("- Review: none asked for by "), "{report}");
 }
@@ -112,7 +93,7 @@ async fn nothing_said_keeps_no_choice_and_a_review_keeps_its_reason() {
         ),
     ] {
         let r = rig(SelfMode::Act, Some("origin"));
-        let (sid, _) = his(&r);
+        let (sid, _) = built(&r).await;
         let said = call(&r, &sid, given).await;
         assert!(said.contains("A second model reads it first."), "{said}");
         assert_eq!(r.rows()[0]["numbers"]["review"]["decision"], kept);
@@ -123,7 +104,7 @@ async fn nothing_said_keeps_no_choice_and_a_review_keeps_its_reason() {
 #[tokio::test]
 async fn a_changed_test_wants_its_answer_before_the_gate() {
     let r = rig_on(guarded(), SelfMode::Act, Some("origin"), |_| {});
-    let (sid, _) = his(&r);
+    let (sid, _) = built(&r).await;
     let said = call(
         &r,
         &sid,
@@ -155,7 +136,7 @@ async fn a_changed_test_wants_its_answer_before_the_gate() {
 #[tokio::test]
 async fn a_choice_that_is_not_one_begins_nothing() {
     let r = rig(SelfMode::Act, Some("origin"));
-    let (sid, _) = his(&r);
+    let (sid, _) = built(&r).await;
     for (given, says) in [
         (
             json!({"decision": "no review", "why": " "}),
@@ -179,7 +160,7 @@ async fn a_choice_that_is_not_one_begins_nothing() {
 #[tokio::test]
 async fn an_earlier_review_is_looked_up() {
     let r = rig(SelfMode::Act, Some("origin"));
-    let (sid, read) = his(&r);
+    let (sid, read) = built(&r).await;
     record(&r, "tsk_look", "Read the humming", Some("ses_reader"));
     record(&r, "tsk_own", "Its own work", Some(&sid));
     let given = |task: &str, commit: &str| json!({"decision": "no review", "why": "Read already.", "earlier": {"task": task, "commit": commit}});
@@ -192,11 +173,11 @@ async fn an_earlier_review_is_looked_up() {
         assert!(said.contains(says), "{task}: {said}");
         assert!(r.rows().is_empty(), "{task}");
     }
-    let dir = r.f.place.repo.parent().unwrap().join("hum");
-    let now = commit(&dir, "hum louder\n");
     let said = call(&r, &sid, given("tsk_look", &read)).await;
     assert!(said.contains("the gate is green"), "{said}");
-    let c = Choice::of_row(&r.rows()[0]).unwrap();
+    let row = r.rows().remove(0);
+    let now = row["head"].as_str().unwrap().to_string();
+    let c = Choice::of_row(&row).unwrap();
     let e = c.earlier.clone().unwrap();
     assert_eq!(
         (e.title.as_str(), &e.commit, &e.handed),

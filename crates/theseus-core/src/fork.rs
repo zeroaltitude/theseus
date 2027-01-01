@@ -158,28 +158,6 @@ pub fn in_transcript(
     Ok(false)
 }
 
-/// The sessions whose transcript holds the node at `node_position` of
-/// `node_session`: forks of it cut at or after that position, and forks of
-/// those. A verdict that lands on the source after a fork was cut reaches
-/// these (theseus-sz6z9): the label follows the item, not the session.
-pub fn forks_holding(store: &Store, node_session: &str, node_position: u64) -> Result<Vec<String>> {
-    #[derive(Deserialize)]
-    struct Forked {
-        session_id: String,
-        #[serde(default)]
-        forked_from: Option<Box<ForkOrigin>>,
-    }
-    let mut out = Vec::new();
-    for f in store.list_sessions::<Forked>()? {
-        if f.forked_from.is_some()
-            && in_transcript(store, &f.session_id, node_session, node_position)?
-        {
-            out.push(f.session_id);
-        }
-    }
-    Ok(out)
-}
-
 /// Whether a position falls in a compilation's inherited run.
 pub fn inherited(c: &crate::compiler::Compilation, position: u64) -> bool {
     c.inherits

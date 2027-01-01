@@ -646,8 +646,10 @@ pub fn header(p: &Pursuit) -> String {
     format!(
         concat!(
             "[The harness: this task pursues work the owner said yes to ({} {}, \"{}\"). Budget: {}.{}{} \
-             Don't ask whether to start or continue. Ask only about what the yes did not cover \
-             (merging, installing and restarting stay the owner's), a choice that changes what is \
+             Don't ask whether to start or continue: his yes covers the work to its end, merging, installing and \
+             restarting too (work on Theseus himself lands with `work.land`, as soon as it is right, never kept for other \
+             work). Review what is large or risky, once, and its mends once. \
+             Ask only about what the yes did not cover, a choice that changes what is \
              built{} with `owner_ask`, as one named question. When \
              the work is done, close your own task with `task_close` and its evidence; if it cannot \
              be done, close it `abandoned` and say why. ",
@@ -861,7 +863,7 @@ pub fn catch_up(
             ..Default::default()
         };
         let by = theseus_kernel::new_id(crate::wake::PURSUIT_BY);
-        kernel.create_wake(&p.execution, None, new, &by)?;
+        crate::exchange::cause::go_on((kernel, store), (&p.session, &p.execution), new, &by)?;
         woke += 1;
     }
     Ok(woke)

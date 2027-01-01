@@ -1,9 +1,28 @@
-# A builder's branch, handed in (build 307)
+# How finished work lands: `work.land`, and a branch handed in (builds 307 and 325)
 
 Theseus is built by his own loop and by agents beside it, on the owner's machine. A change of the loop's own comes to the
 owner as one card. A builder's branch that touched guarded code needed his signature at his computer, and somebody to
 merge it. Now its builder hands it in, and the owner has the same one card: his press with a code from his authenticator
 app stands for his signature, wherever he is. The signature still works, and a few files take nothing else.
+
+## Work of Theseus's own conversations and tasks (build 325)
+
+The owner's request is the authority for the work it leads to, in his conversation, in a task, and in a task's task. It makes no
+difference who thought of it: what he did not ask for needs his yes before it is begun, and is his request from then on. Each piece
+lands by itself as soon as it is right, with no card and no code: `work.land { title, dir }` (`rsi/join/handed/asked.rs`), called by the turn that did it, takes the commit
+checked out in `dir` by the same readings as a hand-in and carries it to the running program: main merged, the whole suite once on
+the merge, the push, the install, its health check, and back by itself when it is not healthy.
+
+- **Whose work it is** is read from the record (`config_change::wall::his`): the turn is followed back to his message, and the task to his
+  conversation. A guest's turn, a routine, the loop, an agent's process and a connected client are not his.
+- **It is over when the new program serves.** He is told then, in one line, with the guarded files named; or that it is on main and
+  the old program serves. What stops it (a conflict, a red gate) goes to the task that called, which mends it.
+- **Main moved**: it is merged and tested again by itself, also where both changed one guarded file or test, as long as the two fit.
+  The same holds for a branch that was handed in; where a press named the commit before, a new card asks about this one.
+- **Nothing of the self loop holds it up:** not its mode, halt, budget or reviews.
+- **It can be called off** up to the push: by its wake, or by cancelling the task.
+- **Still asked or refused**: what would make something private public (the same check as for a hand-in), and the files below that
+  only his signature passes.
 
 ## Handing in
 
@@ -21,7 +40,8 @@ app stands for his signature, wherever he is. The signature still works, and a f
 | `report` | the builder's whole report. It is kept beside the loop's own reports and is not on the card |
 
 **Handing in proves nothing.** Any process that reaches the CLI may do it, an agent's too, since all it does is ask for a card.
-A job of Theseus's own may not: its changes go by the loop's road, with its review.
+It is for builders outside Theseus. What the owner asked Theseus himself for needs no card (below), and the loop's own changes go
+by the loop's road.
 
 The branch is looked at at once, and refused with the reason to whoever hands it in, with no card, when:
 
@@ -61,8 +81,8 @@ own changes that name something protected ([self-one-press.md](self-one-press.md
 
 The join's own steps run, with this very commit as the second parent of the merge: the lock, a fetch, main's gate on the merge,
 Theseus's signature, the door (below), the push of main under a lease, the install as `[self] install` says. When main moves
-meanwhile, the merge is made again on main of then, up to three times in one pass, and in the next pass again. When main has changed one of the same guarded files or tests,
-on a conflict, and on a red gate, nothing is merged; he is told why, and the builder reads it in `self handed`. A merge can be taken
+meanwhile, the merge is made again on main of then, up to three times in one pass, and in the next pass again. When main has changed one of the same guarded files or tests
+and the two fit, main is merged into the commit first, and where his press named the commit before, a new card asks. On a conflict, and on a red gate, nothing is merged; he is told why, and the builder reads it in `self handed`. A merge can be taken
 back by `theseus self revert`.
 
 ## The door to main

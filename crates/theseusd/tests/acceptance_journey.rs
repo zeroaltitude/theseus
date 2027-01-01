@@ -1031,11 +1031,7 @@ impl Journey {
     }
 
     /// h9tu1 3, never more. The board, the cards, the pointers and the forum post are created
-    /// silent. A tool activity line is NOT one of those, although since theseus-sju2s (S24-1) it
-    /// wears the same small grey subtext: it is the step's own work, and it rings unless its place
-    /// silences `ToolLines` (`policy::pings`), which this journey's places do not (`bindings()`
-    /// sets no `silent` list). So the subtext rule below exempts tool lines by kind, and at least
-    /// one of them is asserted to ring, which keeps that exemption from going quietly vacuous.
+    /// silent, and so is the fold of a turn's tool lines (build 325).
     /// Only a question, a failure and a flagged finish ring among the task paths' creates.
     /// The chat's own replies (the DM's turn, and what a task says in its post) ring by the owner's
     /// choice: counted apart, never judged; a ringing tool line is counted apart from those too.
@@ -1048,25 +1044,16 @@ impl Journey {
     fn created_silent(&self, all: &[Msg], folds: &BTreeSet<String>) -> (usize, usize) {
         for m in all {
             let t = &m.versions[0];
-            // Subtext this clause was written for: the pointers and the notices. A tool line is
-            // subtext too since theseus-sju2s, so the prefix is no longer the whole test -- the
-            // kind is (see `kind_of`), and tool activity goes on ringing as it did before that
-            // commit. Widening this back to the bare prefix is the red of 2026-11-13.
-            let incidental = t.starts_with(SUBTEXT) && kind(t, folds.contains(&m.id)) != "tool";
+            // The pointers, the notices and, since build 325, the folds of tool lines.
             if t.starts_with("📋 **Tasks**")
                 || t.starts_with('🧵')
-                || incidental
+                || t.starts_with(SUBTEXT)
                 || m.id == self.post().id.to_string()
             {
                 assert!(m.silent(), "h9tu1 3: created silent: {t}");
             }
         }
-        // The clause above exempts tool activity, so these two hold it honest. The first says the
-        // journey still makes tool lines at all (an exemption nothing exercises proves nothing);
-        // the second says one of them rang, which is the thing this test now decides: a tool line
-        // is allowed to ring, a pointer is not. If the daemon ever silences tool lines by default,
-        // this fails on purpose -- that is a behaviour change on a surface the owner watches, and
-        // it is to be made deliberately, not inherited from a quiet default.
+        // The journey makes tool lines at all, and none of them rings: a fold never does (build 325, `docs/design/notify-channel.md`).
         let lines: Vec<(&str, bool, bool)> = all
             .iter()
             .map(|m| (m.versions[0].as_str(), folds.contains(&m.id), m.silent()))
@@ -1074,15 +1061,14 @@ impl Journey {
         let (tools, rang) = tool_activity(&lines);
         assert!(
             tools > 0,
-            "h9tu1 3: the journey made no tool activity line, so the subtext exemption is \
+            "h9tu1 3: the journey made no tool activity line, so its silence is \
              untested; the bot's messages:\n{}",
             dump(all)
         );
-        assert!(
-            rang >= 1,
-            "h9tu1 3: every tool line was created silent; a tool line rings unless its place \
-             silences `ToolLines` (`policy::pings`) and this journey's places silence nothing; \
-             the bot's messages:\n{}",
+        assert_eq!(
+            rang,
+            0,
+            "h9tu1 3: a tool line rang; the bot's messages:\n{}",
             dump(all)
         );
         (tools, rang)

@@ -1,13 +1,15 @@
 //! The press that counts for main's guard (build 307): the owner's Approve on a card of the join's, in his own DM, with a
-//! fresh code from his authenticator app. It is the one other thing beside his signature that passes a guarded change.
+//! fresh code from his authenticator app; or his own request, for the work that it led to (build 325). Nothing else beside his
+//! signature passes a guarded change.
 //!
 //! - **The receipt** is made by the check of the code itself ([`Proofs::judge_kept`]), and by nothing else: no other code of the
 //!   program can make one. The answer path (`rpc/proof_gate.rs`) writes it before the answer: which question, when, from where.
-//!   Never the code. Without it nothing here counts.
-//! - **[`Pressed`]** is a commit such a press was for. Only [`Pressed::of`] makes one, from the daemon's own record: the
-//!   question is one of the join's, it was marked to take a fresh code, his yes to it is written, it names this very commit
-//!   itself, and its receipt is there. Whoever runs main's guard for a press ([`super::door`], `rsi::tree::KeelRange`)
-//!   takes a `Pressed` and nothing else.
+//!   Never the code. Without it no press counts.
+//! - **[`Pressed`]** is a commit such a press was for, or one that his request led to. Only [`Pressed::of`] and
+//!   [`Pressed::asked`] make one, from the daemon's own record. Of his request: what `asked` says. Of a press: the question is
+//!   one of the join's, it was marked to take a fresh code, his yes to it is written, it names this very commit itself, and its
+//!   receipt is there. Whoever runs main's guard for a press ([`super::door`], `rsi::tree::KeelRange`) takes a `Pressed` and
+//!   nothing else.
 //!
 //! This directory passes main's guard by the owner's signature alone (`scripts/keel-guard.py`, `SIGNATURE_ALONE`).
 
@@ -17,8 +19,10 @@ use theseus_store::{kinds, NewRecord};
 
 use super::{marked, Answer, Proof, Proofs};
 use crate::approval::{Answerer, Surface};
+use crate::exchange::cause;
 use crate::rsi::join::contribute::book::{self, Said};
 use crate::rsi::join::contribute::card;
+use crate::rsi::join::handed::{asked::LAND, Book, Handed, Offered, Step};
 use crate::store::Store;
 
 /// The place such a press comes from (`Answerer::via`).
@@ -68,7 +72,7 @@ fn receipt(question: &str, who: &Answerer, at_ms: u64) -> anyhow::Result<Option<
     NewRecord::json(kinds::META, Some(&key(question)), &r).map(Some)
 }
 
-/// A commit the owner pressed Approve for, with a fresh code.
+/// A commit the owner pressed Approve for, with a fresh code, or one his own request led to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pressed(String);
 
@@ -98,6 +102,31 @@ impl Pressed {
             Some(r) if r.via == DM => Ok(Ok(Self(commit.to_string()))),
             _ => Ok(Err("no code came with his yes")),
         }
+    }
+
+    /// His request for the work that the landing `l` is of, or why it is none. From the record alone: the book says he need not be
+    /// asked and holds this very commit, the call that asked for the landing is in the session it names, and that call's turn is
+    /// followed back to his own message, through the call that opened each task between.
+    pub(crate) fn asked(
+        store: &Store,
+        kernel: &Kernel,
+        l: &Offered,
+    ) -> anyhow::Result<Result<Self, &'static str>> {
+        let agreed = |h: &Handed| h.offered == *l && h.step == Step::Agreed;
+        let there = Book::read(store)?.handed.iter().any(agreed);
+        let Some(by) = l.by_his_request.as_ref().filter(|_| there) else {
+            return Ok(Err("it is not what he asked to have landed"));
+        };
+        let call = kernel.action(&by.call)?;
+        let called = call.is_some_and(|a| a.tool == LAND && a.session_id == by.session);
+        Ok(
+            match called && cause::owners_call(store, &by.session, &by.call) {
+                true => Ok(Self(l.commit.clone())),
+                false => {
+                    Err("the turn that asked to land it is not shown to be his request's work")
+                }
+            },
+        )
     }
 
     pub fn commit(&self) -> &str {

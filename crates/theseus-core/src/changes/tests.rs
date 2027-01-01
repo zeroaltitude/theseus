@@ -308,13 +308,13 @@ async fn reading_a_worktree_ties_nothing_and_another_repository_is_no_change() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_landing_on_the_owners_word_with_no_branch_here_is_told_from_its_row() {
+async fn a_landing_with_no_branch_here_is_told_from_its_row() {
     let sea = sea();
     git(&sea.repo, &["commit", "-q", "--allow-empty", "-m", "asked"]);
     let merge = git(&sea.repo, &["rev-parse", "HEAD"]).trim().to_string();
-    let row = json!({"branch": "asked/1", "head": merge, "merge": merge, "title": "Ring the bell",
-                     "session": "ses_1"});
-    let row = LedgerRow::named(super::scan::OWNER_LANDED, None, None, row);
+    let row =
+        json!({"branch": "handed/bell", "head": merge, "merge": merge, "why": "Ring the bell"});
+    let row = LedgerRow::named(super::scan::SELF_JOINED, None, None, row);
     sea.r.core.store.append_ledger(&row).unwrap();
     let got = sea.one();
     assert_eq!(

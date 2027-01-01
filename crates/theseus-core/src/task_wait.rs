@@ -10,7 +10,8 @@
 //!   never erase a delivered finding. They are taken through
 //!   `Kernel::take_reports_in_turn`, so the parent's next turn never writes
 //!   them again.
-//! - **What ends the wait**: every task named has ended (`JobWaits::
+//! - **What ends the wait**: a report of one of them has come (a fan-out's helpers are waited for together), every task
+//!   named has ended (`JobWaits::
 //!   task_settled`, with the one-second look as the backstop), a person's
 //!   message, a stop (the call is aborted, as any call's is), the timeout, and
 //!   nothing else. A task still running at the timeout keeps running and
@@ -70,6 +71,8 @@ pub const REPORT_CHARS_MIN: usize = 1_000;
 pub const TIMEOUT_MIN_SECS: u64 = 30;
 /// The meta key of the call that opened the tasks, when one did.
 pub const FAN_OUT_KEY: &str = "fan_out";
+/// How long a wait that has a report stays for others that end with it: reports that come together are read together.
+const BESIDE: Duration = Duration::from_secs(2);
 /// A task row's state words.
 const RUNNING: &str = "running";
 /// The reason a task that reached its carve ends with.
@@ -98,9 +101,9 @@ impl Tool for TaskWait {
     }
 
     fn description(&self) -> &'static str {
-        "Wait in this turn for tasks this conversation started, and get each one's report. It \
-         returns when all have ended, at the timeout, or when a message arrives. A task still \
-         running at the timeout keeps running; wait again or close it with `task_close`."
+        "Wait in this turn for tasks this conversation started. It returns with each report as it \
+         comes, at the timeout, or when something else comes in. A task still running keeps \
+         running; wait again or close it with `task_close`."
     }
 
     fn input_schema(&self) -> Value {
@@ -449,6 +452,7 @@ pub(crate) async fn wait_on_tasks(
         ended: false,
     };
     let mut interrupted = false;
+    let mut came = None;
     let mut tried = false;
     loop {
         let settled = rt.job_waits.on_task_settle();
@@ -458,7 +462,16 @@ pub(crate) async fn wait_on_tasks(
         if open == 0 {
             break;
         }
-        if steer.pending() {
+        // A report is read when it comes, not when the last of them is there (build 325). The helpers of one fan-out
+        // are one answer, and are waited for together.
+        if came.is_none() && ask.fan_out.is_none() && reported(&core, &ask) {
+            came = Some(Instant::now());
+        }
+        let beside = came.map(|t: Instant| BESIDE.saturating_sub(t.elapsed()));
+        if beside.is_some_and(|b| b.is_zero()) {
+            break;
+        }
+        if beside.is_none() && steer.over() {
             interrupted = true;
             break;
         }
@@ -480,9 +493,10 @@ pub(crate) async fn wait_on_tasks(
         } else {
             nap.min(lend_in.max(Duration::from_millis(1)))
         };
+        let nap = beside.map_or(nap, |b| nap.min(b));
         tokio::select! {
             () = &mut settled => {}
-            () = steer.raised() => {}
+            () = steer.ends(), if beside.is_none() => {}
             () = tokio::time::sleep(nap) => {}
         }
     }
@@ -496,6 +510,12 @@ pub(crate) async fn wait_on_tasks(
     taken
         .map(|out| (out, None, None))
         .map_err(|e| ToolFailure::new(format!("the tasks' reports could not be brought in: {e:#}")))
+}
+
+/// Whether one of the tasks waited on has a report its parent has not read.
+fn reported(core: &Core, ask: &WaitAsk) -> bool {
+    let parent = core.kernel.execution(&ask.turn.execution_id).ok().flatten();
+    parent.is_some_and(|p| p.reports.iter().any(|id| ask.tasks.contains(id)))
 }
 
 /// How many of `ids` have not ended.
@@ -752,7 +772,8 @@ fn deliver(
                 .chars()
                 .count();
             (row.cut, row.outputs, row.delivered) = (d.cut, d.outputs.clone(), true);
-        } else if row.state == RUNNING {
+        } else if row.state == RUNNING && (wrote.delivered.is_empty() || ask.fan_out.is_some()) {
+            // Beside a report that has come, what the others found so far would be read again at each.
             open.push((rows.len(), e));
         }
         rows.push(row);
@@ -987,7 +1008,7 @@ fn index(
         }
     }
     if interrupted {
-        head.push_str("; a message arrived, so the wait ended early");
+        head.push_str("; something new came in, so the wait ended early");
     }
     let spent: Micros = rows.iter().map(|r| r.spent).sum();
     let limit: Micros = rows.iter().map(|r| r.limit).sum();

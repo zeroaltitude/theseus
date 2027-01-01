@@ -539,6 +539,38 @@ impl Kernel {
         }))
     }
 
+    /// Bring the wake `wake_id` of `execution_id` to now, with the words `note`: the next due scan takes it up
+    /// (build 325: the owner answered a question whose asker went on without the answer). False when it is not pending:
+    /// nothing is written.
+    pub fn word_wake(
+        &self,
+        execution_id: &str,
+        wake_id: &str,
+        note: &str,
+        by: &str,
+    ) -> Result<bool> {
+        let _w = self.lock(&[execution_id]);
+        let mut e = self
+            .execution(execution_id)?
+            .ok_or_else(|| KernelError::UnknownExecution(execution_id.into()))?;
+        let now = self.now_ms();
+        let Some(w) = e.wakes.iter_mut().find(|w| w.id == wake_id) else {
+            return Ok(false);
+        };
+        let from = std::mem::replace(&mut w.due_at_ms, now);
+        w.note = note.to_string();
+        w.paused_at_ms = None;
+        sort(&mut e.wakes);
+        e.updated_at_ms = now;
+        let row = self.ledger(
+            LedgerKind::WakeMoved,
+            Some(&e.session_id),
+            json!({"execution_id": e.id, "wake_id": wake_id, "from": from, "to": now, "by": by, "series": false}),
+        )?;
+        self.commit(&[exec_record(&e)?, row])?;
+        Ok(true)
+    }
+
     /// Queue `execution_id` for the driver if the due scan says so
     /// (`due_now`), deciding again under its lock: a due time it waited on,
     /// or a wake of its own that is due while it is free. Returns the queued

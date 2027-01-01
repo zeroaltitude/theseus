@@ -336,19 +336,6 @@ impl Answer {
         }
     }
 
-    /// The probability Jev gives a Choice's option (0 when absent).
-    pub fn probability_of(&self, option: &str) -> Option<f64> {
-        match self {
-            Answer::Choice { probabilities, .. } => Some(
-                probabilities
-                    .iter()
-                    .find(|(o, _)| o == option)
-                    .map_or(0.0, |(_, p)| *p),
-            ),
-            _ => None,
-        }
-    }
-
     /// The most probable level of a Score, 0-based (the first on a tie).
     pub fn score_level(&self) -> Option<usize> {
         match self {

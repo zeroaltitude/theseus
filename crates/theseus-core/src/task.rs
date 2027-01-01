@@ -163,6 +163,8 @@ struct Input {
     /// The task this one checks, by its claim (M5 28a, `check.rs`).
     #[serde(default)]
     check_of: Option<String>,
+    /// The work this task reviews (`task_review`).
+    review_of: Option<String>,
     /// The task's model: a profile's name (M5 28a for a check; issue 148 for any task).
     #[serde(default)]
     profile: Option<String>,
@@ -403,6 +405,7 @@ impl Tool for TaskCreate {
                 "parent": {"type": "string", "description": "What it goes under (tsk_…), or `inbox`."},
                 "owner": {"type": "string", "enum": ["owner", "theseus"], "description": "Without `brief`, who does it: the operator, or a run of Theseus's own, on `due`. Unclear: `parent` \"inbox\" alone. Your own step: neither."},
                 "deps": {"type": "array", "items": {"type": "string"}, "description": "The tasks it waits on (tsk_…)."},
+                "review_of": {"type": "string", "description": "For every task that reviews: the branch or work it reviews, by one name. Each has one review and one look at its mends."},
                 "check_of": {"type": "string", "description": "Check this task (its id or its end): one this conversation started that has reported."},
                 "profile": {"type": "string", "description": "The task's model: a configured profile's name (default: this conversation's)."},
                 "start_after": {"type": "string", "description": "Start this long from now: 2h, 1d (1 second to 365 days)."},
@@ -726,13 +729,18 @@ pub fn create<'a>(
         .clone()
         .unwrap_or_else(|| title_from(brief, &tc.scrubber.cuts()));
     let (_, task_session) = task_ids(open_id);
-    let text = brief_text_in(&task_session, tc.session_id, brief, Some(&lineage));
+    let review = (i.review_of.as_deref())
+        .map(|work| crate::task_review::round(tc, work))
+        .transpose()?;
+    let mut text = brief_text_in(&task_session, tc.session_id, brief, Some(&lineage));
+    if let Some((say, _)) = &review {
+        text.push_str(say);
+    }
     // Its record (39a), written with its session: its objective and
     // acceptance are the arrangement's pieces when they say them.
     // What it goes under is read, and the run opened, under the lock a plan is ended under (issue 157).
     let plan_lock = tc.store.lock_task(crate::project::acts::LOCK);
     let graph = graph_record(tc, &i, &own, &pieces, &title, &task_session)?;
-    let yes_node = yes.as_ref().map(|y| y.node.clone());
     let pursuit = yes.map(|yes| crate::pursuit::Pursuit {
         session: task_session.clone(),
         execution: task_ids(open_id).0,
@@ -758,11 +766,6 @@ pub fn create<'a>(
         wake_parent: i.wake_parent,
         start_at_ms: start,
         helper: helper.map(str::to_string),
-    };
-    // A check builds nothing: it gets no leave to propose a change (`rsi::owner_work`).
-    let owners = |session: &str| match check {
-        Some(_) => Ok(None),
-        None => crate::rsi::owner_work::grant(tc, session, &pieces, yes_node.as_deref()),
     };
     let opened = tc
         .kernel
@@ -894,7 +897,7 @@ pub fn create<'a>(
                 records.push(p.record()?);
                 records.extend(crate::pursuit::plan_records(tc, p, &i.plan, call_id)?);
             }
-            records.extend(owners(&task.session_id)?);
+            records.extend(review.as_ref().map(|(_, r)| r.clone()));
             records.extend(expect_record(&task.session_id, i.expect)?);
             if let Some(due) = start {
                 let d = crate::task_start::Deferred {

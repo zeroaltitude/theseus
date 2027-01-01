@@ -903,12 +903,6 @@ impl Outbox {
         })
     }
 
-    /// Whether `session` is a thread's that answers at some place.
-    pub fn is_shown(&self, session: &str) -> bool {
-        self.with(|ix| ix.shown.contains_key(session))
-            .unwrap_or(false)
-    }
-
     /// The session a place runs on (`dm:<user>`, `channel:<id>`), from its
     /// record.
     pub fn place_session(&self, place: &str) -> Result<Option<String>> {
@@ -1265,7 +1259,10 @@ impl Outbox {
             "card" => dm,
             _ => return Ok(false),
         };
-        let low = self.kernel.now_ms().saturating_sub(was.planned_at_ms) < low_ms;
+        // One that waits for the resume is at no bottom: it is posted now.
+        let waits =
+            !was.state.is_settled() && self.kernel.held_since().is_some() && self.waits(&was);
+        let low = !waits && self.kernel.now_ms().saturating_sub(was.planned_at_ms) < low_ms;
         if low && (kind_of(&was) == "needs_you" || card.target == dm) {
             return Ok(true);
         }
@@ -1326,7 +1323,7 @@ impl Outbox {
 
     /// Whether the post `a` waits while the owner holds everything (`rpc/hold.rs`): all but what answers him, which is a
     /// conversation's reply and its questions, words under his own message or about the turn it began, and a reminder he
-    /// set; and how a card closed, once the card is out.
+    /// set; a serious DEFCON alert; and how a card closed, once the card is out.
     fn waits(&self, a: &Action) -> bool {
         let body = body_of(a);
         if body[NOW_KEY] == true {
@@ -1345,6 +1342,8 @@ impl Outbox {
                 card.is_some_and(|c| !c.state.is_settled() && self.waits(&c))
             }
             "reminder" => body["purpose"] != "remind",
+            // A serious alert is told at once: a level of 2 or lower, or a hard signal.
+            "defcon" => body["hard"] != true && body["level"].as_u64().is_some_and(|l| l > 2),
             // Said under his own message, in a place that may have no session yet.
             "notice" if body["reply_to"].is_string() => false,
             // Only his own turns run in a conversation meanwhile: what is said in its place since is about one of them.

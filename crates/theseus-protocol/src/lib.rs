@@ -130,7 +130,6 @@ pub mod tasks;
 pub mod term;
 #[cfg(test)]
 mod tests_task_info;
-pub mod thread_cache;
 pub mod thread_route;
 pub mod threads;
 mod tighten;

@@ -10,7 +10,7 @@ Asked to set Theseus up for somebody, and not to change it? That is [`docs/agent
 **Read [`docs/working-agreement.md`](docs/working-agreement.md) before your first change.** It holds the process
 this file only sketches: GitHub issues as the sole record (both statuses kept in step), milestones, lanes (never
 remove what you did not create), the worker machine (it holds no secret), review under the impact rule, the keel and
-the owner's signed ack (never sign for him), land trains, installs only on his go, budgets never loosened, packs and
+the owner's signed ack (never sign for him), installs, budgets never loosened, packs and
 benchmarks, signing, and the public-repository rules.
 
 ## What Theseus is, and where the truth lives
@@ -184,12 +184,37 @@ Each traces to the Part III item that taught it.
 
 ## The workflow
 
-- **Three stages** (the owner, 2026-12-30; `docs/working-agreement.md` §8), so Rust is built and tested few times:
-  1. **Code** many changes at once, each on its own branch, with `cargo check` and its own new tests: no whole suite,
-     release build or gate.
-  2. **Integrate** 6 to 12 of them in one temporary branch: one fast build, lint, targeted tests, and review where a
-     change needs one.
-  3. **Land** several such branches as one: conflicts, one full gate, one release build, one install.
+### How we build Theseus
+
+The owner's plan of 2026-12-31. A whole test run and a landing take about an hour, and only one lands at a time, so they are
+paid once for a bundle. It holds for whoever runs the round, Theseus or another agent: **the runner**.
+
+| Phase | What is done | Tests |
+|---|---|---|
+| **1. Coding** | All the work starts at once, one branch for each big idea | light: what changed |
+| **2. Bundling** | Plan the bundles, then one integration branch for each | light, fast builds |
+| **3. Iteration** | One review where the risk asks for it, the mends, one look at the mends | light, fast builds |
+| **4. Merging** | For each bundle in turn: take in the newest `main`, lint, the whole suite, merge | everything, once |
+
+Then one release build and **one install for the round**, the health check, and one message to the owner.
+
+- **When coding ends:** no new branches come, or six are done, or the first one done has waited four hours. What is not done
+  then joins the next round. A branch has a copy off its machine from its first commit.
+- **The bundling plan:** as few and as big bundles as can be, whose branches do not conflict in a way that matters. Look for
+  conflicts of meaning too: does one take away what another uses? A bundle stays small enough to be read in one review, about
+  5,000 changed lines without tests. What is risky (permissions, stored data, money, privacy) has a bundle of its own.
+- **Care follows the risk, not who had the idea.** Say in one line which review a bundle gets, and why.
+- **Debt may stay, as a ticket,** unless it touches correct operation, security, privacy, stored data or speed.
+- **Nothing waits for a neighbour.** A branch that still fails after its mends leaves its bundle, and the bundle goes on. A
+  bundle that fails steps aside, and the next one merges. Both are mended later in the same phase.
+- **After the install:** not healthy means back to the version before, then the round's bundles one at a time.
+- **Who mends:** the runner, with a notice to the owner. Two failed tries, or something only he can decide or open, go to him
+  as one question, and everything else goes on.
+- **The fast lane:** an urgent fix, or one small request, goes straight to merging.
+- **Done** is live, and he has been told.
+
+### Lanes and gates
+
 - **The main tree and the lanes.** The main working tree stays on `main` and nobody develops in it. A change is
   written in a lane:
   - a worktree outside the main tree, on `fix/`, `feat/` or `docs/<slug>`, from a fresh `origin/main`;
@@ -222,7 +247,8 @@ Each traces to the Part III item that taught it.
   there is one, by another session on a different model, under the impact rule (two rounds at most;
   `docs/working-agreement.md` §6). The step's record is its GitHub issue, plus a design note
   under `docs/design/` and the nearest `AGENTS.md` where it taught something. Take every time from `date`.
-- **Installing** is the owner's call: only on his go, one install per land train, never by a builder
+- **Installing** is the owner's call. His request for a piece of work is his go for it: Theseus's own turns land and install it with
+  `work.land`, each piece as soon as it is right. A builder outside Theseus never installs
   (`docs/development.md`, "Installing", has the steps; `scripts/setup.sh` goes from a checkout to a running service).
   A running daemon survives the binary swap. It runs the `theseus-index` beside its own binary, and a running tender
   keeps its old image until it restarts.

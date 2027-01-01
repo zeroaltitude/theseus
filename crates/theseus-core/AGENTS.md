@@ -194,7 +194,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   - **The layered request** (theseus-h4a7; `compiler/layers.rs`): the system is three layers with a breakpoint each, then the messages'
     automatic one, the provider's four: `header` (the header text), `persona` (the persona in
     play's files), `project` (the system-level files, then the guidance of the session's categories, a thread's
-    `topics` among them: `Walk::with_topics`), and an unmarked `session` block (its directory). Nothing per request
+    `topics` among them), and an unmarked `session` block (its directory). Nothing per request
     goes inside the three, so two sessions on a profile and a place class send them byte for byte; `layers.rs` is the
     one place they are rendered, and `context.compiled`'s `cache.layers`
     holds each one's digest (the stored manifest is unchanged: no store format). A thread's session gets no card
@@ -658,12 +658,10 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `rpc/thread_move.rs` and `thread_grow.rs` are gone with their tests, and `[threads] working_set_grows` and
   `bench_clock` are retired keys. `/move` and `chat.move_to_thread` move nothing (`chat_move_to_thread` survives only as
   a name the deferral step knows, `turn/defer_step.rs`).
-- **Threads kept warm** (theseus-ytt8, T9; `keep_warm_threads.rs`): removed 2026-11-22. No thread is kept warm
+- **Threads kept warm** (theseus-ytt8, T9): removed 2026-11-22. No thread is kept warm
   between turns: the view builds each turn's request afresh, and since 2026-11-22 nothing is read again during a
   wait either. `[threads] keep_warm_hours` and `[cache] threads_keep_warm_hours` are retired keys (a file naming
-  them loads with a warning). What stays is the day's numbers (`ThreadCacheStats`, `stats_of` over the day's
-  `provider.call` and `keep_warm` rows), on `thread show`/`list` and health's `threads.cache`; the fields of the old
-  reads are still sent, as zero, for a cockpit page left open since the upgrade. Tests: `keep_warm_threads::tests`.
+  them loads with a warning).
   **Merge and split** (theseus-vt9k; `thread_join.rs`, `thread_split.rs`, `rpc/thread_join.rs`; no store format change:
   the fields were T1's, the one new key is a META record). `thread.merge {from, into}` is one frame: B's record (A's card
   quoted at its end under `merged from «a», <date>:`, at most six lines while B has lines of its own, A's working set
@@ -858,6 +856,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   its own while it waits (issue 44, 2026-11-22), and bounds the
   fan-in: `report_chars` each, `[tools] fan_in_chars` and half the room before the clearing line in all (`LastRequest::room`,
   recorded by `record_wait_room` at the response), the rest of a cut report kept in the session's outputs. `task_fan_out` calls `wait_on_tasks`.
+  Since build 325 it returns with the first report (two seconds for others that end with it), and a due wake, a report or a task's
+  message ends any wait and is read at the running turn's next loop (`Steers::tell`, `catch_up::news_in`, the driver's `tell_running`).
+  An `owner_ask` of one who has tasks at work is answered at once, and his answer comes as a wake (`ask::goes_on`, `ask::reaches`).
   Tests: `tests_task_wait.rs`. `task_wait` and `task_fan_out` are the family `helpers` (`tools_defer/family.rs`), which no place
   loads and no cue names yet, so they add nothing to the owner's DM task flow's request, and a shared place is not offered them
   (`places::public_tool`).
@@ -1281,10 +1282,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `.drift`: old rows still read and nothing shows them) went with them; `[self.sealed]`'s keys and `[self] sealed_dir`
   load as retired. The self-exams keep their keyed split, and the half meant for the sets is dropped unreviewed, as
   before. Main's keel guard still holds the old paths (`rsi/join/keel.rs`'s `SEALED_PATHS`).
-- **A change the owner asked for, outside the loop** (`rsi/owner_work.rs`, `docs/design/self-owner-asked.md`):
-  `self.propose_change` also takes `{ commit, asked }` from his own private turn, or a task it started (a grant in the
-  frame that opens it). The commit is squashed onto fresh main in a tree of the loop's, then the attempt is a self
-  build's. An item with `owner-asked:` evidence is in none of the loop's build queues; `self retry` gives it back.
+- **What the owner asked for, landed** (`rsi/join/handed/asked.rs`, `docs/design/handed-in.md`): `work.land`, called by a turn that
+  `config_change::wall::his` shows to be his request's work, in his conversation or a task below it. It takes the commit in by
+  the hand-in's own readings, asks no card, and has a pass of its own, which the loop's mode, halt and reviews do not hold up. It
+  is over when the program that serves holds the merge; what stops it comes to the caller as the wake its call set. An item with
+  `owner-asked:` evidence (before build 325, `rsi/owner_work.rs`) is still in none of the loop's build queues.
 - **The self backlog** (theseus-pw1q.7; `rsi/backlog.rs` and `rsi/backlog/`): the nightly read (`backlog_night`; its
   tender, `backlog_after_serving`, runs an hour after consolidation, only with `[self] mode = "act"`) asks `rsi::gate`
   first and between its phases, reads the last day's ledger by kind (failed calls and turns, provider errors, invalid

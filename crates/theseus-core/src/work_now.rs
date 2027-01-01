@@ -174,6 +174,7 @@ pub(crate) fn text(r: &Read) -> String {
     let fits = |t: &String| t.encode_utf16().count() <= FITS;
     // Its numbers alone, and no more of them than fit.
     all.find(fits)
+        // plain cut: every word in it was masked before it came here
         .unwrap_or_else(|| text_of(r, 0).chars().take(FITS).collect())
 }
 
@@ -187,7 +188,7 @@ fn text_of(r: &Read, most: usize) -> String {
         };
         let _ = writeln!(
             out,
-            "**Everything is paused since {at}**: nothing goes on or begins until you say `resume`"
+            "**Everything is paused since {at}**: nothing new begins; what had begun may still finish. `resume` lets it all go on"
         );
     }
     let by: HashMap<&str, &WorkView> = r.views.iter().map(|v| (v.id.as_str(), v)).collect();

@@ -15,7 +15,7 @@ use crate::node::{Body, Node, ResultStatus};
 use crate::outbox::Closed;
 use crate::session::SessionRecord;
 use crate::turn::OPERATOR;
-use theseus_kernel::{Action, LimitFollowed, BUDGET_TOOL};
+use theseus_kernel::{wake_id, Action, LimitFollowed, BUDGET_TOOL};
 use theseus_store::Store as _;
 
 /// Who declines a question nobody answered in time (theseus-830), as its
@@ -656,6 +656,7 @@ impl Core {
             || crate::owner_acts::of(&a.tool).is_some();
         let board = &self.tools.profile;
         let mut held_yes = None;
+        let mut went_on = false;
         let woke = self.kernel.frame(&[&a.execution_id], |k| {
             if task_lock.is_some() {
                 if let Some((records, c)) =
@@ -691,12 +692,22 @@ impl Core {
                         OPERATOR,
                         note.unwrap_or("the operator declined"),
                     )?;
+                    // An asker who went on hears that too (`ask::goes_on`).
+                    let said = format!(
+                        "he answers your question with no: {}",
+                        note.unwrap_or("nothing more")
+                    );
+                    k.word_wake(&a.execution_id, &wake_id(correlation_id), &said, by)?;
                 }
             }
             k.stage(std::slice::from_ref(&answered))?;
             k.stage(extra)?;
             if let Some((_, record)) = &ask {
                 k.stage(std::slice::from_ref(record))?;
+                if crate::ask::reaches(k, &a, record)? {
+                    went_on = true;
+                    return Ok(true);
+                }
             }
             // The wake is its own part: one that cannot happen (the
             // execution ended) takes back nothing else.
@@ -707,6 +718,9 @@ impl Core {
             Ok(woke)
         });
         let woke = woke?;
+        if let (true, Some(p)) = (went_on, &proposal) {
+            crate::ask::settled(&self.kernel, &a, p);
+        }
         // The confirm is bound: the yes stays for the call.
         held_yes
             .into_iter()
@@ -960,12 +974,19 @@ impl Core {
         }
         .record(&a.correlation_id)?;
         let proposal = crate::toolrun::confirm_proposal(&self.store, a, None)?;
+        let mut went_on = false;
         self.kernel.frame(&[&a.execution_id], |k| {
             k.bind_confirm(&a.correlation_id, OPERATOR, &proposal)?;
+            went_on = crate::ask::reaches(k, a, &record)?;
             k.stage(&[row, record])?;
-            let _ = k.frame(&[&a.execution_id], |k| k.wake(&a.execution_id, "expired"));
+            if !went_on {
+                let _ = k.frame(&[&a.execution_id], |k| k.wake(&a.execution_id, "expired"));
+            }
             Ok(())
         })?;
+        if went_on {
+            crate::ask::settled(&self.kernel, a, &proposal);
+        }
         self.session_rec(&a.session_id).announce(&fact);
         self.card_closed(
             &a.correlation_id,

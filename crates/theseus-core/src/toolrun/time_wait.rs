@@ -31,7 +31,7 @@ impl ToolRuntime {
             let t0 = Instant::now();
             let interrupted = tokio::select! {
                 () = tokio::time::sleep(Duration::from_secs(secs)) => false,
-                () = steer.raised() => true,
+                () = steer.ends() => true,
             };
             let waited = t0.elapsed();
             let mut meta = json!({"waited_ms": u64::try_from(waited.as_millis()).unwrap_or(u64::MAX), "asked": asked, "secs": secs});
@@ -58,7 +58,7 @@ fn fail(why: String) -> AsyncMediaRun {
 fn said(waited: Duration, secs: u64, asked: u64, interrupted: bool) -> String {
     match (interrupted, asked > secs) {
         (true, _) => format!(
-            "Waited {:.1} s of {secs}: a message arrived, so the wait returned early.",
+            "Waited {:.1} s of {secs}: something new came in, so the wait returned early.",
             waited.as_secs_f64()
         ),
         (false, false) => format!("Waited {secs} s."),
@@ -82,7 +82,7 @@ mod tests {
         );
         assert_eq!(
             s(2_340, 30, 30, true),
-            "Waited 2.3 s of 30: a message arrived, so the wait returned early."
+            "Waited 2.3 s of 30: something new came in, so the wait returned early."
         );
     }
 }

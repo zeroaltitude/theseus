@@ -227,14 +227,14 @@ async fn a_message_sent_during_job_wait_returns_the_wait_and_joins_the_next_requ
     let (status, text, meta) = r.result(sid, "t2");
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert!(
-        text.contains("still running") && text.contains("message arrived"),
+        text.contains("still running") && text.contains("Something new came in"),
         "{text}"
     );
     assert_eq!(meta["interrupted_by"], "message");
     assert_eq!(meta["job"], "j1");
     // In the next call's request, after the wait's result.
     let next = r.request(2);
-    let (wait, msg) = (next.find("message arrived"), next.find("cancel it"));
+    let (wait, msg) = (next.find("Something new came in"), next.find("cancel it"));
     assert!(wait.is_some() && msg > wait, "{next}");
     // One turn: the same answer to both, one node, no fourth call.
     assert_eq!(
@@ -429,13 +429,50 @@ async fn a_batch_step_goes_to_the_background_for_a_message() {
     assert!(r.request(1).contains("how far along"));
 }
 
+/// A wake that comes due while the turn waits ends the wait, and the turn reads it at its next step: on 2026-12-31 one waited
+/// 3 h 40 for the end of its turn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wake_that_comes_due_ends_the_wait_and_is_read_in_the_turn() {
+    let r = rig(
+        vec![
+            Scripted::tools("Waiting.", &[("t1", "time_wait", json!({"secs": 60}))]),
+            Scripted::text("Read it."),
+        ],
+        40,
+        0,
+        |_| {},
+    );
+    let s = r.session();
+    let a = r.submit(&s, "wait a minute");
+    r.until_calls(1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let s: SessionRecord = r.core.store.get_session(&s.session_id).unwrap().unwrap();
+    let exec = s.execution_id.unwrap();
+    let wake = theseus_kernel::NewWake {
+        due_at_ms: r.core.kernel.now_ms(),
+        note: "look at the tide".into(),
+        ..Default::default()
+    };
+    r.core
+        .kernel
+        .create_wake(&exec, None, wake, "test")
+        .unwrap();
+    let t0 = Instant::now();
+    crate::harness::tell_running(&r.core);
+    a.await.unwrap();
+    assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", t0.elapsed());
+    assert!(r.request(1).contains("look at the tide"));
+    let (_, text, _) = r.result(&s.session_id, "t1");
+    assert!(text.contains("so the wait returned early"), "{text}");
+}
+
 /// A wake, a continuation or a task's turn queued behind a running turn is
 /// no person's message: it raises no signal and offers itself to no turn.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_a_persons_input_is_offered_to_the_running_turn() {
     let r = rig(vec![], 10, 0, |_| {});
     let s = r.session();
-    let turning = r.core.tools.job_waits.steers.open(&s.session_id);
+    let turning = r.core.tools.job_waits.steers.open(&s.session_id, "exe_a");
     let req = request(&r.core, &s, "a message");
     let now = Instant::now();
     for class in [Class::Wake, Class::Task] {
@@ -573,13 +610,13 @@ async fn a_message_sent_during_time_wait_returns_the_wait_early() {
     let (status, text, meta) = r.result(sid, "t1");
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert!(
-        text.contains("of 60: a message arrived, so the wait returned early"),
+        text.contains("of 60: something new came in, so the wait returned early"),
         "{text}"
     );
     assert_eq!(meta["interrupted_by"], "message");
     assert!(meta["waited_ms"].as_u64().unwrap() < 5_000, "{meta}");
     let next = r.request(1);
-    let (wait, msg) = (next.find("message arrived"), next.find("never mind"));
+    let (wait, msg) = (next.find("something new came in"), next.find("never mind"));
     assert!(wait.is_some() && msg > wait, "{next}");
     assert_eq!(a.turn_id, b.turn_id, "the running turn answered both");
     assert_eq!(r.fake.requests().len(), 2, "no turn of its own");

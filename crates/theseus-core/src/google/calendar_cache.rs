@@ -443,18 +443,6 @@ impl Google {
         }
     }
 
-    /// Every configured calendar with its name, for the morning note: the
-    /// summaries are read once (and only when there is more than one calendar
-    /// to tell apart), and their row comes back.
-    pub async fn calendar_all(&self) -> (Vec<Target>, Vec<Value>) {
-        let mut rows = Vec::new();
-        if self.calendars.every || self.calendars.specs().len() > 1 {
-            rows = self.calendar_summaries().await.1;
-        }
-        let all = self.calendar_targets(None, Some("all")).unwrap_or_default();
-        (all, rows)
-    }
-
     /// Refresh every kept window that is past its time: the tender's work
     /// while a page has read a window. Returns the changed labels and rows.
     pub async fn calendar_refresh(&self) -> Read {

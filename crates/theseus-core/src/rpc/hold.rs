@@ -189,7 +189,7 @@ impl Core {
             let ends = self.finishing(&self.kernel.open_executions()?, asking);
             return Ok(Some(format!(
                 "⏸️ Everything is paused. {held} Self-improvement stands still, no wake, routine or join begins, and \
-                 nothing is posted until you resume; your own reminders still come.{ends}\n`resume` lets it all go on."
+                 nothing is posted until you resume but your own reminders and a serious alert.{ends}\n`resume` lets it all go on."
             )));
         }
         let (mut still, mut go) = (alone, rest);

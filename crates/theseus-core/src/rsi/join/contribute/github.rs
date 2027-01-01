@@ -66,13 +66,6 @@ impl Account {
         let all = self.scopes.iter().flatten();
         all.filter(|s| *s != SCOPE).cloned().collect()
     }
-
-    /// Whether the key can open a pull request on somebody else's public repository.
-    pub fn can_propose(&self) -> bool {
-        self.scopes
-            .as_ref()
-            .is_some_and(|s| s.iter().any(|s| s == SCOPE || s == "repo"))
-    }
 }
 
 /// A repository, as far as it matters here.

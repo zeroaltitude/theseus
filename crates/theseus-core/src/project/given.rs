@@ -613,6 +613,7 @@ impl Core {
         task_message::put(&self.kernel, &e.id, m, vec![row, kept])
             .map_err(|why| anyhow::anyhow!(why))?;
         rec.announce(&fact);
+        self.tools.job_waits.steers.tell(session);
         Ok(())
     }
 

@@ -381,7 +381,7 @@ pub fn refusal_at_launch(
 }
 
 /// The refusal of a turn whose input came through an agent's process, or none.
-fn agents_input(tc: &TurnCtx<'_>) -> Option<String> {
+pub(crate) fn agents_input(tc: &TurnCtx<'_>) -> Option<String> {
     // The agent behind this turn's input: on the sink, and, for a turn that
     // goes on after an approval or a wait, as the input path kept it.
     let kept = tc
@@ -431,11 +431,6 @@ impl Board {
             secrets: Some(secrets),
             stand_in: Mutex::new(None),
         }
-    }
-
-    /// Whether a password is configured (`[sudo] password`).
-    pub fn has_password(&self) -> bool {
-        self.password.is_some()
     }
 
     /// Run `sudo` at `path` instead of looking for one: a test's stand-in.

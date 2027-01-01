@@ -40,13 +40,13 @@ use crate::ceiling::PlaceView;
 use crate::turn::TurnRunner;
 
 /// How its builds are made, where the owner keeps build folders in one place (`[judge] build_root`): on 2026-12-31
-/// every try, fix and review of a branch had its own, 2.6 TB of them, and ran the whole suite. The stages are
-/// `docs/working-agreement.md` §8's.
+/// every try, fix and review of a branch had its own, 2.6 TB of them, and ran the whole suite. The phases are the root
+/// `AGENTS.md`'s, "How we build Theseus".
 fn builds(root: &str) -> String {
     format!(
         "\nCargo builds: CARGO_TARGET_DIR={root}/<branch>, one folder for a branch and all that is done on it (each \
          try, fix and review, in that branch's one worktree). On a branch, a fast build and the tests of what \
-         changed; the whole suite and a release build run once, where finished branches land together."
+         changed; the whole suite and a release build run once, by the landing itself."
     )
 }
 

@@ -2,7 +2,7 @@
 //! `tests_tree`'s throwaway repository and its stand-in gate: a stand-in
 //! model calls the tool, edits the tree with `fs.write`, and calls it again.
 //! - mode off: no tool; mode act: offered;
-//! - a session whose principal is not `"self"` is refused without the owner's words, writing nothing (`tests_owner_work`);
+//! - a session whose principal is not `"self"` is refused, and told how his own work lands, writing nothing;
 //! - a green attempt: one `self.branch.built` row, a frozen report ending
 //!   `<!-- REPORT COMPLETE -->`, the branch kept in `[self] repo` and never
 //!   pushed (issue 53), the tree closed;
@@ -39,6 +39,8 @@ const WIRE: &str = "self_propose_change";
 struct Model {
     calls: Mutex<Vec<(String, Value)>>,
     requests: Mutex<Vec<ProviderRequest>>,
+    /// Done once, as its next call is answered.
+    answering: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Provider for Model {
@@ -51,6 +53,9 @@ impl Provider for Model {
         on_delta: DeltaSink<'a>,
     ) -> ProviderFuture<'a> {
         self.requests.lock().unwrap().push(req.clone());
+        if let Some(f) = self.answering.lock().unwrap().take() {
+            f();
+        }
         let answers_a_call = crate::tests_places::answers_a_call(req);
         let answer = match self.calls.lock().unwrap().pop() {
             Some((tool, input)) if !answers_a_call => {
@@ -173,13 +178,32 @@ impl Rig {
         self.turn_as(sid, None, tool, input).await
     }
 
-    /// A message in `sid`, for whatever turn hears it.
-    pub(crate) async fn message(&self, sid: &str, text: &str) {
-        let req = self.request(sid, text, None);
-        self.core.runner.run(req).await.unwrap();
+    /// [`Self::turn`], the loop halted as its model makes `call`. Its turn stands still after the call, as any of the loop's
+    /// does while it is halted, until this lets the loop go on.
+    async fn turn_halted(&self, sid: &str, input: Value, p: SelfHaltParams) -> String {
+        let core = self.core.clone();
+        *self.model.answering.lock().unwrap() = Some(Box::new(move || {
+            core.self_halt(&p, &Answerer::from("the CLI")).unwrap();
+        }));
+        let (said, ()) = tokio::join!(self.turn(sid, WIRE, input), self.goes_on(sid));
+        said
     }
 
-    /// [`Self::turn`], its input arriving with `mark` (a guest's, a bot's).
+    /// The halted loop goes on once the turn in `sid` has one result more.
+    async fn goes_on(&self, sid: &str) {
+        let results = || {
+            let nodes = self.core.store.session_nodes(sid).unwrap();
+            (nodes.iter())
+                .filter(|(_, n)| matches!(n.body, crate::node::Body::ToolResult { .. }))
+                .count()
+        };
+        let before = results();
+        crate::test_support::until_within("result of the call", 60, || results() > before).await;
+        let who = Answerer::from("the CLI");
+        self.core.self_resume(&Default::default(), &who).unwrap();
+    }
+
+    /// A message in `sid`, for whatever turn hears it.
     pub(crate) async fn turn_as(
         &self,
         sid: &str,
@@ -303,14 +327,11 @@ async fn mode_off_offers_no_tool_and_act_does() {
 }
 
 #[tokio::test]
-async fn a_session_that_is_not_self_needs_the_owners_words() {
+async fn a_session_that_is_not_the_loops_is_told_the_road() {
     let r = rig(SelfMode::Act, None);
     let sid = r.session("operator");
     let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(
-        said.contains("`asked` must quote the owner's own message"),
-        "{said}"
-    );
+    assert!(said.contains("land it with work.land"), "{said}");
     assert!(
         !r.f.place.trees().join("trim-the-sails").exists(),
         "no tree"
@@ -318,16 +339,33 @@ async fn a_session_that_is_not_self_needs_the_owners_words() {
     assert!(r.rows().is_empty(), "no row");
 }
 
+/// The loop's own session lands nothing by the road of what he asked for.
+#[tokio::test]
+async fn only_what_he_asked_for_is_landed() {
+    let r = rig(SelfMode::Act, Some("origin"));
+    let sid = r.session("self");
+    let said = r
+        .turn(&sid, "work_land", json!({"title": "Trim the sails"}))
+        .await;
+    assert!(
+        said.contains("not shown to be work that the owner asked for"),
+        "{said}"
+    );
+    assert!(crate::rsi::join::handed::Book::read(&r.core.store)
+        .unwrap()
+        .handed
+        .is_empty());
+}
+
 /// Halted, nothing begins, and no probe of L1 is run: the halt's words are the answer (issue 96:
 /// no probe of L1 is asked before a build any more, halted or not).
 #[tokio::test]
 async fn a_halted_switch_does_not_probe_l1() {
     let r = rig(SelfMode::Act, Some("origin"));
-    r.core
-        .self_halt(&SelfHaltParams::default(), &Answerer::from("the CLI"))
-        .unwrap();
     let sid = r.session("self");
-    let said = r.turn(&sid, WIRE, propose()).await;
+    let said = r
+        .turn_halted(&sid, propose(), SelfHaltParams::default())
+        .await;
     assert!(!said.contains("the probe must not run"), "{said}");
     assert!(
         said.contains("halted") || said.contains("kill switch"),
@@ -504,8 +542,7 @@ async fn a_halt_between_phases_stops_it_and_the_row_says_where() {
         why: Some("the wind turned".into()),
         ..Default::default()
     };
-    r.core.self_halt(&p, &Answerer::from("the CLI")).unwrap();
-    let said = r.turn(&sid, WIRE, propose()).await;
+    let said = r.turn_halted(&sid, propose(), p).await;
     assert!(said.contains("Stopped before the commit"), "{said}");
     let rows = r.rows();
     assert_eq!(rows.len(), 1);

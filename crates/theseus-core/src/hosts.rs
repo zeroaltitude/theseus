@@ -44,9 +44,6 @@ pub const DIR: &str = "hosts";
 /// runs for a local host.
 pub const RUNNER: &str = include_str!("../../../scripts/host/runner");
 
-/// Where the runner lives on a host, under the login's home.
-pub const RUNNER_HOME_PATH: &str = ".theseus-runner/runner";
-
 /// The runner's sha256, as a probe reports it.
 pub fn runner_digest() -> String {
     use sha2::{Digest, Sha256};

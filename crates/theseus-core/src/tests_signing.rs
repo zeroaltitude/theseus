@@ -342,7 +342,7 @@ fn rig(
 impl Rig {
     /// A turn whose one tool call runs the next step; its result's text and its session.
     async fn step(&self, ask: &str) -> (String, String) {
-        let res = crate::test_support::turn_in(&self.core, None, ask).await;
+        let res = crate::test_support::masked_turn_in(&self.core, None, ask).await;
         assert_eq!(res.awaiting_confirm, None, "{res:?}");
         let out: Vec<String> = self
             .core

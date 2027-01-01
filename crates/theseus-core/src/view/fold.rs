@@ -13,9 +13,6 @@ use super::{Handle, Marks, Pos};
 
 /// The window's floor and the fold step, defined once by the ladder (`crate::ladder`).
 pub use crate::ladder::{FOLD_STEP, WINDOW_FLOOR};
-/// A first-level node is at most about this many tokens; a node above it about [`UPPER_NODE_TOKENS`].
-pub const FIRST_NODE_TOKENS: u64 = 900;
-pub const UPPER_NODE_TOKENS: u64 = 600;
 /// The key of a fold node: `fold.<place>\u{1}<level>\u{1}<first exchange's ms, 20 digits>` (META; no format
 /// step).
 pub const FOLD_PREFIX: &str = "fold.";

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use theseus_google::oauth::{self, AuthError, Code, Loopback, Pkce};
-use theseus_google::{scopes, Service};
+use theseus_google::scopes;
 use theseus_protocol::google::{
     GoogleAuthBeginResult, GoogleAuthFinishParams, GoogleAuthFinishResult, GoogleRevokeResult,
 };
@@ -324,14 +324,6 @@ impl Google {
             cleared: cleared.is_ok(),
             note: notes.join("; "),
         }
-    }
-
-    /// The services the config turns on, as words.
-    pub fn service_words(&self) -> Vec<String> {
-        self.services()
-            .iter()
-            .map(|s: &Service| s.display().to_string())
-            .collect()
     }
 }
 

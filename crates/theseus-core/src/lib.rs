@@ -80,7 +80,6 @@ pub mod item_labels;
 pub(crate) mod job_model;
 pub mod jobs_left;
 pub mod judge;
-pub mod keep_warm_threads;
 pub mod ladder;
 pub mod last_request;
 pub mod learning;
@@ -184,6 +183,7 @@ mod task_home;
 pub mod task_lineage;
 pub mod task_message;
 pub mod task_panel;
+mod task_review;
 pub mod task_self;
 pub mod task_start;
 pub mod task_wait;
@@ -639,6 +639,8 @@ mod tests_persona_recall;
 mod tests_personas;
 #[cfg(test)]
 mod tests_places;
+#[cfg(test)]
+mod tests_places_lock;
 #[cfg(test)]
 mod tests_plain_cuts;
 #[cfg(test)]

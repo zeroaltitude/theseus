@@ -117,9 +117,6 @@ pub const VIA_ARRANGEMENT: &str = "arrangement";
 pub const VIA_CLAIM: &str = "claim";
 /// The memory pass's gate (M6 31a): `same_entity` and `supersedes`.
 pub const VIA_MEMORY: &str = "memory";
-/// A glide's read (38b): the borrowed node, from each message it took. Nothing writes it since
-/// `channel.read` went (issue 46); an old store's edges still carry it.
-pub const VIA_GLIDE: &str = "glide";
 /// A `context.history` result, from each message whose words it shows (D6 round 4): the copy glide's read
 /// made (`copies`): an exchange's, a session's or an imported conversation's words. The model's two direct
 /// transcript-query tools are this and `look.work` ([`VIA_LOOK`]), and both link. Not every copy of old words

@@ -313,7 +313,7 @@ async fn the_fan_in_bound_is_half_the_room_and_falls_back_without_one() {
 }
 
 /// One task never ends, one fails, one comes back empty-handed: the result at
-/// the timeout has the stuck one `running`, the failure `failed`, the empty
+/// the first reports have the stuck one `running`, the failure `failed`, the empty
 /// one `done` with 0 findings, and the call succeeds. The stuck task keeps
 /// running and is delivered later.
 #[tokio::test]
@@ -364,7 +364,7 @@ async fn a_task_that_never_ends_a_failure_and_an_empty_report_are_told_apart() {
     let parent_ex = parent_exec(&r.core, &parent);
     let ask = WaitAsk {
         tasks: tasks.iter().map(|t| t.id.clone()).collect(),
-        timeout: Duration::from_secs(2),
+        timeout: Duration::from_secs(600),
         report_chars: 6000,
         fan_out: None,
         turn: TurnRef::for_exec(&r.core, &parent_ex),
@@ -388,12 +388,9 @@ async fn a_task_that_never_ends_a_failure_and_an_empty_report_are_told_apart() {
     assert_eq!(state(&stuck.id), "running");
     assert_eq!(rows.iter().filter(|r| r["state"] == "done").count(), 2);
     assert_eq!(rows.iter().filter(|r| r["state"] == "failed").count(), 1);
-    // Three reports and a note for the one still running.
+    // Three reports, and nothing of the one still running: what it found so far would be read again at each wait.
     let nodes = reports_in(&r.core, &parent);
-    assert_eq!(nodes.len(), 4, "{nodes:?}");
-    assert!(nodes
-        .iter()
-        .any(|n| text_of(n).contains("still running: its latest findings")));
+    assert_eq!(nodes.len(), 3, "{nodes:?}");
     // It keeps running, and its report is delivered when it ends.
     assert!(!exec(&r.core, &stuck.id).state.is_terminal());
     r.model.gate.add_permits(1);
