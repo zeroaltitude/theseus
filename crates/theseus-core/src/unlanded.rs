@@ -129,10 +129,8 @@ fn ended(t: &TaskInfo, tasks: &[TaskInfo], records: &[TaskRecord]) -> bool {
 /// Whether all that is committed in `tree` is in one of: the landing clone's main, its own clone's, and what is being `landing`. A change
 /// counts where the same one is there under another commit. None where no yes was heard and one of them gave no answer.
 fn held(place: &Place, remote: &str, tree: &Path, landing: &[String]) -> Option<bool> {
-    let at = Place {
-        repo: tree.into(),
-        ..place.clone()
-    };
+    let mut at = place.clone();
+    at.repo = tree.into();
     let mut mains = vec![git::main_of(place, remote).ok()?, format!("{remote}/main")];
     mains.extend_from_slice(landing);
     let said = mains.iter().map(|main| {
