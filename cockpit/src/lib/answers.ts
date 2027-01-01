@@ -15,6 +15,10 @@ export function legacyOptions(c: ConfirmRequest): AnswerOption[] {
   return out
 }
 
+/** Whether a budget question is a pause for spending too fast (the daemon's `answer::paused`): a yes resumes the
+ *  session, and its spend and limit stay as they are. */
+export const paused = (c: ConfirmRequest): boolean => !!c.budget && (c.input as { paused?: unknown } | null | undefined)?.paused === true
+
 /** The tone of a button: a decline is a fault's, and the rest approve. */
 export function toneOf(o: AnswerOption): Tone {
   if (o.id === 'decline' || o.id === 'stop') return 'fault'
