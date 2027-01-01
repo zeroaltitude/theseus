@@ -45,20 +45,25 @@ export function Shell({ inbox, today, onBack, icon, title, n, extra, foot, child
 export function Finished({ all, hidden, week, onHide, book, projects, now, sel, onPick, onBack }: Common & { /** a panel once */ all: readonly Entry[]; /** without those marked reviewed */ hidden: boolean; onHide: (on: boolean) => void; /** opened from the number of what finished in seven days: all of those are drawn, marked reviewed or not */ week: boolean }) {
   const marked = all.filter((e) => isReviewed(e, book)).length
   const shown = hidden ? all.filter((e) => !isReviewed(e, book)) : all
-  const recent = lastWeek(shown, now).length
-  const spans = byDay(shown, now)
+  // What nobody landed stands first, until it is landed, looked at or dropped.
+  const left = shown.filter((e) => e.pill === 'not_landed')
+  const rest = shown.filter((e) => e.pill !== 'not_landed')
+  const recent = lastWeek(rest, now).length
+  const spans = byDay(rest, now)
+  const cards = (list: readonly Entry[]) => <div className="wk-cards">{list.map((e) => <Card key={e.id} e={e} panel={book.panelOf.get(e.id)} at={where(e, projects)} now={now} current={holds(e, book, sel)} onPick={onPick} />)}</div>
   return (
     <Shell onBack={onBack} icon={<CircleCheck size={14} />} title="Finished" n={shown.length}
       extra={marked > 0 && <button type="button" className="wk-toggle" aria-pressed={!hidden} onClick={() => onHide(!hidden)} title="Marked on Ops, in the terminal or on Discord">{hidden ? `Show ${marked} marked reviewed` : 'Hide those marked reviewed'}</button>}>
       {!shown.length && <Empty icon={CircleCheck}>{all.length ? 'Everything finished is marked reviewed.' : 'Nothing has finished yet.'}</Empty>}
-      {(recent > 0 || (week && shown.length > 0)) && <h2 className="wk-when" data-count={recent}>Finished in the last 7 days <span className="num">{recent}</span></h2>}
-      {week && recent === 0 && shown.length > 0 && <p className="wk-quiet !px-[18px]">Nothing finished in these days.</p>}
+      {left.length > 0 && <section className="wk-span" aria-label="Not landed"><h3 className="simple-eyebrow">Not landed <span className="num">{left.length}</span></h3>{cards(left)}</section>}
+      {(recent > 0 || (week && rest.length > 0)) && <h2 className="wk-when" data-count={recent}>Finished in the last 7 days <span className="num">{recent}</span></h2>}
+      {week && recent === 0 && rest.length > 0 && <p className="wk-quiet !px-[18px]">Nothing finished in these days.</p>}
       {spans.map((s) => (
         <Fragment key={s.label}>
         {s.label === 'Before that' && <h2 className="wk-when" data-count={s.entries.length}>Before that <span className="num">{s.entries.length}</span></h2>}
         <section className="wk-span" aria-label={s.label}>
           {s.label !== 'Before that' && <h3 className="simple-eyebrow">{s.label} <span className="num">{s.entries.length}</span></h3>}
-          <div className="wk-cards">{s.entries.map((e) => <Card key={e.id} e={e} panel={book.panelOf.get(e.id)} at={where(e, projects)} now={now} current={holds(e, book, sel)} onPick={onPick} />)}</div>
+          {cards(s.entries)}
         </section>
         </Fragment>
       ))}

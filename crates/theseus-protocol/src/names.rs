@@ -30,6 +30,8 @@ pub mod method {
         LEDGER_SPEND = "ledger.spend", FLEET_LIST = "fleet.list",
         /// What the Ship draws, in one read (344).
         SHIP_DECK = "ship.deck",
+        /// Who is at work now, and what a turn was for, by name (348).
+        FLEET_NOW = "fleet.now",
         /// The ledger's hash chain, walked (theseus-bmkxk).
         LEDGER_VERIFY = "ledger.verify",
         PROFILE_LIST = "profile.list", PROFILE_USE = "profile.use",

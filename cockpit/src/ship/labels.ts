@@ -91,6 +91,7 @@ export class LabelLayer {
       const name = el.children[0] as HTMLElement
       const sub = el.children[1] as HTMLElement
       if (name.textContent !== f.label) { name.textContent = f.label; sizes.delete(el) }
+      if (f.day) el.dataset.day = '1'
       const t = !f.port ? '' : f.port.lit ? ' · talking' : ` · ${ago(f.port.at, m.now).replace(' ago', '')}`
       if (sub.textContent !== t) { sub.textContent = t; sizes.delete(el) }
     }
@@ -156,15 +157,15 @@ export class LabelLayer {
       const ppu = e.pixelsPerUnit(f.x, f.z)
       const rpx = f.radius * ppu
       const p = e.project(f.x, 0, f.z - f.radius)
-      let show = p.on && rpx > (f.port ? 5 : 24) && rpx < 2600 && p.y > 4 && p.y < H - 4
+      let show = p.on && (f.day || rpx > (f.port ? 5 : 24)) && rpx < 2600 && p.y > 4 && p.y < H - 4
       if (show) {
         el.style.display = ''
         const w = sizeOf(el).w
         // Every second port is named below its ring, so that their names stand clear of each other.
-        const low = f.port && m.formations.filter((q) => q.port).indexOf(f) % 2 ? 2 * rpx + 28 : 0
+        const low = f.day ? 14 : f.port && m.formations.filter((q) => q.port).indexOf(f) % 2 ? 2 * rpx + 28 : 0
         // A convoy's name ends with its ring, clear of the ports beside it.
         const x = f.port ? p.x : p.x + rpx - w / 2
-        const r = { x0: x - w / 2 - 6, y0: p.y - 30 + low, x1: x + w / 2 + 6, y1: p.y - 6 + low }
+        const r = f.day ? { x0: x - w / 2, y0: p.y - 5, x1: x + w / 2, y1: p.y + 5 } : { x0: x - w / 2 - 6, y0: p.y - 30 + low, x1: x + w / 2 + 6, y1: p.y - 6 + low }
         if (taken.some((t) => overlaps(t, r))) show = false
         else {
           el.style.transform = `translate(${x}px, ${p.y - 8 + low}px) translate(-50%, -100%)`

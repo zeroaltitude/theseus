@@ -1,13 +1,14 @@
 // What a press on the chart opens (344). Her own card stands at the left, as does a boat's facts; what was said, a turn
 // and a plank open in the panel at the right. Every number here is the daemon's own count, never of what is drawn.
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { Link, type SetURLSearchParams } from 'react-router'
 import { Telescope } from 'lucide-react'
-import type { Health, LedgerSpendResult, SessionHistoryResult, ShipDeckResult } from '@protocol'
+import type { Health, LedgerSpendResult, ShipDeckResult } from '@protocol'
 import { Drawer } from '@/components/CallInspector'
-import { Transcript } from '@/components/Transcript'
+import { TurnSaid } from '@/components/TurnSaid'
 import { HeldTalk } from '@/ops/HeldTalk'
 import { ago, cn, clock, short, stamp } from '@/lib/format'
+import { notesHeld } from '@/lib/upkeep'
 import { contextHref } from '@/lib/explorer'
 import { useRpc } from '@/lib/rpc'
 import { THESEUS } from './benches.ts'
@@ -143,20 +144,15 @@ export function ShipPanel({ params, set, model, deck, h }: { params: URLSearchPa
   if (turn) return <TurnPanel turn={turn} h={h} head={head(turn.place === undefined ? 'a turn' : `a turn in ${deck.places[turn.place] ?? turn.place}`, when(turn.at_ms - turn.ms))} onClose={close} />
   if (!talk) return null
   const v = model.vessels[model.byId.get(talk) ?? -1]
-  const name = model.formations.find((f) => f.port?.session === talk)?.label ?? model.names?.get(talk) ?? v?.title ?? short(talk)
+  const name = model.formations.find((f) => f.port?.session === talk)?.label ?? model.names?.get(talk) ?? v?.title ?? model.sails.find((x) => x.id === talk)?.title ?? short(talk)
   return (
-    <Drawer onClose={close} head={head(v?.kind === 'task' ? 'task' : 'place', name)}>
+    <Drawer onClose={close} head={head(v?.kind === 'task' || model.sails.some((x) => x.id === talk) ? 'task' : 'place', name)}>
       <div className="ship-talk"><HeldTalk key={talk} sid={talk} /></div>
     </Drawer>
   )
 }
 
 function TurnPanel({ turn: t, h, head, onClose }: { turn: ShipDeckResult['turns'][number]; h?: Health; head: React.ReactNode; onClose: () => void }) {
-  // The same read as its lights' (useShipData.ts).
-  const { data } = useRpc<SessionHistoryResult>('session.history', { session_id: t.session_id, n: 200, before: t.position + 1 }, 0)
-  const nodes = useMemo(() => (data?.nodes ?? []).filter((n) => n.turn_id === t.turn_id), [data, t.turn_id])
-  const rows = useMemo(() => new Map(), [])
-  const tightened = useMemo(() => new Map((h?.tightenings ?? []).map((x) => [x.tool, x])), [h])
   return (
     <Drawer onClose={onClose} head={head}>
       <div className="num flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 text-[11.5px] text-ink-dim">
@@ -165,9 +161,7 @@ function TurnPanel({ turn: t, h, head, onClose }: { turn: ShipDeckResult['turns'
         <Link className="text-live" to={`/session/${t.session_id}?turn=${encodeURIComponent(t.turn_id)}`}>Its page</Link>
         <Link className="text-live" to={contextHref(t.session_id, t.turn_id)}>Its context</Link>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-        {nodes.length ? <Transcript nodes={nodes} turns={rows} tightened={tightened} deck={t.session_id} partial /> : <p className="p-3 text-[12px] text-ink-faint">{data ? 'Nothing of it is among the nodes read.' : 'Reading…'}</p>}
-      </div>
+      <TurnSaid turn={t} h={h} />
     </Drawer>
   )
 }
@@ -181,7 +175,7 @@ export function Crew({ h, model }: { h?: Health; model: ShipModel | null }) {
     <div className="ship-crew num self-stretch border-l border-line pl-3.5 text-[10.5px] leading-[1.6] text-ink-dim" title="Upkeep: what he does to stay himself">
       <div className="ship-engraved text-[10px]">The crew · upkeep</div>
       {line('the lookout', h?.judge && (h.judge.paused ? 'rests: its day’s limit' : `${h.judge.calls_today.toLocaleString('en-US')} judged today`), !!h?.judge?.in_flight)}
-      {line('the hold', h?.memory && `${h.memory.nodes.toLocaleString('en-US')} memories`)}
+      {line('the hold', notesHeld(h))}
       {line('cargo', h && (sync ? (sync.error ? 'the last import failed' : `${(sync.sessions_new + sync.sessions_appended).toLocaleString('en-US')} taken in ${when(sync.at_ms)}`) : 'nothing to take in'))}
       {line('the shipwright', plank && `new plank ${when(plank.at)}`)}
     </div>
@@ -196,10 +190,13 @@ export function ShipList({ model, set }: { model: ShipModel; set: SetURLSearchPa
   )
   const boats = (out: boolean) => model.vessels.filter((v) => v.kind === 'task' && !!v.out === out)
     .map((v) => { const st = stateWord(v); return row(v.id, v.title, `${st.word} · ${usdShort(v.cost)}`, TONE[st.tone], () => go('open', v.id)) })
+  const [all, showAll] = useState(false)
+  const sails = all ? model.sails.map((x) => row(x.id, x.title, x.tone === 'ok' ? when(x.at) : `${x.word} · ${when(x.at)}`, TONE[x.tone], () => go('open', x.id)))
+    : model.sails.length ? [<button key="more" type="button" className="ship-list-row" onClick={() => showAll(true)}><b className="text-live">and {model.sails.length} more</b></button>] : []
   const groups: [string, React.ReactNode[]][] = [
     ['Boats out', boats(true)],
     ['Ports', model.formations.flatMap((f) => (f.port ? [row(f.key, f.label, f.port.lit ? 'talking' : ago(f.port.at, model.now), f.port.lit ? 'text-live' : 'text-ink-faint', () => go('open', f.port!.session))] : []))],
-    ['Back, with their reports', boats(false)],
+    ['Back, with their reports', [...boats(false), ...sails]],
     ['New planks', model.planks.slice(0, 5).map((p) => row(String(p.id), p.title, when(p.at), 'text-money', () => go('plank', String(p.id))))],
   ]
   return (

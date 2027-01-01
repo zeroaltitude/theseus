@@ -42,13 +42,13 @@ export const TURNS_LEGEND: LegendItem[] = [
   { key: 'failed', label: 'a turn that failed', color: TONE_MARK.fault, mark: 'triangle' },
 ]
 
-export function turnsTable(turns: TurnRow[], title: (sid: string | null | undefined) => string): TableSpec<TurnRow> {
+export function turnsTable(turns: TurnRow[], title: (sid: string | null | undefined, turn?: string | null) => string): TableSpec<TurnRow> {
   type R = TurnRow
   return {
     caption: 'each finished turn, the newest first', rows: turns.filter((t) => t.elapsed_ms !== undefined).reverse(), rowKey: (r: R) => r.turn_id,
     columns: [
       { key: 'at', label: 'started', cell: (r: R) => stamp(r.start) },
-      { key: 'session', label: 'session', cell: (r: R) => title(r.session_id), title: (r: R) => title(r.session_id) },
+      { key: 'session', label: 'what for', cell: (r: R) => title(r.session_id, r.turn_id), title: (r: R) => title(r.session_id, r.turn_id) },
       { key: 'took', label: 'took', num: true, cell: (r: R) => ms(r.elapsed_ms) },
       { key: 'first', label: 'first token', num: true, cell: (r: R) => ms(r.first_token_ms) },
       { key: 'loops', label: 'loops', num: true, cell: (r: R) => r.loops ?? '—' },
@@ -60,7 +60,7 @@ export function turnsTable(turns: TurnRow[], title: (sid: string | null | undefi
 }
 
 /** Every compile's estimated prompt size, for a context chart's table view. */
-export function contextTable(rows: LedgerEntry[] | undefined, title: (sid: string | null | undefined) => string): TableSpec<{ sid: string; at: number; tokens: number }> {
+export function contextTable(rows: LedgerEntry[] | undefined, title: (sid: string | null | undefined, turn?: string | null) => string): TableSpec<{ sid: string; at: number; tokens: number }> {
   type R = { sid: string; at: number; tokens: number }
   const out: R[] = []
   for (const [sid, pts] of contextSeries(rows)) for (const [at, n] of pts) out.push({ sid, at, tokens: n })
@@ -69,7 +69,7 @@ export function contextTable(rows: LedgerEntry[] | undefined, title: (sid: strin
     caption: 'each compile\'s estimated prompt size, the newest first', rows: out, rowKey: (r: R) => `${r.sid}:${r.at}:${r.tokens}`,
     columns: [
       { key: 'at', label: 'compiled', cell: (r: R) => stamp(r.at) },
-      { key: 'session', label: 'session', cell: (r: R) => title(r.sid), title: (r: R) => title(r.sid) },
+      { key: 'session', label: 'what for', cell: (r: R) => title(r.sid), title: (r: R) => title(r.sid) },
       { key: 'tokens', label: 'estimated tokens', num: true, cell: (r: R) => tokens(r.tokens) },
     ],
   }
@@ -77,7 +77,7 @@ export function contextTable(rows: LedgerEntry[] | undefined, title: (sid: strin
 
 export const TOKEN_LEGEND: LegendItem[] = TOKEN_KINDS.map((k) => ({ key: k.key, label: k.word, color: k.color, mark: 'rect' as const }))
 
-export function tokenMixTable(calls: ProviderCall[], title: (sid: string | null | undefined) => string): TableSpec<ProviderCall> {
+export function tokenMixTable(calls: ProviderCall[], title: (sid: string | null | undefined, turn?: string | null) => string): TableSpec<ProviderCall> {
   type R = ProviderCall
   const t = (r: R) => kindTokens([r])
   return {
@@ -85,7 +85,7 @@ export function tokenMixTable(calls: ProviderCall[], title: (sid: string | null 
     columns: [
       { key: 'at', label: 'when', cell: (r: R) => stamp(r.at) },
       { key: 'model', label: 'model', cell: (r: R) => r.model },
-      { key: 'session', label: 'session', cell: (r: R) => title(r.session_id), title: (r: R) => title(r.session_id) },
+      { key: 'session', label: 'what for', cell: (r: R) => title(r.session_id, r.turn_id), title: (r: R) => title(r.session_id, r.turn_id) },
       ...TOKEN_KINDS.map((k) => ({ key: k.key, label: k.word, num: true, cell: (r: R) => tokens(t(r)[k.key]) })),
       { key: 'all', label: 'in all', num: true, cell: (r: R) => tokens(TOKEN_KINDS.reduce((a, k) => a + t(r)[k.key], 0)) },
       { key: 'cost', label: 'cost', num: true, cell: (r: R) => usd(r.cost) },

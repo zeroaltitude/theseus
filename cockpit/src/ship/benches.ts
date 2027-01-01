@@ -2,9 +2,10 @@
 // when it ran, what it cost, how many model and tool calls it made. Nodes are read for a turn that runs, and for the bench
 // he goes close to; then its lamps and oars take their real lights. Until they do, they are plain: they open nothing, and
 // say only what they are. Pure (test/benches.test.ts).
-import type { DeckTurn, NodeInfo, PlaceSaid, SessionInfo, ShipDeckResult } from '@protocol'
-import { buildModel, type Plank, type ShipInput, type ShipModel } from './model.ts'
-import type { Port } from './chart.ts'
+import type { DeckSail, DeckTurn, NodeInfo, PlaceSaid, SessionInfo, ShipDeckResult } from '@protocol'
+import { buildModel, rigOf, type Plank, type ShipInput, type ShipModel } from './model.ts'
+import type { Port, Sail } from './chart.ts'
+import { stateWord } from './words.ts'
 
 /** Her own id on the chart: no session has it. */
 export const THESEUS = 'theseus'
@@ -81,7 +82,8 @@ export function benchNodes(deck: ShipDeckResult, read: Iterable<NodeInfo>): Node
 }
 
 export type Span = 'out' | 'day' | 'week'
-const DAYS: Record<Span, number> = { out: 0, day: 1, week: 7 }
+/** How many boats each span holds, as the daemon counts them: its buttons, its title and its chart say the same. */
+export const spanCounts = (d: ShipDeckResult): Record<Span, number> => ({ out: d.out, day: d.out + d.back_day, week: d.out + d.back_week })
 
 export interface Deck {
   deck: ShipDeckResult
@@ -109,11 +111,20 @@ export function portsOf({ deck, said }: Pick<Deck, 'deck' | 'said'>, now: number
   return [...ports.values()].sort((a, b) => b.at - a.at).slice(0, PORTS_N)
 }
 
+/** A boat further out, before the chart gives it its place. */
+function sailOf(s: DeckSail): Sail {
+  const { word, tone } = stateWord({ kind: 'task', rig: rigOf(s.state, undefined, 0), state: s.state, sentBack: s.sent_back })
+  return { id: s.session_id, title: s.title, at: s.at_ms, out: s.out, word, tone, x: 0, z: 0, size: 1 }
+}
+
 /** The chart's model: one ship, her boats and her ports. `input` is what is known beside the deck. */
 export function shipModel(d: Deck, input: Omit<ShipInput, 'sessions' | 'nodes' | 'ports' | 'planks' | 'boats'>): ShipModel {
   const { deck } = d
   const info = new Map(deck.sessions.map((s) => [s.session_id, d.then?.(s.session_id) ?? s]))
-  const boats = deck.boats.filter((b) => b.out || b.at_ms + DAYS[d.span] * 86_400_000 >= input.now)
+  // The daemon tells them in order, those out first and then the newest back, so a span is the first so many.
+  const held = spanCounts(deck)[d.span]
+  const boats = deck.boats.slice(0, held)
+  const sails = deck.far.slice(0, Math.max(0, held - deck.boats.length)).map(sailOf)
   const isBoat = new Set(deck.boats.map((b) => b.session_id))
   const hers = [...info.values()].filter((s) => !isBoat.has(s.session_id))
   const talks = (key: (k: string) => boolean) => Object.keys(deck.now).filter((s) => key(deck.now[s]))
@@ -134,7 +145,7 @@ export function shipModel(d: Deck, input: Omit<ShipInput, 'sessions' | 'nodes' |
   const running = aboard.map((s) => active.get(s)).find(Boolean)
   if (running) active.set(THESEUS, running)
   const m = buildModel({
-    ...input, active, sessions, nodes: benchNodes(deck, d.read), ports: portsOf(d, input.now), planks: d.planks,
+    ...input, active, sessions, nodes: benchNodes(deck, d.read), ports: portsOf(d, input.now), planks: d.planks, sails,
     boats: new Map(boats.map((b) => [b.session_id, { out: b.out, project: b.project, sentBack: b.sent_back }])),
   })
   tell(m, deck, new Map([...d.read].map((n) => [n.turn_id, n.session_id])))

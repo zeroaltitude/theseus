@@ -7,7 +7,7 @@ import { Hosted } from './Hosted'
 const TABS = [
   { id: 'board', label: 'The board', hint: 'what is running, what went wrong, speed, room left with each provider, what it costs, and the machine', view: lazy(() => import('./telemetry/Board')) },
   { id: 'now', label: 'Every chart', hint: 'latency, turns, tools, context and rate-limit headroom', view: lazy(() => import('@/views/Bridge').then((m) => ({ default: m.Bridge }))) },
-  { id: 'spend', label: 'Spend', hint: 'where the money goes, by model, by kind of token and by session', view: lazy(() => import('@/views/Economics')) },
+  { id: 'spend', label: 'Spend', hint: 'where the money goes, by model, by kind of token and by what it was for', view: lazy(() => import('@/views/Economics')) },
   { id: 'budgets', label: 'Budgets', hint: 'the money river, the pace and each budget', view: lazy(() => import('@/views/Money')) },
   { id: 'system', label: 'System', hint: 'the daemon, the kernel, its bindings, secrets by name and its store', view: lazy(() => import('@/views/Systems')) },
   { id: 'safety', label: 'Safety', hint: 'the gate, the sandbox, the broker, the places and what left the machine', view: lazy(() => import('@/views/Boundaries')) },

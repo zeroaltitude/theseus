@@ -4,7 +4,7 @@
 //
 // - the wordmark and the version (the protocol in its tooltip);
 // - the live profile, a chip whose menu lists every profile and makes one live (confirmed first);
-// - up, and running;
+// - up, and who is at work: places and tasks;
 // - what needs you, and the disk when it runs low;
 // - the health lamps: the link, the kernel, the provider, Discord, the config, the secrets, the web UI, memory search, the binary and
 //   the disk, each with its state in a word beside it (a narrow bar keeps the lamps and says the worst in words), and
@@ -13,13 +13,13 @@
 // The flow of ledger rows moved to the activity strip's bar, beside the rows it counts; its planks stay under this bar.
 //
 // With the time machine set, the readouts the fold knows read the moment: the profile then, up then (or down then),
-// running then, and spent then. Their labels say "then" in amber.
+// who was at work then, and spent then. Their labels say "then" in amber.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, Pause, Play, RefreshCw, RotateCw } from 'lucide-react'
-import type { Health, ProfileList, SessionInfo } from '@protocol'
+import type { Health, ProfileList } from '@protocol'
 import { allSpent } from '@/lib/money'
 import { call, client, useConn, usePaused, useRpc } from '@/lib/rpc'
 import { readNow } from '@/lib/history'
@@ -30,8 +30,8 @@ import { diskSummary } from '@/lib/disk'
 import { useTick } from '@/lib/hooks'
 import { useFlow } from '@/lib/flow'
 import { useWorld } from '@/lib/world'
-import { useWorkBoard } from '@/lib/workwatch'
-import { workingCount } from '@/lib/taskboard'
+import { partWords } from '@/lib/atwork'
+import { useAtWork, useNames, useWaiting } from '@/lib/useAtWork'
 import { useAsOf, type World } from '@/lib/timemachine'
 import {
   binaryLamp, configLamp, defconLamp, discordLamp, diskLamp, healthSummary, kernelLamp, linkLamp, memoryLamp, providerLamp, secretsLamp, webLamp,
@@ -65,21 +65,14 @@ function Heartbeat({ world }: { world: World | null }) {
   // ping.
   const status = useConn((s) => s.status)
   const rtt = useConn((s) => median(s.rtts.slice(-12)))
-  const nav = useNavigate()
-  // What needs you (theseus-in3): each session's attention, from the push-kept list, the longest waiting first; one press
-  // opens that session, as the Observatory's 'N need you' did.
-  const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', { shelves: ['needs_you'], n: 200 }, 2000)
-  const needsYou = useMemo(() => (sl?.sessions ?? [])
-    .filter((s) => (s.attention ? s.attention.level === 'needs_you' : (s.pending_confirms ?? 0) > 0))
-    .sort((x, y) => (x.attention?.since_ms ?? 0) - (y.attention?.since_ms ?? 0)), [sl])
-  const firstWaiting = needsYou[0]
+  // What needs you: the one count of every page, and the press opens the list of them.
+  const { ids: waiting } = useWaiting()
   // A page older than the daemon (bundle 260): after an install the tab keeps its old code until it is reloaded.
   const stale = hearBuild(h?.build)
   // Ledger rows of the last minute: one gold plank each (up to nine), in the strip under the bar.
   const { flow } = useFlow()
   const lit = Math.round(flow.slice(-30).reduce((a, b) => a + b * 2, 0))
   const g = world?.gauges
-  const running = g ? g.running : h?.kernel.executions_by_state.running ?? 0
   const usage = g ? g.usageTotal : h?.usage_total
   const spent = g ? g.costTotal : allSpent(h)
   const cacheHit = usage ? usage.cache_read_input_tokens / Math.max(1, usage.cache_read_input_tokens + usage.input_tokens + usage.cache_creation_input_tokens) : 0
@@ -91,24 +84,23 @@ function Heartbeat({ world }: { world: World | null }) {
   ], [h, status, rtt])
 
   return (
-    <header className="brass-bar relative flex h-12 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap px-4">
+    <header className="brass-bar relative flex h-12 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap px-4 max-sm:gap-2 max-sm:px-2.5">
       <div className="absolute inset-x-0 top-0 h-px live-sweep" />
       <div className="absolute inset-x-0 bottom-0" title="Each new plank is a ledger row of the last minute"><PlankStrip lit={lit} height={4} /></div>
       {/* The wordmark goes home (theseus-j4cjc): the version rides inside the anchor, so the whole mark is the press. */}
       <HomeMark title={`back to the start${h ? ` · theseus ${h.version} · protocol ${h.protocol}` : ''}`}
-        className="flex shrink-0 items-baseline gap-2 transition hover:brightness-125">
+        className="flex shrink-0 items-baseline gap-2 transition hover:brightness-125 max-sm:hidden">
         <span className="wordmark text-[15px]">THESEUS</span>
-        <span className="num text-[11px] text-ink-faint">{h ? `v${h.version}` : '…'}</span>
+        <span className="num text-[11px] text-ink-faint max-xl:hidden">{h ? `v${h.version}` : '…'}</span>
       </HomeMark>
       <ProfileChip then={world ? { profile: g?.profile ?? null, t: world.t } : null} />
-      {g ? (
+      <div className="shrink-0 max-xl:hidden">{g ? (
         g.uptimeSecs !== null
           ? <Readout label="up" then tone="live" value={uptime(g.uptimeSecs)} title="how long the daemon had been up at the moment the ship's log shows" />
           : <Readout label="up" then tone="fault" value="down then" title="the daemon was down at the moment the ship's log shows: a stop with no start after it" />
-      ) : <Readout label="up" tone="live" value={h ? <Uptime secs={h.uptime_secs} at={dataUpdatedAt} /> : '—'} title="how long the daemon has been up" />}
-      <Readout label="running" then={!!g} tone={running ? 'live' : 'idle'} value={String(running)} title="executions running" />
-      {!g && <TasksWorking />}
-      <div className="ml-auto flex shrink-0 items-center gap-3">
+      ) : <Readout label="up" tone="live" value={h ? <Uptime secs={h.uptime_secs} at={dataUpdatedAt} /> : '—'} title="how long the daemon has been up" />}</div>
+      {world ? <AtWorkThen world={world} /> : <AtWorkNow />}
+      <div className="ml-auto flex shrink-0 items-center gap-3 max-sm:gap-2">
         {stale && (
           <button type="button" onClick={() => window.location.reload()} title={STALE_TITLE} data-testid="stale-cockpit"
             className="flex shrink-0 items-center gap-1.5 rounded-md bg-live/10 px-2 py-1 text-[11px] text-live ring-1 ring-live/40 hover:bg-live/20">
@@ -116,13 +108,12 @@ function Heartbeat({ world }: { world: World | null }) {
             <span className="font-semibold uppercase tracking-wider">{STALE_WORDS}</span>
           </button>
         )}
-        {firstWaiting && (
-          <button type="button" onClick={() => nav(`/session/${firstWaiting.session_id}`)}
-            title={`sessions that need you: a question, a failure, or a block; this opens the longest waiting${firstWaiting.attention ? ` (${firstWaiting.attention.label})` : ''}`}
+        {waiting.length > 0 && (
+          <Link to="/ops" title="what waits for you, on every page the same count; this opens the list"
             className="flex shrink-0 items-center gap-1.5 rounded-md bg-wait/10 px-2 py-1 text-[11px] text-wait ring-1 ring-wait/40 hover:bg-wait/20">
             <LiveDot tone="wait" size={6} />
-            <span className="font-semibold uppercase tracking-wider">{needsYou.length} need{needsYou.length === 1 ? 's' : ''} you</span>
-          </button>
+            <span className="font-semibold uppercase tracking-wider">{waiting.length}<span className="max-sm:hidden"> need{waiting.length === 1 ? 's' : ''} you</span></span>
+          </Link>
         )}
         <DiskAttention disk={h?.disk} />
         {h?.defcon && h.defcon.level < 4 && (
@@ -133,8 +124,8 @@ function Heartbeat({ world }: { world: World | null }) {
           </Link>
         )}
         <HealthLamps lamps={lamps} />
-        <Readout label={<>spent <span className="text-ink-faint/80">· cache</span></>} then={!!g} tone="money"
-          value={<>{spent !== undefined ? usd(spent) : '—'}<span className="ml-1.5 text-[11px] text-ink-faint">{usage ? `${(cacheHit * 100).toFixed(0)}%` : '—'}</span></>}
+        <Readout label={<>spent <span className="text-ink-faint/80 max-sm:hidden">· cache</span></>} then={!!g} tone="money"
+          value={<>{spent !== undefined ? usd(spent) : '—'}<span className="ml-1.5 text-[11px] text-ink-faint max-sm:hidden">{usage ? `${(cacheHit * 100).toFixed(0)}%` : '—'}</span></>}
           title={`all he has spent${g ? ' in his turns, at the moment' : ', his upkeep too'}; the cache: the share of input read from it${usage ? ` (${tokens(usage.cache_read_input_tokens)} input tokens read from cache)` : ''}`} />
         <PauseRefresh />
         <Clock />
@@ -143,17 +134,24 @@ function Heartbeat({ world }: { world: World | null }) {
   )
 }
 
-/** The tasks working now, from the work board: a task that waits on its own long command is not an execution running,
- *  and is still working. Hidden at none; a press opens the Operations page's Board. */
-function TasksWorking() {
-  const n = workingCount(Object.values(useWorkBoard().board.views))
-  if (n === 0) return null
+const AT_WORK = 'the places he talks in, and the tasks at work: running, or waiting on their own commands, helpers or wakes. One that waits for you is not among them'
+
+/** Who is at work now; a press opens the Operations page's Board. */
+function AtWorkNow() {
+  const words = partWords(useAtWork().map((w) => w.key))
   return (
-    <Link to="/ops?lens=board" data-testid="tasks-working" title="tasks running, waiting on their own commands, or paused; this opens the Board" className="flex shrink-0 flex-col justify-center leading-none hover:brightness-125">
-      <span className="hdr-label">tasks</span>
-      <span className="mt-1 flex items-center gap-1.5"><LiveDot tone="live" size={5} /><span className="num text-[12.5px] text-ink">{n} task{n === 1 ? '' : 's'} working</span></span>
+    <Link to="/ops?lens=board" data-testid="at-work" className="min-w-0 overflow-hidden hover:brightness-125">
+      <Readout label="at work" tone={words ? 'live' : 'idle'} value={words || 'nothing'} title={`${AT_WORK}; this opens the Board`} />
     </Link>
   )
+}
+
+/** Who was running at the time machine's moment. */
+function AtWorkThen({ world }: { world: World }) {
+  const ran = useMemo(() => world.executions.filter((e) => e.state === 'running'), [world.executions])
+  const { keyOf } = useNames(ran)
+  const words = partWords(ran.map((e) => keyOf(e.session_id)))
+  return <Readout label="at work" then tone={words ? 'live' : 'idle'} value={words || (ran.length ? '…' : 'nothing')} title="the places and the tasks whose turns ran at the moment the ship's log shows" />
 }
 
 /** The middle of a few numbers, or null for none. */
@@ -173,7 +171,7 @@ function Uptime({ secs, at }: { secs: number; at: number }) {
 function Clock() {
   const now = useTick()
   return (
-    <div className="flex shrink-0 flex-col items-end leading-none" title="this browser's local date and time">
+    <div className="flex shrink-0 flex-col items-end leading-none max-lg:hidden" title="this browser's local date and time">
       <span className="hdr-label">{new Date(now).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
       <span className="num mt-1 text-[12.5px] text-ink-dim">{clock(now)}</span>
     </div>
@@ -273,7 +271,7 @@ function ProfileChip({ then }: { then: { profile: string | null; t: number } | n
     <>
       <button ref={anchorRef} type="button" disabled={!pl || busy} onClick={toggle} aria-haspopup="listbox" aria-expanded={open}
         title={pl ? `the live profile, from ${pl.live_source}: new turns run on it unless they name their own, and it persists across restarts${then ? ' · the ship’s log shows the profile live at its moment; return to LIVE to change it' : ' · press for every profile'}` : 'the live profile'}
-        className="hdr-chip flex min-w-0 shrink items-center gap-2 text-left disabled:cursor-default">
+        className="hdr-chip flex min-w-0 shrink items-center overflow-hidden max-lg:hidden gap-2 text-left disabled:cursor-default">
         <span className="flex min-w-0 flex-col leading-none">
           <span className="hdr-label">{then ? <>live profile <span className="text-wait">· then</span></> : 'live profile'}</span>
           <span className="mt-1 flex min-w-0 items-center gap-1.5">
@@ -336,7 +334,9 @@ function HealthLamps({ lamps }: { lamps: Lamp[] }) {
   return (
     <>
       <button ref={anchorRef} type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="dialog" aria-expanded={open}
-        title={`health: ${sum.words}; press for each system's card`} className="hdr-well flex shrink-0 items-center gap-3 px-2.5 py-1">
+        title={`health: ${sum.words}; press for each system's card`} className="hdr-well flex shrink-0 items-center gap-3 px-2.5 py-1 max-sm:px-2 max-sm:py-2">
+        {/* A phone has the room for one lamp: the worst of them. */}
+        <span className="sm:hidden"><LiveDot tone={sum.tone} pulse={false} size={7} /></span>
         {wide ? (
           // Wide: each lamp, its name and its word.
           <span className="flex items-center gap-3">
@@ -349,12 +349,12 @@ function HealthLamps({ lamps }: { lamps: Lamp[] }) {
           </span>
         ) : (
           // Narrow: the lamps in a row, and the worst in words.
-          <span className="flex items-center gap-2">
+          <span className="flex items-center gap-2 max-sm:hidden">
             <span className="flex flex-col items-start leading-none">
               <span className="hdr-label">health</span>
               <span className="mt-1.5 flex items-center gap-[5px]">{lamps.map((l) => <LiveDot key={l.id} tone={l.tone} pulse={false} size={5} />)}</span>
             </span>
-            <span className={cn('max-w-[24ch] truncate text-[11px] font-medium', WORD[sum.tone])}>{sum.words}</span>
+            <span className={cn('max-w-[24ch] truncate text-[11px] font-medium max-xl:hidden', WORD[sum.tone])}>{sum.words}</span>
           </span>
         )}
       </button>
@@ -400,7 +400,7 @@ function PauseRefresh() {
     if (paused) refresh()
   }
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div className="flex shrink-0 items-center gap-1 max-lg:hidden">
       <button onClick={toggle}
         title={paused ? 'Paused: no read runs on a timer and the ledger’s follow waits; the push still comes. Press to go on.' : 'Pause: the views hold still to be read. No read runs on a timer and the ledger’s follow waits; the push still comes.'}
         className={cn('flex items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-semibold uppercase tracking-wider ring-1 transition-colors',

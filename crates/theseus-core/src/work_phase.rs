@@ -119,9 +119,7 @@ impl Core {
             id: id.into(),
             session: id.into(),
             pill,
-            title: None,
-            beside: None,
-            since_ms: None,
+            ..AtWork::default()
         };
         let mut out: Vec<AtWork> = (tasks.iter())
             .filter_map(|t| Some((t, p.of(&t.task_id)?)))
@@ -142,6 +140,7 @@ impl Core {
                 title: Some(l.title),
                 beside: l.waits,
                 since_ms: Some(l.at_ms),
+                ..AtWork::default()
             }),
         );
         out

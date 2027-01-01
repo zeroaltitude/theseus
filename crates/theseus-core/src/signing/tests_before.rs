@@ -184,6 +184,51 @@ fn one_found_is_kept_until_its_exit_is_seen() {
     );
 }
 
+/// A job whose wrapper was killed: what lives in its cgroup holds the key, within its limit and, in the operator's own
+/// view, past it, where it is not ended. An empty cgroup proves that it is over; with no cgroup nothing does, so the key
+/// waits a bounded time. A wrapper that left by itself needs no proof.
+#[test]
+fn a_job_whose_wrapper_was_killed_holds_while_it_may_live_and_never_for_good() {
+    let (dir, now) = (
+        tempfile::tempdir().unwrap(),
+        theseus_protocol::now_unix_ms(),
+    );
+    let mut runs = Command::new("sleep").arg("60").spawn().unwrap();
+    let b = |limit_ms| Before {
+        // No process: the wrapper's number is free, and so no session has it.
+        proc: tree::Proc {
+            pid: u32::MAX >> 1,
+            start: 1,
+        },
+        job: "c-1".into(),
+        stage: Stage::Runs,
+        at_ms: now,
+        limit_ms,
+    };
+    let stage =
+        |limit, seen, cgroup, killed| after(&b(limit), seen, cgroup, killed).map(|b| b.stage);
+    let (early, late) = (Some(now + 3_600_000), Some(now - 1));
+    std::fs::write(dir.path().join("cgroup.threads"), runs.id().to_string()).unwrap();
+    let cgroup = Some(dir.path());
+    assert_eq!(stage(early, now, cgroup, true), Some(Stage::Left));
+    assert_eq!(stage(early, 0, cgroup, false), Some(Stage::Left));
+    assert_eq!(
+        stage(late, 0, cgroup, true),
+        Some(Stage::Stays(Alone::View))
+    );
+    assert!(runs.try_wait().unwrap().is_none(), "it was ended");
+    runs.kill().unwrap();
+    runs.wait().unwrap();
+    std::fs::write(dir.path().join("cgroup.threads"), "").unwrap();
+    assert_eq!(stage(early, now, cgroup, true), None);
+    let removed = dir.path().join("gone");
+    for none in [None, Some(removed.as_path())] {
+        assert_eq!(stage(early, now, none, true), Some(Stage::Lost));
+        assert_eq!(stage(early, now - UNSURE - 1, none, true), None, "bounded");
+        assert_eq!(stage(early, now, none, false), None);
+    }
+}
+
 /// Which command lines may be the front of a wrapper's of this spool: none of another program's, whole or not, so
 /// a title a program gave itself never keeps the key locked.
 #[test]

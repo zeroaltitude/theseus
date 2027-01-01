@@ -4,7 +4,7 @@
 import { shelved } from './shelve.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentsWorking, bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, restingRuns, searchBook, starterFact, starterLine, weekFrom, workingOf, type Book } from '../src/simple/work/model.ts'
+import { agentsWorking, bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, toReview, panelsOnce, restingRuns, searchBook, starterFact, starterLine, weekFrom, workingOf, type Book } from '../src/simple/work/model.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
 import { roundLine, roundsTold } from '../src/lib/panel.ts'
@@ -399,6 +399,22 @@ test('a milestone or a project is no entry beside what waits in it, and a search
   assert.deepEqual(searchBook(b, m.projects, 'which lamp').entries.map((e) => e.id), ['tsk_m'])
   assert.deepEqual(searchBook(b, m.projects, 'today', new Set(['tsk_m'])).entries.map((e) => e.id), ['tsk_m'], 'what is on today is found by that word')
   assert.deepEqual(finishedOf(b), [])
+})
+
+test('a planned task and its run finish as one entry, which says where nobody landed it, and Reviewed is for its run', () => {
+  const w = new World(NOW)
+  w.record('plan', 'Mend the pier', { state: 'done' })
+  w.record('run', 'Mend the pier', { state: 'done', parent: 'tsk_plan', session: 'ses_run' })
+  w.task('run', 'Mend the pier', { state: 'complete', cost: 1, ago: DAY })
+  w.task('alone', 'Paint the pier', { state: 'complete', cost: 1, ago: DAY })
+  const m = w.done()
+  m.stages = { tsk_plan: { stage: 'done', pill: 'done', line: '', offers: [], run: 'ses_run' } }
+  const left = (...ids: string[]) => bookOf({ tasks: m.tasks, records: m.records, views: m.views, stages: m.stages, now: NOW, notLanded: ids.map((id) => ({ id, session: id, pill: 'not_landed', beside: '/work/pier' })) })
+  const seen = (b: Book) => finishedOf(b).map((e) => [e.id, e.pill, e.left?.beside]).sort()
+  assert.deepEqual(seen(left()), [['ses_alone', 'done', undefined], ['tsk_plan', 'done', undefined]])
+  const b = left('ses_run', 'ses_alone')
+  assert.deepEqual(seen(b), [['ses_alone', 'not_landed', '/work/pier'], ['tsk_plan', 'not_landed', '/work/pier']])
+  assert.deepEqual(toReview(b.byId.get('tsk_plan')!, b), ['exe_run'])
 })
 
 // ---- the search

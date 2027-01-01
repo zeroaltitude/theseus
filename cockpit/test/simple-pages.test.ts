@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import type { AtWork } from '../src/protocol.gen/AtWork.ts'
 import { STAGES } from '../src/simple/frame/arrange.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { longAsk, manyAsks } from './stand-in/asks.ts'
@@ -59,7 +60,7 @@ for (const [id, path] of Object.entries(PAGES)) {
 }
 
 /** What the Work page may ask for: its reads, and the frame's own. */
-const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'place.list', 'session.history', 'session.mode', 'session.watch', 'session.list', 'ledger.tail', 'content.list', 'session.unwatch', 'project.changes', 'project.habits', 'project.today', 'project.takers', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
+const READS = new Set(['health', 'fleet.now', 'ledger.spend', 'project.list', 'project.show', 'project.attachments', 'place.list', 'session.history', 'session.mode', 'session.watch', 'session.list', 'ledger.tail', 'content.list', 'session.unwatch', 'project.changes', 'project.habits', 'project.today', 'project.takers', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
 
 test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
   await b.size(2560, 1440)
@@ -101,6 +102,22 @@ test('the Work page writes nothing and asks nobody else: opened, chosen, searche
   assert.doesNotMatch(kept, /tide|bird|lens|ses_|tsk_/i, 'nothing of the work is kept in the browser')
 })
 
+test('Ops lists the places right under what needs him, and upkeep in one line; a place’s own page says which (349)', { skip }, async () => {
+  await b.size(1920, 1080)
+  await b.go(url('/?sel=ses_talk1'), '[data-testid="ops-upkeep"]')
+  const ids = `[...document.querySelectorAll('[data-col="lists"] .sf-stack > *')].map((e) => e.id || e.dataset.testid)`
+  assert.deepEqual(await b.eval(ids), ['ops-needs', 'ops-talk', 'ops-unseen', 'ops-drawers', 'ops-flight', 'ops-upkeep', 'ops-planned'])
+  assert.match(await b.eval<string>(`document.querySelector('[data-testid="ops-upkeep"]').textContent`), /Upkeep all well · memory sorted 4h .*ago · backup whole$/)
+  await b.click('[data-drawer="done"]')
+  await b.until(`document.querySelector('#ops-drawer-done')`)
+  assert.ok(await b.eval(`!!document.querySelector('[data-col="lists"] #ops-talk')`), 'a drawer leaves the places in sight')
+  await b.go(url('/session/ses_talk1'), '.sf-shead h1')
+  const head = await b.eval<string>(`document.querySelector('.sf-shead').textContent`)
+  assert.match(head, /^Active placeDM @ana/)
+  assert.doesNotMatch(head, /Retire/, 'a place only gets quiet')
+  assert.match(await b.eval<string>(`document.querySelector('[data-col="side"]').textContent`), /^Tasks from here/)
+})
+
 test('a conversation’s project is seen and changed in place, on Work and on its own page, from what was shown', { skip }, async () => {
   await b.size(1440, 900)
   await b.go(url('/work'), '.wk-place')
@@ -128,11 +145,11 @@ test('a conversation’s project is seen and changed in place, on Work and on it
   assert.equal(sent.length, 2, 'one press, one change')
   assert.deepEqual([...new Set(s.asked.map((a) => a.method))].filter((m) => !READS.has(m)), ['project.attach'])
   await b.go(url(`/session/${sent[0].session}`), '[data-testid="filing"]')
-  assert.match(await b.eval<string>(`document.querySelector('[data-testid="filing"]').textContent`), /^Project: .*shore birds/)
+  assert.match(await b.eval<string>(`document.querySelector('[data-testid="filing"]').textContent`), /^New work from here goes to: .*shore birds/)
   // Changed from somewhere else while this page is open: it is told, and shows it.
   s.answers('project.attach', { session: sent[0].session, project: 'none', was: 'tsk_birds' })
   s.push('session.project', { session_id: sent[0].session, by: 'the CLI' })
-  await b.until(`document.querySelector('[data-testid="filing"]').textContent.includes('Project: none')`)
+  await b.until(`document.querySelector('[data-testid="filing"]').textContent.includes('New work from here goes to: no project')`)
   s.answers('project.attach', { session: sent[0].session, project: 'tsk_tide', was: 'none' })
 })
 
@@ -234,7 +251,7 @@ test('every number on Telemetry and Benchmarks that opens something opens as man
   const behind = () => b.eval<{ said: number; rows: number } | null>('(() => { const e = document.querySelector(".sf-behind"); return e && { said: Number(e.querySelector("[data-count]").dataset.count), rows: e.querySelector(".sf-newest").children.length } })()')
   for (const by of ['pointer', 'keyboard']) {
     const figures = await b.eval<Array<{ i: number; n: number }>>('[...document.querySelectorAll(".sf-figures > *")].flatMap((e, i) => e.tagName === "BUTTON" ? [{ i: i + 1, n: Number(e.querySelector(".simple-stat-n").textContent) }] : [])')
-    assert.ok(figures.length >= 3, 'what works, what is due and everything there is')
+    assert.ok(figures.length >= 2, 'what works, and what is due')
     for (const f of figures) {
       await press(`.sf-figures > :nth-child(${f.i})`, by)
       assert.deepEqual(await behind(), { said: f.n, rows: f.n })
@@ -593,6 +610,49 @@ test('on Ops a row that is pressed takes the keys, Escape keeps a typed answer, 
       await b.until('document.activeElement.tagName === "TEXTAREA"')
       assert.ok(await b.eval<number>('document.activeElement.getBoundingClientRect().height') > 10, by)
     }
+  } finally { await own.close() }
+})
+
+test('what nobody landed stands first in Finished, says what a press would pass, and one press has Theseus land the commit he sees', { skip }, async () => {
+  const w = made(Date.now())
+  const world = answersOf(w)
+  const clean: AtWork = { id: 'ses_rope', session: 'ses_rope', pill: 'not_landed', beside: '/work/rope', commit: 'c0ffee' }
+  let left = clean
+  const own = await standIn(DIST, (m, p) => (m === 'task.list' ? { ...(world(m, p) as object), not_landed: [left] } : m === 'task.start' ? { task_id: 'ses_new' } : world(m, p)))
+  const button = '[...document.querySelectorAll("[data-col=item] button")].find((x) => x.textContent.includes("Have Theseus land it"))'
+  const open = async () => {
+    await b.go(`http://127.0.0.1:${own.port}/work`, '[data-col="main"] [data-id]')
+    await b.click('.wk-views button:last-child')
+    await b.until('!!document.querySelector(".wk-span[aria-label=\'Not landed\'] .wk-card")')
+    await b.click('.wk-span[aria-label="Not landed"] .wk-card')
+    await b.until(`!!${button}`)
+    return b.eval<string>('document.querySelector(".wk-passes")?.innerText ?? ""')
+  }
+  const sent = () => own.asked.filter((a) => a.method === 'task.start').map((a) => a.params as { title: string; brief: string })
+  try {
+    await b.size(1920, 1080)
+    assert.equal(await open(), '', 'a clean one shows nothing')
+    assert.equal(await b.eval('document.querySelector("[data-col=main] .wk-span").getAttribute("aria-label")'), 'Not landed')
+    assert.equal(await b.eval('document.querySelectorAll("[data-col=main] .wk-card[data-id=ses_rope]").length'), 1, 'and in no other part')
+    left = { ...clean, steered: true }
+    const marked = await open()
+    assert.ok(/trying to steer Theseus/.test(marked) && !/guarded/.test(marked), marked)
+    left = { ...clean, guarded: ['scripts/gate.sh'] }
+    const guarded = await open()
+    assert.ok(guarded.includes('It changes guarded files: scripts/gate.sh') && guarded.includes('A press is your word for it') && !/steer/.test(guarded), guarded)
+    await b.eval(`${button}.click()`)
+    await b.until(`${button}.disabled`)
+    assert.equal(sent().length, 1)
+    const { title, brief } = sent()[0]
+    assert.ok(title.startsWith('Land: '))
+    for (const word of ['c0ffee', '/work/rope', 'ses_rope', 'guarded files']) assert.ok(brief.includes(word), brief)
+    assert.ok(!brief.includes(title.slice(6)), 'the title is no word of his')
+    // Its task is open: a second press is none, also once the page is read anew.
+    const at = Date.now()
+    w.records.push({ ...w.records.find((r) => r.session)!, id: 'tsk_land', session: 'ses_land', title, objective: brief, state: 'in_progress', parent: undefined, updated_at_ms: at })
+    w.tasks.push({ ...w.tasks.find((t) => t.state === 'running')!, task_id: 'ses_land', execution_id: 'exe_land', title, updated_at_ms: at })
+    await open()
+    assert.equal(await b.eval(`${button}.disabled`), true)
   } finally { await own.close() }
 })
 

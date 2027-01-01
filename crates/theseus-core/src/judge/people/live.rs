@@ -105,7 +105,7 @@ impl Core {
         if due(&after, mark.as_ref()).is_none() {
             return;
         }
-        let found = lines(&after);
+        let found = lines(&self.store, &after);
         let Some((through, through_ms)) = after
             .iter()
             .rev()

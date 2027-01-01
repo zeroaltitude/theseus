@@ -968,9 +968,12 @@ impl Core {
         let needs = (whole.then(|| self.needs_rows(&records, &tasks, &shelves, &stages)))
             .transpose()?
             .map(told);
+        let listed = whole.then(|| self.not_landed(&tasks, &records));
+        let not_landed = listed.flatten().unwrap_or_default();
         if whole && p.bare {
             return Ok(theseus_protocol::TaskListResult {
                 needs,
+                not_landed,
                 ..Default::default()
             });
         }
@@ -981,6 +984,7 @@ impl Core {
         Ok(theseus_protocol::TaskListResult {
             needs,
             at_work,
+            not_landed,
             more: beside.more,
             next: beside.next,
             late: beside.late,

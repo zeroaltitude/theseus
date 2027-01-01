@@ -259,6 +259,55 @@ async fn a_turn_records_what_recall_admits_and_why_it_dropped_the_rest() {
     assert_eq!(m.query_chars, "where does the heron nest?".len() as u64);
 }
 
+/// What a model is told of who wrote a recalled message: the owner at his own terminal or page is named as the owner, never
+/// by his connection's label (`sock#14`: a model took his next message for a stranger's order); an agent at the same
+/// terminal, and a script of his that gives its name, keep theirs. The people pass reads the same author.
+#[tokio::test]
+async fn a_recalled_message_of_the_owners_terminal_is_named_as_his() {
+    use crate::exchange::{mark_record, OwnerMark, Peer};
+    let r = rig(MemoryMode::Live);
+    let c = &r.core;
+    for (author, peer, surface, who) in [
+        ("sock#14", Peer::Person, "cli", "the owner, at the terminal"),
+        ("web#2", Peer::Person, "web", "the owner, at the cockpit"),
+        ("sock#15", Peer::Agent, "cli", "sock#15"),
+        ("nightly", Peer::Person, "cli", "nightly"),
+    ] {
+        let notes = session(c, None, &[]);
+        let n = Node::user(&notes, None, author, "the heron nests by the weir");
+        let mark = OwnerMark {
+            node: n.id.clone(),
+            in_person: peer == Peer::Person,
+            owner_handle: None,
+            peer,
+            agent: None,
+            surface: surface.into(),
+            place: "local".into(),
+            arrived_session: notes.clone(),
+            ran_session: notes.clone(),
+            author: None,
+            at_ms: n.created_at_ms,
+        };
+        let records = [n.record().unwrap(), mark_record(&mark).unwrap()];
+        c.store.append(&records).unwrap();
+        let here = session(c, None, &[]);
+        c.runner.memory.set_ask(index_of(c, vec![notes.clone()]));
+        turn(c, &here, "where does the heron nest?").await;
+        let nodes = c.store.session_nodes(&here).unwrap();
+        let recalled = nodes.iter().find_map(|(_, n)| match &n.body {
+            crate::node::Body::Recall { items, .. } => Some(items[0].header.as_str()),
+            _ => None,
+        });
+        let wants = format!("a message from {who} in ");
+        assert!(
+            recalled.is_some_and(|h| h.contains(&wants)),
+            "{wants}: {recalled:?}"
+        );
+        let said = crate::judge::people::lines(&c.store, &c.store.session_nodes(&notes).unwrap());
+        assert_eq!(said[0].author, who);
+    }
+}
+
 /// A stalled index never holds the turn: it answers at its call's pace, and
 /// the row says `deadline`. With no tender running, `unavailable`, and why.
 /// On the paused clock: the bound on the turn's time is its own virtual time.

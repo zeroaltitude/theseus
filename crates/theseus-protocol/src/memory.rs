@@ -264,6 +264,10 @@ pub struct MemoryHealth {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub recalls: Option<RecallOutcomes>,
+    /// When a night last sorted all that memory took in, unix ms (349): one that failed or stopped halfway does not count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub sorted_ms: Option<u64>,
 }
 
 /// How the last turns' recalls went (theseus-w9qv), counted in memory since

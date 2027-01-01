@@ -119,11 +119,12 @@ impl<'a> Sorter<'a> {
     fn opened_on(&mut self, session: &str) -> Option<String> {
         let store = &self.core.store;
         let read = || {
-            let nodes = store.session_nodes_once(session).ok()?;
+            // Kept between reads: while he talks there this is asked at each push.
+            let nodes = store.transcript(session).ok()?;
             let mark = |id: &str| crate::exchange::mark(store, id).ok().flatten();
             nodes
                 .iter()
-                .find_map(|(_, n)| mark(&n.id))
+                .find_map(|(_, n)| mark(&n.node().id))
                 .map(|m| m.surface)
         };
         let its = self.surfaces.entry(session.into()).or_insert_with(read);

@@ -75,11 +75,12 @@ pub struct Proc {
 }
 
 /// What `/proc/<pid>/stat` says of a process: its state letter, its parent,
-/// and its start time.
+/// its session, and its start time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stat {
     pub state: char,
     pub ppid: u32,
+    pub session: u32,
     pub start: u64,
 }
 
@@ -95,6 +96,7 @@ fn stat_in(s: &str) -> Option<Stat> {
     Some(Stat {
         state: f.first()?.chars().next()?,
         ppid: f.get(1)?.parse().ok()?,
+        session: f.get(3)?.parse().ok()?,
         start: f.get(19)?.parse().ok()?,
     })
 }
@@ -227,6 +229,27 @@ fn all_below_with(
     }
     out.sort_unstable();
     Ok(out)
+}
+
+/// Every live process of a job whose wrapper `wrapper` is gone: those in its `cgroup`, and those in the session the
+/// wrapper led, whose id no other process can have while one of them lives. An error when a look failed.
+pub fn orphans(wrapper: Proc, cgroup: Option<&std::path::Path>) -> std::io::Result<BTreeSet<Proc>> {
+    let mut pids = cgroup.map_or(Ok(BTreeSet::new()), crate::cgroup::members)?;
+    // Where a later process has the wrapper's pid, a session of that id is that one's.
+    if stat(wrapper.pid).is_none_or(|s| s.start == wrapper.start) {
+        for e in std::fs::read_dir("/proc")? {
+            let pid = e?.file_name().to_str().and_then(|n| n.parse().ok());
+            pids.extend(pid.filter(|p| stat(*p).is_some_and(|s| s.session == wrapper.pid)));
+        }
+    }
+    let live = |pid| {
+        let s = stat(pid).filter(|s| !dead(s.state))?;
+        Some(Proc {
+            pid,
+            start: s.start,
+        })
+    };
+    Ok(pids.into_iter().filter_map(live).collect())
 }
 
 /// What the caller knows of the stop's root's children once it has reaped
@@ -627,6 +650,48 @@ mod tests {
 
     /// A child of this process is its descendant, with its start time, and
     /// is not once it has been reaped.
+    #[test]
+    fn what_a_killed_wrapper_left_is_found_by_its_session_and_its_cgroup() {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", "sleep 60 & sleep 60; :"]);
+        // SAFETY: setsid is async-signal-safe and shares no memory.
+        unsafe {
+            cmd.pre_exec(|| match libc::setsid() {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
+        let mut wrapper = cmd.spawn().unwrap();
+        let w = Proc {
+            pid: wrapper.id(),
+            start: stat(wrapper.id()).unwrap().start,
+        };
+        while descendants(w.pid).len() < 2 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let kids: BTreeSet<Proc> = descendants(w.pid).into_iter().collect();
+        wrapper.kill().unwrap();
+        wrapper.wait().unwrap();
+        assert_eq!(orphans(w, None).unwrap(), kids);
+        // A later process with the wrapper's pid: a session of that id is not the job's.
+        let me = std::process::id();
+        let later = Proc { pid: me, start: 0 };
+        assert!(orphans(later, None).unwrap().is_empty());
+        // Of a cgroup, whatever the session.
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("cgroup.threads"), format!("{me}\n")).unwrap();
+        let found = orphans(later, Some(dir.path())).unwrap();
+        assert!(found.len() == 1 && found.iter().all(|p| p.pid == me));
+        for p in &kids {
+            signal(*p, libc::SIGKILL);
+        }
+        while kids.iter().any(|p| alive(*p)) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(orphans(w, None).unwrap().is_empty());
+    }
+
     #[test]
     fn a_child_is_a_descendant_until_it_is_reaped() {
         let mut child = std::process::Command::new("sleep")

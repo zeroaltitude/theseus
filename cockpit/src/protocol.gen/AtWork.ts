@@ -12,4 +12,9 @@ id: string, session: string, pill: Pill,
 /**
  * A landing's: what it changes, why it stands still where it does, and since when it is under way.
  */
-title?: string, beside?: string, since_ms?: number, };
+title?: string, beside?: string, since_ms?: number, 
+/**
+ * Of what is not landed, and what his press for it is his word for: the commit, whether something read for it may be trying to
+ * steer Theseus or could not be judged, and the guarded files it changes.
+ */
+commit?: string, steered?: boolean, guarded?: Array<string>, };

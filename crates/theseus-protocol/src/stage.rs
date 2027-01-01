@@ -106,6 +106,8 @@ pub enum Pill {
     InReview,
     Landing,
     Live,
+    /// It has ended, and no landing took it in (`theseus_core::unlanded`): no question to him, and not done either.
+    NotLanded,
     Working,
     #[default]
     NotStarted,
@@ -119,12 +121,13 @@ pub enum Pill {
 }
 
 impl Pill {
-    pub const ALL: [Pill; 13] = [
+    pub const ALL: [Pill; 14] = [
         Pill::Coding,
         Pill::Testing,
         Pill::InReview,
         Pill::Landing,
         Pill::Live,
+        Pill::NotLanded,
         Pill::Working,
         Pill::NotStarted,
         Pill::WaitingForYou,
@@ -142,6 +145,7 @@ impl Pill {
             Pill::InReview => "In review",
             Pill::Landing => "Landing",
             Pill::Live => "Live",
+            Pill::NotLanded => "Not landed",
             Pill::Working => "Working",
             Pill::NotStarted => "Not started",
             Pill::WaitingForYou => "Waiting for you",
@@ -675,7 +679,7 @@ pub struct TaskStage {
 }
 
 /// A thing at work now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AtWork {
     /// Its session's id; a landing that a conversation called for has its own.
@@ -692,6 +696,17 @@ pub struct AtWork {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub since_ms: Option<u64>,
+    /// Of what is not landed, and what his press for it is his word for: the commit, whether something read for it may be trying to
+    /// steer Theseus or could not be judged, and the guarded files it changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub steered: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub guarded: Vec<String>,
 }
 
 impl TaskStage {

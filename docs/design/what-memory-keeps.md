@@ -32,7 +32,8 @@ its day's limit) it stays as it was taken in.
 - **How**: eight things a call, each with who said it (`the person`, `the assistant`, `an agent's note`, `a summary`), scrubbed
   of the vault's values as every state is.
 - **Once**: an answer is a `memory.sorted` row keyed by the thing, with the judgment's id. A thing that has one is not
-  asked about again. When nobody answers the night stops, and the next one goes on from there (META `memory.sorted_to`).
+  asked about again. When nobody answers the night stops, and the next one goes on from there (META `memory.sorted_to`). A night that came to its end says when
+  (META `memory.sorted_at`); health shows it, and Ops is amber once it is 36 hours old.
 - **What it costs** is the judge's and inside its day's limit: about 3,000 tokens a call, a hundredth of a cent. A day
   brings 50 to 90 things today: a dozen calls.
 - A correction made by day therefore ends the older fact the next night. Until then recall may show both, each with its day.

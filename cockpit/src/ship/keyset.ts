@@ -44,10 +44,11 @@ export function keyLines(m: ShipModel): KeyLine[] {
   const failedCalls = new Set([...resultCalls((i) => !!L[i].failed), ...lightIds((i) => L[i].kind === 'call' && !!L[i].failed)])
   const line = (id: Shape, group: KeyGroup, glyph: Glyph, n: number, vessels: string[], lit: string[]): KeyLine =>
     ({ id, group, glyph, word: SHAPES[id].word, sea: SHAPES[id].sea, count: n, vessels, lights: lit })
+  const lost = m.sails.filter((s) => s.tone === 'fault').length
   const lines: KeyLine[] = [
     line('place', 'The fleet', 'harbour', m.formations.filter((f) => f.port).length, [], []),
     line('session', 'The fleet', 'ship', V.filter((v) => v.kind === 'conversation').length, ids((i) => V[i].kind === 'conversation'), []),
-    line('task', 'The fleet', 'boat', V.filter((v) => v.kind === 'task').length, ids((i) => V[i].kind === 'task'), []),
+    line('task', 'The fleet', 'boat', V.filter((v) => v.kind === 'task').length + m.sails.length, ids((i) => V[i].kind === 'task'), []),
     line('turn', 'A ship', 'bench', m.benches.length, ids((i) => V[i].benches.length > 0), []),
     line('message', 'A ship', 'message', L.filter((l) => l.kind === 'user').length, [], lightIds((i) => L[i].kind === 'user')),
     line('model', 'A ship', 'model', L.filter((l) => l.kind === 'model').length, [], lightIds((i) => L[i].kind === 'model')),
@@ -60,8 +61,8 @@ export function keyLines(m: ShipModel): KeyLine[] {
     line('web', 'Its oars', 'web', L.filter((l) => l.external).length, [], resultCalls((i) => !!L[i].external)),
     line('working', 'Its state', 'sail', V.filter((v) => v.rig === 'sail').length, ids((i) => V[i].rig === 'sail'), []),
     line('needs', 'Its state', 'lantern', V.filter((v) => v.rig === 'lantern').length, ids((i) => V[i].rig === 'lantern'), []),
-    line('down', 'Its state', 'flare', V.filter((v) => v.rig === 'flare').length, ids((i) => V[i].rig === 'flare'), []),
-    line('idle', 'Its state', 'anchor', V.filter((v) => v.rig === 'anchor').length, ids((i) => V[i].rig === 'anchor'), []),
+    line('down', 'Its state', 'flare', V.filter((v) => v.rig === 'flare').length + lost, ids((i) => V[i].rig === 'flare'), []),
+    line('idle', 'Its state', 'anchor', V.filter((v) => v.rig === 'anchor').length + m.sails.filter((s) => !s.out).length - lost, ids((i) => V[i].rig === 'anchor'), []),
   ]
   return lines
 }

@@ -200,6 +200,12 @@ async fn with_no_answer_everything_stays_and_the_next_night_goes_on() {
     }
     let got = c.sort_memory(now_unix_ms()).await.unwrap();
     assert_eq!((got.asked, got.stopped), (0, true));
+    // Health goes on saying up to when it is sorted: here a day back, where the first night began to look.
+    let before = c.memory_health().sorted_ms.unwrap();
+    assert!(
+        before + 86_000_000 < now_unix_ms(),
+        "a night that stopped sorted nothing"
+    );
     assert!(nodes.iter().all(|n| sorted(c, &n.id).is_none()));
     jev.set_mode(FakeMode::Up);
     jev.script("keeps", Jev::Noul(0.9));
@@ -208,6 +214,19 @@ async fn with_no_answer_everything_stays_and_the_next_night_goes_on() {
     assert_eq!((got.asked, got.high, got.stopped), (10, 10, false));
     assert_eq!(jev.seen().len(), 2, "eight things a call");
     assert!(c.store.get_meta::<u64>(SORTED_TO).unwrap().is_some());
+    let done = c.memory_health().sorted_ms.unwrap();
+    assert!(
+        now_unix_ms() - done < 60_000,
+        "and this one came to its end"
+    );
+    jev.set_mode(FakeMode::Down);
+    took_in(c, &said(c, "Berth 11 is free."), "user_message", &[]);
+    assert!(c.sort_memory(now_unix_ms()).await.unwrap().stopped);
+    assert_eq!(
+        c.memory_health().sorted_ms,
+        Some(done),
+        "one that stopped moves no mark"
+    );
 }
 
 /// Another person's word in a shared place is never kept at hand and ends nothing of the owner's; what was withdrawn is

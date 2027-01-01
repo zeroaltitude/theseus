@@ -257,11 +257,12 @@ impl Core {
         });
     }
 
-    /// Health's memory block: the mode and arm, and the last recalls.
+    /// Health's memory block: the mode and arm, the last recalls, and the last night's sort.
     pub fn memory_health(&self) -> theseus_protocol::memory::MemoryHealth {
         let memory = &self.runner.memory;
         theseus_protocol::memory::MemoryHealth {
             recalls: memory.outcomes(),
+            sorted_ms: self.sorted_ms(),
             ..memory.health()
         }
     }

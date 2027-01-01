@@ -1,6 +1,8 @@
 // The chart (344, design 340): she lies in the middle; the ports stand along the coast to the north; the boats that are
 // out lie astern, a project's as a convoy inside one ring; the boats that are back lie alongside to the south. Pure.
+import { monthDay } from '../lib/figures.ts'
 import type { Bench, Formation, Vessel } from './model'
+import type { Tone } from './words'
 
 /** A place he talks in. */
 export interface Port {
@@ -16,14 +18,46 @@ export interface Port {
   lit: boolean
 }
 
+/** A boat further out than the twenty: only its sail is seen. */
+export interface Sail {
+  id: string
+  title: string
+  at: number
+  out: boolean
+  word: string
+  tone: Tone
+  x: number
+  z: number
+  /** Its height in world units: the farther, the smaller. */
+  size: number
+}
+
+const ABREAST = 28
 const ROWS = 4
 const ROW = 10.5
 const COLUMN = 24
 
 const put = (v: Vessel, x: number, z: number) => Object.assign(v, { x, z, heading: -0.03 })
 
+/** The sails: beyond the ports, a row for each day, the older the farther, so the oldest stand at the horizon. */
+function horizon(sails: Sail[], west: number): Formation[] {
+  const days = new Map<string, Sail[]>()
+  for (const s of sails) { const day = s.out ? 'Out too' : monthDay(s.at); days.set(day, [...(days.get(day) ?? []), s]) }
+  const rings: Formation[] = []
+  let z = -41
+  let row = 0
+  for (const [day, own] of days) {
+    own.forEach((s, i) => {
+      if (i % ABREAST === 0) { s.size = Math.max(1.9, 3.3 - row++ * 0.16); z -= s.size * 1.35 } else { s.size = own[i - 1].size }
+      Object.assign(s, { x: west + (i % ABREAST) * 3.9, z })
+      if (i === 0) rings.push({ key: `day:${day}`, label: `${day} · ${own.length}`, x: west - 2, z: z - s.size / 2, radius: 0, members: [], day: true })
+    })
+  }
+  return rings
+}
+
 /** Place every vessel, and say which rings stand on the chart. */
-export function chart(vessels: Vessel[], benches: Bench[], ports: Port[]): Formation[] {
+export function chart(vessels: Vessel[], benches: Bench[], ports: Port[], sails: Sail[] = []): Formation[] {
   const rings: Formation[] = []
   const her = vessels.find((v) => v.kind !== 'task')
   if (her) put(her, 0, 0)
@@ -54,5 +88,5 @@ export function chart(vessels: Vessel[], benches: Bench[], ports: Port[]): Forma
       ...(b && her ? { to: { x: b.x, z: -her.beam * 0.42 } } : {}),
     })
   })
-  return rings
+  return [...rings, ...horizon(sails, -half * 1.25)]
 }
