@@ -23,6 +23,13 @@
 //!
 //! One that lacks any of these is left alone, and why is said ([`Alone`]).
 //!
+//! **A wrapper that is killed is no end of its job.** One leaves by itself only once nothing of its job is left; one
+//! killed from outside (`kill -9`, the memory running out) leaves what it watched running. So a job whose wrapper is
+//! gone holds the key for as long as anything lives in its cgroup or in the session its wrapper led ([`orphans`]),
+//! and at its limit that is ended here, as its wrapper would have, when all of it runs in views of its own. Where
+//! the wrapper was killed and there is no cgroup, something may have left its session unseen: the key then waits
+//! [`UNSURE`], and no longer.
+//!
 //! **What a report is trusted for.** The record holds a report as the spool gave it: its producer and its exit
 //! are what its writer said, and nothing authenticates the writer. That the report, the marker and the pid file
 //! agree is a check of consistency, not a proof of who wrote them. What keeps a job from writing them is its view:
@@ -53,6 +60,8 @@ struct Known {
     asked: HashSet<tree::Proc>,
     /// Every one found and not yet seen to exit, as it last stood, with the pidfd that tells its exit.
     held: BTreeMap<tree::Proc, (Before, Option<OwnedFd>)>,
+    /// Those whose wrapper is gone and of which something may still run, and when that was first seen.
+    gone: Vec<(Before, u64)>,
 }
 
 /// How far a job of before has come.
@@ -65,6 +74,8 @@ pub(super) enum Stage {
     Left,
     /// Its command has ended and the limit has passed: what is left is to be asked to end.
     Over,
+    /// Its wrapper was killed, and nothing can say whether something of it runs: it holds until its `limit_ms`.
+    Lost,
     /// It is left alone, and does not end by itself as far as is known.
     Stays(Alone),
 }
@@ -320,9 +331,14 @@ impl Watch {
                 }
             }
         }
-        known
-            .held
-            .retain(|p, (_, exit)| !seen_to_exit(*p, exit.as_ref(), look));
+        let Known { held, gone, .. } = &mut *known;
+        held.retain(|p, (b, exit)| {
+            let gone_now = seen_to_exit(*p, exit.as_ref(), look);
+            if gone_now {
+                gone.push((b.clone(), theseus_protocol::now_unix_ms()));
+            }
+            !gone_now
+        });
         known.held.values().map(|(b, _)| b.clone()).collect()
     }
 
@@ -368,12 +384,79 @@ pub(super) fn found(
         .filter(|w| !his(core, w))
         .map(|w| wrapper(core, spool, w, now, watch))
         .collect();
-    let held = watch.keep(live, &proc_read::read);
+    let mut held = watch.keep(live, &proc_read::read);
+    held.extend(orphans(core, spool, watch));
     match failed {
         // The jobs known say more to the owner than a look that failed beside them; either refuses.
         Some(e) if held.is_empty() => Err(e),
         _ => Ok(held),
     }
+}
+
+/// How long the key waits for a job whose wrapper was killed when nothing can say whether something of it runs.
+const UNSURE: u64 = 15 * 60_000;
+
+/// The jobs of before whose wrapper was seen to go and that hold the key still. One that no longer does is forgotten.
+fn orphans(core: &crate::Core, spool: &Spool, watch: &Watch) -> Vec<Before> {
+    let jobs = theseus_kernel::cgroup::ready_jobs();
+    let mut out = Vec::new();
+    watch.0.lock().unwrap().gone.retain(|(b, seen)| {
+        let cgroup = jobs.map(|j| j.dir.join(format!("job-{}", b.job)));
+        out.extend(after(b, *seen, cgroup.as_deref(), killed(core, spool, b)));
+        out.last().is_some_and(|o| o.proc == b.proc)
+    });
+    out
+}
+
+/// Whether the wrapper of `b`, which is gone, did not leave by itself: the spool still names it, or the record says that
+/// nobody knows how its job ended.
+fn killed(core: &crate::Core, spool: &Spool, b: &Before) -> bool {
+    let named = [spool.read_pid(&b.job), spool.read_lingering(&b.job)];
+    let kind = theseus_store::kinds::COMPLETION;
+    let record = core.store.inner().latest_by_key(kind, &b.job);
+    let said = record.ok().flatten().and_then(|r| r.decode().ok());
+    is_job_id(&b.job)
+        && (named.contains(&Some(b.proc.pid))
+            || said.is_some_and(|c: Completion| c.outcome == Outcome::Unknown))
+}
+
+/// How the job `b` stands, whose wrapper was seen to be gone at `seen`; none when it holds the key no longer.
+fn after(b: &Before, seen: u64, cgroup: Option<&std::path::Path>, killed: bool) -> Option<Before> {
+    let now = theseus_protocol::now_unix_ms();
+    let unsure = seen.saturating_add(UNSURE);
+    let limit = b.limit_ms.unwrap_or(unsure);
+    let look = || tree::orphans(b.proc, cgroup);
+    let (stage, limit) = match look() {
+        // A cgroup that is there and empty says that nothing is left. A session does not.
+        Ok(l) if l.is_empty() && (!killed || cgroup.is_some_and(std::path::Path::is_dir)) => {
+            return None
+        }
+        Ok(l) if !l.is_empty() && now <= limit => (Stage::Left, limit),
+        Ok(l) if !l.is_empty() && !own_view::apart(&l) => (Stage::Stays(Alone::View), limit),
+        Ok(l) if !l.is_empty() => {
+            let ended = |_| {
+                l.iter()
+                    .for_each(|p| drop(tree::signal_through_pidfd(*p, libc::SIGKILL)));
+                std::thread::sleep(APART);
+                look().is_ok_and(|l| l.is_empty())
+            };
+            if (0..LOOKS).any(ended) {
+                tracing::info!(
+                    job = b.job,
+                    "signing: what a killed wrapper left past its limit was ended"
+                );
+                return after(b, seen, cgroup, killed);
+            }
+            (Stage::Stays(Alone::Asked), limit)
+        }
+        _ if now < unsure => (Stage::Lost, unsure),
+        _ => return None,
+    };
+    Some(Before {
+        stage,
+        limit_ms: Some(limit),
+        ..b.clone()
+    })
 }
 
 /// The start in a `/proc/<pid>/stat`, as [`super::started`] reads it.

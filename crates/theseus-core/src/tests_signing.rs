@@ -674,8 +674,9 @@ async fn with_no_directory_of_its_own_for_the_agent_there_is_no_door_and_nothing
 }
 
 /// A stand-in for a job wrapper a restart left running: `sh` runs a script named `job-wrapper`, so
-/// its command line reads as a wrapper's of `spool` (`job_in_cmdline`). Killed when dropped.
-struct LeftRunning(std::process::Child);
+/// its command line reads as a wrapper's of `spool` (`job_in_cmdline`). Ended when dropped, as one that leaves by
+/// itself: nothing of its job is left, and its marks in the spool are gone.
+struct LeftRunning(std::process::Child, Vec<PathBuf>);
 
 impl LeftRunning {
     fn start(dir: &Path, spool: &Path) -> LeftRunning {
@@ -693,7 +694,7 @@ impl LeftRunning {
             .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap();
-        LeftRunning(child)
+        LeftRunning(child, vec![])
     }
 }
 
@@ -701,6 +702,9 @@ impl Drop for LeftRunning {
     fn drop(&mut self) {
         for p in theseus_kernel::tree::descendants(self.0.id()) {
             theseus_kernel::tree::signal(p, libc::SIGKILL);
+        }
+        for mark in &self.1 {
+            let _ = std::fs::remove_file(mark);
         }
         let _ = self.0.kill();
         let _ = self.0.wait();
@@ -774,7 +778,8 @@ fn job_id(name: &str) -> String {
 /// A wrapper of before as a finished job leaves it, whose `limit_ms` is up or not: asked for a runtime directory of
 /// the job's own, it keeps a program in `view`, catches SIGTERM as a wrapper does and then does `on_term`
 /// (`$kid` is the program), and is marked lingering, its pid file gone, when its command has `ended`. When a file
-/// `go` comes it stops reading as a wrapper: its process goes on under another command line.
+/// `go` comes it stops reading as a wrapper: its process goes on under another command line. It leads a session of its
+/// own, and takes its marks away as it leaves, as a wrapper does.
 fn left_over(
     dir: &Path,
     spool: &Path,
@@ -791,11 +796,19 @@ fn left_over(
         ),
         View::Operators => "sh -c ': > up; exec sleep 60'".into(),
     };
+    let marks = match id.contains('/') {
+        true => vec![],
+        false => ["pids", "lingering"]
+            .map(|k| spool.join(k).join(id))
+            .to_vec(),
+    };
+    let each: Vec<String> = marks.iter().map(|m| m.display().to_string()).collect();
     std::fs::write(
         dir.join("job-wrapper"),
         format!(
-            "{kid} &\nkid=$!\ntrap '{on_term}' TERM\n\
-             while kill -0 $kid; do [ -e go ] && exec sleep 60; read -t 0.05 x <> quiet; done\n"
+            "{kid} &\nkid=$!\ntrap '{on_term}' TERM\ntrap 'rm -f {marks}' EXIT\n\
+             while kill -0 $kid; do [ -e go ] && exec sleep 60; read -t 0.05 x <> quiet; done\n",
+            marks = each.join(" ")
         ),
     )
     .unwrap();
@@ -809,7 +822,15 @@ fn left_over(
         ..Default::default()
     };
     // `bash`, whose `read` waits with no process of its own beside the program.
-    let child = Command::new("bash")
+    let mut child = Command::new("bash");
+    // SAFETY: setsid is async-signal-safe and shares no memory.
+    unsafe {
+        std::os::unix::process::CommandExt::pre_exec(&mut child, || {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let child = child
         .arg("job-wrapper")
         .arg("--spool")
         .arg(spool)
@@ -824,7 +845,7 @@ fn left_over(
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    let left = LeftRunning(child);
+    let left = LeftRunning(child, marks);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !dir.join("up").exists() {
         assert!(std::time::Instant::now() < until, "{id} did not start");
@@ -1087,6 +1108,61 @@ async fn a_job_of_before_holds_the_key_until_it_is_seen_to_exit() {
             notes.len() == 1 && notes[0].contains("never seen to end"),
             "{notes:?}"
         );
+        drop(left);
+        let said = sign(&r, &g).await;
+        assert!(said.starts_with("OK"), "{said}");
+    }
+}
+
+/// A wrapper killed from outside (`kill -9`, the memory running out) is no end of its job: what it watched runs on and
+/// holds the key, within the job's limit; past it that is ended, as its wrapper would have. With no cgroup nothing says
+/// that all of it is gone, so the key waits, and the owner is told until when and that he has nothing to do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_job_whose_wrapper_is_killed_holds_the_key_while_anything_of_it_may_run() {
+    if !can_run() {
+        return;
+    }
+    for limit_ms in [3_600_000, 100] {
+        let (dir, base) = base();
+        let g = gnupg(&dir);
+        relaunched(&g);
+        let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+        std::fs::create_dir_all(&spool).unwrap();
+        let job = (limit_ms, false, View::Own);
+        let mut left = left_over(&base.join("a"), &spool, &job_id("c-killed"), job, END);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let r = rig(dir, base.clone(), &g.fpr, vec![]);
+        r.core
+            .clone()
+            .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+            .await;
+        assert_eq!(presets(&r.core), [("start".to_string(), false)]);
+        let program = theseus_kernel::tree::descendants(left.0.id());
+        let runs = || program.iter().any(|p| theseus_kernel::tree::alive(*p));
+        assert!(runs());
+        left.0.kill().unwrap();
+        left.0.wait().unwrap();
+        let said = sign(&r, &g).await;
+        assert!(said.starts_with("ERR") && !cached(&g), "{said}");
+        let early = limit_ms > 100;
+        assert_eq!(runs(), early, "ended at its limit, not sooner");
+        let notes = told(&r.core);
+        let why = match early {
+            true => "its time is up at",
+            false => "can't tell whether something of a job",
+        };
+        assert!(
+            notes.len() == 1 && notes[0].contains(why) && notes[0].contains("Nothing to do"),
+            "{notes:?}"
+        );
+        for p in &program {
+            theseus_kernel::tree::signal(*p, libc::SIGKILL);
+        }
+        while runs() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(sign(&r, &g).await.starts_with("ERR"), "nothing proves it");
+        // Its marks gone: as when it had left by itself.
         drop(left);
         let said = sign(&r, &g).await;
         assert!(said.starts_with("OK"), "{said}");
