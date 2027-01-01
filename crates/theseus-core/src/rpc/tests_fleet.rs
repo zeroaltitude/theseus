@@ -196,7 +196,7 @@ fn a_boat_comes_back_grows_old_and_was_out_before() {
             "{}1: 2 things to mend",
             theseus_protocol::SENT_BACK
         )),
-        ..lost.clone()
+        ..lost
     };
     r.put(&sent.id, kinds::EXECUTION, &sent);
     let l = fleet(&r, FleetListParams::default());

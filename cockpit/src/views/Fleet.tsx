@@ -203,7 +203,7 @@ function Opened({ sid, row, hand, now, onPick, narrow }: ReturnType<typeof opene
       {at && row && <div className="flex flex-col gap-1.5 border-b border-line px-3 py-2 text-[12px]">
         <div className="flex flex-wrap items-center gap-2"><State state={at.state} /><span className="num text-ink-faint">{at.turns} turns · {at.tools} tools · <span className="text-money">{usd(at.usd)}</span>{!hand && row.at_ms > 0 && ` · ${ago(row.at_ms, now)}`}</span></div>
         {hand ? <button className="text-left text-live hover:underline" onClick={() => onPick(row.key)}>{hand.check ? 'a check' : 'a helper'} of {row.name}</button> : <p className="text-ink-dim">{row.line}</p>}
-        {!hand && !!row.hands?.length && <div className="flex flex-wrap gap-1.5">{row.hands.map((h) => <button key={h.session} onClick={() => onPick(h.session)} className="max-w-full truncate" title={h.name}><Pill tone={STANDS[h.state][1]} className="max-w-full"><span className="truncate">{h.name}</span> {usd(h.usd)}</Pill></button>)}</div>}
+        {!hand && !!row.hands?.length && <div className="flex flex-wrap gap-1.5">{row.hands.map((h) => <button key={h.session} onClick={() => onPick(h.session)} className="max-w-full truncate" title={`${h.name}: ${STANDS[h.state][0]}`}><Pill tone={STANDS[h.state][1]} className="max-w-full"><span className="truncate">{h.name}</span> {usd(h.usd)}</Pill></button>)}</div>}
       </div>}
       <HeldTalk sid={sid} />
     </Panel>
