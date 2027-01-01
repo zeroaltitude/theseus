@@ -173,7 +173,11 @@ async fn people_he_has_are_one_card_to_accept() {
         "{}",
         got[0]
     );
-    assert!(text(&got[0]).contains("**Orrin Vale** (3): "), "{}", got[0]);
+    assert!(
+        text(&got[0]).contains("**Orrin Vale**, 3 conversations: "),
+        "{}",
+        got[0]
+    );
 
     // Accepted together, each goes to the person he has: nobody is made.
     let id = got[0]["row"][0][0].as_str().unwrap();
@@ -206,7 +210,7 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
     };
     two(
         "Pell Garrow",
-        "Rain. Pell Garrow mended the boat. Sun.",
+        "Rain. Pell Garrow mended the boat. Pell Marsh slept.",
         "Nothing here.",
         true,
     );
@@ -255,7 +259,10 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
         pell.contains("> “Pell Garrow mended the boat.” (the terminal or the web page, "),
         "{pell}"
     );
-    assert!(!pell.contains("Rain") && !pell.contains("ses_"), "{pell}");
+    assert!(
+        !pell.contains("Rain") && !pell.contains("Marsh") && !pell.contains("ses_"),
+        "{pell}"
+    );
     assert!(
         of("Isla Quill").contains("“Ask Isla about tides.”"),
         "read from the conversation"

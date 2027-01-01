@@ -164,15 +164,15 @@ fn list_text(people: &[&Person], answer: &str, q: &Quoting) -> String {
     };
     let mut out = format!("👥 **{} {who}**", people.len());
     for g in people {
+        let times = match g.sessions {
+            0 | 1 => String::new(),
+            n => format!(", {n} conversations"),
+        };
         let said = match q.of(g, 1, 90).pop() {
             Some((words, _, day)) => format!("{day} “{words}”"),
             None => "no sentence found".into(),
         };
-        out.push_str(&format!(
-            "\n- **{}** ({}): {said}",
-            clean(&g.name),
-            g.sessions
-        ));
+        out.push_str(&format!("\n- **{}**{times}: {said}", clean(&g.name)));
     }
     out + &format!("\n**{answer}** {does}. **One by one** gives each a card.")
 }
@@ -191,7 +191,9 @@ struct Quoting<'a> {
 impl<'a> Quoting<'a> {
     fn new(core: &'a Core, kept: &'a Kept) -> Result<Self> {
         let o = core.runner.ontology.snapshot(&core.store)?;
-        let held = o.categories().filter(|c| category::on_never_list(core, c));
+        let held = (o.categories()).filter(|c| {
+            c.kind() == theseus_ontology::person::KIND && category::on_never_list(core, c)
+        });
         let never = held.map(|c| c.name.clone()).chain(core.never_people());
         let secret = exclude::Terms::parse(Some("secret")).map_err(|e| anyhow!(e))?;
         Ok(Self {
@@ -234,11 +236,10 @@ impl<'a> Quoting<'a> {
         out: &mut Vec<Quote>,
     ) {
         let whole = spaced(&g.name);
-        let parts = whole
-            .split(' ')
+        let parts: Vec<String> = (whole.split(' '))
             .filter(|w| w.chars().count() > 2)
-            .map(spaced);
-        let names: Vec<String> = [whole.clone()].into_iter().chain(parts).collect();
+            .map(spaced)
+            .collect();
         let never = |said: &str| self.never.iter().any(|n| said.contains(n.as_str()));
         for l in people::lines(nodes) {
             let Some((_, n)) = nodes.iter().find(|(_, n)| n.id == l.node) else {
@@ -247,7 +248,13 @@ impl<'a> Quoting<'a> {
             if never(&spaced(&l.author)) || self.secret.node(&self.core.store, &l.node) {
                 continue;
             }
-            let text = crate::scrub::leave_unmaskable_out(&self.core.scrubber.scrub(&l.text).0);
+            let text =
+                crate::scrub::leave_unmaskable_out(&self.core.tools.scrubber.scrub(&l.text).0);
+            // A word of the name speaks for it only where the whole name is not said: two people share a first name.
+            let names = match spaced(&text).contains(&whole) {
+                true => std::slice::from_ref(&whole),
+                false => &parts[..],
+            };
             for s in sentences(&text) {
                 let said = spaced(s);
                 let name = names.iter().find(|n| said.contains(n.as_str()));
