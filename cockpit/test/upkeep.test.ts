@@ -27,6 +27,7 @@ test('what needs a look takes the place of "all well", the worst first', () => {
   assert.match(words({ judge: { ...judge, breakers: ['rerank: open (20s left)'] } }), /^ranking memories gets no answer/)
   assert.deepEqual(upkeepLine(health({ memory: { sorted_ms: NOW - 48 * H } }), NOW), { tone: 'wait', words: 'memory not sorted for 2d' })
   assert.equal(words({ memory: { sorted_ms: NOW - 48 * H }, judge: { ...judge, enabled: false } }), 'all well', 'with the judge off nothing is sorted, and that is his choice')
+  assert.equal(words({ memory: { mode: 'off', sorted_ms: NOW - 48 * H } }), 'all well', 'nor with the memory off')
   assert.match(words({ index: { state: 'down' } }), /^memory down/)
   assert.match(words({ disk: { state: 'below_floor', free_mb: 1 } }), /^disk jobs refused/)
 })

@@ -25,12 +25,13 @@ function takingIn(h: Health): Lamp {
   return s.error ? lamp('the last import', 'fault', 'failed') : s.warn ? lamp('the last import', 'wait', 'was missed') : lamp('taking in', 'ok', 'done')
 }
 
-/** One night may fail; a second one needs a look. Who has the judge off sorts nothing, and that is no trouble. */
+/** A night that fails shows from that afternoon until the next one is done. Who has the judge or the memory off sorts nothing, and that is no
+ *  trouble. */
 const UNSORTED_MS = 36 * 3_600_000
 
 function sorting(h: Health, now: number): Lamp | null {
   const at = h.memory?.sorted_ms
-  if (!at || !h.judge?.enabled) return null
+  if (!at || !h.judge?.enabled || h.memory?.mode === 'off') return null
   return now - at > UNSORTED_MS ? lamp('memory', 'wait', `not sorted for ${span(now - at)}`) : lamp('memory', 'ok', `sorted ${ago(at, now)}`)
 }
 
