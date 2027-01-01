@@ -219,10 +219,10 @@ async fn count_needs(conn: &mut Conn, short: bool, sum: &mut Summary) {
     if !short {
         if let Some(l) = needs_listed(conn).await {
             sum.needs_you = l.needs_count().unwrap_or(sum.needs_you);
-            let n = |of: fn(&AtWork) -> bool| l.not_landed.iter().filter(|w| of(w)).count() as u32;
-            sum.not_landed = n(|_| true);
-            sum.left_steered = n(|w| w.steered);
-            sum.left_guarded = n(|w| !w.guarded.is_empty());
+            let left = l.not_landed.iter();
+            sum.left_steered = left.clone().filter(|w| w.steered).count() as u32;
+            sum.left_guarded = left.filter(|w| !w.guarded.is_empty()).count() as u32;
+            sum.not_landed = l.not_landed.len() as u32;
         }
         sum.landings = landings(conn).await;
     }
