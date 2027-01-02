@@ -53,6 +53,15 @@ impl Core {
         let mut all = self.bindings.all();
         for b in &mut all {
             b.outbox = Some(self.outbox.status(&b.kind));
+            // Work in its places is held until it has named them: who reads why it is down reads that too.
+            let held = self.runner.place_rule.held_for_names() as u64;
+            if let (Some(why), 1..) = (&mut b.detail, held) {
+                let held =
+                    crate::narrative::count(held, "task or talk waits", "tasks and talks wait");
+                why.push_str(&format!(
+                    "; {held} for it in its places, and go on once it connects"
+                ));
+            }
         }
         all
     }

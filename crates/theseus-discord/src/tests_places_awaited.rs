@@ -196,6 +196,11 @@ async fn a_task_resumed_after_a_restart_waits_for_its_place_and_keeps_its_tools(
     // Some of the driver's ticks, each of which could begin the turn.
     tokio::time::sleep(Duration::from_millis(1_500)).await;
     let early = model.requests().len();
+    let down = core.health().bindings.remove(0).detail.unwrap();
+    assert!(
+        down.contains("did not resolve") && down.contains("1 task or talk waits for it"),
+        "{down}"
+    );
     let name = core.cfg.discord.token_secret.clone();
     let token = Ok(Secret::new("fake-token-not-a-secret".into()));
     core.secrets.publish([(name, token)].into(), "test");

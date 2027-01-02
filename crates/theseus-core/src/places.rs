@@ -250,6 +250,11 @@ impl PlaceRule {
         self.awaited.lock().unwrap().take().map_or(0, |h| h.len())
     }
 
+    /// How many executions are held until the binding names their place.
+    pub(crate) fn held_for_names(&self) -> usize {
+        (self.awaited.lock().unwrap().as_ref()).map_or(0, BTreeSet::len)
+    }
+
     /// Whether a starting binding may still name `target`. The CLI, the web
     /// UI and a thread's virtual place are no binding's.
     pub(crate) fn may_be_named(&self, target: Option<&str>) -> bool {
