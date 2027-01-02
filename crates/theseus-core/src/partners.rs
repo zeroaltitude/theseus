@@ -42,6 +42,7 @@ const A_MINUTE: usize = 30;
 /// Less than this left of a day's money starts no question.
 const LEAST: Micros = 50_000;
 const HOUR_MS: u64 = 3_600_000;
+const A_DAY_MS: u64 = 24 * HOUR_MS;
 
 /// What is kept of a partner.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,6 +73,12 @@ pub struct Record {
     pub last: Vec<PartnerMessage>,
     #[serde(default)]
     pub ended_at_ms: Option<u64>,
+    /// Where it last came from, which keeps a place at the door for it after a restart too.
+    #[serde(default)]
+    pub from: Option<IpAddr>,
+    /// When it last took another name.
+    #[serde(default)]
+    pub named_at_ms: Option<u64>,
 }
 
 impl Record {
@@ -91,6 +98,8 @@ impl Record {
             told: Default::default(),
             last: vec![],
             ended_at_ms: None,
+            from: None,
+            named_at_ms: None,
         }
     }
 
@@ -116,6 +125,11 @@ pub fn groups(id: &str) -> String {
     all.join(" ")
 }
 
+/// Who a partner's words are written down as, and what its place is called: never its bare name, which it chose itself.
+pub fn said_by(name: &str) -> String {
+    format!("partner {name}")
+}
+
 /// A partner's place, which its talks have and the rule for places knows as a shared one.
 pub fn target(id: &str) -> String {
     format!("{PREFIX}{id}")
@@ -127,6 +141,8 @@ struct Seen {
     reached_ms: Option<u64>,
     failed: Option<(u64, String)>,
     from: Option<IpAddr>,
+    /// When the owner was last told that two servers show its key.
+    two_told: Option<u64>,
     /// When a new connection of one end took the place of its older one.
     pushed: VecDeque<u64>,
 }
@@ -185,12 +201,14 @@ pub struct Board {
 struct Strangers(Vec<(IpAddr, u64, bool)>);
 
 impl Strangers {
-    /// Whether one from `ip` may ask now: three an hour, and none for an hour after a no.
+    /// Whether one from `ip` may ask now: three an hour, and none for an hour after a no; and ten an hour from everywhere. Each is a try at
+    /// the six digits, whether or not it stays to the end, so this is asked before a number of this server's own goes out.
     fn may_ask(&mut self, ip: IpAddr, now: u64) -> bool {
         let ip = house(ip);
         self.0.retain(|(_, at, _)| at + HOUR_MS > now);
         let before: Vec<_> = self.0.iter().filter(|(i, ..)| *i == ip).collect();
-        let may = before.len() < 3 && !before.iter().any(|(.., no)| *no);
+        let all = self.0.iter().filter(|(.., no)| !no).count();
+        let may = all < 10 && before.len() < 3 && !before.iter().any(|(.., no)| *no);
         if may {
             self.0.push((ip, now, false));
         }
@@ -240,9 +258,16 @@ impl Board {
         inner.seen.entry(id.into()).or_default().failed = Some((now, why.into()));
     }
 
-    /// A question of `r`'s may run: its hold, or why not. [`Board::ran`] gives the hold back.
-    pub(crate) fn may_run(&self, r: &Record, day: &str, now: u64) -> Result<Micros, &'static str> {
+    /// A question may run: its hold, or why not. [`Board::ran`] gives the hold back, once the cost is written. `read` gives the record as
+    /// it is now, under the lock: between that writing and that giving back, both count, and never neither.
+    pub(crate) fn may_run(
+        &self,
+        read: impl FnOnce() -> Option<Record>,
+        day: &str,
+        now: u64,
+    ) -> Result<Micros, &'static str> {
         let mut inner = self.lock();
+        let r = read().ok_or("The two servers are not paired any more.")?;
         let (n, held, times) = inner.runs.entry(r.id.clone()).or_default();
         times.retain(|t| t + 60_000 > now);
         if *n >= AT_ONCE || times.len() >= A_MINUTE {
@@ -258,6 +283,7 @@ impl Board {
         Ok(hold)
     }
 
+    /// The hold of a question that has ended, its cost written before this.
     pub(crate) fn ran(&self, id: &str, hold: Micros) {
         if let Some((n, held, _)) = self.lock().runs.get_mut(id) {
             (*n, *held) = (n.saturating_sub(1), held.saturating_sub(hold));
@@ -350,7 +376,7 @@ impl Core {
         let tools = ["web", "http", "tools"].map(String::from);
         self.runner.place_rule.bind_more(crate::places::BoundPlace {
             target: target(&r.id),
-            name: r.name.clone(),
+            name: said_by(&r.name),
             ceiling: Some(theseus_protocol::PlaceCeiling {
                 tools: Some(tools.into()),
                 ..Default::default()
@@ -481,6 +507,14 @@ impl Core {
             ));
         }
         (!said.is_empty()).then(|| said.join(" · "))
+    }
+}
+
+#[cfg(test)]
+impl Core {
+    /// Whether anybody was sent away at the door for `why`.
+    pub(crate) fn partners_refused(&self, why: &'static str) -> bool {
+        self.partners.lock().refused.contains_key(why)
     }
 }
 

@@ -336,6 +336,11 @@ fn the_owner_is_excluded(core: &Core, owner: &str, orrin: String) {
         not.excludes(&cand("Thorn")),
         "a word of a name his person holds"
     );
+    // So no partner is called by one of them (374).
+    assert!(["Sable", "S4ble Thorn", "@sable"]
+        .iter()
+        .all(|n| core.owner_is_called(n)));
+    assert!(!core.owner_is_called("Halcyon"));
     let said = [Line {
         node: "nod_1".into(),
         author: "owner".into(),

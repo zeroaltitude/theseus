@@ -73,6 +73,33 @@ fn known(p: &Peer) -> ([u8; 32], [u8; 32]) {
     (p.id, p.key)
 }
 
+/// What the other end sends may be any JSON: one that has no result is an error here, and ends nothing.
+#[tokio::test]
+async fn an_answer_of_any_form_ends_nothing() {
+    let (a, b) = (me("Lantern"), me("Halcyon"));
+    let (x, y) = paired(&a, &b).await;
+    let odd: Serve = Arc::new(|_, m: Value| {
+        let all = [
+            json!([1]),
+            json!(7),
+            json!("result"),
+            json!(true),
+            json!(null),
+            json!({"id": 1}),
+        ];
+        let n = m["params"]["n"].as_u64().unwrap_or(0) as usize;
+        Box::pin(async move { (200, all[n].clone()) })
+    });
+    let none = || Arc::new(AtomicUsize::new(0));
+    let (x, y) = tokio::join!(Link::begin(x, serve("a", none())), Link::begin(y, odd));
+    let (x, _y) = (x.unwrap(), y.unwrap());
+    for n in 0..6 {
+        let why = x.ask("m", &json!({"n": n})).await.unwrap_err().to_string();
+        assert!(why.contains("does not read"), "{n}: {why}");
+    }
+    assert!(x.is_up());
+}
+
 /// Answers with its own name, what it was asked, and how often it was.
 fn serve(name: &'static str, calls: Arc<AtomicUsize>) -> Serve {
     Arc::new(move |_, m: Value| {
@@ -192,22 +219,17 @@ async fn somebody_in_between_shows_two_codes() {
 async fn a_seal_that_does_not_fit_ends_it() {
     let (a, b) = (me("Lantern"), me("Halcyon"));
     let (x, y) = pipe();
-    let (at_a, at_b) = tokio::join!(
-        async {
-            let mut line = a.tls(x, true, None).await?;
-            line.send(&a, Kind::Asks, seal(&[1; 32], &a.id)).await?;
-            line.said(Said::Asked).await?;
-            line.peer(&a).await?;
-            line.io.write_all(&[2; 32]).await?;
-            line.io.flush().await.map_err(End::from)
-        },
-        async {
-            let (line, peer) = b.take(y).await?;
-            b.hear(line, peer).await
-        }
-    );
-    at_a.unwrap();
-    assert!(at_b.is_err_and(|e| e.to_string().contains("seal")));
+    let (at_a, at_b) = tokio::join!(a.ask_to_pair(x, |_| true), async {
+        let (mut line, _) = b.take(y).await?;
+        line.say(Said::Asked).await?;
+        line.send(&b, Kind::Asks, seal(&[1; 32], &b.id)).await?;
+        line.io.read_exact(&mut [0; 32]).await?;
+        // It has seen the other's number, and would like another one of its own now.
+        line.io.write_all(&[2; 32]).await?;
+        line.io.flush().await.map_err(End::from)
+    });
+    at_b.unwrap();
+    assert!(at_a.is_err_and(|e| e.to_string().contains("seal")));
 }
 
 /// What one end signed on one connection is worth nothing on another, nor sent back to it.

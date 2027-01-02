@@ -95,6 +95,27 @@ impl Core {
         Ok(names)
     }
 
+    /// Whether the owner is called `name`, as far as Theseus knows him: by his account here, and by the person his handles hold.
+    pub(crate) fn owner_is_called(&self, name: &str) -> bool {
+        let mut his =
+            NotPeople::default().with_owners(self.runner.place_rule.owners(&self.runner.cfg));
+        if cfg!(not(test)) {
+            his = his.with_accounts(super::accounts_from(|k| std::env::var(k).ok()));
+        }
+        let held = self
+            .runner
+            .ontology
+            .held()
+            .map_or_else(|| self.runner.ontology.snapshot(&self.store), Ok);
+        match held {
+            Ok(o) => his = his.with_held(&o),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "the owner's own names cannot be read")
+            }
+        }
+        his.names.iter().any(|n| crate::server_name::same(n, name))
+    }
+
     /// Who is never proposed (theseus-0p1r): the config's and the lines'
     /// ([`NotPeople::of`]), the owner's handles as the place rule knows
     /// them, the agents the store knows, and the held people those handles

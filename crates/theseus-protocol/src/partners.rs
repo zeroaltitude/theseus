@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A server about to be paired, as its owner sees it: one of `partner.connect`'s, or one that asked here.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PartnerAsked {
     /// Which one is meant, for `partner.wait` and `partner.answer`.
@@ -19,6 +19,8 @@ pub struct PartnerAsked {
     /// Its owner has said yes, and this one's word is the last.
     pub theirs_yes: bool,
     pub ends_at_ms: u64,
+    /// What its questions may cost a day, once the two are paired.
+    pub day_usd: f64,
 }
 
 /// A paired server.

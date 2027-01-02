@@ -27,7 +27,7 @@ use crate::approval::{Client, Surface};
 use crate::fact::partners::PartnerCall;
 use crate::mcp_server::FLOOR_CEILING;
 use crate::partner_tools::{THEIRS_ASK, THEIRS_TELL};
-use crate::partners::{line, target, Record, Step, PREFIX};
+use crate::partners::{line, said_by, target, Record, Step, PREFIX};
 
 /// The methods routed here.
 const OWN: [&str; 7] = [
@@ -193,15 +193,15 @@ impl Core {
 
     /// The owner asks a partner himself, over the line that stands.
     async fn partner_ask(&self, name: &str, text: &str) -> Result<PartnerAskResult, String> {
-        let (_, link, text) = self.partner_line(name, text)?;
-        match says(&link, THEIRS_ASK, &text).await {
-            Ok(reply) => Ok(PartnerAskResult { reply }),
-            Err(why) => Err(format!("{name}: {why}")),
+        let (r, link, text) = self.partner_line(name, text)?;
+        if let Err(e) = self.partner_said(&r.id, PartnerSaid::Asked, as_its_words(&text)) {
+            tracing::warn!(error = %format!("{e:#}"), "what a partner was asked was not written down");
         }
+        says(&r.name, &link, THEIRS_ASK, &text).await
     }
 
-    /// Theseus himself says `text` to a partner: its name, and what it said, be that a refusal. The owner is shown every word that leaves
-    /// before it does, and what cannot be shown does not leave.
+    /// Theseus himself says `text` to a partner: its name, and what it said, be that a refusal. The owner is shown it before it goes,
+    /// and what cannot be written down for him does not go.
     pub(crate) async fn partner_says(
         &self,
         name: &str,
@@ -209,20 +209,22 @@ impl Core {
         text: &str,
     ) -> Result<(String, String), String> {
         let (r, link, text) = self.partner_line(name, text)?;
-        let did = match tool {
-            THEIRS_ASK => format!("Theseus asks **{}**, a partner of this server:", r.name),
-            _ => format!("Theseus leaves a message for the owner of **{}**:", r.name),
-        };
-        let what = match tool {
-            THEIRS_ASK => PartnerSaid::Asked,
-            _ => PartnerSaid::Told,
+        let (what, did) = match tool {
+            THEIRS_ASK => (
+                PartnerSaid::Asked,
+                format!("Theseus asks **{}**, a partner of this server:", r.name),
+            ),
+            _ => (
+                PartnerSaid::Told,
+                format!("Theseus leaves a message for the owner of **{}**:", r.name),
+            ),
         };
         self.partner_shown(&r.id, what, &did, &text).map_err(|e| {
             tracing::error!(error = %format!("{e:#}"), "what was to go to a partner was not written down");
             "It could not be written down for the owner, so it was not sent.".to_string()
         })?;
-        let said = says(&link, tool, &text).await.unwrap_or_else(|why| why);
-        Ok((r.name, said))
+        let said = says(&r.name, &link, tool, &text).await;
+        Ok((r.name, said.map_or_else(|why| why, |a| a.reply)))
     }
 
     /// The line to the partner called `name`, and `text` as it may leave: masked as everywhere.
@@ -247,7 +249,22 @@ impl Core {
         Ok((r, link, self.exits.text(text).0.into_owned()))
     }
 
-    /// Words that went between the two are shown to the owner, and kept as the last of them, in one frame.
+    /// `words` are the last that went between the two.
+    fn partner_said(&self, id: &str, what: PartnerSaid, words: String) -> anyhow::Result<()> {
+        let keep = |r: &mut Record| {
+            r.last.push(PartnerMessage {
+                at_ms: now_unix_ms(),
+                what,
+                text: words,
+            });
+            let old = r.last.len().saturating_sub(WORDS_KEPT);
+            r.last.drain(..old);
+        };
+        self.partner_changed::<PartnerCall<'_>>(id, None, keep)
+            .map(drop)
+    }
+
+    /// The same, and the owner is shown them now.
     fn partner_shown(
         &self,
         id: &str,
@@ -256,18 +273,14 @@ impl Core {
         text: &str,
     ) -> anyhow::Result<()> {
         let words = as_its_words(text);
-        let keep = |r: &mut Record| {
-            r.last.push(PartnerMessage {
-                at_ms: now_unix_ms(),
-                what,
-                text: words.clone(),
-            });
-            let old = r.last.len().saturating_sub(WORDS_KEPT);
-            r.last.drain(..old);
-        };
-        self.partner_changed::<PartnerCall<'_>>(id, None, keep)?;
-        let body = json!({"kind": "notice", "announce": true, "text": format!("{did}\n{words}")});
-        self.outbox.to_operator(None, body).map(drop)
+        let shown = format!("{did}\n{words}");
+        self.partner_said(id, what, words)?;
+        (self.outbox)
+            .to_operator(
+                None,
+                json!({"kind": "notice", "announce": true, "text": shown}),
+            )
+            .map(drop)
     }
 
     /// One message of partner `id`, on its own line: the revision's questions, and the one tool there is.
@@ -315,16 +328,20 @@ impl Core {
             return Err(NO_WORDS.into());
         }
         let now = now_unix_ms();
+        // "Pause everything" is everything.
+        if self.kernel.held_since().is_some() {
+            return Err(RESTS.into());
+        }
         let (day, ..) = self.kernel.day_ceiling().day_of(now);
-        let hold = self.partners.may_run(&r, &day, now)?;
+        let hold = (self.partners).may_run(|| self.partner(id), &day, now)?;
         let began = Instant::now();
         // A task of its own: the turn is counted to its end, though the one who asked has gone.
         let (core, asked, of) = (self.clone(), text.to_string(), r.clone());
         let ran = tokio::spawn(async move {
             let (said, cost) = core.partner_turn(&of, asked, hold).await;
-            core.partners.ran(&of.id, hold);
             let ms = began.elapsed().as_millis() as u64;
-            core.partner_spent(&of.id, THEIRS_ASK, (&day, cost), ms, said.is_ok());
+            core.partner_spent(&of.id, THEIRS_ASK, cost, ms, said.is_ok());
+            core.partners.ran(&of.id, hold);
             said
         });
         ran.await.unwrap_or_else(|_| Err(STOPPED.into()))
@@ -365,7 +382,7 @@ impl Core {
         );
         self.partner_shown(id, PartnerSaid::Left, &did, text)
             .map_err(failed)?;
-        self.partner_spent(id, THEIRS_TELL, (&day, 0), 0, true);
+        self.partner_spent(id, THEIRS_TELL, 0, 0, true);
         Ok("It was left for the owner.".into())
     }
 
@@ -382,7 +399,7 @@ impl Core {
             ceilings: [(FLOOR_CEILING.to_string(), "approve".to_string())].into(),
         };
         let open = SessionOpenParams {
-            label: Some(r.name.clone()),
+            label: Some(said_by(&r.name)),
             ..Default::default()
         };
         let opened = self.open_session_with(open, (authority, Some(hold)), &|s| {
@@ -399,7 +416,7 @@ impl Core {
         let p = TurnSubmitParams {
             session_id: Some(sid.clone()),
             input: text,
-            author: Some(r.name.clone()),
+            author: Some(said_by(&r.name)),
             deadline_secs: Some(A_QUESTION.as_secs()),
             ..Default::default()
         };
@@ -421,10 +438,18 @@ impl Core {
         let turn = self.turn_submit(p, link.conn(&tx, &closed, Instant::now()));
         let ended = async {
             let mut news = self.partners.changes();
-            while self.partner(&r.id).is_some() {
-                let _ = news.changed().await;
+            let mut look = tokio::time::interval(Duration::from_secs(1));
+            while self.partner(&r.id).is_some() && self.kernel.held_since().is_none() {
+                tokio::select! {
+                    _ = news.changed() => {}
+                    _ = look.tick() => {}
+                }
             }
-            let _ = self.stop_execution(exec, "the end of the pairing").await;
+            let why = match self.kernel.held_since() {
+                Some(_) => "the pause of everything",
+                None => "the end of the pairing",
+            };
+            let _ = self.stop_execution(exec, why).await;
         };
         let (done, ended) = (std::pin::pin!(turn), std::pin::pin!(ended));
         let done = match futures_util::future::select(done, ended).await {
@@ -450,7 +475,9 @@ impl Core {
     }
 
     /// A question's row, and its cost on the partner's day.
-    fn partner_spent(&self, id: &str, tool: &str, (day, cost): (&str, Micros), ms: u64, ok: bool) {
+    fn partner_spent(&self, id: &str, tool: &str, cost: Micros, ms: u64, ok: bool) {
+        // The day it ends in pays for it: the day it began in is over, and what this one has cost so far stands.
+        let (day, ..) = self.kernel.day_ceiling().day_of(now_unix_ms());
         let row = PartnerCall {
             id,
             tool,
@@ -459,8 +486,11 @@ impl Core {
             ok,
         };
         let more = |r: &mut Record| {
-            let before = if r.spent.0 == day { r.spent.1 } else { 0 };
-            r.spent = (day.into(), before + cost);
+            let (of, before) = &r.spent;
+            r.spent = match *of < day {
+                true => (day.clone(), cost),
+                false => (of.clone(), before + cost),
+            };
         };
         if let Err(e) = self.partner_changed(id, Some(&row), more) {
             tracing::warn!(error = %format!("{e:#}"), "a partner's question was not written down");
@@ -477,21 +507,22 @@ const WORDS_KEPT: usize = 5;
 const WORDS_SHOWN: usize = 1_500;
 const NO_WORDS: &str = "A question has words, and at most 64 KB of them.";
 
-/// `text` to the tool `tool` at the other end of `link`: what it answers, or why there is no answer. Either may be the other server's words.
-async fn says(link: &theseus_mcp::link::Link, tool: &str, text: &str) -> Result<String, String> {
+/// `text` to the tool `tool` of partner `name`, at the other end of `link`: what it answers, or why there is no answer.
+async fn says(
+    name: &str,
+    link: &theseus_mcp::link::Link,
+    tool: &str,
+    text: &str,
+) -> Result<PartnerAskResult, String> {
     let ask = json!({"name": tool, "arguments": {"text": text}});
     let v = tokio::time::timeout(
         A_QUESTION + Duration::from_secs(30),
         link.ask("tools/call", &ask),
     )
     .await;
-    let v = v.map_err(|_| "it did not answer in time.")?;
-    let v = v.map_err(|e| format!("it did not answer: {e}."))?;
-    let said = v["content"][0]["text"].as_str().unwrap_or_default();
-    match v["isError"].as_bool() {
-        Some(true) => Err(said.to_string()),
-        _ => Ok(said.to_string()),
-    }
+    let v = v.map_err(|_| format!("{name} did not answer in time."))?;
+    let v = v.map_err(|e| clean(&format!("{name} did not answer: {e}.")))?;
+    heard(name, &v)
 }
 
 /// Each line behind the sign of a quotation, with nothing in it that is not seen, and no link that says another address than it has.
@@ -514,6 +545,28 @@ fn as_its_words(text: &str) -> String {
     shown.lines().map(line).collect::<Vec<_>>().join("\n")
 }
 
+/// Another server's words with every sign that is seen, its lines and its tabs, and no other: nothing that moves a cursor, or writes from
+/// right to left.
+fn clean(said: &str) -> String {
+    let seen = |c: &char| matches!(c, '\n' | '\t') || !crate::view::text::literal::hidden(*c);
+    said.chars().filter(seen).collect()
+}
+
+/// What partner `name` answered. Both ways out are clean: which of them it takes is the other server's to say.
+fn heard(name: &str, v: &Value) -> Result<PartnerAskResult, String> {
+    let said = clean(v["content"][0]["text"].as_str().unwrap_or_default());
+    match v["isError"].as_bool() {
+        Some(true) => Err(format!(
+            "{name}: {}",
+            said.chars().take(AN_ERROR).collect::<String>()
+        )),
+        _ => Ok(PartnerAskResult { reply: said }),
+    }
+}
+
+/// The most of a refusal that is shown, in characters.
+const AN_ERROR: usize = 500;
+const RESTS: &str = "It rests just now, by its owner's word. Ask again later.";
 const GONE: &str = "There is no such request any more.";
 const STOPPED: &str = "It stopped here before it had an answer. Its owner can see why.";
 

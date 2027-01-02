@@ -107,11 +107,43 @@ fn shown(a: &PartnerAsked) -> String {
     format!("    code  {}\n    key   {}\n", a.code, a.fingerprint)
 }
 
+/// What a yes allows: said before the question, at both ends.
+fn meaning(a: &PartnerAsked) -> String {
+    format!(
+        "If you say yes, {} may ask your Theseus things. It answers on your money, at\n\
+         most ${:.0} a day, and may read the web for it, from this machine and under its\n\
+         address. It is told nothing of you, your talks or your files. What it says is\n\
+         kept in your Theseus's memory, as another's words. You can end it at any time:\n\
+         `theseus partner end`.",
+        a.name, a.day_usd
+    )
+}
+
+/// The question of the one who asked, whose word is the last.
+fn certain(a: &PartnerAsked) -> String {
+    format!(
+        "{}\n{}\n\nAre you certain you want to connect with {}? [y/N]",
+        shown(a),
+        meaning(a),
+        a.name
+    )
+}
+
+/// The question of the one who was asked.
+fn accepts(a: &PartnerAsked) -> String {
+    format!(
+        "\n{} wants to connect.\n\n{}\n{}\n\nIs that the code on the other screen, and do you accept this key? [y/N]",
+        a.name,
+        shown(a),
+        meaning(a)
+    )
+}
+
 fn paired(r: PartnerAnswerResult) {
     match r.partner {
         Some(p) => println!(
-            "Connected with {0}. It sees nothing of yours. It may ask Theseus things, for at most ${1:.0} a day.\nAsk it something: theseus partner ask {0:?} \"...\"",
-            p.name, p.day_usd
+            "Connected with {0}.\nAsk it something: theseus partner ask {0:?} \"...\"",
+            p.name
         ),
         None => println!("Sent away. Nothing was kept."),
     }
@@ -133,11 +165,7 @@ async fn connect(c: &mut Conn, address: &str) -> Result<()> {
         .await?;
     let a: PartnerAsked = serde_json::from_value(v)?;
     println!("Its owner said yes.\n");
-    let sure = yes(&format!(
-        "Are you certain you want to connect with {}?\n\n{}\n[y/N]",
-        a.name,
-        shown(&a)
-    ))?;
+    let sure = yes(&certain(&a))?;
     answer(c, &a, sure).await
 }
 
@@ -145,11 +173,7 @@ async fn wait(c: &mut Conn) -> Result<()> {
     println!("Waiting for a server that asks. Ctrl-C ends the wait.");
     let v = c.request(method::PARTNER_WAIT, json!({})).await?;
     let a: PartnerAsked = serde_json::from_value(v)?;
-    let sure = yes(&format!(
-        "\n{} wants to connect.\n\n{}\nIs that the code on the other screen, and do you accept this key? [y/N]",
-        a.name,
-        shown(&a)
-    ))?;
+    let sure = yes(&accepts(&a))?;
     if sure {
         println!("Yes. Now its owner is asked ...");
     }
@@ -190,7 +214,7 @@ fn listed(l: &PartnerListResult) -> String {
         );
         for m in &p.last {
             let did = match m.what {
-                PartnerSaid::Asked => "Theseus asked it",
+                PartnerSaid::Asked => "it was asked",
                 PartnerSaid::Told => "Theseus left its owner a message",
                 PartnerSaid::Left => "it left you a message",
             };
@@ -257,6 +281,31 @@ mod tests {
             ..tried
         };
         assert!(of(&up).contains("connected since") && !of(&up).contains("last try"));
+    }
+
+    #[test]
+    fn what_a_yes_allows_is_said_before_it() {
+        let a = PartnerAsked {
+            name: "Halcyon".into(),
+            code: "123 456".into(),
+            day_usd: 5.0,
+            ..Default::default()
+        };
+        for q in [certain(&a), accepts(&a)] {
+            for said in [
+                "123 456",
+                "Halcyon may ask",
+                "your money",
+                "$5 a",
+                "from this machine",
+                "nothing of you",
+                "memory",
+                "partner end",
+            ] {
+                assert!(q.contains(said), "{said:?} is not in {q}");
+            }
+            assert!(q.ends_with("[y/N]"));
+        }
     }
 
     #[test]

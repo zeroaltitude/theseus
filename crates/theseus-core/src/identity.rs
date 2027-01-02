@@ -472,6 +472,20 @@ impl Identity {
         theseus_mcp::link::Me::new(name, self.pair.public(), [sign(0), sign(1)], fingerprint)
     }
 
+    /// Somebody who has this server's ML-DSA key, and another Ed25519 key.
+    #[cfg(test)]
+    pub(crate) fn half_of_it(&self, name: &str) -> theseus_mcp::link::Me {
+        let seeds = self.pair.seeds().expect("its seeds");
+        let pair = pair::Pair::read([&[7; 32], seeds[1].as_slice()]).expect("a pair");
+        let pair = Arc::new(pair);
+        let sign = |which| -> theseus_mcp::link::Sign {
+            let pair = pair.clone();
+            Arc::new(move |bytes| pair.one(which, bytes))
+        };
+        theseus_mcp::link::Me::new(name, pair.public(), [sign(0), sign(1)], fingerprint)
+            .expect("a name")
+    }
+
     fn id(&self) -> String {
         let short = hex::encode(&self.sha256[..16]);
         format!("{}:{short}", pair::NAMES.join("+"))
