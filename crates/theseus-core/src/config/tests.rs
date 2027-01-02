@@ -264,6 +264,68 @@ fn example_template_uncommented_still_parses() {
     mcp::the_templates_mcp_section(&cfg);
 }
 
+/// A key written where its reference belongs is in no error of the loader, whichever check meets it: the error names the
+/// setting, and says what a reference looks like (the journal keeps what a start says).
+#[test]
+fn no_error_of_the_loader_shows_a_secrets_value() {
+    let ok = "[secrets]\nanthropic_api_key = \"op://v/i/f\"\n";
+    let server = "[mcp.servers.n]\ncommand = [\"n\"]\n";
+    let key = "hunter2-tide-\\u0041-table";
+    let bare = "ghp_0Example1Example2Example3";
+    for (text, names, form) in [
+        // Under [secrets]: plain, behind a prefix, a number, not closed, not quoted, twice.
+        (format!("k = \"{key}\""), "secrets.k", true),
+        (format!("k = \"env:{bare}!\""), "secrets.k", true),
+        (format!("k = \"file:{bare}\""), "secrets.k", true),
+        ("k = 7700112233".into(), "`k`", true),
+        (format!("k = \"{bare}"), "`k`", false),
+        (format!("k = {bare}"), "`k`", false),
+        (format!("k = \"a\"\nk = \"{bare}\""), "`k`", false),
+        // Where the name of a secret belongs.
+        (
+            format!("[model]\napi_key_secret = \"{bare}\""),
+            "model.api_key_secret",
+            true,
+        ),
+        (
+            format!("[sudo]\npassword = \"{key}\""),
+            "sudo.password",
+            true,
+        ),
+        ("[sudo]\npassword = 7700112233".into(), "`password`", true),
+        (format!("{server}env = \"T={bare}\""), "`env`", true),
+        (
+            format!("{server}env = {{ T = \"{bare}\" }}"),
+            "mcp.servers.n.env.T",
+            true,
+        ),
+        (format!("{server}token = \"{bare}\""), "`token`", false),
+        // An address with a sign-in in it.
+        (
+            format!("[mcp.servers.n]\nurl = \"ftp://me:{bare}@n.example\""),
+            "mcp.servers.n.url",
+            true,
+        ),
+    ] {
+        let said = format!("{:#}", Config::parse(&format!("{ok}{text}\n")).unwrap_err());
+        for v in ["hunter2", "tide-", bare, "7700112233"] {
+            assert!(!said.contains(v), "{said}");
+        }
+        assert!(said.contains(names), "{names}: {said}");
+        assert!(
+            !form || said.contains("op://<vault>/<item>/<field>"),
+            "{said}"
+        );
+    }
+    // What is no secret is still said as it is.
+    let said = Config::parse(&format!("{ok}[model]\nmax_loops = \"many\"\n")).unwrap_err();
+    let said = format!("{said:#}");
+    assert!(
+        said.contains("line 4, column 13 (`max_loops`)") && said.contains("many"),
+        "{said}"
+    );
+}
+
 /// No setting of the template, each one set, is taken for a secret's value by the copy of the settings that leaves the
 /// machine: what it would take out is lost to a restore.
 #[test]
@@ -1076,7 +1138,7 @@ fn an_aws_account_names_its_id_its_key_and_its_regions() {
         (
             "[aws.accounts.111122223333]\nregion = \"us-west-2\"\n\
                  credentials = { access_key_id = \"nope\" }",
-            "credentials.access_key_id = \"nope\" has no matching entry under [secrets]",
+            "credentials.access_key_id = (a value, not shown) has no matching entry under [secrets]",
         ),
         (
             "[aws.accounts.111122223333]\nregion = \"US-West-2\"",

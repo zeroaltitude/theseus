@@ -304,6 +304,7 @@ pub(crate) fn held(text: &str, scrubber: &Scrubber) -> Result<Vec<(String, Strin
                 (at, secret || names_one, v)
             })),
             toml::Value::Array(a) => todo.extend(a.into_iter().map(|v| (at.clone(), secret, v))),
+            toml::Value::Integer(n) if secret => out.push((at, n.to_string())),
             toml::Value::String(s) if s != LEFT_OUT && !s.is_empty() => {
                 let local = is_local(&s) && check_local(&s).is_ok();
                 let fine = local || SecretRef::parse(&s).is_ok();
