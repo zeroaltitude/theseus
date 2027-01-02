@@ -5,6 +5,7 @@ use theseus_kernel::{usd, Micros, SessionKind};
 use theseus_protocol::today::one_line;
 
 use super::book::{self, Landing, Step};
+use super::pass::CALLED_OFF;
 use crate::rpc::Core;
 
 const DAY_MS: u64 = 86_400_000;
@@ -34,12 +35,15 @@ fn line(all: &[Landing], since: u64, cost: &dyn Fn(&Landing) -> Option<Micros>) 
         let why = match &l.step {
             Step::Waits => l.waits.as_deref().unwrap_or("it is being tested"),
             Step::Merged => "on main, and its install goes on",
+            // Called off is over: nobody waits for it.
+            Step::Stopped(why) if why == CALLED_OFF => return None,
             Step::NotLive(why) | Step::Stopped(why) if l.ended_ms >= since => why,
             _ => return None,
         };
         let after = |o: &Landing| match l.step {
             Step::NotLive(_) => o.step == Step::Live,
-            _ => o.execution == l.execution || o.title == l.title,
+            // A conversation lands one piece and then another; a task has one.
+            _ => o.title == l.title || o.execution == l.execution && cost(l).is_some(),
         };
         let over = !l.goes_on() && all[n + 1..].iter().any(after);
         (!over).then(|| format!("{} ({})", l.title, one_line(why, WHY)))
@@ -165,6 +169,21 @@ mod tests {
         assert!(
             !said(&all).unwrap().contains("Open"),
             "the last install holds both"
+        );
+        let off = |task, why: &str| {
+            of(
+                "Trim the sails",
+                task,
+                Step::Stopped(why.into()),
+                101 * HOUR,
+            )
+        };
+        assert_eq!(said(&[off("a", CALLED_OFF)]), None, "nobody waits for it");
+        let another = of("Mend the oars", "talk", Step::Live, 102 * HOUR);
+        let open = said(&[off("talk", "the gate is red"), another]).unwrap();
+        assert!(
+            open.contains("Open: Trim the sails (the gate is red)"),
+            "{open}"
         );
     }
 }

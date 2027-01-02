@@ -749,6 +749,36 @@ async fn what_nobody_could_say_of_it_goes_out_and_he_hears_where() {
     assert_eq!(y.main(), main);
 }
 
+/// Where nobody could say is named in what he is asked about a finding, and kept for the line he reads once it is live.
+#[tokio::test]
+async fn a_question_about_a_finding_names_what_nobody_could_say_too() {
+    let y = yard(|_| {});
+    let judge = |i: &theseus_judge::builders::PrivateInput| {
+        let has = |w: &str| i.leaving.iter().any(|l| l.text.contains(w));
+        Ok(match (has("his address"), has("the harbour master")) {
+            (true, _) => Said::Private("an address".into()),
+            (_, true) => Said::Unsure,
+            _ => Said::Clear,
+        })
+    };
+    y.core.runner.judge.private_with(Some(Arc::new(judge)));
+    // Each is in a question of its own.
+    let much = "~".repeat((theseus_judge::builders::PRIVATE_PIECE - 500) / 2 - 40);
+    let (a, b) = (
+        format!("his address {much}\n"),
+        format!("the harbour master {much}\n"),
+    );
+    y.builds("sails", &[("a.txt", &a), ("b.txt", &b)]);
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    let heard = y.heard(&l);
+    assert!(
+        heard.contains("names as well where nobody could say: b.txt."),
+        "{heard}"
+    );
+    assert_eq!(y.one().unsure, ["b.txt"]);
+}
+
 /// His yes lets the whole commit go, so what he is asked names every finding, and not the first alone.
 #[tokio::test]
 async fn every_finding_is_named_before_he_is_asked() {
