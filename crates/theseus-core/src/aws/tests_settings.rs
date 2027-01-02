@@ -212,7 +212,7 @@ async fn no_secrets_value_goes_and_the_setting_is_named() {
         "secrets.brave_api_key in theseus.toml",
         "mcp.servers.notes.url in theseus.toml",
         "mcp.servers.forge.command in theseus.toml",
-        "line 1 in theseus.toml",
+        "a remark, line 1, in theseus.toml",
         "1 value(s) Theseus knows as secrets in AGENTS.md",
         "personas/tern/api_key.txt (",
         "personas/tern/way.md (",
