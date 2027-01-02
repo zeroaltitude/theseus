@@ -17,8 +17,8 @@ bring it back on another one. The copy goes to your account and nowhere else, an
 - **Passwords and keys.** Your settings say where a key is (`op://…`, `env:…`, `file:…`), and only that is copied. A value
   that somebody wrote into the settings itself is left out, also in a server's command or address and in a line that is
   commented out, and `theseus health` names the setting. Where it is unclear whether something is a key, it is left out. In a
-  page in words, only the known kinds of key and what your vault holds are seen. Keep your keys in
-  1Password or another safe place: without them the copy comes back, and cannot sign in anywhere.
+  page in words, only the known kinds of key and what your vault holds are seen. A remark behind a setting, or a comment
+  in words, is seen like such a page. Keep your keys in 1Password or another safe place: without them the copy comes back, and cannot sign in anywhere.
 - **The machine's own identity.** Its private key never leaves the machine it was made on. A restored Theseus gets a new one at
   its first start.
 - **Sign-ins**: to an MCP server in a browser, the authenticator app for approvals, the keys of work hosts. You make them
