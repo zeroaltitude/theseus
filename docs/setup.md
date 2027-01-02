@@ -50,6 +50,7 @@ And a machine:
   ([below](#keys-in-1password)).
 
 Everything else can wait, or be left out: language servers, AWS, GitHub, Google, voice, other model providers, 1Password.
+A copy that outlives the machine needs an AWS account: [back-up-and-restore.md](back-up-and-restore.md).
 
 ## The settings: `theseus init`
 

@@ -399,7 +399,7 @@ fn upkeep_is_absent_until_its_past_is_read_and_a_start_goes_on_from_there() {
     let first = r.spend(LedgerSpendParams::default());
     assert_eq!((first.beside_usd, first.groups.len()), (None, 0));
     assert_eq!(r.core.health().beside_turns_usd_total, None);
-    while r.core.beside.read_on(&r.core.store).unwrap() == Some(false) {}
+    while r.core.beside.read_on(&r.core).unwrap() == Some(false) {}
     assert_eq!(
         r.spend(LedgerSpendParams::default()).beside_usd,
         Some(0.012)
@@ -408,7 +408,7 @@ fn upkeep_is_absent_until_its_past_is_read_and_a_start_goes_on_from_there() {
 
     let again = crate::beside::Beside::default();
     assert_eq!(
-        again.read_on(&r.core.store).unwrap(),
+        again.read_on(&r.core).unwrap(),
         Some(true),
         "only the rows past what was kept"
     );

@@ -62,7 +62,7 @@ impl World {
 
     fn keep(&self) -> Option<usize> {
         let core = &self.r.core;
-        while core.beside.read_on(&core.store).unwrap() == Some(false) {}
+        while core.beside.read_on(core).unwrap() == Some(false) {}
         core.keep_task_costs().unwrap()
     }
 

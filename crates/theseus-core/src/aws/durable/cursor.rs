@@ -8,6 +8,7 @@
 //!   whole, synced, and renamed over the last, after every object, so a
 //!   restart resumes where the last one stopped: nothing shipped twice, and
 //!   nothing skipped.
+//! - `settings.json`: the last set of settings sent ([`super::settings`]).
 //! - `blobs.shipped`: each blob shipped, a line per digest, appended and
 //!   synced once its object and its row are written.
 
@@ -173,14 +174,20 @@ pub fn load(paths: &Paths) -> Option<Saved> {
 /// Write `saved` whole: a temporary file, synced, renamed over the cursor,
 /// and the directory synced, so a crash leaves the old cursor or the new.
 pub fn save(paths: &Paths, saved: &Saved) -> io::Result<()> {
+    let bytes = serde_json::to_vec_pretty(saved).map_err(io::Error::other)?;
+    write_whole(paths, "cursor.json", &bytes)
+}
+
+/// [`save`]'s write, of the file `name` beside the cursor.
+pub fn write_whole(paths: &Paths, name: &str, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(&paths.state)?;
-    let tmp = paths.state.join("cursor.json.tmp");
+    let tmp = paths.state.join(format!("{name}.tmp"));
     {
         let mut f = File::create(&tmp)?;
-        f.write_all(&serde_json::to_vec_pretty(saved).map_err(io::Error::other)?)?;
+        f.write_all(bytes)?;
         f.sync_all()?;
     }
-    fs::rename(&tmp, paths.cursor())?;
+    fs::rename(&tmp, paths.state.join(name))?;
     File::open(&paths.state)?.sync_all()
 }
 

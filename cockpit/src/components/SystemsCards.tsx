@@ -75,6 +75,7 @@ function DurabilityFields({ d, now }: { d: AwsDurabilityStatus; now: number }) {
       {v.error && <div className={`break-words text-[12px] ${TONE_TEXT[v.tone] ?? 'text-ink-dim'}`}>{v.error}</div>}
       <Field label="shipped" mono>{v.shipped}</Field>
       <Field label="lag" mono>{v.lag}</Field>
+      <Field label="settings" mono>{v.settings}</Field>
       <Field label="since the start" mono>{v.counts}</Field>
       <Field label="to" mono>{v.where}</Field>
     </div>

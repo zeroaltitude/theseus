@@ -64,6 +64,7 @@ async fn main() {
                     .collect();
             }
             "--json" => cfg.sse = false,
+            "--stateless" => cfg.stateless = true,
             "--no-server-stream" => cfg.server_stream = false,
             "--poll" => cfg.poll = true,
             "--bearer-file" => {

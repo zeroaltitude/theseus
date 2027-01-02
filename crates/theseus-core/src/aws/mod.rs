@@ -112,6 +112,8 @@ mod tests_secret_shapes;
 #[cfg(test)]
 mod tests_session_mints;
 #[cfg(test)]
+mod tests_settings;
+#[cfg(test)]
 mod tests_synced;
 #[cfg(test)]
 mod tests_tag;

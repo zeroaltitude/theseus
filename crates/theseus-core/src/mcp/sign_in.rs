@@ -167,7 +167,7 @@ fn probe_body() -> serde_json::Value {
     serde_json::json!({
         "jsonrpc": "2.0", "id": 0, "method": "initialize",
         "params": {
-            "protocolVersion": theseus_mcp::LATEST_PROTOCOL_VERSION,
+            "protocolVersion": theseus_mcp::LATEST_HANDSHAKE_VERSION,
             "capabilities": {},
             "clientInfo": {"name": "theseus", "version": env!("CARGO_PKG_VERSION")},
         },

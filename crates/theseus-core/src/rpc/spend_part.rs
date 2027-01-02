@@ -136,7 +136,7 @@ impl Core {
         let mut beside = None;
         if p.session_id.is_none() {
             let (since, until) = (p.since_ms.unwrap_or(0), p.until_ms.unwrap_or(OPEN_END));
-            let paid = self.beside.window(&self.store, since, until)?;
+            let paid = self.beside.window(self, since, until)?;
             let all = |c: &crate::beside::Costs| c.values().map(|c| c.micros).sum::<u64>();
             let most = |c: &crate::beside::Costs| c.values().map(|c| c.at_most).sum::<u64>();
             beside =

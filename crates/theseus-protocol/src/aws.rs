@@ -56,6 +56,16 @@ pub struct AwsDurabilityStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub error: Option<String>,
+    /// The settings beside the store: when the newest copy of them was made
+    /// (none before the first), how many files, and what is not in it, a
+    /// line each: a setting whose value was left out, or a file, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub settings_unix_ms: Option<u64>,
+    #[serde(default)]
+    pub settings_files: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings_left_out: Vec<String>,
 }
 
 /// GuardDuty's usage over its last 30 days (`GetUsageStatistics`, free),
