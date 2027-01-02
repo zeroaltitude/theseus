@@ -8,13 +8,16 @@ bring it back on another one. The copy goes to your account and nowhere else, an
 - **Everything it remembers**: every conversation, task, project, person and ledger row, and the pictures and files in them.
   A new record is there within seconds.
 - **Your settings**: the settings file (`theseus.toml`, wherever it is), the places it speaks in (`bindings.toml`), your
-  instructions (`AGENTS.md`), your personas with their memory, and the pages that `[context] files` names. They go once at
-  the start and within a minute of a change. Every earlier version stays, so you can go back to yesterday's.
+  instructions (`AGENTS.md`), your personas with their memory and their souls, and the pages that `[context] files` names,
+  also where they lie outside Theseus's folder. They go once at the start and within a minute of a change. Every earlier
+  version stays, so you can go back to yesterday's. A file that is gone keeps its last copy, and `theseus health` says so.
 
 ## What is not in it
 
 - **Passwords and keys.** Your settings say where a key is (`op://…`, `env:…`, `file:…`), and only that is copied. A value
-  that somebody wrote into the settings itself is left out, and `theseus health` names the setting. Keep your keys in
+  that somebody wrote into the settings itself is left out, also in a server's command or address and in a line that is
+  commented out, and `theseus health` names the setting. Where it is unclear whether something is a key, it is left out. In a
+  page in words, only the known kinds of key and what your vault holds are seen. Keep your keys in
   1Password or another safe place: without them the copy comes back, and cannot sign in anywhere.
 - **The machine's own identity.** Its private key never leaves the machine it was made on. A restored Theseus gets a new one at
   its first start.
@@ -66,4 +69,5 @@ theseusd restore --from s3://…/durability/my-theseus/ --settings-at "2026-12-3
 ```
 
 This brings back the settings alone, as they were then (`now` for the newest). Theseus may go on running: the files that are
-there stay, and the earlier ones lie beside them, to compare or to put in their place.
+there stay, and the earlier ones lie beside them, to compare or to put in their place. A file that is not there any more comes
+back, and each one is named: a restored `AGENTS.md` is read from then on.

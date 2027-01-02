@@ -339,6 +339,10 @@ fn nothing_in_the_template_is_taken_for_a_secrets_value() {
         "otlp_headers".to_string(),
     );
     assert_eq!(held, [only]);
+    // As a person has it who began with the template: nothing is left out, in no comment either.
+    let whole = Config::EXAMPLE_TOML.to_string();
+    let (text, left) = crate::aws::durable::settings::fit(whole, true, &scrubber).unwrap();
+    assert!(left.is_empty() && text == Config::EXAMPLE_TOML, "{left:?}");
 }
 
 /// The template with every commented-out parameter un-commented: each `# `
