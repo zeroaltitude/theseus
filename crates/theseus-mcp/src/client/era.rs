@@ -104,6 +104,7 @@ impl Shared {
 /// Find out what the server speaks, and begin. `old`: it is known to be an
 /// older one, until it says otherwise.
 pub(super) async fn begin(shared: &Arc<Shared>, old: bool) -> Result<ServerInfo, Error> {
+    shared.lists().heard = false;
     if shared.opts.serve.is_some() {
         return initialize(shared).await;
     }
