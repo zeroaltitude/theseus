@@ -13,9 +13,8 @@
 //! tests drive is the production decision in `job::launch`, over the
 //! production count. `theseusd/tests/` is where real wrappers run.
 //!
-//! What is NOT proved here, and is named rather than left implied: the row's
-//! other half, two hundred jobs ending at once with the daemon answering
-//! throughout. That is a daemon test with real wrappers, not a core one.
+//! The other half, two hundred jobs at once with the daemon answering
+//! throughout, is `theseusd/tests/job_cap.rs`, by hand.
 
 use std::sync::Arc;
 use std::time::Duration;
