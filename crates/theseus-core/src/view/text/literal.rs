@@ -50,7 +50,7 @@ pub fn name(n: &str) -> String {
 
 /// A character that is not seen as itself: a control, any whitespace but the space, or a format character
 /// (Unicode's Cf: soft hyphen, the bidi marks and isolates, the zero-width ones, the byte-order mark, tags).
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || (c.is_whitespace() && c != ' ')
         || matches!(c as u32,

@@ -15,6 +15,34 @@ const RESERVED: [(&str, &str); 1] = [(
     "26ef8593b0e0c247ae7f0103aea3aaafd85ee0417efbbf88fc964d8df237100f",
 )];
 
+/// What the program itself calls somebody by where it writes down who said a thing. No server is called so, with or without "the".
+const ROLES: [&str; 24] = [
+    "owner",
+    "user",
+    "operator",
+    "person",
+    "another person",
+    "human",
+    "you",
+    "me",
+    "admin",
+    "system",
+    "harness",
+    "assistant",
+    "agent",
+    "bot",
+    "model",
+    "tool",
+    "task",
+    "job",
+    "judge",
+    "jev",
+    "partner",
+    "server",
+    "outside",
+    "author unknown",
+];
+
 const LENGTH: std::ops::RangeInclusive<usize> = 2..=32;
 
 /// The alphabet `c` belongs to, a number each; none for what no name is written in. Two of them in one name is how one name is made to
@@ -131,6 +159,14 @@ pub fn may_be_called(name: &str, sha256: &str) -> Result<(), String> {
 
 fn allowed(name: &str, sha256: &str, reserved: &[(&str, &str)]) -> Result<(), String> {
     check(name)?;
+    if ROLES
+        .iter()
+        .any(|r| same(r, name) || same(&format!("the {r}"), name))
+    {
+        return Err(format!(
+            "{name} is what the program calls somebody, and no server's name"
+        ));
+    }
     match reserved.iter().find(|(n, _)| same(n, name)) {
         Some((kept, whose)) if *whose != sha256 => Err(format!(
             "the name {kept} is kept for one server, and this one's key is not the key listed for it"
@@ -255,6 +291,25 @@ mod tests {
             let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
             assert!(key.len() == 64 && key.bytes().all(hex));
             assert!(!RESERVED[..n].iter().any(|(other, _)| same(other, name)));
+        }
+    }
+
+    #[test]
+    fn no_server_is_called_by_a_role() {
+        for role in [
+            "owner",
+            "The owner",
+            "0wner",
+            "USER",
+            "As-sistant",
+            "You",
+            "the system",
+            "Jev",
+        ] {
+            assert!(may_be_called(role, "ef").is_err(), "{role}");
+        }
+        for name in ["Owner's box", "Assistant Two", "Yours", "Personal"] {
+            assert_eq!(may_be_called(name, "ef"), Ok(()), "{name}");
         }
     }
 

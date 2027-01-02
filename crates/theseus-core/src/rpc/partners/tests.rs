@@ -314,6 +314,114 @@ async fn nothing_of_the_owners_is_told_to_a_partner() {
     }
 }
 
+/// A partner's words stand under what it is, and under no name that is another's here; and the owner is told when it takes another.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_partner_is_never_taken_for_the_owner() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    a.core
+        .partner_ask("Halcyon", "When is high water?")
+        .await
+        .unwrap();
+    let id = b.core.partners().unwrap()[0].id.clone();
+    let all = b.core.kernel.executions().unwrap();
+    let talk = all
+        .iter()
+        .find(|e| e.authority.principal == target(&id))
+        .unwrap();
+    let nodes = b.core.store.transcript(&talk.session_id).unwrap();
+    let asked = nodes
+        .iter()
+        .find(|(_, n)| matches!(n.body, crate::node::Body::UserMessage { .. }));
+    let (at, asked) = asked.unwrap();
+    assert_eq!(asked.author.as_deref(), Some("partner Lantern"));
+    let head = crate::recall::render::header(asked, *at, &target(&id));
+    assert!(head.starts_with("a message from partner Lantern"), "{head}");
+
+    for taken in ["Owner", "the owner", "Halcyon", "Halcy0n", "user"] {
+        assert!(
+            b.core.partner_may_be_called(taken, "ef").is_err(),
+            "{taken}"
+        );
+    }
+    assert_eq!(b.core.partner_may_be_called("Osprey", "ef"), Ok(()));
+
+    // Another name, and the owner is told; a second one within a day is not taken, and says nothing.
+    let told = || b.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+    let a = a.again("Osprey", false).await;
+    until(|| b.core.partner_called("Osprey").is_ok()).await;
+    until(|| told().len() == 1).await;
+    let text = format!("{:?}", told());
+    assert!(
+        text.contains("The partner Lantern calls itself Osprey now"),
+        "{text}"
+    );
+    let a = a.again("Petrel", false).await;
+    until(|| a.up("Halcyon")).await;
+    assert!(b.core.partner_called("Petrel").is_err());
+    assert_eq!(told().len(), 1);
+}
+
+/// What another server sends as its refusal is as clean as its answer, and no longer than one.
+#[test]
+fn a_refusal_is_as_clean_as_an_answer() {
+    let of = |error: bool| {
+        let text = format!(
+            "\u{1b}[2J\u{1b}]52;c;cm0=\u{7}No\u{202e}.\n{}",
+            "x".repeat(900)
+        );
+        heard(
+            "Halcyon",
+            &json!({"content": [{"type": "text", "text": text}], "isError": error}),
+        )
+    };
+    let (why, said) = (of(true).unwrap_err(), of(false).unwrap().reply);
+    for shown in [&why, &said] {
+        let odd = |c: char| c != '\n' && crate::view::text::literal::hidden(c);
+        assert!(!shown.contains(odd), "{shown:?}");
+        assert!(shown.contains("No.\n"), "{shown:?}");
+    }
+    assert!(why.starts_with("Halcyon: ") && why.len() < 600);
+}
+
+/// "Pause everything" holds a partner's questions: no new one begins, and one that runs ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_of_everything_holds_a_partner_too() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    b.core.kernel.hold_all(Some(now_unix_ms()));
+    let why = a.core.partner_ask("Halcyon", "Awake?").await.unwrap_err();
+    assert!(why.contains("rests just now"), "{why}");
+    assert!(b.model.requests.lock().unwrap().is_empty());
+    b.core.kernel.hold_all(None);
+    a.core.partner_ask("Halcyon", "And now?").await.unwrap();
+}
+
+/// A question that ends after midnight is paid by the day it ends in, and wipes nothing of what that day has cost.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_day_forgets_what_it_has_cost() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let id = b.core.partners().unwrap()[0].id.clone();
+    let spent = || b.core.partner(&id).unwrap().spent;
+    let set = |day: &str, n: Micros| {
+        let day = day.to_string();
+        (b.core)
+            .partner_changed::<PartnerCall<'_>>(&id, None, |r| r.spent = (day, n))
+            .unwrap();
+    };
+    let (today, ..) = b.core.kernel.day_ceiling().day_of(now_unix_ms());
+    set("2001-01-01", 900);
+    b.core.partner_spent(&id, 7, 1, true);
+    assert_eq!(spent(), (today.clone(), 7));
+    b.core.partner_spent(&id, 5, 1, true);
+    assert_eq!(spent(), (today, 12));
+    // Another question has opened the next day already.
+    set("2999-01-01", 40);
+    b.core.partner_spent(&id, 5, 1, true);
+    assert_eq!(spent(), ("2999-01-01".into(), 45));
+}
+
 /// What would need the owner's yes is refused in a partner's talk, and he is not asked; the talk goes on and has its answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_partner_puts_no_question_to_the_owner() {
@@ -500,7 +608,7 @@ async fn an_ended_pairing_does_not_come_back() {
     pair(&a, &b).await;
     let r = b.core.partner_called("Lantern").unwrap();
     b.core.partner_ended(&r, "a test").unwrap();
-    b.core.partner_spent(&r.id, "d", 5, 1, true);
+    b.core.partner_spent(&r.id, 5, 1, true);
     b.core
         .partner_moved(&r.id, Some("lantern.example:7443".into()))
         .unwrap();

@@ -26,7 +26,7 @@ use super::Core;
 use crate::approval::{Client, Surface};
 use crate::fact::partners::PartnerCall;
 use crate::mcp_server::FLOOR_CEILING;
-use crate::partners::{line, target, Record, Step, PREFIX};
+use crate::partners::{line, said_by, target, Record, Step, PREFIX};
 
 /// The methods routed here.
 const OWN: [&str; 7] = [
@@ -211,15 +211,8 @@ impl Core {
         )
         .await;
         let v = v.map_err(|_| format!("{} did not answer in time.", r.name))?;
-        let v = v.map_err(|e| format!("{} did not answer: {e}.", r.name))?;
-        let said = v["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        match v["isError"].as_bool() {
-            Some(true) => Err(format!("{}: {said}", r.name)),
-            _ => Ok(PartnerAskResult { reply: said }),
-        }
+        let v = v.map_err(|e| clean(&format!("{} did not answer: {e}.", r.name)))?;
+        heard(&r.name, &v)
     }
 
     /// One message of partner `id`, on its own line: the revision's questions, and the one tool there is.
@@ -266,16 +259,20 @@ impl Core {
             return Err("A question has words, and at most 64 KB of them.".into());
         }
         let now = now_unix_ms();
+        // "Pause everything" is everything.
+        if self.kernel.held_since().is_some() {
+            return Err(RESTS.into());
+        }
         let (day, ..) = self.kernel.day_ceiling().day_of(now);
-        let hold = self.partners.may_run(&r, &day, now)?;
+        let hold = (self.partners).may_run(|| self.partner(id), &day, now)?;
         let began = Instant::now();
         // A task of its own: the turn is counted to its end, though the one who asked has gone.
         let (core, asked, of) = (self.clone(), text.to_string(), r.clone());
         let ran = tokio::spawn(async move {
             let (said, cost) = core.partner_turn(&of, asked, hold).await;
-            core.partners.ran(&of.id, hold);
             let ms = began.elapsed().as_millis() as u64;
-            core.partner_spent(&of.id, &day, cost, ms, said.is_ok());
+            core.partner_spent(&of.id, cost, ms, said.is_ok());
+            core.partners.ran(&of.id, hold);
             said
         });
         ran.await.unwrap_or_else(|_| Err(STOPPED.into()))
@@ -294,7 +291,7 @@ impl Core {
             ceilings: [(FLOOR_CEILING.to_string(), "approve".to_string())].into(),
         };
         let open = SessionOpenParams {
-            label: Some(r.name.clone()),
+            label: Some(said_by(&r.name)),
             ..Default::default()
         };
         let opened = self.open_session_with(open, (authority, Some(hold)), &|s| {
@@ -311,7 +308,7 @@ impl Core {
         let p = TurnSubmitParams {
             session_id: Some(sid.clone()),
             input: text,
-            author: Some(r.name.clone()),
+            author: Some(said_by(&r.name)),
             deadline_secs: Some(A_QUESTION.as_secs()),
             ..Default::default()
         };
@@ -333,10 +330,18 @@ impl Core {
         let turn = self.turn_submit(p, link.conn(&tx, &closed, Instant::now()));
         let ended = async {
             let mut news = self.partners.changes();
-            while self.partner(&r.id).is_some() {
-                let _ = news.changed().await;
+            let mut look = tokio::time::interval(Duration::from_secs(1));
+            while self.partner(&r.id).is_some() && self.kernel.held_since().is_none() {
+                tokio::select! {
+                    _ = news.changed() => {}
+                    _ = look.tick() => {}
+                }
             }
-            let _ = self.stop_execution(exec, "the end of the pairing").await;
+            let why = match self.kernel.held_since() {
+                Some(_) => "the pause of everything",
+                None => "the end of the pairing",
+            };
+            let _ = self.stop_execution(exec, why).await;
         };
         let (done, ended) = (std::pin::pin!(turn), std::pin::pin!(ended));
         let done = match futures_util::future::select(done, ended).await {
@@ -362,7 +367,9 @@ impl Core {
     }
 
     /// A question's row, and its cost on the partner's day.
-    fn partner_spent(&self, id: &str, day: &str, cost: Micros, ms: u64, ok: bool) {
+    fn partner_spent(&self, id: &str, cost: Micros, ms: u64, ok: bool) {
+        // The day it ends in pays for it: the day it began in is over, and what this one has cost so far stands.
+        let (day, ..) = self.kernel.day_ceiling().day_of(now_unix_ms());
         let row = PartnerCall {
             id,
             tool: "ask",
@@ -371,8 +378,11 @@ impl Core {
             ok,
         };
         let more = |r: &mut Record| {
-            let before = if r.spent.0 == day { r.spent.1 } else { 0 };
-            r.spent = (day.into(), before + cost);
+            let (of, before) = &r.spent;
+            r.spent = match *of < day {
+                true => (day.clone(), cost),
+                false => (of.clone(), before + cost),
+            };
         };
         if let Err(e) = self.partner_changed(id, Some(&row), more) {
             tracing::warn!(error = %format!("{e:#}"), "a partner's question was not written down");
@@ -380,6 +390,28 @@ impl Core {
     }
 }
 
+/// Another server's words with every sign that is seen, its lines and its tabs, and no other: nothing that moves a cursor, or writes from
+/// right to left.
+fn clean(said: &str) -> String {
+    let seen = |c: &char| matches!(c, '\n' | '\t') || !crate::view::text::literal::hidden(*c);
+    said.chars().filter(seen).collect()
+}
+
+/// What partner `name` answered. Both ways out are clean: which of them it takes is the other server's to say.
+fn heard(name: &str, v: &Value) -> Result<PartnerAskResult, String> {
+    let said = clean(v["content"][0]["text"].as_str().unwrap_or_default());
+    match v["isError"].as_bool() {
+        Some(true) => Err(format!(
+            "{name}: {}",
+            said.chars().take(AN_ERROR).collect::<String>()
+        )),
+        _ => Ok(PartnerAskResult { reply: said }),
+    }
+}
+
+/// The most of a refusal that is shown, in characters.
+const AN_ERROR: usize = 500;
+const RESTS: &str = "It rests just now, by its owner's word. Ask again later.";
 const GONE: &str = "There is no such request any more.";
 const STOPPED: &str = "It stopped here before it had an answer. Its owner can see why.";
 

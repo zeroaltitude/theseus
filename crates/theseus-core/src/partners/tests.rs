@@ -50,6 +50,7 @@ fn a_days_money_is_shared_by_what_runs_and_opens_again() {
         proven: true,
         spent: Default::default(),
         ended_at_ms: None,
+        named_at_ms: None,
     };
     assert_eq!(r.left("d1", 0), Some(2_000_000));
     r.spent = ("d1".into(), 3_000_000);
@@ -58,9 +59,12 @@ fn a_days_money_is_shared_by_what_runs_and_opens_again() {
     assert_eq!(r.left("d2", 0), Some(2_000_000));
 
     let board = Board::default();
-    let first = board.may_run(&r, "d2", 1).unwrap();
-    board.may_run(&r, "d2", 2).unwrap();
-    assert!(board.may_run(&r, "d2", 3).is_err(), "two at once");
+    let first = board.may_run(|| Some(r.clone()), "d2", 1).unwrap();
+    board.may_run(|| Some(r.clone()), "d2", 2).unwrap();
+    assert!(
+        board.may_run(|| Some(r.clone()), "d2", 3).is_err(),
+        "two at once"
+    );
     board.ran("ab", first);
-    assert!(board.may_run(&r, "d2", 4).is_ok());
+    assert!(board.may_run(|| Some(r.clone()), "d2", 4).is_ok());
 }

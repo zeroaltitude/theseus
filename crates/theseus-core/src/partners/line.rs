@@ -184,7 +184,7 @@ async fn came_in(core: &Arc<Core>, me: &Me, line: Line, peer: Peer, ip: IpAddr) 
     let known = core.partner(&short(&sha256)).filter(|r| r.sha256 == sha256);
     let why = match (peer.kind, known) {
         _ if peer.id == me.id() => Said::Name,
-        _ if server_name::may_be_called(&peer.name, &sha256).is_err() => Said::Name,
+        _ if core.partner_may_be_called(&peer.name, &sha256).is_err() => Said::Name,
         (Kind::Known, None) => Said::Unknown,
         (Kind::Known, Some(r)) => {
             let line = match timeout(PROMPT, me.let_in(line)).await {
@@ -315,7 +315,7 @@ async fn reach(core: &Arc<Core>, r: &Record, at: &str) -> Result<(), String> {
         }
         Err(e) => return Err(e.to_string()),
     };
-    server_name::may_be_called(&peer.name, &r.sha256)?;
+    core.partner_may_be_called(&peer.name, &r.sha256)?;
     let r = core.partner_named(r.clone(), &peer.name);
     let link = Link::begin(line, served(core, &r.id, None)).await;
     joined(core, &r, link.map_err(|e| e.to_string())?);
@@ -376,7 +376,10 @@ pub(crate) async fn connect(core: &Arc<Core>, at: &str) -> Result<PartnerAsked, 
         return Err("There is a request already: `theseus partner wait` shows it.".into());
     }
     let io = dialed(at).await?;
-    let fits = |p: &Peer| server_name::may_be_called(&p.name, &hex::encode(p.id)).is_ok();
+    let fits = |p: &Peer| {
+        core.partner_may_be_called(&p.name, &hex::encode(p.id))
+            .is_ok()
+    };
     let p = me.ask_to_pair(io, fits).await.map_err(|e| e.to_string())?;
     open(core, p, Err(at.into())).ok_or_else(|| "There is a request already.".into())
 }
@@ -387,6 +390,7 @@ fn open(core: &Arc<Core>, p: Pairing, way: Result<IpAddr, String>) -> Option<Par
         ask: format!("{:08x}", rand::random::<u32>()),
         name: p.peer.name.clone(),
         fingerprint: groups(&short(&hex::encode(p.peer.id))),
+        day_usd: super::DAY_USD,
         code: p.code.clone(),
         came: way.is_ok(),
         theirs_yes: false,
@@ -528,6 +532,8 @@ fn paired(core: &Arc<Core>, r: &Record, link: Link) -> Result<Record, String> {
         link.close();
         return Err(format!("It could not be kept: {e:#}"));
     }
+    // Its place first: the tools that fit a partner, before it can ask anything.
+    core.place_partner(r);
     joined(core, r, link);
     tend(core, r);
     Ok(r.clone())
@@ -555,15 +561,48 @@ fn served(
 }
 
 impl Core {
-    /// `r` as it calls itself now, told once when that is another name.
+    /// Whether a server with this key may come here under `name`, or why not. What its words stand under is never the owner's name, nor
+    /// this server's.
+    pub(crate) fn partner_may_be_called(&self, name: &str, sha256: &str) -> Result<(), String> {
+        server_name::may_be_called(name, sha256)?;
+        let own = self.cfg.server.name.as_deref();
+        if own.is_some_and(|own| server_name::same(own, name)) {
+            return Err(format!("it calls itself {name}, as this server is called"));
+        }
+        match self.owner_is_called(name) {
+            true => Err(format!(
+                "it calls itself {name}, as this server's owner is called"
+            )),
+            false => Ok(()),
+        }
+    }
+
+    /// `r` as it calls itself now. Its owner here is told of another name, once; and a second one within a day is not taken.
     fn partner_named(&self, r: Record, name: &str) -> Record {
-        if r.name == name {
+        let now = now_unix_ms();
+        if r.name == name || r.named_at_ms.is_some_and(|at| at + super::A_DAY_MS > now) {
             return r;
         }
-        tracing::info!(before = %r.name, now = %name, "a partner has another name");
-        match self.partner_changed::<PartnerPaired<'_>>(&r.id, None, |r| r.name = name.into()) {
+        let before = r.name.clone();
+        let change = |r: &mut Record| {
+            r.name = name.into();
+            r.named_at_ms = Some(now);
+        };
+        match self.partner_changed::<PartnerPaired<'_>>(&r.id, None, change) {
             Ok(Some(r)) => {
                 self.place_partner(&r);
+                let text = crate::owner_note::note(
+                    crate::owner_note::Kind::Fyi,
+                    &format!("The partner {before} calls itself {name} now"),
+                    &format!("Its key is the same: {}.", groups(&r.id)),
+                    "Nothing, if you know why. `theseus partner end` ends the pairing.",
+                );
+                let told = self
+                    .outbox
+                    .to_operator(None, serde_json::json!({"kind": "notice", "text": text}));
+                if let Err(e) = told {
+                    tracing::warn!(error = %format!("{e:#}"), before, name, "a partner's new name, and nobody was told");
+                }
                 return r;
             }
             Ok(None) => {}

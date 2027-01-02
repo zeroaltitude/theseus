@@ -42,6 +42,7 @@ const A_MINUTE: usize = 30;
 /// Less than this left of a day's money starts no question.
 const LEAST: Micros = 50_000;
 const HOUR_MS: u64 = 3_600_000;
+const A_DAY_MS: u64 = 24 * HOUR_MS;
 
 /// What is kept of a partner.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +67,9 @@ pub struct Record {
     pub spent: (String, Micros),
     #[serde(default)]
     pub ended_at_ms: Option<u64>,
+    /// When it last took another name.
+    #[serde(default)]
+    pub named_at_ms: Option<u64>,
 }
 
 impl Record {
@@ -83,6 +87,7 @@ impl Record {
             proven: false,
             spent: Default::default(),
             ended_at_ms: None,
+            named_at_ms: None,
         }
     }
 
@@ -106,6 +111,11 @@ pub fn short(sha256: &str) -> String {
 pub fn groups(id: &str) -> String {
     let all: Vec<&str> = (0..id.len() / 4).map(|n| &id[n * 4..n * 4 + 4]).collect();
     all.join(" ")
+}
+
+/// Who a partner's words are written down as, and what its place is called: never its bare name, which it chose itself.
+pub fn said_by(name: &str) -> String {
+    format!("partner {name}")
 }
 
 /// A partner's place, which its talks have and the rule for places knows as a shared one.
@@ -232,9 +242,16 @@ impl Board {
         inner.seen.entry(id.into()).or_default().failed = Some((now, why.into()));
     }
 
-    /// A question of `r`'s may run: its hold, or why not. [`Board::ran`] gives the hold back.
-    pub(crate) fn may_run(&self, r: &Record, day: &str, now: u64) -> Result<Micros, &'static str> {
+    /// A question may run: its hold, or why not. [`Board::ran`] gives the hold back, once the cost is written. `read` gives the record as
+    /// it is now, under the lock: between that writing and that giving back, both count, and never neither.
+    pub(crate) fn may_run(
+        &self,
+        read: impl FnOnce() -> Option<Record>,
+        day: &str,
+        now: u64,
+    ) -> Result<Micros, &'static str> {
         let mut inner = self.lock();
+        let r = read().ok_or("The two servers are not paired any more.")?;
         let (n, held, times) = inner.runs.entry(r.id.clone()).or_default();
         times.retain(|t| t + 60_000 > now);
         if *n >= AT_ONCE || times.len() >= A_MINUTE {
@@ -250,6 +267,7 @@ impl Board {
         Ok(hold)
     }
 
+    /// The hold of a question that has ended, its cost written before this.
     pub(crate) fn ran(&self, id: &str, hold: Micros) {
         if let Some((n, held, _)) = self.lock().runs.get_mut(id) {
             (*n, *held) = (n.saturating_sub(1), held.saturating_sub(hold));
@@ -342,7 +360,7 @@ impl Core {
         let tools = ["web", "http", "tools"].map(String::from);
         self.runner.place_rule.bind_more(crate::places::BoundPlace {
             target: target(&r.id),
-            name: r.name.clone(),
+            name: said_by(&r.name),
             ceiling: Some(theseus_protocol::PlaceCeiling {
                 tools: Some(tools.into()),
                 ..Default::default()
