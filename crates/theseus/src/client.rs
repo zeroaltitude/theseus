@@ -309,8 +309,16 @@ pub fn job_session() -> Option<String> {
 /// reopening (theseus-emqx: a retired session leaves the default view), and the
 /// Operations page's verbs (theseus-5iqf8: a session's model hold, a task's home and its start), and an MCP
 /// server's sign-in and sign-out (issue 55: it keeps a credential the daemon renews unattended), and the
-/// terminal UI's clears (issue 139: a job that could clear rows would hide work from the owner's list).
-pub const OPERATORS: [(&str, &str); 109] = [
+/// terminal UI's clears (issue 139: a job that could clear rows would hide work from the owner's list), and the partners (374:
+/// who this server is paired with, and what is asked of them by hand).
+pub const OPERATORS: [(&str, &str); 116] = [
+    (method::PARTNER_LIST, "theseus partner list"),
+    (method::PARTNER_CONNECT, "theseus partner connect"),
+    (method::PARTNER_WAIT, "theseus partner wait"),
+    (method::PARTNER_ANSWER, "theseus partner wait"),
+    (method::PARTNER_ASK, "theseus partner ask"),
+    (method::PARTNER_ADDRESS, "theseus partner address"),
+    (method::PARTNER_END, "theseus partner end"),
     (method::CONFIG_HISTORY, "theseus config history"),
     (method::MCP_LOGIN_BEGIN, "theseus mcp login"),
     (method::MCP_LOGIN_FINISH, "theseus mcp login"),

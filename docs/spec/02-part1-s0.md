@@ -55,7 +55,7 @@ _As built (2026-10-03, C2; Part III Item 78): the owner gave the go-ahead for th
 | Voice mode | PTT vs VAD is a human Discord preference, not an agent concern. |
 | MCP server auth | Deferred; a single static API key for now. |
 | Budgets | A first-class, flexible notion attachable to parts of the system by design; semantics deliberately unspecified for now. _Since 2026-09-29 the first budget is built: dollars, a $100 limit per session, and a reset the operator approves at the limit (the owner; §3.13)._ |
-| Reachability | Localhost only, outbound OK, no inbound. External proxies handle exposure. |
+| Reachability | Localhost only, outbound OK, no inbound. External proxies handle exposure. _Since 2027-01 one exception (issue 374), by the owner's decision of 2026-10-09: where `[server] listen` names an address, other Theseus servers may reach this one there, over TLS 1.3 in which both prove their identity. Unset, nothing listens._ |
 | Encryption at rest | Required, provided by the platform (EBS volume encryption, LUKS on desktop), not by Theseus. |
 | Roles | Hints to the model, never enforced policy. Policy lives in §3.9 only. Upgradable later if it fails. |
 | Redaction | Append-only is the logical history model. **Payload erasure is an allowed, receipted exception** for secrets and other must-not-exist content, with lineage-aware invalidation (§5.6). Suppression alone is not sufficient. |

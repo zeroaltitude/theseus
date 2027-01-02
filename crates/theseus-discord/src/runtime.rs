@@ -418,7 +418,10 @@ async fn connect(
     twilight_model::user::CurrentUser,
 )> {
     // Both rustls providers are compiled into this workspace; pick one for the process.
-    #[expect(deprecated, reason = "ring has no post-quantum algorithms; these connections need none of their own")]
+    #[expect(
+        deprecated,
+        reason = "ring has no post-quantum algorithms; these connections need none of their own"
+    )]
     let _ = rustls::crypto::ring::default_provider().install_default();
     board.state("connecting", None);
     let http = Arc::new(http_client(token, cfg));

@@ -73,6 +73,7 @@ mod own_words;
 mod owner_input;
 mod owner_press;
 mod owner_proof;
+mod partners;
 mod proof_gate;
 mod ship;
 mod spend;
@@ -371,6 +372,8 @@ pub struct Core {
     pub mcp_server: crate::mcp_server::Board,
     /// Who this Theseus is to another one, once the start has looked (372).
     pub identity: std::sync::OnceLock<crate::identity::Standing>,
+    /// The servers this one is paired with (374).
+    pub partners: crate::partners::Board,
     /// The imported episodes' projection for `import.sessions`
     /// (theseus-7n3e), built on a read that finds the import changed.
     pub episodes: crate::import::catalog::Cache,
@@ -1125,6 +1128,7 @@ impl Core {
             closed: Default::default(),
             mcp_server: Default::default(),
             identity: Default::default(),
+            partners: Default::default(),
             episodes: Default::default(),
             resident: Default::default(),
             landing: Default::default(),

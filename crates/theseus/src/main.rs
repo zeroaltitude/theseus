@@ -71,6 +71,7 @@ mod owner_proof_cmd;
 mod packs;
 mod pages;
 mod panel_cmd;
+mod partner_cmd;
 mod persona_cmd;
 mod plan;
 mod policy_explain;
@@ -598,6 +599,13 @@ enum Cmd {
         /// Show that it holds the private keys: it signs NONCE, your own 16 to 128 random letters.
         #[arg(long, value_name = "NONCE")]
         prove: Option<String>,
+    },
+    /// Other Theseus servers, paired with this one: list them, connect to one, wait for one that asks, ask one something, or end it
+    /// (yours alone, refused inside a job).
+    #[command(hide = true)]
+    Partner {
+        #[command(subcommand)]
+        cmd: Option<partner_cmd::PartnerCmd>,
     },
     /// Conversations and tasks: list them with their token totals (`--state`: each one's execution, with its
     /// state, turns, outstanding actions and budget), or open one to continue across turns.
@@ -1784,9 +1792,9 @@ async fn run(cli: Cli) -> Result<()> {
         | Cmd::Lsp { .. }
         | Cmd::Rex { .. }
         | Cmd::Chat { .. } => unreachable!("above"),
-        cmd @ (Cmd::Card { .. } | Cmd::Owner { .. } | Cmd::Vault { .. } | Cmd::OwnFile { .. }) => {
-            long_cmd(c, json, cmd).await
-        }
+        cmd @ (Cmd::Card { .. } | Cmd::Owner { .. }) => long_cmd(c, json, cmd).await,
+        cmd @ (Cmd::Vault { .. } | Cmd::OwnFile { .. }) => long_cmd(c, json, cmd).await,
+        Cmd::Partner { cmd } => partner_cmd::run(c, json, cmd.unwrap_or_default()).await,
         Cmd::Panel(a) => panel_cmd::run(c, json, a).await,
         Cmd::Profile { cmd } => cmd::profile(c, json, cmd.unwrap_or(ProfileCmd::List)).await,
         l @ Cmd::Ledger { .. } => ledger_cmd(c, json, l).await,

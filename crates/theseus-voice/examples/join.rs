@@ -58,7 +58,10 @@ fn a_minute() -> u64 {
 
 #[tokio::main]
 async fn main() {
-    #[expect(deprecated, reason = "ring has no post-quantum algorithms; these connections need none of their own")]
+    #[expect(
+        deprecated,
+        reason = "ring has no post-quantum algorithms; these connections need none of their own"
+    )]
     let _ = rustls::crypto::ring::default_provider().install_default();
     if let Ok(filter) = std::env::var("THESEUS_VOICE_LOG") {
         tracing_subscriber::fmt()

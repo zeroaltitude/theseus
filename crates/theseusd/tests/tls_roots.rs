@@ -10,6 +10,9 @@
 //!   the machine's roots** (`rustls-native-certs`). The voice gateway's socket (songbird's `tokio-websockets` 0.11)
 //!   trusts **the machine's roots only**.
 //!
+//! - **The line to another Theseus server** (`theseus_mcp::link`, 374) trusts **no roots at all**: each end shows its bare key, and the
+//!   key it was paired by is what counts.
+//!
 //! A CA the machine trusts therefore works on the Discord gateways and is refused for a model provider. That is
 //! the behaviour, written down; widening it is the owner's call. This test fails when a dependency change drops a
 //! root source one of these has today, or gives the machine's roots to a connection that has none.

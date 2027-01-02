@@ -4,10 +4,13 @@ use theseus_protocol::identity::IdentityHealth;
 
 use super::{push, Line, Tag};
 
-/// Health's line.
-pub(super) fn push_health(o: &mut Vec<Line>, i: Option<&IdentityHealth>) {
-    if let Some(i) = i {
+/// Health's line, and one for the servers it is paired with (374).
+pub(super) fn push_health(o: &mut Vec<Line>, h: &theseus_protocol::HealthResult) {
+    if let Some(i) = &h.identity {
         push(o, Tag::Plain, &identity_line(i));
+    }
+    if let Some(p) = &h.partners {
+        push(o, Tag::Plain, &format!("partners: {p}"));
     }
 }
 

@@ -15,6 +15,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{bail, ensure, Context, Result};
 use base64::engine::general_purpose::STANDARD as B64;
@@ -79,10 +80,20 @@ mod pair {
         }
 
         pub fn sign(&self, bytes: &[u8]) -> Option<[Vec<u8>; 2]> {
+            Some([self.one(0, bytes)?, self.one(1, bytes)?])
+        }
+    }
+
+    impl Pair {
+        /// One key's signature alone, for the line to another server, where each key has its own part (374).
+        pub fn one(&self, which: usize, bytes: &[u8]) -> Option<Vec<u8>> {
+            if which == 0 {
+                return Some(self.0.try_sign(bytes).ok()?.as_ref().to_vec());
+            }
             let mut pq = vec![0; ML_DSA_87_SIGNING.signature_len()];
             let n = self.1.sign(bytes, &mut pq).ok()?;
             pq.truncate(n);
-            Some([self.0.try_sign(bytes).ok()?.as_ref().to_vec(), pq])
+            Some(pq)
         }
     }
 
@@ -156,8 +167,8 @@ pub enum Stand {
 
 /// What the daemon says of it, and the identity it signs with.
 pub struct Standing {
-    said: IdentityHealth,
-    identity: Option<Box<Identity>>,
+    pub(crate) said: IdentityHealth,
+    pub(crate) identity: Option<Arc<Identity>>,
 }
 
 /// The record of this state's identity ([`KNOWN`]).
@@ -230,6 +241,12 @@ fn strings(parts: &[&[u8]]) -> Vec<u8> {
 
 fn sha256(parts: &[&[u8]]) -> [u8; 32] {
     Sha256::digest(strings(parts)).into()
+}
+
+/// What two public keys are known by together.
+fn fingerprint(a: &[u8], b: &[u8]) -> [u8; 32] {
+    let [an, bn] = pair::NAMES.map(str::as_bytes);
+    sha256(&[b"theseus-identity", an, a, bn, b])
 }
 
 /// The identity of the daemon that `cfg` starts. In the state folder it would be in every copy of the state: not there.
@@ -374,8 +391,7 @@ fn make(dir: &Path, machine: Option<String>, moved: bool) -> Result<Identity> {
 impl Identity {
     fn of(pair: pair::Pair, made_ms: u64, bound: bool) -> Self {
         let [a, b] = pair.public();
-        let [an, bn] = pair::NAMES.map(str::as_bytes);
-        let sha256 = sha256(&[b"theseus-identity", an, a, bn, b]);
+        let sha256 = fingerprint(a, b);
         Identity {
             pair,
             sha256,
@@ -383,6 +399,21 @@ impl Identity {
             moved: false,
             bound,
         }
+    }
+
+    /// The whole fingerprint.
+    pub(crate) fn whole(&self) -> String {
+        hex::encode(self.sha256)
+    }
+
+    /// This identity as it shows itself on the line to another server (374): the public halves, and what signs with each. What is
+    /// signed there begins with TLS's own words, or with the line's (`theseus-link/1 frame`), and ssh's form with neither.
+    pub(crate) fn shown(self: &Arc<Self>, name: &str) -> Option<theseus_mcp::link::Me> {
+        let sign = |which| -> theseus_mcp::link::Sign {
+            let me = self.clone();
+            Arc::new(move |bytes| me.pair.one(which, bytes))
+        };
+        theseus_mcp::link::Me::new(name, self.pair.public(), [sign(0), sign(1)], fingerprint)
     }
 
     fn id(&self) -> String {
@@ -439,7 +470,11 @@ impl Core {
         let (state, why, identity) = match stand {
             Stand::Ready(i) => {
                 let loose = "no id of this machine could be read: a copy of its disk would have the same identity";
-                ("ready", (!i.bound).then(|| loose.to_string()), Some(i))
+                (
+                    "ready",
+                    (!i.bound).then(|| loose.to_string()),
+                    Some(Arc::<Identity>::from(i)),
+                )
             }
             Stand::Broken(why) => ("broken", Some(why), None),
             Stand::None(why) => ("none", Some(why), None),

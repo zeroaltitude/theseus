@@ -79,7 +79,7 @@ async fn a_conversation_with_no_handshake_on_one_connection() {
     assert_eq!(info.protocol_version, LATEST_PROTOCOL_VERSION);
     assert_eq!(info.server.name, "theseus");
     assert!(info.instructions.is_some() && c.session_id().is_none());
-    assert_eq!(c.list_tools().await.unwrap().len(), 6);
+    assert_eq!(c.list_tools().await.unwrap().len(), 8);
     let r = c.call_tool("conversation_open", json!({})).await.unwrap();
     let sid = r.structured_content.unwrap()["session_id"].clone();
     for text in ["one", "two", "three"] {

@@ -387,6 +387,10 @@ impl FluxListen {
         auth.set_sensitive(true);
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        #[expect(
+            deprecated,
+            reason = "ring has no post-quantum algorithms; this connection needs none of its own"
+        )]
         let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))

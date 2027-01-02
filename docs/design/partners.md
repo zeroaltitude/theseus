@@ -1,0 +1,66 @@
+# Two Theseus servers, paired
+
+Another Theseus, the owner's own or a friend's, that this one knows by its key. Either can ask the other something. It is step two after
+[identity.md](identity.md). Code: `crates/theseus-mcp/src/link.rs` (the line), `crates/theseus-core/src/partners.rs` and `partners/line.rs`
+(who, and the network), `crates/theseus-core/src/rpc/partners.rs` (the owner's methods, and a partner's question).
+
+## How two come to be paired
+
+| | At Lantern | At Halcyon |
+|---|---|---|
+| 1 | `theseus partner connect halcyon.example:7443` | |
+| 2 | sees the code, waits | `theseus partner wait` shows Lantern, its key and the same code |
+| 3 | | its owner says yes |
+| 4 | is asked once more, with Halcyon's key and the code | |
+| 5 | its owner says yes: paired | paired |
+
+- **Nothing is kept before the second yes.** A no, a break or ten minutes leave nothing at either end. Of any exchange the last message can
+  get lost: Lantern keeps its record before its first question, and Halcyon keeps its own when that question comes. If it never comes, Lantern is
+  told at the next try that it is not known, and drops a record that never carried a question.
+- **Why a code.** An address proves nothing. Somebody in between has a line to each of the two, with keys of its own, and then the two screens
+  show two codes. Nobody can work towards a code: Lantern sends the hash of a random number, Halcyon sends its number, and only then does Lantern
+  send its own. The code is made of both numbers, both fingerprints and what the connection alone has. So six digits are one chance in a million,
+  and each try needs both owners. A code made of the keys alone would be found by making keys until one fits.
+- **Who may ask.** Where `[server] listen` is set, anybody who reaches it: one request at a time, three an hour from one address (one `/64` of
+  IPv6), none for an hour after a no. Before the owner sees anything the name must be one, and must not be kept for another key
+  (`server_name.rs`). A stranger can still take up that one place on an open address; a no frees it. Listening on a VPN's address keeps strangers
+  out altogether.
+
+## The line
+
+- **TLS 1.3 with bare keys** (RFC 7250), no certificates: ML-DSA-87 alone signs, the secret is agreed by P-384 and ML-KEM-1024 together, and there is one
+  cipher and one protocol name. So there is nothing to talk down.
+- **Then the second key.** Each end sends one frame of 257 bytes: its Ed25519 key, its name, and a signature over the connection's own secret
+  (the exporter), which end it is, and the fingerprint of both its keys. It holds on this connection, for this end, and nowhere else. A stranger gets five seconds and nothing but
+  these bytes is read from it.
+- **Both ask on one connection.** In HTTP/2 only the end that opened it asks. So that end opens one lasting stream (`CONNECT`), and inside it
+  the two change places. On top is MCP 2026-07-28 (`stateless.rs`), which has no requests from a server of its own.
+- One sign of life a minute; made anew after four hours, when nothing runs on it.
+
+## Who calls whom: nobody knows
+
+There is no role anywhere, in no record, no setting and no message. A record has a fingerprint and maybe an address. Whoever has an address tries it, with
+a wait from one second to five minutes, and a try that fails is an ordinary thing. What the owner sees is what was seen: connected since, last
+reached, why the last try failed. Once a connection stands, it is used both ways.
+
+The one rule: of two connections between the same two servers, both ends keep the one the lower fingerprint opened. When the same end has opened
+both, the newer stays, since an end opens one only when it has none. Two servers with one key push each other out again and again; the owner is told
+after the fifth time in ten minutes.
+
+## What a partner may do
+
+- **Ask.** Each question is a talk of its own with one turn. Its principal and its place are `partner:<id>`.
+- **Its place is a shared one**, by the rule for every place nobody has named (`places.rs`), and its ceiling leaves the web, its own talk and the
+  search for tools. No file, no command, no memory of the owner's, no settings, no task, no other partner: so nothing it asks for can act, no card
+  ever comes of it, and no question is passed on.
+- **The place is in the frame that opens the talk** (the outbox's record of where a session speaks), so everything that asks where the talk is hears
+  the same: the gate, the compiler, recall, the index. A talk without it runs no turn.
+- **Its words are another's** (`OwnerMark`, as a stranger's on a chat), and it never answers a card: it comes in under the MCP surface.
+- **Five dollars a day**, half of it at most for one question; two questions at once, thirty a minute, 64 KB each. Past that it is told so, and the
+  owner is not asked.
+- What goes wrong in its turn is said to it in one general sentence; why, the owner sees in the talk and the log.
+
+## What does not hold
+
+Whoever has a stolen disk has the key, and is this server to its partners until they end the pairing. What a partner has read, it keeps. And whoever reaches
+an open address learns that a Theseus is there, and its public key.

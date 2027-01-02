@@ -1,0 +1,429 @@
+//! Two servers in one process, over the real line on loopback (374): how they come to be paired, what each may do at the other, and
+//! what is left when one says no, goes away, or ends it.
+
+use std::path::Path;
+
+use super::*;
+use crate::provider::FakeProvider;
+
+const SOON: Duration = Duration::from_secs(20);
+
+struct Server {
+    core: Arc<Core>,
+    model: Arc<FakeProvider>,
+    dir: tempfile::TempDir,
+}
+
+fn core_in(dir: &Path, name: &str, listen: bool, model: Arc<FakeProvider>) -> Arc<Core> {
+    let mut cfg = crate::Config::example();
+    cfg.server.state_dir = dir.join("state").to_string_lossy().into_owned();
+    cfg.server.identity_dir = Some(dir.join("who").to_string_lossy().into_owned());
+    cfg.server.name = Some(name.into());
+    cfg.server.listen = listen.then(|| "127.0.0.1:0".into());
+    std::fs::create_dir_all(dir.join("state")).unwrap();
+    let who = crate::identity::start(&cfg);
+    let store = crate::store::Store::open(&dir.join("state/store")).unwrap();
+    let core = Core::build(crate::rpc::Parts::for_tests(cfg, model, store)).unwrap();
+    core.take_identity(who);
+    crate::partners::start(&core);
+    core
+}
+
+impl Server {
+    fn new(name: &str, listen: bool) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let model = Arc::new(FakeProvider {
+            reply: format!("{name} says so"),
+            ..FakeProvider::scripted(vec![])
+        });
+        let core = core_in(dir.path(), name, listen, model.clone());
+        Self { core, model, dir }
+    }
+
+    async fn at(&self) -> String {
+        let listens = || self.core.partners_listen().and_then(Result::ok);
+        until(|| listens().is_some()).await;
+        listens().unwrap()
+    }
+
+    /// The same server, started again on what it kept.
+    async fn again(self, name: &str, listen: bool) -> Self {
+        let Self { core, model, dir } = self;
+        core.shutdown.notify_waiters();
+        let weak = Arc::downgrade(&core);
+        drop(core);
+        until(|| weak.strong_count() == 0).await;
+        let core = core_in(dir.path(), name, listen, model.clone());
+        Self { core, model, dir }
+    }
+
+    fn up(&self, name: &str) -> bool {
+        let r = self.core.partner_called(name);
+        r.is_ok_and(|r| self.core.partners.link_of(&r.id).is_some())
+    }
+}
+
+async fn until(f: impl Fn() -> bool) {
+    let end = tokio::time::Instant::now() + SOON;
+    while !f() {
+        assert!(tokio::time::Instant::now() < end, "it did not come to be");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn answer(ask: &str, yes: bool) -> PartnerAnswerParams {
+    PartnerAnswerParams {
+        ask: ask.into(),
+        yes,
+    }
+}
+
+/// `a` asks `b`, and both owners are looking at it.
+async fn asked(a: &Server, b: &Server) -> (PartnerAsked, PartnerAsked) {
+    let at_a = line::connect(&a.core, &b.at().await).await.unwrap();
+    let at_b = tokio::time::timeout(SOON, b.core.partner_wait(None))
+        .await
+        .unwrap()
+        .unwrap();
+    (at_a, at_b)
+}
+
+async fn pair(a: &Server, b: &Server) {
+    let (at_a, at_b) = asked(a, b).await;
+    assert_eq!(at_a.code, at_b.code);
+    let first = b.core.partner_answer(answer(&at_b.ask, true));
+    let then = async {
+        let said = a.core.partner_wait(Some(at_a.ask.clone())).await.unwrap();
+        assert!(said.theirs_yes);
+        a.core.partner_answer(answer(&at_a.ask, true)).await
+    };
+    let (first, then) = tokio::join!(first, then);
+    assert!(first.unwrap().partner.is_some() && then.unwrap().partner.is_some());
+}
+
+fn partners(s: &Server) -> Vec<String> {
+    s.core
+        .partners()
+        .unwrap()
+        .into_iter()
+        .map(|r| r.name)
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_owners_say_yes_and_then_either_server_asks() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    let (at_a, at_b) = asked(&a, &b).await;
+    assert_eq!(
+        (at_a.name.as_str(), at_b.name.as_str()),
+        ("Halcyon", "Lantern")
+    );
+    assert!(at_b.came && !at_a.came && !at_a.theirs_yes);
+    assert!(b.core.partners_health().unwrap().contains("Lantern asks"));
+    // Nothing is kept before both have said yes.
+    assert!(partners(&a).is_empty() && partners(&b).is_empty());
+    let (x, y) = tokio::join!(b.core.partner_answer(answer(&at_b.ask, true)), async {
+        a.core.partner_wait(Some(at_a.ask.clone())).await.unwrap();
+        assert!(partners(&b).is_empty() && partners(&a).is_empty());
+        a.core.partner_answer(answer(&at_a.ask, true)).await
+    });
+    x.unwrap();
+    y.unwrap();
+
+    // The one that listens nowhere is asked as well as the other: on the one line there is.
+    let r = a
+        .core
+        .partner_ask("halcyon", "When is high water?")
+        .await
+        .unwrap();
+    assert_eq!(r.reply, "Halcyon says so");
+    let r = b.core.partner_ask("Lantern", "And yours?").await.unwrap();
+    assert_eq!(r.reply, "Lantern says so");
+    // An address only where the owner typed one.
+    let of = |s: &Server| s.core.partners().unwrap()[0].address.is_some();
+    assert!(of(&a) && !of(&b));
+
+    // What the partner's turn was: a shared place's, another's words, with no tool that reads or changes anything of the owner's.
+    let id = b.core.partners().unwrap()[0].id.clone();
+    let asked = b.model.requests.lock().unwrap().last().cloned().unwrap();
+    let text = format!("{asked:?}");
+    assert!(text.contains("When is high water?"));
+    for tool in [
+        "fs_read",
+        "proc_run",
+        "task_create",
+        "wake_at",
+        "channel_post",
+        "config_propose",
+        "look_",
+        "vault",
+        "mcp_",
+    ] {
+        assert!(
+            !text.contains(&format!("name: \"{tool}")),
+            "{tool} was offered"
+        );
+    }
+    let exec = b
+        .core
+        .kernel
+        .executions()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.authority.principal == target(&id));
+    let exec = exec.expect("its talk");
+    assert_eq!(
+        b.core.runner.class_of(&exec.session_id),
+        crate::places::PlaceClass::Shared
+    );
+    assert_eq!(
+        b.core.runner.place_of(&exec.session_id),
+        theseus_memory::recall::Place::Shared(target(&id))
+    );
+    assert_eq!(
+        crate::mcp_server::floor_of(&exec.authority),
+        Some(crate::policy::Posture::Approve)
+    );
+    let nodes = b.core.store.transcript(&exec.session_id).unwrap();
+    let turn = nodes.iter().find_map(|(_, n)| n.turn_id.clone()).unwrap();
+    assert!(
+        crate::exchange::others_in(&b.core.store, &nodes, &turn, None),
+        "it is another's turn"
+    );
+    // Its post is done by the answer: nobody else delivers there.
+    until(|| b.core.outbox.open_for(&target(&id)).is_empty()).await;
+
+    // An end closes the line, and the other server hears that it is not known any more.
+    let r = b.core.partner_called("Lantern").unwrap();
+    b.core.partner_ended(&r, "a test").unwrap();
+    until(|| !a.up("Halcyon")).await;
+    until(|| {
+        a.core
+            .partner_info(&a.core.partner_called("Halcyon").unwrap())
+            .failed
+            .is_some()
+    })
+    .await;
+    let why = a
+        .core
+        .partner_ask("Halcyon", "Still there?")
+        .await
+        .unwrap_err();
+    assert!(why.contains("does not know this server"), "{why}");
+}
+
+/// A no of either owner, and either server going away at either moment, leave nothing with anybody.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_both_words_nothing_is_kept() {
+    let b = Server::new("Halcyon", true);
+    let none = |a: &Server| assert!(partners(a).is_empty() && partners(&b).is_empty());
+
+    // The one who is asked says no: the other hears it, and may not ask again for a while.
+    let a = Server::new("Lantern", false);
+    let (at_a, at_b) = asked(&a, &b).await;
+    b.core
+        .partner_answer(answer(&at_b.ask, false))
+        .await
+        .unwrap();
+    let why = a.core.partner_wait(Some(at_a.ask)).await.unwrap_err();
+    assert!(why.contains("said no"), "{why}");
+    none(&a);
+    let why = line::connect(&a.core, &b.at().await).await.unwrap_err();
+    assert!(why.contains("no request just now"), "{why}");
+
+    // The one who asked says no at the end.
+    let (b2, a2) = (Server::new("Halcyon", true), Server::new("Lantern", false));
+    let (at_a, at_b) = asked(&a2, &b2).await;
+    let (x, y) = tokio::join!(b2.core.partner_answer(answer(&at_b.ask, true)), async {
+        a2.core.partner_wait(Some(at_a.ask.clone())).await.unwrap();
+        a2.core.partner_answer(answer(&at_a.ask, false)).await
+    });
+    assert!(x.unwrap_err().contains("said no") && y.unwrap().partner.is_none());
+    assert!(partners(&a2).is_empty() && partners(&b2).is_empty());
+
+    // The one who asked goes away while the other's owner thinks.
+    let (b3, a3) = (Server::new("Halcyon", true), Server::new("Lantern", false));
+    let (_, at_b) = asked(&a3, &b3).await;
+    a3.core.shutdown.notify_waiters();
+    until(|| b3.core.partners.asked().is_none()).await;
+    assert!(b3
+        .core
+        .partner_answer(answer(&at_b.ask, true))
+        .await
+        .is_err());
+    assert!(partners(&a3).is_empty() && partners(&b3).is_empty());
+}
+
+/// Who may not ask is sent away before anybody is asked: a second one at a time, a name that belongs to another key, and a server with
+/// no name of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_is_asked_about_what_may_not_be() {
+    let b = Server::new("Halcyon", true);
+    let thief = Server::new("Lantern", false);
+    // A server that says it is Theseus, though its own rules would not let it.
+    let held = thief.core.identity.get().unwrap().identity.clone().unwrap();
+    let me = held.shown("Th3seus").unwrap();
+    let io = tokio::net::TcpStream::connect(b.at().await).await.unwrap();
+    let r = me.ask_to_pair(Box::new(io), |_| true).await;
+    assert!(
+        matches!(
+            r,
+            Err(theseus_mcp::link::End::Refused(
+                theseus_mcp::link::Said::Name
+            ))
+        ),
+        "{:?}",
+        r.err()
+    );
+    assert!(b.core.partners.asked().is_none());
+
+    let (first, second) = (Server::new("Osprey", false), Server::new("Lantern", false));
+    asked(&first, &b).await;
+    let why = line::connect(&second.core, &b.at().await)
+        .await
+        .unwrap_err();
+    assert!(why.contains("no request just now"), "{why}");
+
+    let named = Server::new("Theseus", false);
+    let why = line::connect(&named.core, &b.at().await).await.unwrap_err();
+    assert!(why.contains("kept for one server"), "{why}");
+    let why = b
+        .core
+        .partner_wait(Some("nothing".into()))
+        .await
+        .unwrap_err();
+    assert_eq!(why, GONE);
+}
+
+/// Both have an address and try at once: one line is left, no question is lost, and a restart of either brings it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_that_try_each_other_keep_one_line() {
+    let (a, b) = (Server::new("Lantern", true), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let at = Some(a.at().await);
+    b.core
+        .partner_moved(&b.core.partner_called("Lantern").unwrap().id, at)
+        .unwrap();
+    // Both lose the line in the same moment, and both try.
+    for _ in 0..3 {
+        let link = a
+            .core
+            .partners
+            .link_of(&a.core.partner_called("Halcyon").unwrap().id);
+        link.unwrap().close();
+        until(|| a.up("Halcyon") && b.up("Lantern")).await;
+        let ask = |s: &Server, n: &str| {
+            let (core, n) = (s.core.clone(), n.to_string());
+            async move { core.partner_ask(&n, "Are you there?").await }
+        };
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        until(|| a.up("Halcyon") && b.up("Lantern")).await;
+        let (x, y) = tokio::join!(ask(&a, "Halcyon"), ask(&b, "Lantern"));
+        assert_eq!(
+            (x.unwrap().reply, y.unwrap().reply),
+            ("Halcyon says so".into(), "Lantern says so".into())
+        );
+    }
+    // One restarts under another name: it is known by its key, and called by the new one.
+    let b = b.again("Sea Lantern", false).await;
+    until(|| b.up("Lantern") && a.up("Sea Lantern")).await;
+    assert_eq!(partners(&a), ["Sea Lantern"]);
+    assert_eq!(
+        b.core
+            .partner_ask("Lantern", "And now?")
+            .await
+            .unwrap()
+            .reply,
+        "Lantern says so"
+    );
+}
+
+/// What a day may cost is an end: no turn begins past it, and the partner hears so in words.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_used_up_day_runs_no_turn() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let mut r = b.core.partner_called("Lantern").unwrap();
+    r.day_usd = 0.01;
+    b.core.keep_partner::<PartnerCall<'_>>(&r, None).unwrap();
+    let before = b.model.requests.lock().unwrap().len();
+    let why = a
+        .core
+        .partner_ask("Halcyon", "One more?")
+        .await
+        .unwrap_err();
+    assert!(why.contains("used up"), "{why}");
+    // A little is left, and no call could be made for it: the question ends there, and nobody's owner is asked for more.
+    r.day_usd = 0.2;
+    b.core.keep_partner::<PartnerCall<'_>>(&r, None).unwrap();
+    let why = a.core.partner_ask("Halcyon", "And now?").await;
+    assert!(
+        why.as_ref().is_err_and(|e| e.contains("would cost more")),
+        "{why:?}"
+    );
+    assert_eq!(b.model.requests.lock().unwrap().len(), before);
+    let asked = b.core.kernel.executions().unwrap();
+    assert!(asked.iter().all(|e| e.budget.question.is_none()));
+    assert!(b
+        .core
+        .outbox
+        .open_for(crate::outbox::OPERATOR_TARGET)
+        .is_empty());
+}
+
+/// The end of a pairing stays one, whatever was still being written for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ended_pairing_does_not_come_back() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let r = b.core.partner_called("Lantern").unwrap();
+    b.core.partner_ended(&r, "a test").unwrap();
+    b.core.partner_spent(&r.id, "d", 5, 1, true);
+    b.core
+        .partner_moved(&r.id, Some("lantern.example:7443".into()))
+        .unwrap();
+    assert!(partners(&b).is_empty() && b.core.partner(&r.id).is_none());
+}
+
+/// A crowd that connects and says nothing keeps no partner out for long, and is counted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_silent_crowd_keeps_no_partner_out() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let at = b.at().await;
+    let mut crowd = Vec::new();
+    for _ in 0..200 {
+        crowd.push(tokio::net::TcpStream::connect(&at).await.unwrap());
+    }
+    let id = a.core.partner_called("Halcyon").unwrap().id;
+    a.core.partners.link_of(&id).unwrap().close();
+    until(|| a.up("Halcyon") && b.up("Lantern")).await;
+    assert!(a.core.partner_ask("Halcyon", "Still there?").await.is_ok());
+    let rows: Vec<(u64, crate::ledger::LedgerRow)> = b.core.store.ledger_tail(200).unwrap();
+    let refused = rows
+        .iter()
+        .filter(|(_, r)| r.kind.as_str() == "partner.refused")
+        .count();
+    assert!((1..=4).contains(&refused), "{refused} rows for 200");
+}
+
+#[test]
+fn an_address_is_a_host_and_a_port() {
+    for good in [
+        "halcyon.example:7443",
+        " 100.64.0.7:7443 ",
+        "[2001:db8::1]:7443",
+    ] {
+        assert!(address(good).is_ok(), "{good}");
+    }
+    for bad in [
+        "",
+        "halcyon.example",
+        ":7443",
+        "halcyon.example:0",
+        "a b:1",
+        "https://halcyon.example",
+    ] {
+        assert!(address(bad).is_err(), "{bad}");
+    }
+}

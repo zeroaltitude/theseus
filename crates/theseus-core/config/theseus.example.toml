@@ -479,6 +479,8 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 [server]
 # name = "Halcyon"                      # what this one server is called among others, which are all Theseus: 2 to 32 letters of one alphabet,
 #                                       # digits, spaces, hyphens, apostrophes. Without one it is not paired with another server
+# listen = "100.64.0.7:7443"            # where other servers may reach this one and ask to be paired: an address of this machine and a port.
+#                                       # Nowhere when unset; then it can still ask another one itself (`theseus partner connect`)
 state_dir = "~/.theseus"                # store (redb) and spool; flag: --state-dir / THESEUS_STATE_DIR
 # identity_dir = "~/.theseus-identity"  # this Theseus's own private key, made at the first start; beside state_dir when unset. No copy of his
 #                                       # state holds it, but a snapshot of the whole disk does: name a folder on a disk that is not copied

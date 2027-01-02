@@ -1525,6 +1525,9 @@ pub struct ServerConfig {
     /// What this one server is called among others (375, `server_name`). None: it has no name, and is not paired with any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Where other servers may reach this one (374), as `address:port`. None: nowhere, and it can still ask others itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen: Option<String>,
     #[serde(default = "default_state_dir")]
     pub state_dir: String,
     /// The folder of this Theseus's own identity key (372), which no copy of its state holds: beside `state_dir` when
@@ -1630,6 +1633,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             name: None,
+            listen: None,
             state_dir: default_state_dir(),
             identity_dir: None,
             drafts_dir: None,

@@ -96,7 +96,10 @@ pub struct Pairing<'a> {
 
 /// Connect, wait for the code in a direct message, answer there, and say who sent it.
 pub async fn pair(p: Pairing<'_>) -> Result<Paired> {
-    #[expect(deprecated, reason = "ring has no post-quantum algorithms; these connections need none of their own")]
+    #[expect(
+        deprecated,
+        reason = "ring has no post-quantum algorithms; these connections need none of their own"
+    )]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut config =
         twilight_gateway::ConfigBuilder::new(p.token.to_string(), Intents::DIRECT_MESSAGES);

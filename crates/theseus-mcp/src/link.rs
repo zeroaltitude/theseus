@@ -368,10 +368,17 @@ pub struct Line {
 }
 
 impl Line {
-    /// What one end signs: a word of its own, which end it is, what this connection alone has, and the frame.
-    fn signed(&self, opener: bool, frame: &[u8]) -> Vec<u8> {
+    /// What one end signs: a word of its own, which end it is, what this connection alone has, its whole identity, and the frame.
+    fn signed(&self, opener: bool, whose: &Id, frame: &[u8]) -> Vec<u8> {
         let end: &[u8] = if opener { b"opened" } else { b"taken " };
-        [&b"theseus-link/1 frame "[..], end, &self.shared, frame].concat()
+        [
+            &b"theseus-link/1 frame "[..],
+            end,
+            &self.shared,
+            whose,
+            frame,
+        ]
+        .concat()
     }
 
     async fn send(&mut self, me: &Me, kind: Kind, word: [u8; 32]) -> Result<(), End> {
@@ -379,7 +386,7 @@ impl Line {
         f.extend(me.ed25519);
         f.extend(word);
         f.extend(me.name);
-        let sign = (me.sign)(&self.signed(self.opened, &f));
+        let sign = (me.sign)(&self.signed(self.opened, &me.id, &f));
         f.extend(sign.ok_or_else(|| End::Broke("this server's key could not sign".into()))?);
         self.io.write_all(&f).await?;
         Ok(self.io.flush().await?)
@@ -391,8 +398,9 @@ impl Line {
         let (body, signature) = f.split_at(SIGNED);
         let (ed25519, rest) = body[1..].split_at(32);
         let (word, name) = rest.split_at(32);
+        let id = (me.id_of)(ed25519, &self.raw);
         let proven = UnparsedPublicKey::new(&ED25519, ed25519)
-            .verify(&self.signed(!self.opened, body), signature)
+            .verify(&self.signed(!self.opened, &id, body), signature)
             .is_ok();
         let kind = [Kind::Known, Kind::Asks]
             .into_iter()
@@ -401,7 +409,7 @@ impl Line {
         let name = std::str::from_utf8(&name[..end]).ok();
         match (proven, kind, name) {
             (true, Some(kind), Some(name)) => Ok(Peer {
-                id: (me.id_of)(ed25519, &self.raw),
+                id,
                 key: hashed(&[&self.raw]),
                 name: name.into(),
                 kind,
@@ -542,25 +550,40 @@ impl Check {
             CertificateError::ApplicationVerificationFailure,
         ))
     }
-
-    fn signature(
-        &self,
-        message: &[u8],
-        key: &CertificateDer<'_>,
-        signed: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        let key = SubjectPublicKeyInfoDer::from(key.as_ref());
-        let known = &self.provider.signature_verification_algorithms;
-        rustls::crypto::verify_tls13_signature_with_raw_key(message, &key, signed, known)
-    }
 }
 
 const ONLY: [SignatureScheme; 1] = [SignatureScheme::ML_DSA_87];
 
-fn old() -> Result<HandshakeSignatureValid, rustls::Error> {
-    Err(rustls::Error::General(
-        "TLS 1.3 alone is spoken here".into(),
-    ))
+/// What rustls asks of a check at either end, the same way.
+macro_rules! both_ends {
+    () => {
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Err(rustls::Error::General(
+                "TLS 1.3 alone is spoken here".into(),
+            ))
+        }
+        fn verify_tls13_signature(
+            &self,
+            message: &[u8],
+            key: &CertificateDer<'_>,
+            signed: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            let key = SubjectPublicKeyInfoDer::from(key.as_ref());
+            let known = &self.provider.signature_verification_algorithms;
+            rustls::crypto::verify_tls13_signature_with_raw_key(message, &key, signed, known)
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            ONLY.to_vec()
+        }
+        fn requires_raw_public_keys(&self) -> bool {
+            true
+        }
+    };
 }
 
 impl ServerCertVerifier for Check {
@@ -574,28 +597,7 @@ impl ServerCertVerifier for Check {
     ) -> Result<ServerCertVerified, rustls::Error> {
         self.key(key).map(|()| ServerCertVerified::assertion())
     }
-    fn verify_tls12_signature(
-        &self,
-        _: &[u8],
-        _: &CertificateDer<'_>,
-        _: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        old()
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        key: &CertificateDer<'_>,
-        signed: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.signature(message, key, signed)
-    }
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        ONLY.to_vec()
-    }
-    fn requires_raw_public_keys(&self) -> bool {
-        true
-    }
+    both_ends!();
 }
 
 impl ClientCertVerifier for Check {
@@ -610,28 +612,7 @@ impl ClientCertVerifier for Check {
     ) -> Result<ClientCertVerified, rustls::Error> {
         self.key(key).map(|()| ClientCertVerified::assertion())
     }
-    fn verify_tls12_signature(
-        &self,
-        _: &[u8],
-        _: &CertificateDer<'_>,
-        _: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        old()
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        key: &CertificateDer<'_>,
-        signed: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.signature(message, key, signed)
-    }
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        ONLY.to_vec()
-    }
-    fn requires_raw_public_keys(&self) -> bool {
-        true
-    }
+    both_ends!();
 }
 
 /// What answers the other end's messages: a request's headers and message in, a status and a body out.

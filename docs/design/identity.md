@@ -2,7 +2,7 @@
 
 Step one of two Theseus servers that trust each other over the internet: every daemon has an identity of its own. It makes a
 pair of keys at its first start, by itself, keeps the private half, and gives the public half to whoever asks. Pairing, step two,
-is not built: nothing listens, nothing knows a peer. Code: `crates/theseus-core/src/identity.rs`.
+is [partners.md](partners.md). Code: `crates/theseus-core/src/identity.rs`.
 
 ## The key
 
