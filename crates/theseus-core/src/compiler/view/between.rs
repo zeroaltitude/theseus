@@ -15,19 +15,19 @@ use crate::wake_home::{is_told, TOLD_SENT};
 /// message with no turn, after the first node of an exchange `window` lays (after the session's last node
 /// of another turn when it lays none). Before a session's
 /// first turn there are none: what precedes it is its opening (a task's brief and pieces), which the view
-/// lays as the window's head (`turn::view_step::task`). What the owner was told here (`wake_home::is_told`) goes
-/// before a first turn too, or his first answer would be to nothing; of these only the newest few.
+/// lays as the window's head (`turn::view_step::task`). What the owner was told here (`wake_home::is_told`) is
+/// sent wherever it stands, before a first turn too, or his answer would be to nothing; of these only the newest few.
 pub(crate) fn notes(nodes: &[(u64, Stub)], turn: &str, window: &HashSet<&str>) -> HashSet<String> {
     let note = |n: &Stub| n.turn_id.is_none() && n.kind == Kind::UserMessage;
     let told = |n: &Stub| note(n) && is_told(n);
-    let few = |from: usize| {
-        let all = nodes[from..].iter().rev().filter(|(_, n)| told(n));
-        all.take(TOLD_SENT).map(|(_, n)| n.id.clone())
-    };
+    let few = (nodes.iter().rev())
+        .filter(|(_, n)| told(n))
+        .take(TOLD_SENT)
+        .map(|(_, n)| n.id.clone());
     let Some(last) =
         (nodes.iter()).rposition(|(_, n)| n.turn_id.as_deref().is_some_and(|t| t != turn))
     else {
-        return few(0).collect();
+        return few.collect();
     };
     let laid = |n: &Stub| n.turn_id.as_deref().is_some_and(|t| window.contains(t));
     let since = (nodes.iter())
@@ -37,6 +37,6 @@ pub(crate) fn notes(nodes: &[(u64, Stub)], turn: &str, window: &HashSet<&str>) -
         .iter()
         .filter(|(_, n)| note(n) && !told(n))
         .map(|(_, n)| n.id.clone())
-        .chain(few(since))
+        .chain(few)
         .collect()
 }

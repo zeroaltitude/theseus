@@ -116,7 +116,7 @@ async fn a_report_has_its_name_and_its_end() {
     let report = |outcome: &str, reason: &str, text: Option<&str>| {
         let body = json!({"kind": "report", "title": "Morning news", "outcome": outcome, "reason": reason,
             "text": text, "short": "a1b2c3", "turns": 2, "spent_usd": 0.01, "limit_usd": 0.5, "elapsed_ms": 9000});
-        core.outbox.to_operator(None, body).unwrap();
+        core.outbox.post("", "", "discord:dm:7", body).unwrap();
         assert!(pass(&core));
         notices(&core).pop().unwrap()
     };
@@ -139,7 +139,7 @@ async fn a_report_has_its_name_and_its_end() {
     ] {
         let body =
             json!({"kind": "reminder", "text": "Tide.", "wake_id": "wak_1", "purpose": purpose});
-        core.outbox.to_operator(None, body).unwrap();
+        core.outbox.post("", "", "discord:dm:7", body).unwrap();
         assert!(pass(&core));
         let said = notices(&core).pop().unwrap();
         assert!(said.contains(command), "{said}");

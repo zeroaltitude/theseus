@@ -994,8 +994,9 @@ impl Core {
             "A question of mine ran out: {}\nNobody answered within {within}, {went_on}.",
             ask.question
         );
-        let body = serde_json::json!({"kind": "notice", "text": text});
-        if let Err(e) = self.outbox.to_operator(None, body) {
+        let told =
+            (self.outbox).to_operator(None, serde_json::json!({"kind": "notice", "text": text}));
+        if let Err(e) = told {
             tracing::warn!(error = %format!("{e:#}"), "a question that ran out was not told");
         }
     }
