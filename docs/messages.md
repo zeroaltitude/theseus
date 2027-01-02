@@ -89,6 +89,7 @@ Core paths are under `crates/theseus-core/src/`, Discord's under `crates/theseus
 | New persona | `personas/note.rs` `text` | a persona was added without a soul (CLI or cockpit); asked once | DM, `persona_soul` (buttons Write its soul, Decline) | Action |
 | A background rule stopped (D1 to D18, F1), a session's hard stop (A4) | `rule_notice.rs` `text` | a budget of the day, the month or the session was reached; not where another message tells it | DM, `spend_ceiling` | FYI / Alert |
 | A quiet task failed | `task.rs` `failed_unheard` | a task started with `report_to: board` failed, and nothing else says so | DM, `notice` | Alert |
+| A question ran out | `rpc/confirms.rs` `tell_ran_out` | nobody answered a question of Theseus's in its time, where there is no Discord and so no card that says so | Notices, `notice` | FYI |
 | Personas moved | `personas/migrate.rs` `note_text` | the first start that read `[personas]` from the config into the ontology | DM, `notice` | FYI |
 | Persona soul over its cap | `turn/persona_step.rs` `over_cap_text` | a compile carried a soul over `[context] persona_max_tokens`; once a digest | DM, `notice` | Alert |
 

@@ -990,9 +990,11 @@ impl Core {
             None => "so I decided it myself".into(),
         };
         let within = fact::answer::within(life);
-        let text = format!(
-            "A question of mine ran out: {}\nNobody answered within {within}, {went_on}.",
-            ask.question
+        let text = crate::owner_note::note(
+            crate::owner_note::Kind::Fyi,
+            "A question of mine ran out",
+            &format!("Nobody answered within {within}, {went_on}."),
+            &ask.question,
         );
         let told =
             (self.outbox).to_operator(None, serde_json::json!({"kind": "notice", "text": text}));
