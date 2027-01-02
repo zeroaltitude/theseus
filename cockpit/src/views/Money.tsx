@@ -106,7 +106,7 @@ export default function Money() {
       <BudgetQuestions past={world ? world.t : null} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
         <StatTile label={`Spent · ${range === 'all' ? 'all time' : `last ${range}`}`} icon={<Coins size={12} />} value={spent} format={(n) => (reading ? '—' : usd(n))} tone="money"
-          hint={reading ? 'reading the ledger…' : `${spend.turns} turns${counting ? '; upkeep is still being counted' : ' and his upkeep'}${world ? ` · as of ${stamp(end)}` : ''}`} />
+          hint={reading ? 'reading the ledger…' : `${spend.turns} turns${counting ? '; upkeep is still being counted' : ' and his upkeep'}${spend.at_most_usd ? `; ${usd(spend.at_most_usd)} of it may have cost less: calls that a restart cut off` : ''}${world ? ` · as of ${stamp(end)}` : ''}`} />
         <StatTile label="Saved by the cache" icon={<PiggyBank size={12} />} value={totals.saved} format={(n) => usd(n)} tone="ok"
           hint={spent + totals.saved > 0 ? `${pct(totals.saved / (spent + totals.saved))} off the uncached price` : 'no cache reads in range'} />
         <StatTile label="Pace · dollars an hour" icon={<Timer size={12} />} value={pace.perHour} format={(n) => usd(n)} tone="live"

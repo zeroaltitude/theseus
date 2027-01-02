@@ -250,6 +250,11 @@ impl PlaceRule {
         self.awaited.lock().unwrap().take().map_or(0, |h| h.len())
     }
 
+    /// How many executions are held until the binding names their place.
+    pub(crate) fn held_for_names(&self) -> usize {
+        (self.awaited.lock().unwrap().as_ref()).map_or(0, BTreeSet::len)
+    }
+
     /// Whether a starting binding may still name `target`. The CLI, the web
     /// UI and a thread's virtual place are no binding's.
     pub(crate) fn may_be_named(&self, target: Option<&str>) -> bool {
@@ -433,6 +438,16 @@ impl PlaceRule {
             true => PlaceClass::Private,
             false => PlaceClass::Shared,
         }
+    }
+
+    /// Whether somebody else may read the bound place `target`: a shared one, and a channel he bound private that others
+    /// view, or whose viewers are not known. As the web UI's box says it (`readBy`).
+    pub fn others_read(&self, cfg: &crate::Config, target: &str) -> bool {
+        let places = self.health(cfg).places;
+        places.iter().find(|p| p.place == target).is_some_and(|p| {
+            let channel = target.starts_with("discord:channel:");
+            p.class == PlaceClass::Shared || p.others.as_ref().map_or(channel, |o| !o.is_empty())
+        })
     }
 
     /// Health's `places` block: the CLI and the web UI, then each bound

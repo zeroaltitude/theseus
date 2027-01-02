@@ -26,7 +26,12 @@ async function on(path: string, ready: string, run: (sent: () => PlanActParams['
     await run(() => s.asked.filter((a) => a.method === 'project.act' && !(a.params as PlanActParams).look).map((a) => (a.params as PlanActParams).act))
   } finally { await s.close() }
 }
-const press = (within: string, words: string) => b.eval(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(`${within} button`)})].find((x) => x.textContent.trim().startsWith(${JSON.stringify(words)}) && !x.disabled); if (!e) throw new Error('no button: ' + ${JSON.stringify(words)}); e.click() })()`)
+/** Presses the button once it is there and can be pressed: on a busy machine the page draws it a moment later. */
+const press = async (within: string, words: string) => {
+  const button = `[...document.querySelectorAll(${JSON.stringify(`${within} button`)})].find((x) => x.textContent.trim().startsWith(${JSON.stringify(words)}) && !x.disabled)`
+  await b.until(button)
+  await b.eval(`${button}.click()`)
+}
 const text = (q: string) => b.eval<string>(`document.querySelector(${JSON.stringify(q)})?.innerText ?? ''`)
 const type = async (q: string, words: string) => { await b.eval(`(() => { const e = document.querySelector(${JSON.stringify(q)}); e.focus(); e.select?.() })()`); await b.send('Input.insertText', { text: words }) }
 const ACTS = '[data-col="item"] [data-testid="plan-acts"]'

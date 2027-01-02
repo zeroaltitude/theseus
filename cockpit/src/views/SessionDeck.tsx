@@ -3,7 +3,7 @@
 // (`lib/viz.ts`, theseus-hnof), each with its table view behind a chart and table toggle.
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router'
-import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence } from 'motion/react'
 import { Tabs } from 'radix-ui'
 import { ArrowDown, ArrowLeft, Brain, Coins, Copy, Gavel, GitBranch, Layers, OctagonX, Pause, Play, ScrollText, ShieldCheck, Timer, X } from 'lucide-react'
@@ -101,7 +101,7 @@ function SessionDeck({ id }: { id: string }) {
   const [deckParams, setDeckParams] = useSearchParams()
   const reads = deckReads(deckParams, useAsOf((x) => x.t) !== null)
   // The pushes below read it again at each change; the poll is for a change that was not pushed.
-  const { data: hist, isLoading } = useRpc<SessionHistory>('session.history', { session_id: id, n: reads }, 10_000, { placeholderData: keepPreviousData })
+  const { data: hist, isLoading } = useRpc<SessionHistory>('session.history', { session_id: id, n: reads }, 10_000, { placeholderData: (was: SessionHistory | undefined) => (was?.session.session_id === id ? was : undefined) })
   const more = readsMore(reads, hist?.nodes.length ?? 0)
   const partial = (hist?.nodes.length ?? 0) >= reads
   const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 3000)
@@ -209,7 +209,7 @@ function SessionDeck({ id }: { id: string }) {
                 <Follow deps={[nodes.length, live?.text, drafts.length]}>
                   {more && <div className="pb-2 text-center"><button type="button" className="text-[11.5px] text-live hover:underline" onClick={() => setDeckParams((q) => { q.set('n', String(more)); return q }, { replace: true })}>Show earlier messages</button></div>}
                   <Transcript partial={partial} nodes={nodes} cites={hist.cites} planning={planningNow(hist.planning, asOf)} turns={turnMap} live={live} asking={asking} tightened={tightened} scores={scores} noticed={noticed} drafts={asOf === null ? drafts : undefined} />
-                  {!nodes.length && !live && !drafts.length && <Empty>{s.turns > 0 ? `Its ${s.turns} turn${s.turns === 1 ? '' : 's'} ran before Theseus kept what was said (conversation content is stored from M3 on). Only their numbers survive: timings, tokens, and any error are in its ledger rows.` : 'Nothing was said here yet.'}</Empty>}
+                  {!nodes.length && !live && !drafts.length && <Empty>{asOf !== null && partial ? `What was said by then is older than the newest ${reads} messages, which is as far as this page reads.` : s.turns > 0 ? `Its ${s.turns} turn${s.turns === 1 ? '' : 's'} ran before Theseus kept what was said (conversation content is stored from M3 on). Only their numbers survive: timings, tokens, and any error are in its ledger rows.` : 'Nothing was said here yet.'}</Empty>}
                 </Follow>
               </div>
               {asOf === null && asks.length > 0 && (
@@ -218,8 +218,8 @@ function SessionDeck({ id }: { id: string }) {
                   <AnimatePresence initial={false}>{asks.map((c) => <ConfirmCard key={c.correlation_id} c={c} here />)}</AnimatePresence>
                 </div>
               )}
-              {asOf === null && <Told session={id} since={nodes.findLast((n) => n.kind === 'user_message')?.at_unix_ms ?? Infinity} />}
-              {asOf === null && <Composer sessionId={id} task={task} busy={!!live || exec?.state === 'running' || exec?.state === 'queued'} />}
+              {asOf === null && <Told session={id} since={nodes.findLast((n) => n.kind === 'user_message')?.at_unix_ms ?? nodes[0]?.at_unix_ms ?? Infinity} />}
+              {asOf === null && <Composer sessionId={id} session={hist?.session} task={task} busy={!!live || exec?.state === 'running' || exec?.state === 'queued'} />}
             </div>
           </Panel>
         </Col>

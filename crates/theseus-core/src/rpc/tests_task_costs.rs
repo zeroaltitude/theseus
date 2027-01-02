@@ -196,6 +196,11 @@ fn a_record_says_its_own_cost_and_with_its_parts_and_a_project_the_whole() {
     let river: BTreeMap<&str, i64> = (spend.groups.iter())
         .filter_map(|g| Some((g.key.strip_prefix("work:")?, micros(g.usd))))
         .collect();
+    assert_eq!(
+        spend.at_most_usd,
+        Some(0.02),
+        "nobody knows that call's bill"
+    );
     // The river keeps a helper with the run that launched it, and a review's turns with its routine.
     for (name, has) in [
         ("first", 1.24),
@@ -256,6 +261,9 @@ fn what_is_said_for_a_project_is_its_discussions_and_stays_with_it() {
         None,
         json!({"cost_usd": 0.02}),
     );
+    // What Jev judged of it is Upkeep's.
+    let judged = json!({"cost_micros": 5_000_000, "budget": "judge", "model": "jev"});
+    w.row("talk", "judge.call", Some("trn_new"), judged);
     let late = json!({"cost_usd": 0.04});
     w.row("talk", "turn.answered_beside", Some("trn_early"), late);
     ended(&w, "talk", "trn_new", 1.0);
@@ -268,6 +276,15 @@ fn what_is_said_for_a_project_is_its_discussions_and_stays_with_it() {
         json!({"cost_usd": 2.0}),
     );
     w.row("", "server.started", None, json!({}));
+    // It is attached to one that has ended: nothing more is that one's.
+    w.row(
+        "talk",
+        "session.project",
+        None,
+        json!({"project": "tsk_harbour"}),
+    );
+    began(&w, "talk", "trn_over", json!({"project": null}));
+    ended(&w, "talk", "trn_over", 2_048.0);
     w.row("talk", "session.project", None, json!({"project": null}));
     began(&w, "talk", "trn_none", json!({}));
     ended(&w, "talk", "trn_none", 512.0);
@@ -288,6 +305,32 @@ fn what_is_said_for_a_project_is_its_discussions_and_stays_with_it() {
         .collect();
     let said = [("trn_old", 0.5), ("trn_new", 1.03), ("trn_cut", 2.0)];
     assert_eq!(turns, BTreeMap::from(said));
+}
+
+/// A task of his project that another task started the run for: the run's money is the planned task's and the project's, and no
+/// part of the one that launched it. The first number and the minute's are made by one rule.
+#[test]
+fn a_planned_task_whose_run_another_task_launched_is_paid_by_that_run() {
+    use TaskState::Done;
+    let mut w = world();
+    w.keep();
+    let whole = w.says("tsk_harbour").0.unwrap();
+    w.run("built", Some("tsk_plan"), Some("alone"), Done);
+    w.turn("built", 128.0);
+    let store = w.r.core.store.clone();
+    let plan = get(&store, "tsk_plan").unwrap().unwrap();
+    store.append(&[written(&store, &plan).unwrap()]).unwrap();
+    assert_eq!(w.says("tsk_plan").0, Some(131.5), "as it ends");
+    w.turn("built", 0.5);
+    w.keep();
+    assert_eq!(w.says("tsk_plan"), (Some(132.0), Some(136.0)));
+    assert_eq!(w.says("built"), (Some(128.5), Some(128.5)));
+    assert_eq!(
+        w.says("alone"),
+        (Some(32.0), Some(32.0)),
+        "it paid none of it"
+    );
+    assert_eq!(w.says("tsk_harbour").0, Some(whole + 128.5));
 }
 
 /// The end itself writes the number: no reader sees an ended task without it, where its turns have booked any.

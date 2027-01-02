@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use theseus_protocol::{LedgerSpendParams, LedgerSpendResult, SpendFlow, SpendGroup, Usage};
 
+use theseus_kernel::micros_to_usd;
+
 use super::server::RpcFailure;
 use super::spend::{micros, whole_micros, Booked, DEFAULT_GROUPS, MAX_GROUPS, NO_MODEL};
 use super::Core;
@@ -93,17 +95,20 @@ impl Core {
     ) -> Result<(), RpcFailure> {
         let (names, beside) = self.by_part(&mut Sorter::new(self), p, turns)?;
         let shown = p.limit.unwrap_or(DEFAULT_GROUPS).clamp(1, MAX_GROUPS);
-        (out.beside_usd, out.groups) = (beside, names.shown(shown));
+        out.at_most_usd = beside.and_then(|b| b.1).map(micros_to_usd);
+        out.beside_usd = beside.map(|b| b.0);
+        out.groups = names.shown(shown);
         Ok(())
     }
 
-    /// Every name of the window's turns with what was for it, and what stands beside the turns.
+    /// Every name of the window's turns with what was for it, and what stands beside the turns, with what of it is the most
+    /// some calls may have cost, in micros.
     pub(super) fn by_part(
         &self,
         sorter: &mut Sorter<'_>,
         p: &LedgerSpendParams,
         turns: &[Booked],
-    ) -> Result<(Names, Option<f64>), RpcFailure> {
+    ) -> Result<(Names, Option<(f64, Option<u64>)>), RpcFailure> {
         let mut names = Names::default();
         let mut so_far: HashMap<&str, f64> = HashMap::new();
         let mut seen = HashSet::new();
@@ -131,7 +136,9 @@ impl Core {
             let (since, until) = (p.since_ms.unwrap_or(0), p.until_ms.unwrap_or(OPEN_END));
             let paid = self.beside.window(&self.store, since, until)?;
             let all = |c: &crate::beside::Costs| c.values().map(|c| c.micros).sum::<u64>();
-            beside = paid.as_ref().map(|c| all(c) as f64 / 1e6);
+            let most = |c: &crate::beside::Costs| c.values().map(|c| c.at_most).sum::<u64>();
+            beside =
+                (paid.as_ref()).map(|c| (all(c) as f64 / 1e6, Some(most(c)).filter(|m| *m > 0)));
             for (whose, c) in paid.unwrap_or_default() {
                 let (whose, model) = whose.split_once('|').unwrap_or((&whose, ""));
                 let of = match whose {

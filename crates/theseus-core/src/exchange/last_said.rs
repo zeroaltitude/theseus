@@ -47,7 +47,8 @@ impl Core {
         let mut places = Vec::new();
         for p in self.runner.place_rule.health(&self.cfg).places {
             if p.place.starts_with("discord:") && (private || p.class == PlaceClass::Shared) {
-                places.extend(self.last_said((&p.place, &p.name), (&p.place, None), since)?);
+                let said = self.last_said((&p.place, &p.name), (&p.place, None), since, private)?;
+                places.extend(said);
             }
         }
         if private {
@@ -76,25 +77,28 @@ impl Core {
             let from = asked.transpose()?.flatten().map(|m| m.surface);
             if let Some(i) = left.iter().position(|(s, _)| from.as_deref() == Some(s)) {
                 let said = (ex.place.as_str(), Some(ex.session_id.as_str()));
-                places.extend(self.last_said(left.remove(i), said, since)?);
+                places.extend(self.last_said(left.remove(i), said, since, true)?);
             }
             Ok(left.is_empty())
         })
     }
 
-    /// The last line in the exchanges of `place` (of one `session` there, when it is given).
+    /// The last line in the exchanges of `place` (of one `session` there, when it is given); what was said while the place was
+    /// private is for who reads his `private` places.
     fn last_said(
         &self,
         (id, name): (&str, &str),
         (place, session): (&str, Option<&str>),
         since: u64,
+        private: bool,
     ) -> anyhow::Result<Option<PlaceSaid>> {
         let mut found = None;
         back(&self.store, Root::Place(place), since, |t| {
             if session.is_some_and(|s| s != t.session_id) {
                 return Ok(false);
             }
-            if let Some(ex) = exchange(&self.store, &t.exchange)? {
+            let ex = exchange(&self.store, &t.exchange)?;
+            if let Some(ex) = ex.filter(|ex| private || !ex.private) {
                 found = self.line_of(&ex)?.map(|(yours, line, at_ms)| PlaceSaid {
                     place: id.into(),
                     name: name.into(),

@@ -163,9 +163,20 @@ impl crate::turn::TurnRunner {
         let rests =
             b.money != day_of(tc.kernel.now_ms()) || b.used(tc.kernel)?.saturating_add(need) > most;
         if rests {
-            (self.tools.job_waits.steers.pauses.day_spent).store(true, SeqCst);
+            self.rest_of(tc.store, &b)?;
         }
         Ok(rests)
+    }
+
+    /// All of it rests for the rest of the day that `b` counts. Where the next day began while that was read, its rest is over
+    /// again at once, and the one call alone is not made: else that whole day would be lost.
+    fn rest_of(&self, store: &Store, b: &Book) -> Result<()> {
+        let spent = &self.tools.job_waits.steers.pauses.day_spent;
+        spent.store(true, SeqCst);
+        if read(store)?.money != b.money {
+            spent.store(false, SeqCst);
+        }
+        Ok(())
     }
 }
 
@@ -225,8 +236,14 @@ fn off(p: &Place, remote: &str) -> Option<String> {
             p.repo.display()
         ));
     }
+    if let Err(why) = git::fetch(p, remote) {
+        return Some(format!(
+            "the remote of {} does not answer ({}). It is asked again by itself",
+            p.repo.display(),
+            one_line(&format!("{why:#}"), 160)
+        ));
+    }
     let may = || -> Result<()> {
-        git::fetch(p, remote)?;
         let (to, main) = (git::address(p, remote)?, git::main_of(p, remote)?);
         let spec = format!("{main}:refs/heads/theseus-may-push");
         let args = ["push", "-q", "--dry-run", "--no-verify", &to, &spec];
@@ -549,6 +566,8 @@ impl Core {
         let all = book::read(&self.store)?;
         let landed = all.into_iter().rev().find(|l| l.session == run);
         let guarded = landed.as_ref().is_some_and(|l| !l.guarded.is_empty());
+        let known = landed.is_some();
+        let files = landed.as_ref().map_or(vec![], |l| l.guarded.clone());
         let e = run_of(&self.kernel, &run)?;
         let id = e.as_ref().map_or("", |e| &e.id);
         // What the look before the push stopped is his to let go, also where Jev had no answer.
@@ -562,9 +581,14 @@ impl Core {
             Some(book::Step::NotLive(why)) => State::Stopped(why),
             _ if stopped => State::Stopped("its task was stopped".into()),
             _ if steered => {
+                let files = match &files[..] {
+                    _ if !known => "I have not looked whether it changes guarded files; your word lets those through too. ".into(),
+                    [] => String::new(),
+                    some => format!("It changes guarded files, which your word lets through too: {}. ", some.join(", ")),
+                };
                 let text = format!(
                     "Shall this land? I mended \u{201c}{}\u{201d}, and something I read for it may be trying to steer me, or could not be judged. Say \u{201c}land it\u{201d} \
-                     here if it shall. {}",
+                     here if it shall. {files}{}",
                     c.title,
                     one_line(&said, 400)
                 );

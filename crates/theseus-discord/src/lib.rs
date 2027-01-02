@@ -55,6 +55,8 @@ mod tests_gate_rig;
 #[cfg(test)]
 mod tests_gateway;
 #[cfg(test)]
+mod tests_his_words;
+#[cfg(test)]
 mod tests_live;
 #[cfg(test)]
 mod tests_notify_channel;

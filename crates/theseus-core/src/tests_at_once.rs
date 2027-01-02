@@ -3,10 +3,12 @@
 //! long think are in `theseusd/tests/at_once.rs`.
 
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 
 use crate::answered::Answered;
+use crate::at_once::{AtOnce, Outcome};
 use crate::node::{Body, Node, Origin};
 use crate::provider::{ProviderRequest, Scripted};
 use crate::tests_behind::{rig, Rig};
@@ -58,6 +60,58 @@ impl Rig {
         self.until("run", || self.runs.load(Ordering::SeqCst) == 1)
             .await;
         turn
+    }
+
+    /// The owner's own message, typed on `surface`, in the slot `slot`.
+    fn submit_marked(
+        &self,
+        sid: &str,
+        input: &str,
+        surface: &str,
+        slot: Arc<AtOnce>,
+    ) -> tokio::task::JoinHandle<theseus_protocol::TurnSubmitResult> {
+        let core = self.core.clone();
+        let (live, _) = core.live_profile();
+        let mut sink = crate::bus::EventSink::new(core.bus.clone(), sid, None)
+            .from_owner(true)
+            .with_arrival(Some(mark(sid, surface)));
+        sink.at_once = slot;
+        let req = crate::turn::TurnRequest {
+            prompt: None,
+            sink,
+            session: core.store.get_session(sid).unwrap().unwrap(),
+            input: Some(input.into()),
+            target: core.runner.resolve_target(&live, None, None, None).unwrap(),
+            author: "web#1".into(),
+            attachments: vec![],
+            arrived: None,
+            reply_to: None,
+            answer_at: None,
+        };
+        tokio::spawn(async move { core.runner.run(req).await.unwrap() })
+    }
+
+    /// `#lab` is bound, others read it, and it runs on `sid`.
+    fn lab(&self, sid: &str, private: bool) {
+        use crate::places::{BoundPlace, Viewed};
+        self.core.runner.place_rule.bind(vec![BoundPlace {
+            target: LAB.into(),
+            name: "#lab".into(),
+            private,
+            ..Default::default()
+        }]);
+        let ben = Viewed::Others(vec!["ben".into()]);
+        self.core.runner.place_rule.viewed(LAB, ben);
+        let bare = LAB.strip_prefix("discord:").unwrap();
+        self.core.outbox.bind_place(bare, sid).unwrap();
+    }
+
+    /// What of his words and the answers waits for `#lab`, in order.
+    fn posts(&self) -> Vec<String> {
+        let posts = self.core.outbox.open_for(LAB);
+        (posts.iter().map(|a| crate::outbox::kind_of(a).to_string()))
+            .filter(|k| ["his_words", "answer", "reply"].contains(&k.as_str()))
+            .collect()
     }
 
     fn will_say(&self, texts: &[&str]) {
@@ -562,4 +616,120 @@ async fn the_question_that_opened_the_turn_is_looked_at_with_work_for_the_other(
     let asked = checks(&r);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(asked[0].contains("measure the tide"), "{asked:?}");
+}
+
+const LAB: &str = "discord:channel:314159265358979323";
+
+fn mark(sid: &str, surface: &str) -> crate::exchange::OwnerMark {
+    crate::exchange::OwnerMark {
+        node: String::new(),
+        in_person: true,
+        owner_handle: None,
+        peer: crate::exchange::Peer::Person,
+        agent: None,
+        surface: surface.into(),
+        place: String::new(),
+        arrived_session: sid.into(),
+        ran_session: sid.into(),
+        author: None,
+        at_ms: 0,
+    }
+}
+
+/// The slot of a message from a box that said, or did not say, that others read it.
+fn slot(told: bool) -> Arc<AtOnce> {
+    let s = Arc::new(AtOnce::default());
+    s.others_told.store(told, Ordering::Relaxed);
+    s
+}
+
+/// What he writes from the web into a channel others read, while a turn of it runs, is posted there once and before the
+/// answer to it: with the answer beside the turn (a channel of his that another reads), and where the turn itself takes
+/// it in (a shared one). Not what he writes at his terminal, nor in a box that did not say that others read it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_words_from_the_web_stand_before_the_answer_to_them() {
+    for (private, surface, told, kinds) in [
+        (true, "web", true, vec!["his_words", "answer", "reply"]),
+        (false, "web", true, vec!["his_words", "reply"]),
+        (false, "web", false, vec!["reply"]),
+        (false, "cli", true, vec!["reply"]),
+    ] {
+        let said = |t| Scripted::text(t);
+        let script = slow_turn(vec![said("Six metres."), said("Pier four."), said("Yes.")]);
+        let r = rig(script, 3_000, 60);
+        r.will_say(&["DONE\nPier four."]);
+        let sid = r.session(false);
+        // At work before the place is bound: a shared one offers it no such tool.
+        let turn = r.at_work(&sid).await;
+        r.lab(&sid, private);
+        let his = r.submit_marked(&sid, "which pier?", surface, slot(told));
+        assert_eq!(his.await.unwrap().words_unseen, None);
+        turn.await.unwrap();
+        assert_eq!(r.posts(), kinds, "private: {private}, {surface}, {told}");
+        if kinds[0] == "his_words" {
+            let first = &r.core.outbox.open_for(LAB)[0];
+            assert_eq!(crate::outbox::body_of(first)["text"], "which pier?");
+        }
+        let heard = talk(&r, &sid);
+        let once = heard
+            .iter()
+            .filter(|(w, t)| *w == "he" && t == "which pier?");
+        assert_eq!(once.count(), 1, "in the conversation once: {heard:?}");
+    }
+}
+
+/// Where the channel hears nothing of the conversation itself, it gets none of his words: a task only reports there, and
+/// an older conversation is one the channel moved on from.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_and_an_older_conversation_post_none_of_his_words() {
+    for task in [true, false] {
+        let r = rig(vec![Scripted::text("Done.")], 10, 60);
+        let (sid, now) = (r.session(task), r.session(false));
+        r.lab(&sid, false);
+        r.lab(&now, false);
+        if task {
+            r.core.outbox.task_bound(&sid, LAB);
+            assert_eq!(r.core.outbox.target(&sid).as_deref(), Some(LAB));
+        }
+        assert_eq!(r.core.outbox.own_place(&sid), None);
+        let his = r.submit_marked(&sid, "leave it out", "web", slot(true));
+        his.await.unwrap();
+        assert!(
+            !r.posts().contains(&"his_words".to_string()),
+            "{:?}",
+            r.posts()
+        );
+    }
+}
+
+/// A turn takes his message in just while the answer beside the turn before it is being written, with his words: they
+/// are posted once. The turn asks only after it has the slot, which the other side holds until they are marked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_words_are_posted_once_when_a_turn_takes_them_while_their_answer_is_written() {
+    let r = rig(vec![Scripted::text("Nothing to add.")], 10, 60);
+    let sid = r.session(false);
+    r.lab(&sid, true);
+    let slot = slot(true);
+    assert!(slot.begin(), "an answer is on its way");
+    let (began, begun) = std::sync::mpsc::channel();
+    let (core, s, id) = (r.core.clone(), slot.clone(), sid.clone());
+    let writes = std::thread::spawn(move || {
+        s.say(|| {
+            let (his, text) = (mark(&id, "web"), "which pier?");
+            let post = core.runner.his_words(&id, (Some(&his), &s), text, vec![])?;
+            let (post, records) = post.expect("the answer's side posts them");
+            began.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            core.store.append(&records)?;
+            core.runner.his_words_posted(&s, Some(&post));
+            let node = Box::new(Node::user(&id, None, "test", "Pier four."));
+            anyhow::Ok(Outcome::Said { node, more: false })
+        })
+    });
+    begun.recv().unwrap();
+    let turn = r.submit_marked(&sid, "which pier?", "web", slot);
+    turn.await.unwrap();
+    assert!(writes.join().unwrap().unwrap(), "the answer held");
+    let his = r.posts().iter().filter(|k| *k == "his_words").count();
+    assert_eq!(his, 1, "{:?}", r.posts());
 }

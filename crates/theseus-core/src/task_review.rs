@@ -37,6 +37,11 @@ fn key(session: &str) -> String {
     format!("task.review.{session}")
 }
 
+/// The work that the review `session` is of, by its name; none for one that was given none.
+pub fn work_of(store: &Store, session: &str) -> Option<String> {
+    (store.get_meta(&format!("task.reviewed.{session}"))).unwrap_or_default()
+}
+
 /// Whether the task `session` was started as a review of a work by name.
 pub fn named(store: &Store, session: &str) -> bool {
     store
@@ -82,7 +87,7 @@ pub fn round(
     tc: &TurnCtx<'_>,
     work: &str,
     session: &str,
-) -> Result<(String, [NewRecord; 2]), String> {
+) -> Result<(String, [NewRecord; 3]), String> {
     let failed = |e: anyhow::Error| format!("Not started: {e:#}");
     let name = work.trim().to_lowercase();
     if name.is_empty() {
@@ -103,7 +108,16 @@ pub fn round(
     let write = |key: &str| NewRecord::json(kinds::META, Some(key), &(begun + 1)).map_err(failed);
     Ok((
         say.replace("{holds}", HOLDS),
-        [write(&counted)?, write(&key(session))?],
+        [
+            write(&counted)?,
+            write(&key(session))?,
+            NewRecord::json(
+                kinds::META,
+                Some(&format!("task.reviewed.{session}")),
+                &name,
+            )
+            .map_err(failed)?,
+        ],
     ))
 }
 

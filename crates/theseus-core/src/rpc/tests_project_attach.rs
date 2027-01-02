@@ -742,6 +742,8 @@ async fn one_talk_is_filed_by_hand_with_all_it_cost() {
     };
     for (turn, usd) in [(early, 1.0), (first, 2.0), (second, 4.0)] {
         paid(turn, "profile.asked", json!({"cost_usd": usd}));
+        // What Jev judged of it is Upkeep's.
+        paid(turn, "judge.call", json!({"cost_micros": 64_000_000}));
     }
     let file = |turn: &str, (was, to): (&str, &str), who: Answerer| {
         let p = ProjectAttachParams {

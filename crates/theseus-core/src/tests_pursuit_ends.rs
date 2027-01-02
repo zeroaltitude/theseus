@@ -12,7 +12,7 @@ use crate::pursuit::{self, Pursuit, State, LOOK_MS};
 use crate::task_graph::TaskState;
 use crate::test_support::{until_within, ClockPin};
 use crate::tests_promise_guard::{answered, first_user, last_user, rig_parts, Rig};
-use crate::tests_pursuit::{cli, landed, pursuits, said_yes, view_lines, COMMIT, YES};
+use crate::tests_pursuit::{cli, landed, lines, pursuits, said_yes, view_lines, COMMIT, YES};
 
 const BRIEF: &str = "TASKBRIEF Build the tide card for the Wrenfield lane, and see it landed.";
 const QUOTE: &str = "the tide card for the Wrenfield lane in four items";
@@ -306,7 +306,7 @@ async fn a_pursuits_panel_opens_its_reviewer() {
 /// with what is under it, it takes none.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cancelled_builder_wakes_its_pursuit_unless_it_is_held_or_goes_too() {
-    for how in ["builder", "held", "all"] {
+    for how in ["builder", "held", "paused", "all"] {
         let r = rig_parts(script, true, |_| {}, |_| {});
         let (sid, _) = said_yes(&r, "loop").await;
         let p = pursuits(&r).pop().unwrap();
@@ -336,6 +336,15 @@ async fn a_cancelled_builder_wakes_its_pursuit_unless_it_is_held_or_goes_too() {
                 assert_eq!(exec(&p.execution).turns, 1);
                 // He lets everything go on: it reads at once what ended meanwhile.
                 r.core.steer_words("resume", &cli()).await.unwrap();
+                until_within("its turn", 30, || exec(&p.execution).turns > 1).await;
+                continue;
+            }
+            "paused" => {
+                // The same where he pauses it alone.
+                r.core.task_hold(&p.session, true, &cli()).unwrap();
+                r.core.cancel_execution(&builder, "him").await.unwrap();
+                assert_eq!(exec(&p.execution).turns, 1);
+                r.core.task_hold(&p.session, false, &cli()).unwrap();
                 until_within("its turn", 30, || exec(&p.execution).turns > 1).await;
                 continue;
             }
@@ -395,5 +404,10 @@ async fn the_seventh_waits_in_line_and_starts_when_one_ends() {
     r.core.store.append(&[others[0].record().unwrap()]).unwrap();
     r.core.pursuits_in_line();
     assert_eq!(now(&r, &p).state, State::InProgress);
+    let said = lines(&r).pop().unwrap()["text"].to_string();
+    assert!(
+        said.contains("pursuing it on your yes") && said.contains("$4.00"),
+        "{said}"
+    );
     until_within("its first turn", 30, || now(&r, &p).turns == 1).await;
 }

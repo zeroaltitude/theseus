@@ -57,7 +57,7 @@ impl TurnRunner {
         let reserve = price.reserve_micros(target.max_tokens, compiled.estimate.upper);
         let o0 = t.trace.now_us();
         // A sum he named is judged and the call reserved in one turn, so that two tasks cannot both take the last of it.
-        let one = Self::sum_turn(t)?;
+        let one = Self::sum_turn(&t.tc)?;
         // A pursuit asks before it goes past its budget: a call that could is not made (issue 73). So does a task under a
         // sum of his (build 306).
         if t.tc.task.is_some() && self.rests_today(&t.tc, reserve)? {

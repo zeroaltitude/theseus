@@ -681,6 +681,10 @@ pub struct LedgerSpendResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub beside_usd: Option<f64>,
+    /// What of that is the most some calls may have cost: a restart cut them off, and nobody knows their bill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub at_most_usd: Option<f64>,
     /// The ledger's index is being rebuilt: nothing was read, ask again.
     pub building: bool,
 }

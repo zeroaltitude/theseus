@@ -396,6 +396,7 @@ impl Core {
             let mut usd = 0.0;
             for s in &r.sessions {
                 usd += self.record(Some(s))?.map_or(0.0, |rec| rec.cost_usd);
+                usd += self.beside.paid_by(s);
             }
             let line = ended.then(|| self.exits.text(&self.outcome_line(&r.exec)).0.into_owned());
             out.push(LogBoat {

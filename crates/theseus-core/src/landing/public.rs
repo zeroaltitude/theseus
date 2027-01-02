@@ -211,10 +211,13 @@ impl Core {
             }
         }
         let unsure = once(unsure);
-        Ok(match private.is_empty() {
-            true => Found::Goes(unsure),
-            false => Found::Ask(asks(commit, title, &once(private), &unsure)),
-        })
+        if private.is_empty() {
+            return Ok(Found::Goes(unsure));
+        }
+        let asks = asks(commit, title, &once(private), &unsure);
+        // Kept for the landing that his yes brings (`agreed`).
+        super::book::of(&self.store, &l.call, |l| l.unsure = unsure)?;
+        Ok(Found::Ask(asks))
     }
 }
 
@@ -240,11 +243,32 @@ pub(super) fn told(unsure: &[String]) -> String {
     }
 }
 
+/// The files of `unsure` that his question is to name: the first few, each without its directory.
+fn names(unsure: &[String]) -> Vec<&str> {
+    let name = |f| {
+        let path = str::split(f, " (").next().unwrap_or(f);
+        path.rsplit('/').next().unwrap_or(path)
+    };
+    unsure
+        .iter()
+        .take(NAMED)
+        .map(|f| name(f.as_str()))
+        .collect()
+}
+
+/// The first of them that `question` does not name.
+fn untold<'a>(question: &str, unsure: &'a [String]) -> Option<&'a str> {
+    (names(unsure).into_iter()).find(|f| !question.contains(f))
+}
+
 /// What whoever called does about the findings in `private`, and what else he is to hear before he says yes to all of it.
 fn asks(commit: &str, title: &str, private: &[String], unsure: &[String]) -> String {
     let too = match unsure {
         [] => String::new(),
-        some => format!(" Tell him too where nobody could say: {}.", some.join(", ")),
+        some => format!(
+            " The question names as well where nobody could say: {}.",
+            names(some).join(", ")
+        ),
     };
     format!(
         "main is public, and Jev found something that may be private in it, in {}. Take out what is, in every commit. \
@@ -257,8 +281,9 @@ fn asks(commit: &str, title: &str, private: &[String], unsure: &[String]) -> Str
     )
 }
 
-/// The commit that his yes to the question `id` was for, by its first twelve characters: under `title`, which is public too.
-pub(super) fn agreed(tc: &TurnCtx<'_>, id: &str, title: &str) -> Result<String> {
+/// The commit that his yes to the question `id` was for, by its first twelve characters: under `title`, which is public too. And where
+/// nobody could say of it, which that question told him.
+pub(super) fn agreed(tc: &TurnCtx<'_>, id: &str, title: &str) -> Result<(String, Vec<String>)> {
     let a = tc
         .kernel
         .action(id)?
@@ -282,9 +307,16 @@ pub(super) fn agreed(tc: &TurnCtx<'_>, id: &str, title: &str) -> Result<String> 
         .question
         .split(|c: char| !c.is_ascii_alphanumeric())
         .find(hex);
-    named
-        .map(str::to_string)
-        .ok_or_else(|| anyhow::anyhow!("that question names no commit"))
+    let Some(named) = named else {
+        bail!("that question names no commit");
+    };
+    let asked_of =
+        (super::book::read(tc.store)?.into_iter().rev()).find(|l| l.commit.starts_with(named));
+    let unsure = asked_of.map_or(vec![], |l| l.unsure);
+    if let Some(f) = untold(&asked.question, &unsure) {
+        bail!("that question does not tell him that nobody could say whether {f} may be public: ask him again with that in it");
+    }
+    Ok((named.to_string(), unsure))
 }
 
 #[cfg(test)]
@@ -307,6 +339,17 @@ mod tests {
         ];
         let unread = vec!["a b.png".to_string(), "c.png".into()];
         assert_eq!(added(diff), (want.to_vec(), unread));
+    }
+
+    #[test]
+    fn his_question_names_where_nobody_could_say() {
+        let unsure =
+            ["docs/log.txt", "art/chart.png (no text, so nobody read it)"].map(String::from);
+        assert_eq!(names(&unsure), ["log.txt", "chart.png"]);
+        assert_eq!(untold("Make log.txt public?", &unsure), Some("chart.png"));
+        assert_eq!(untold("log.txt and chart.png: public?", &unsure), None);
+        assert!(asks("0123456789abcdef", "Trim", &[], &unsure)
+            .contains("could say: log.txt, chart.png."));
     }
 
     #[test]
