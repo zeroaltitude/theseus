@@ -337,7 +337,7 @@ fn the_owner_is_excluded(core: &Core, owner: &str, orrin: String) {
         "a word of a name his person holds"
     );
     // So no partner is called by one of them (374).
-    assert!(["Sable", "S4ble Thorn", "@sable"]
+    assert!(["Sable", "S4ble Thorn", "sable-thorn"]
         .iter()
         .all(|n| core.owner_is_called(n)));
     assert!(!core.owner_is_called("Halcyon"));
