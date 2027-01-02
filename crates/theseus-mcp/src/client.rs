@@ -1744,6 +1744,7 @@ async fn post(
             .get("mcp-session-id")
             .and_then(|v| v.to_str().ok())
             .map(String::from);
+        http.had_session.store(given.is_some(), Ordering::SeqCst);
         http.set_session(given);
     }
     if status == reqwest::StatusCode::ACCEPTED {
