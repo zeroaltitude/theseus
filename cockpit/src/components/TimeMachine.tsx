@@ -3,7 +3,7 @@
 // the ledger (`lib/timemachine.ts`). The track marks every turn, approval, cancel, and start; the gold under it is the
 // ledger's own density, so where things happened is where the log is thick.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { ChevronLeft, ChevronRight, History, Radio } from 'lucide-react'
 import { backTo, DAY_MS, useHistoryRows } from '@/lib/history'
 import { axisOf, useAsOf } from '@/lib/timemachine'
@@ -181,7 +181,7 @@ export function TimeMachine() {
     const v = pending.current ?? t
     const live = v === null || v >= now - 1500
     // Dragged, the needle shows this page as it was. Pressed, it goes to the turns of then: the Ship's benches.
-    if (!live && e.type === 'pointerup' && loc.pathname !== '/ship' && Math.abs(e.clientX - pressed.current) < 4) nav(`/ship?t=${Math.round(v)}`)
+    if (!live && e.type === 'pointerup' && !loc.pathname.startsWith('/ship') && Math.abs(e.clientX - pressed.current) < 4) nav(`/ship?t=${Math.round(v)}`)
     else commit(live ? null : v)
   }
 
@@ -213,7 +213,7 @@ export function TimeMachine() {
       <div className="flex shrink-0 items-center gap-2" title="The ship's log, her wake: press it for the turns of that hour, drag along it to see the cockpit as it was. Every fact is a row of the ledger, folded in order.">
         <History size={15} className="text-gold" />
         <div className="leading-tight max-sm:hidden">
-          <div className="ship-engraved text-[10px]">Ship&rsquo;s log</div>
+          <Link to="/ship/log" className="ship-engraved block text-[10px] hover:underline" title="Open the log: every place in one line of time">Ship&rsquo;s log</Link>
           <div className="num text-[10px] text-ink-faint">{h.rows.length ? `since ${stamp(first)}` : h.error ? 'not read' : 'reading…'}{h.rows.length && !h.ready ? ' · reading…' : ''}</div>
         </div>
       </div>
@@ -268,7 +268,8 @@ export function TimeMachine() {
           <Radio size={13} className={cn('text-live', !calm && 'animate-pulse-soft')} />
           <span className="font-display text-[11px] font-bold tracking-[0.18em] text-live">LIVE</span>
         </div>
-      ) : (
+      ) : (<>
+        <Link to={`/ship/log?at=${Math.round(t)}`} className="brass-button shrink-0 max-sm:hidden" title="Read what was said and done from then on, in the log">Read this hour</Link>
         <button type="button" onClick={() => commit(null)} className="asof-badge flex shrink-0 items-center gap-2 px-2.5 py-1"
           title={folds ? 'The cockpit shows this moment, folded from the ledger. Click to return to the present.' : 'This view shows the present; the Ship, Fleet, Actions, the money river, the boundaries board, and the transcript of a place or a task show this moment.'}>
           <span className="font-display text-[11px] font-bold tracking-[0.14em] text-wait">AS OF</span>
@@ -278,7 +279,7 @@ export function TimeMachine() {
           <span className="font-display text-[10.5px] font-bold tracking-[0.12em] text-live">return to LIVE</span>
           {!folds && <span className="text-[10px] text-ink-faint">(this view is live)</span>}
         </button>
-      )}
+      </>)}
     </section>
   )
 }

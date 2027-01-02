@@ -499,6 +499,32 @@ fn a_cut_turn_a_late_answer_and_an_erased_message_are_told_as_they_were() {
     );
 }
 
+/// A talk from before the stretch whose first turn a restart cut off is there from its beginning.
+#[test]
+fn a_talk_from_before_that_was_cut_is_read_from_its_first_word() {
+    let mut r = Rig::new();
+    let dm = r.open(Conversation, "operator", "How is it going?", None);
+    let (how, by) = (Opener::Message, By::Him("discord"));
+    let (ask, reply) = ("Draw the tide table.", "…");
+    let cut = r.said(
+        &dm,
+        DM,
+        25 * 60,
+        &Said {
+            how,
+            by,
+            ask,
+            reply,
+        },
+    );
+    let on = r.said(&dm, DM, 23 * 60, &WENT_ON);
+    let day = r.log(r.now - DAY);
+    let all = by_turn(&day);
+    assert_eq!((all.len(), all[on.as_str()].on), (2, true));
+    let t = all[cut.as_str()];
+    assert_eq!((t.cut, t.said.as_deref()), (true, Some(ask)));
+}
+
 /// The world of `tests_spend_part`: each of its turns is a turn here, or is in exactly one boat.
 #[test]
 fn every_hard_case_of_the_parts_is_on_the_page_once() {

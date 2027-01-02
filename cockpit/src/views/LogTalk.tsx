@@ -2,10 +2,10 @@
 // turn are one line until they are asked for. It reads the nodes of this talk alone, by where they stand in its session.
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { ChevronRight, Link2, MessagesSquare, Search } from 'lucide-react'
+import { ChevronRight, Link2, MessagesSquare, Sailboat, Search } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Health, LogTurn, NodeInfo, SessionHistoryResult } from '@protocol'
-import { Transcript, type LiveTurn } from '@/components/Transcript'
+import { Transcript, type LiveTurn, type TranscriptProps } from '@/components/Transcript'
 import { cn } from '@/lib/format'
 import { many, type Talk } from '@/lib/log'
 import { usePush, useRpc } from '@/lib/rpc'
@@ -13,8 +13,8 @@ import { callSummary } from '@/lib/toolwords'
 import { hm } from '@/ops/calendar'
 import { liveOf } from '@/ops/live'
 import { useWatchedSession } from '@/ops/watch'
+import { LogBox, type BoxProps } from './LogBox'
 
-type TranscriptProps = Parameters<typeof Transcript>[0]
 const PAGE = 200
 type D = { tool?: string; tool_use_id?: string; late?: boolean; input?: unknown; plan?: { summary?: string } } | null
 const of = (n: NodeInfo) => n.detail as D
@@ -52,7 +52,7 @@ function TurnOf({ t, nodes, known, talk, data, tightened, live }: { t: LogTurn; 
   )
 }
 
-export function LogTalk({ talk }: { talk: Talk }) {
+export function LogTalk({ talk, bench, ...box }: { talk: Talk; /** its newest turn that is still a bench on the Ship */ bench?: string } & Omit<BoxProps, 'talk' | 'tightened'>) {
   const qc = useQueryClient()
   const [n, more] = useState(PAGE)
   const [copied, copy] = useState(false)
@@ -70,17 +70,22 @@ export function LogTalk({ talk }: { talk: Talk }) {
   const { data: health } = useRpc<Health>('health', undefined, 5000)
   const tightened = useMemo(() => new Map((health?.tightenings ?? []).map((x) => [x.tool, x])), [health])
   const nodes = data?.nodes ?? []
+  // What was read ends among another talk's nodes: of one that was answered late, its own are further on; else this is all.
+  const ours = talk.turns.some((t) => t.turn.turn_id === nodes.at(-1)?.turn_id)
+  if (data?.next && !ours && !last.cut && !talk.runs && n < 10 * PAGE && nodes.length >= n) more(n + PAGE)
   return (
     <div className="lg-body">
       {error && <p className="lg-note text-fault">It could not be read: {String((error as { message?: string }).message ?? error)}</p>}
       {!data ? !error && <p className="lg-note">Reading…</p>
         : talk.turns.map((t) => <TurnOf key={t.turn.turn_id} t={t} nodes={nodes} known={t === first ? talk.said : undefined} talk={talk} data={data} tightened={tightened} live={t.runs ? live : null} />)}
-      {data?.next && <button type="button" className="lg-did text-live" onClick={() => more(n + PAGE)}>This talk is longer: read on</button>}
+      {data?.next && ours && <button type="button" className="lg-did text-live" onClick={() => more(n + PAGE)}>This talk is longer: read on</button>}
       <div className="lg-doors">
         <Link to={`/session/${talk.session}/turn/${first.turn.turn_id}`}><Search size={13} /> Inspect</Link>
+        {bench && <Link to={`/ship?b=${encodeURIComponent(bench)}`}><Sailboat size={13} /> On the Ship</Link>}
         <Link to={`/session/${talk.session}`}><MessagesSquare size={13} /> All of {talk.name}</Link>
         <button type="button" onClick={() => { void navigator.clipboard?.writeText(location.href); copy(true) }}><Link2 size={13} /> {copied ? 'Copied' : 'Link'}</button>
       </div>
+      <LogBox key={talk.id} talk={talk} tightened={tightened} {...box} />
     </div>
   )
 }

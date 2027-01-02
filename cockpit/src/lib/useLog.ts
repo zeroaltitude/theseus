@@ -60,8 +60,11 @@ export function useLog(then: number | undefined, at: number | undefined) {
   }, [open, next, end])
 
   const shown = state.older.slice(0, days)
+  // An hour further back than what is shown: the days are read on until it is there.
+  const since = shown.at(-1)?.since ?? state.since
+  if (at && at < since && state.older.length > days) show(days + 1)
   return {
-    since: shown.at(-1)?.since ?? state.since,
+    since,
     read: state.head && shown.reduce((newer, o) => ({ ...joined(o.read, newer), last: newer.last }), state.head),
     /** The day before all that is shown, for its button. */
     day: state.older[days], more: useCallback(() => show((n) => n + 1), []), error: state.error,

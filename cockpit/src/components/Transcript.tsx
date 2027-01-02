@@ -9,7 +9,7 @@ import type { Citation, Health, NodeInfo, PublishResult, Tightening } from '@pro
 import { useTick } from '@/lib/hooks'
 import { call, useRpc } from '@/lib/rpc'
 import { useWorld } from '@/lib/world'
-import { dropDraft, type Draft } from '@/lib/drafts'
+import { dropDraft, LINK_DROPPED, type Draft } from '@/lib/drafts'
 import { cn, ms, stamp, tokens, usd } from '@/lib/format'
 import type { TurnRow } from '@/lib/derive'
 import { inspectCallHref, inspectMsgHref } from '@/lib/explorer'
@@ -83,7 +83,7 @@ function items(nodes: NodeInfo[]): Item[] {
 /** What a session's current turn is doing that no node holds yet: the streamed text and thinking, and the tools running. */
 export interface LiveTurn { turn_id: string; text: string; thinking?: string; running?: { id: string; tool: string; startedAt: number }[] }
 
-export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, planning, deck, partial, bare }: {
+export interface TranscriptProps {
   nodes: NodeInfo[]; turns: Map<string, TurnRow>; live?: LiveTurn | null
   /** The sources the session's replies cite (`session.history`'s `cites`). */
   cites?: Citation[]
@@ -106,7 +106,9 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
   partial?: boolean
   /** What was said and done alone: whoever shows it says the turns' times and why he went on (the Log). */
   bare?: boolean
-}) {
+}
+
+export function Transcript({ nodes, turns, live, asking, tightened, scores, noticed, drafts, cites, planning, deck, partial, bare }: TranscriptProps) {
   const { id: routeId } = useParams()
   // A page with the session in its route is the deck, and it draws the drawers beside this transcript; anywhere else
   // the press has to travel. `away` is null on the deck, and the session's id elsewhere.
@@ -261,7 +263,7 @@ function DraftItem({ d }: { d: Draft }) {
       <div className={cn('min-w-0 flex-1 rounded-lg border border-dashed px-3 py-2', d.error ? 'border-fault/40 bg-fault/[0.04]' : 'border-line-strong bg-white/[0.02]')}>
         <div className="mb-0.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider">
           {d.error
-            ? <span className="text-fault">not admitted</span>
+            ? <span className="text-fault">{d.error === LINK_DROPPED ? 'the link dropped: he may have it' : 'not admitted'}</span>
             : <span className="flex items-center gap-1.5 text-wait"><LiveDot tone="wait" size={5} /> sent, not read yet…</span>}
           {d.error && <button onClick={() => dropDraft(d.id)} title="dismiss" className="ml-auto text-ink-faint hover:text-ink"><X size={12} /></button>}
         </div>
