@@ -164,13 +164,17 @@ async fn two_owners_say_yes_and_then_either_server_asks() {
     let text = format!("{asked:?}");
     assert!(text.contains("When is high water?"));
     // (A test's request has every tool it is offered: none is left to be looked for.)
-    let all = b.model.requests.lock().unwrap();
-    let offered = all
-        .iter()
-        .flat_map(|r| r.tools.iter().filter_map(|t| t["name"].as_str()));
-    let offered: std::collections::BTreeSet<&str> = offered.collect();
-    assert_eq!(offered, ["http_fetch", "web_search"].into());
-    drop(all);
+    let offered: std::collections::BTreeSet<String> = {
+        let all = b.model.requests.lock().unwrap();
+        let tools = all.iter().flat_map(|r| &r.tools);
+        tools
+            .filter_map(|t| Some(t["name"].as_str()?.to_string()))
+            .collect()
+    };
+    assert_eq!(
+        offered.iter().collect::<Vec<_>>(),
+        ["http_fetch", "web_search"]
+    );
     let exec = b
         .core
         .kernel
