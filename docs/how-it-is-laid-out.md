@@ -55,9 +55,10 @@ Not everything is in it. In the state folder there are also:
   The log only names them, and they can't be made again from it.
 - **Settings and places** (`theseus.toml`, `bindings.toml`), your instructions and the personas, each a file of its own.
 - **Sign-ins** to other servers, and what the authenticator app needs. They are in no copy.
-- **What can be made again:** redb's file, the search index and the vectors, the output of old jobs.
+- **What can be made again:** redb's file, the search index and the vectors.
+- **The output of old jobs** can't be made again, and nothing but a look back needs it.
 
-So what you may throw away is the last kind alone.
+So what you may throw away is the last two alone.
 
 ### The log, byte by byte
 
