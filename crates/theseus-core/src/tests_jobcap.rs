@@ -200,3 +200,13 @@ async fn with_the_cap_off_the_same_call_runs() {
     assert!(text.contains("second"), "{text}");
     assert!(!text.contains("max_jobs"), "{text}");
 }
+
+/// The cap of a daemon whose config names none is 200, the owner's number
+/// (S30-1, 2026-11-13), and the template an operator copies says the same.
+#[test]
+fn a_config_that_names_no_cap_has_two_hundred() {
+    let unnamed: crate::config::ToolsConfig = toml::from_str("").unwrap();
+    assert_eq!(unnamed.max_jobs, 200);
+    assert_eq!(crate::config::ToolsConfig::default().max_jobs, 200);
+    assert_eq!(Config::example().tools.max_jobs, 200);
+}
