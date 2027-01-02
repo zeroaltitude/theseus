@@ -7,7 +7,6 @@
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use theseus_protocol::AwsDurabilityStatus;
 use theseus_store::{kinds, NewRecord};
 
 use crate::owner_note::{detailed, note, Kind};
