@@ -100,9 +100,9 @@ decrypting, a smartcard's requests, the agent's value store, reloading or killin
 again from what was read. With `[signing] passphrase` set too, the daemon presets the passphrase into gpg-agent itself
 (the request `gpg-preset-passphrase` sends, on its own connection), once it serves and whenever a signature finds the
 key locked. Rows: `signing.ready`, `signing.preset`, `signing.signed` (no hash, no signature) and `signing.refused` (the
-request's word, its first argument only when that is a `GETINFO` or `SCD` subcommand from a closed list, and the job
+request's word, its first argument only when that is a `GETINFO` or `SCD` subcommand, or `KEYINFO`'s `--list`, from a closed list, and the job
 whose wrapper is among the asking process's ancestors; issue 102). A refusal is a DEFCON hard signal only when the
-request could have exposed the key (`signing::filter::exposes`): a refused `GETINFO`, `SCD SERIALNO` or `SCD GETINFO`
+request could have exposed the key (`signing::filter::exposes`): a refused `GETINFO`, `SCD SERIALNO`, `SCD GETINFO` or plain `KEYINFO --list`
 is recorded and raises nothing. With `[signing]` set, the mask also hides, from the daemon's first job on (before the door's
 setup has run: review r1's B1), the door's own directory (made when the runtime is built) and, in the GnuPG home each
 child's own environment names (`Sandbox::mask_for`: its login shell's or its call's `GNUPGHOME`, else `~/.gnupg`; review
