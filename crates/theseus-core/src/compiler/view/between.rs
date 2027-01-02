@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use crate::node::Origin;
 use crate::stub::{Kind, Stub};
 use crate::wake_home::{is_told, TOLD_SENT};
 
@@ -19,7 +20,8 @@ use crate::wake_home::{is_told, TOLD_SENT};
 /// sent wherever it stands, before a first turn too, or his answer would be to nothing; of these only the newest few.
 pub(crate) fn notes(nodes: &[(u64, Stub)], turn: &str, window: &HashSet<&str>) -> HashSet<String> {
     let note = |n: &Stub| n.turn_id.is_none() && n.kind == Kind::UserMessage;
-    let told = |n: &Stub| note(n) && is_told(n);
+    // By what the stub says first: a long session's messages are not decoded for it.
+    let told = |n: &Stub| note(n) && n.origin == Origin::Harness && is_told(n);
     let few = (nodes.iter().rev())
         .filter(|(_, n)| told(n))
         .take(TOLD_SENT)
