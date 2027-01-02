@@ -222,11 +222,10 @@ impl Kept {
         }
     }
 
-    /// What `turn`, or else the newest turn of `whose` session, cost goes to the project it was said for, if to any.
+    /// What `turn`, or the newest turn of `whose` session where none is named, cost goes to the project it was said for, if to any.
     fn for_project(&mut self, turn: Option<&String>, whose: &str, micros: u64) {
         let session = whose.split('|').next().unwrap_or_default();
-        let newest = self.newest.get(session);
-        let turn = turn.filter(|t| self.said.contains_key(*t)).or(newest);
+        let turn = turn.or(self.newest.get(session));
         if let Some(said) = turn.and_then(|t| self.said.get_mut(t)) {
             said.micros += micros;
         }

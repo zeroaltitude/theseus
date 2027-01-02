@@ -256,6 +256,8 @@ fn what_is_said_for_a_project_is_its_discussions_and_stays_with_it() {
         None,
         json!({"cost_usd": 0.02}),
     );
+    let late = json!({"cost_usd": 0.04});
+    w.row("talk", "turn.answered_beside", Some("trn_early"), late);
     ended(&w, "talk", "trn_new", 1.0);
     // The next one is cut off by a restart, and the one after it is for no project.
     began(&w, "talk", "trn_cut", harbour);
