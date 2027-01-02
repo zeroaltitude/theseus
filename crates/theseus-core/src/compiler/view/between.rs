@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use crate::node::Origin;
 use crate::stub::{Kind, Stub};
-use crate::wake_home::{is_told, TOLD_SENT};
+use crate::wake_home::{is_told, told_as_read, TOLD_ROOM, TOLD_SENT};
 
 /// The ids of the notes of `nodes` (a session's, in order) that `turn` sends: a person's or the harness's
 /// message with no turn, after the first node of an exchange `window` lays (after the session's last node
@@ -22,9 +22,15 @@ pub(crate) fn notes(nodes: &[(u64, Stub)], turn: &str, window: &HashSet<&str>) -
     let note = |n: &Stub| n.turn_id.is_none() && n.kind == Kind::UserMessage;
     // By what the stub says first: a long session's messages are not decoded for it.
     let told = |n: &Stub| note(n) && n.origin == Origin::Harness && is_told(n);
+    let mut read = 0;
     let few = (nodes.iter().rev())
         .filter(|(_, n)| told(n))
         .take(TOLD_SENT)
+        .take_while(|(_, n)| {
+            let newest = read == 0;
+            read += told_as_read(n).len();
+            newest || read <= TOLD_ROOM
+        })
         .map(|(_, n)| n.id.clone());
     let Some(last) =
         (nodes.iter()).rposition(|(_, n)| n.turn_id.as_deref().is_some_and(|t| t != turn))
