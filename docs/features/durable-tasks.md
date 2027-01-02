@@ -1,6 +1,6 @@
 # Durable tasks you can watch, answer and steer from anywhere
 
-*One page on the task system. Numbers come from the data files beside each report they cite. Updated 2026-11-23.*
+*One page on the task system. Numbers come from the data files beside each report they cite. Updated 2027-01-02.*
 
 ## What it is
 
@@ -38,8 +38,8 @@ thousands at once.
   reactions to pause, resume, stop or retry.
 - **Terminal:** `theseus tasks`, `theseus task show ID` for one task whole, `theseus tui` with the task that needs
   you a key away, and `theseus tasks --ended` to find one later.
-- **Cockpit:** the Tasks page and the Operations page, with its needs-you queue and its Board, Graph and Timeline
-  lenses.
+- **Cockpit:** the Work page, with projects, tasks and what they cost, and the Ops page, with what needs you, what works and what comes
+  next.
 - **Voice:** in a private call an open question is read to you at the next pause, and a spoken "approve" or "stop
   it" counts exactly as pressing the button would.
 

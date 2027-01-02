@@ -32,7 +32,7 @@
       <text x="246" y="142">crash and restart</text><text x="424" y="142" font-weight="700">150 ms</text>
       <text x="246" y="162">binary swap under load</text><text x="424" y="162" font-weight="700">200 ms</text>
       <text x="492" y="122">a sandboxed job's start</text><text x="660" y="122" font-weight="700">25 ms</text>
-      <text x="492" y="142">a task's first request</text><text x="660" y="142" font-weight="700">8,000 tokens</text>
+      <text x="492" y="142">a task's first request</text><text x="660" y="142" font-weight="700">9,500 tokens</text>
       <text x="492" y="162">growth of the binary</text><text x="660" y="162" font-weight="700">1 MB</text>
     </g>
     <text x="246" y="198" font-size="13" font-style="italic">A missed budget stops the change, exactly as a failed test does.</text>

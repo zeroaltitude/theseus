@@ -216,7 +216,7 @@ one build to one machine rather than a library to the world.
 
 ## How it works
 
-<p align="center"><img src="docs/assets/readme/a-turn.svg" alt="One turn: you say something; Jev judges what kind of message it is, which model and effort, and which persona; the context is compiled for this turn with a manifest; the model works with real tools, and each call is first asked whether it can be undone; and all of it is written down before it is attempted." width="820"></p>
+<p align="center"><img src="docs/assets/readme/a-turn.svg" alt="One turn: you say something; Jev judges what kind of message it is, which model and effort; the context is compiled for this turn with a manifest; the model works with real tools, and each call is first asked whether it can be undone; and all of it is written down before it is attempted." width="820"></p>
 
 - **One agent over one graph.** Every message, tool call, result, task and summary is a node in one store. Personas
   are views of the same agent, and tasks are runs of their own, so nothing is copied between
@@ -228,8 +228,8 @@ one build to one machine rather than a library to the world.
   their probabilities and outcomes.
 - **Context is compiled, not piled up.** Each prompt is built from the graph for that turn, with a manifest of what
   went in and what was left out.
-- **Append-only.** The record only grows: compaction, supersession and forgetting are new records, not edits. The
-  one receipted exception is erasing a payload on request.
+- **Append-only.** The record only grows: setting right, forgetting and erasing are new records, not edits. What you
+  erase is read and recalled no more; its bytes stay in the log on your disk.
 - **Linux only, by design.** cgroups, namespaces, seccomp and pidfds, with no portability layer. A command can run
   in a sandbox with no network, no credentials and an empty home.
 
