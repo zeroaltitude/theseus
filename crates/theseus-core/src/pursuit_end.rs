@@ -16,9 +16,7 @@ use std::process::{Command, Stdio};
 use theseus_kernel::children::{self, Kind};
 use theseus_kernel::Kernel;
 use theseus_protocol::tasks::TaskEvidence;
-use theseus_store::{kinds, Store as _};
 
-use crate::ask::{AskAnswer, ANSWER_PREFIX};
 use crate::pursuit::Pursuit;
 use crate::store::Store;
 use crate::task::short;
@@ -164,16 +162,11 @@ fn git(dir: &Path, args: &[&str]) -> bool {
 
 /// The questions of `p`'s own that the owner answered, in small letters.
 fn answered(store: &Store, kernel: &Kernel, p: &Pursuit) -> anyhow::Result<Vec<String>> {
-    let found =
-        theseus_store::blocking(|| store.inner().latest_with_prefix(kinds::META, ANSWER_PREFIX))?;
     let mut out = Vec::new();
-    for r in found {
-        let given = r.decode::<AskAnswer>().is_ok_and(|a| !a.expired);
-        let id = r.key.as_deref().and_then(|k| k.strip_prefix(ANSWER_PREFIX));
-        let Some(id) = id.filter(|_| given) else {
-            continue;
-        };
-        let asked = kernel.action(id)?.filter(|a| a.execution_id == p.execution);
+    for (id, _) in (crate::ask::answers(store)?.into_iter()).filter(|(_, a)| !a.expired) {
+        let asked = kernel
+            .action(&id)?
+            .filter(|a| a.execution_id == p.execution);
         if let Some(q) = asked.as_ref().and_then(crate::ask::input_of) {
             out.push(q.question.to_lowercase());
         }
@@ -184,7 +177,7 @@ fn answered(store: &Store, kernel: &Kernel, p: &Pursuit) -> anyhow::Result<Vec<S
 #[cfg(test)]
 pub(crate) mod tests {
     use serde_json::json;
-    use theseus_store::NewRecord;
+    use theseus_store::{kinds, NewRecord};
 
     use super::*;
 

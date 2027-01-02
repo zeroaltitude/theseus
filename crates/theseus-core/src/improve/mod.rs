@@ -196,6 +196,20 @@ pub(crate) fn is_its(store: &Store, kernel: &Kernel, e: &Execution) -> Result<bo
     Ok(of(store, kernel, e)?.is_some())
 }
 
+/// The question whether the work of `run` shall land, which never called for it: it has no commit.
+fn asked(run: &str, title: &str, now: u64) -> book::Landing {
+    book::Landing {
+        call: format!("asked_{run}"),
+        session: run.into(),
+        title: title.into(),
+        step: book::Step::Stopped(tool::STEERED.into()),
+        at_ms: now,
+        ended_ms: now,
+        asked_ms: now,
+        ..book::Landing::default()
+    }
+}
+
 /// Whether something that `session` read is marked as trying to steer him, or does not read.
 /// `strict`: so does outside text that Jev gave no answer on.
 pub(crate) fn marked(store: &Store, session: &str, strict: bool) -> Result<bool> {
@@ -573,6 +587,7 @@ impl Core {
         let steered = held || tool::steered(&self.store, &self.kernel, id, false)?;
         // Known where it was looked at as it was stopped for that. What comes after is compared with it as it lands (`landing_word`).
         let files = (landed.as_ref().filter(|_| held)).map(|l| l.guarded.join(", "));
+        let call = (landed.as_ref().filter(|_| held)).map(|l| l.call.clone());
         let stopped = e.is_some_and(|e| e.state == ExecState::Cancelled);
         c.state = match landed.map(|l| l.step) {
             Some(book::Step::Waits | book::Step::Merged) => return Ok(true),
@@ -582,7 +597,7 @@ impl Core {
             _ if stopped => State::Stopped("its task was stopped".into()),
             _ if steered => {
                 let files = match files {
-                    None => "I have not looked whether it changes guarded files; your word lets those through too. ".into(),
+                    None => "I have not looked whether it changes guarded files: if it does, I ask you once more, with their names. ".into(),
                     Some(none) if none.is_empty() => String::new(),
                     Some(some) => format!("It changes guarded files, which your word lets through too: {some}. "),
                 };
@@ -593,6 +608,12 @@ impl Core {
                     one_line(&said, 400)
                 );
                 (self.outbox).to_operator(None, json!({"kind": "notice", "text": text}))?;
+                // From here on his word is an answer to it (`landing_word`), also where there was nothing to look at yet.
+                let at = self.kernel.now_ms();
+                match &call {
+                    Some(c) => book::of(&self.store, c, |l| l.asked_ms = at)?,
+                    None => book::add(&self.store, asked(&run, &c.title, at))?,
+                }
                 State::Stopped("the owner was asked".into())
             }
             Some(book::Step::Stopped(why)) if guarded => State::Stopped(why),
