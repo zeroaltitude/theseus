@@ -210,7 +210,7 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
             said_of(&r, &t, name, b, kept),
         )
     };
-    two(
+    let (pell_said, _) = two(
         "Pell Garrow",
         "Rain. Pell Garrow mended the boat. Pell Marsh slept.",
         "Nothing here.",
@@ -304,4 +304,22 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
         "the owner said never"
     );
     assert!(all.iter().all(|c| !text(c).contains(&never)));
+
+    // A message quoted on a card and erased since: the card is not to be answered with its words on it.
+    let id_of = |name: &str| {
+        let c = all
+            .iter()
+            .find(|c| text(c).contains(&format!("**{name}**")));
+        let id = c.unwrap()["row"][0][0].as_str().unwrap().to_string();
+        id.rsplit(':').next().unwrap().to_string()
+    };
+    let gone = |name: &str| crate::proposal_cards::quote_gone(&r.core, &id_of(name)).unwrap();
+    assert!(
+        !gone("Pell Garrow") && !gone("Marlo Reed"),
+        "none erased, none quoted"
+    );
+    let (_, n) = (r.core.store.session_nodes(&pell_said).unwrap()).remove(0);
+    let n = n.erased(1, "the CLI");
+    r.core.store.append(&[n.record().unwrap()]).unwrap();
+    assert!(gone("Pell Garrow") && !gone("Isla Quill"));
 }
