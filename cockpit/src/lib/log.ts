@@ -1,6 +1,6 @@
 // The Log (352): one line of time made of `log.read`'s turns and tasks. A talk is a turn that something opened and the turns
 // that went on from it in the same session. The tasks between two talks are one block of a few lines. Pure: test/log.test.ts.
-import type { LogBoat, LogResult, LogTurn, SessionInfo } from '@protocol'
+import type { ConfirmResolved, LogBoat, LogResult, LogTurn, PlaceInfo, SessionInfo } from '@protocol'
 
 const DAY_MS = 86_400_000
 const startOf = (t: LogTurn) => t.turn.at_ms - t.turn.ms
@@ -28,7 +28,8 @@ export interface Talk {
 export type Tone = 'out' | 'on' | 'ok' | 'off' | 'fault' | 'wait'
 const ENDED: Partial<Record<LogBoat['state'], 'ok' | 'off'>> = { reported: 'ok', stopped: 'off' }
 const ended = (b: LogBoat) => ENDED[b.state] ?? 'fault'
-export interface Line { at: number; tone: Tone; name: string; session?: string; text?: string; ms?: number; usd?: number; /** the question it is, and when he answered it */ ask?: string; answered?: number }
+export interface Closed { how: string; at: number }
+export interface Line { at: number; tone: Tone; name: string; session?: string; text?: string; ms?: number; usd?: number; /** the question it is, and how and when it was closed */ ask?: string; closed?: Closed }
 export interface Block { at: number; lines: Line[]; /** those that are only counted until he asks for them */ more: Line[] }
 export type Rail = { col: number; how: 'on' | 'out' | 'back' | 'dot'; tone: 'live' | 'ok' | 'off' | 'fault' | 'wait' }
 export type Row = ({ k: 'talk'; talk: Talk } | { k: 'work'; block: Block }) & { at: number; rails: Rail[] }
@@ -44,7 +45,7 @@ export interface Day {
   before: number
 }
 /** A question that waits for him, in the session it was asked in. */
-export interface Ask { id: string; session: string; at: number; what: string; who?: string; answered?: number }
+export interface Ask { id: string; session: string; at: number; what: string; who?: string; closed?: Closed }
 
 /** Only what: talk, work or upkeep; one place; one task; and only what somebody said to him. */
 export interface Show { only?: string | null; place?: string | null; task?: string | null; said?: boolean }
@@ -122,8 +123,8 @@ export function daysOf({ since, turns, boats, asks }: Read, show: Show = {}, now
   const talks = talksOf(turns)
   const before = turns.filter((t) => t.key === 'work:self-before')
   const named = new Map<string, string>([...talks.map((t) => [t.session, t.name] as const), ...boats.map((b) => [b.session_id, b.name] as const)])
-  const asked: Line[] = asks.map((a) => ({ at: a.at, tone: 'wait', name: named.get(a.session) ?? a.who ?? 'A task', session: a.session, text: a.what, ask: a.id, answered: a.answered }))
-  const waits = new Map(asks.filter((a) => !a.answered).map((a) => [a.session, a.at]))
+  const asked: Line[] = asks.map((a) => ({ at: a.at, tone: 'wait', name: named.get(a.session) ?? a.who ?? 'A task', session: a.session, text: a.what, ask: a.id, closed: a.closed }))
+  const waits = new Map(asks.filter((a) => !a.closed).map((a) => [a.session, a.at]))
   const cols = railsOf(boats)
   const starts = new Set([...talks.map((t) => t.at), ...asked.map((l) => l.at), ...before.map((t) => t.turn.at_ms), ...boats.flatMap((b) => [b.start_ms, b.end_ms ?? 0, ...b.turns]).filter((at) => at >= since), now].map(midnightOf))
   const withTalk = !show.only || show.only === 'talk'
@@ -218,6 +219,21 @@ export function shutWhy(t: Talk, s: SessionInfo | undefined, bound: boolean, pas
   if (t.key === 'place:mcp' || s?.started?.others || (t.key === 'place:cli' && !!t.who && t.who !== 'You')) return 'A program began this talk: there is nobody here to write to.'
   if (t.key.startsWith('place:discord:') && !bound) return 'This place is bound no more, so an answer would reach nobody.'
   return undefined
+}
+
+/** Who reads what he writes in a place, as far as it is known; `others`: somebody else may. */
+export function readBy(p: PlaceInfo | undefined): { others: boolean; words: string } {
+  if (p?.class === 'shared') return { others: true, words: 'others there see his answer, not your words' }
+  if (p?.others?.length) return { others: true, words: `${p.others.join(', ')} can see his answer, not your words` }
+  // Of a channel he bound private, who can view it is read from Discord; until it is, nobody knows.
+  if (!p?.place.startsWith('discord:channel:') || p.others) return { others: false, words: 'only you two read it' }
+  return { others: true, words: p.trusted_guild ? 'you trust its whole server, so who can see it is not read' : p.unchecked ? 'who can see it could not be read' : 'who can see it is not read yet' }
+}
+
+/** How a question was closed, in the words of its line. */
+export function closedHow(c: ConfirmResolved): string {
+  if (c.option) return 'Answered'
+  return c.expired ? 'It expired' : c.withdrawn ? 'Withdrawn' : c.superseded ? 'A newer message came instead' : c.cancelled || c.stopped ? 'Stopped' : 'Closed'
 }
 
 /** Where his words come to stand, when newer talks began in the place. */

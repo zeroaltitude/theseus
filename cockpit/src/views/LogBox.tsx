@@ -1,11 +1,12 @@
 // The box in an open talk of the Log (358). It holds the session of that talk, whatever begins in the place while he writes,
 // and says where the words go and who reads them. Where nothing can be written it says why.
-import { useEffect, useMemo } from 'react'
-import type { Health, SessionListResult } from '@protocol'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import type { Health, SessionHistoryResult, SessionListResult } from '@protocol'
 import { Transcript, type TranscriptProps } from '@/components/Transcript'
-import { dropDraft, useDrafts } from '@/lib/drafts'
-import { shutWhy, wordsGo, type Talk } from '@/lib/log'
-import { usePush, useRpc } from '@/lib/rpc'
+import { admitted, dropDraft, useDrafts } from '@/lib/drafts'
+import { readBy, shutWhy, wordsGo, type Talk } from '@/lib/log'
+import { useConn, usePush, useRpc } from '@/lib/rpc'
 import { Composer } from '@/ops/Composer'
 import { liveOf } from '@/ops/live'
 import { useWatchedSession } from '@/ops/watch'
@@ -26,26 +27,40 @@ export function LogBox({ talk, later, colour, past, tightened, onSent }: BoxProp
   const live = useMemo(() => liveOf(events, sid), [events, sid])
   const all = useDrafts((s) => s.drafts)
   const drafts = useMemo(() => all.filter((d) => d.session === sid), [all, sid])
-  // What he sent is on the page once a talk here begins with it, or the one that goes on took it in.
+  // What he sent goes from here once its message is written, as in every other box: by this talk while it runs, else by a new
+  // one at the foot, and only then the page goes there. What is refused stays in view, with his words.
+  const qc = useQueryClient()
+  const link = useConn((s) => s.openedAt)
+  const { data: newest } = useRpc<SessionHistoryResult>('session.history', { session_id: sid, n: 12 }, 0, { enabled: drafts.length > 0 })
+  const news = events.findLast((e) => e.method === 'node.written' && e.params.session_id === sid)?.seq
+  useEffect(() => { void qc.invalidateQueries({ queryKey: ['session.history', { session_id: sid, n: 12 }] }) }, [news, link, drafts.length, sid, qc])
+  const [pressed] = useState(() => new Set<number>())
+  const failed = useRef<HTMLDivElement>(null)
+  useEffect(() => { for (const d of admitted(drafts, newest?.nodes ?? [])) dropDraft(d.id) }, [drafts, newest])
   useEffect(() => {
-    const heard = [...later, talk].flatMap((t) => t.turns).filter((t) => t.turn.session_id === sid)
-    for (const d of drafts) if (!d.error && heard.some((t) => t.turn.at_ms >= d.at - 5_000 && (t.more || (t.said && d.text.startsWith(t.said.slice(0, 40)))))) dropDraft(d.id)
-  }, [drafts, later, talk, sid])
+    for (const id of pressed) {
+      const d = drafts.find((x) => x.id === id)
+      if (d && !d.error) continue
+      pressed.delete(id)
+      if (d) failed.current?.scrollIntoView({ block: 'nearest' })
+      else if (!talk.runs) onSent()
+    }
+  }, [drafts, pressed, talk.runs, onSent])
   const session = list?.sessions.find((s) => s.session_id === sid)
   if (!list || !health) return null
   const place = health.places?.places.find((p) => `place:${p.place}` === talk.key)
   const why = shutWhy(talk, session, !!place, past)
   if (why) return <p className="lg-shut">{why}</p>
-  const shared = place?.class === 'shared' || !!place?.others?.length
+  const reads = readBy(place)
   return (
     <>
-      {drafts.length > 0 && <Transcript nodes={[]} turns={NONE} drafts={drafts} tightened={tightened} deck={sid} partial bare />}
-      <div className="lg-box" data-shared={shared || undefined} style={shared ? undefined : { borderColor: `color-mix(in srgb, ${colour} 55%, transparent)` }}>
+      {drafts.length > 0 && <div ref={failed}><Transcript nodes={[]} turns={NONE} drafts={drafts} tightened={tightened} deck={sid} partial bare /></div>}
+      <div className="lg-box" style={reads.others ? undefined : { borderColor: `color-mix(in srgb, ${colour} 55%, transparent)` }}>
         <div className="lg-to">
-          <i className="lg-pen" style={{ background: colour }} /> You write in <b>{talk.name}</b> · {shared ? <strong>others there see his answer, not your words</strong> : 'only you two read it'}
+          <i className="lg-pen" style={{ background: colour }} /> You write in <b>{talk.name}</b> · {reads.others ? <strong title={place?.unchecked}>{reads.words}</strong> : reads.words}
           <span>{wordsGo(talk, later)}</span>
         </div>
-        <Composer sid={sid} session={session} running={!!live || session?.execution_state === 'running'} to={talk.name.replace(/^The /, 'the ')} onSent={onSent} />
+        <Composer sid={sid} session={session} running={!!live || session?.execution_state === 'running'} to={talk.name.replace(/^The /, 'the ')} onSent={(id) => pressed.add(id)} />
       </div>
     </>
   )

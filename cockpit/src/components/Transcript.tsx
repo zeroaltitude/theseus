@@ -9,7 +9,7 @@ import type { Citation, Health, NodeInfo, PublishResult, Tightening } from '@pro
 import { useTick } from '@/lib/hooks'
 import { call, useRpc } from '@/lib/rpc'
 import { useWorld } from '@/lib/world'
-import { dropDraft, type Draft } from '@/lib/drafts'
+import { dropDraft, LINK_DROPPED, type Draft } from '@/lib/drafts'
 import { cn, ms, stamp, tokens, usd } from '@/lib/format'
 import type { TurnRow } from '@/lib/derive'
 import { inspectCallHref, inspectMsgHref } from '@/lib/explorer'
@@ -263,7 +263,7 @@ function DraftItem({ d }: { d: Draft }) {
       <div className={cn('min-w-0 flex-1 rounded-lg border border-dashed px-3 py-2', d.error ? 'border-fault/40 bg-fault/[0.04]' : 'border-line-strong bg-white/[0.02]')}>
         <div className="mb-0.5 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider">
           {d.error
-            ? <span className="text-fault">not admitted</span>
+            ? <span className="text-fault">{d.error === LINK_DROPPED ? 'the link dropped: he may have it' : 'not admitted'}</span>
             : <span className="flex items-center gap-1.5 text-wait"><LiveDot tone="wait" size={5} /> sent, not read yet…</span>}
           {d.error && <button onClick={() => dropDraft(d.id)} title="dismiss" className="ml-auto text-ink-faint hover:text-ink"><X size={12} /></button>}
         </div>

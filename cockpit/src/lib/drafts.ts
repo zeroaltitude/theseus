@@ -34,14 +34,17 @@ export function dropDraft(id: number) {
   useDrafts.setState((s) => (s.drafts.some((d) => d.id === id) ? { drafts: s.drafts.filter((d) => d.id !== id) } : s))
 }
 
-/** The drafts whose user node is in `nodes`: the same text, written after the send (with a few seconds' slack for
+/** The link dropped after the send and before its answer: whether it arrived is not known, and its message may yet be found. */
+export const LINK_DROPPED = 'connection closed'
+
+/** The drafts whose user node is in `nodes`, one that lost its answer with the link too: the same text, written after the send (with a few seconds' slack for
  *  the two clocks), each node standing for one draft at most. */
 export function admitted(drafts: Draft[], nodes: NodeInfo[]): Draft[] {
   const users = nodes.filter((n) => n.kind === 'user_message')
   const used = new Set<string>()
   const out: Draft[] = []
   for (const d of drafts) {
-    if (d.error) continue
+    if (d.error && d.error !== LINK_DROPPED) continue
     const n = users.find((u) => !used.has(u.node_id) && u.text === d.text && u.at_unix_ms >= d.at - 5_000)
     if (n) { used.add(n.node_id); out.push(d) }
   }

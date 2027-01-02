@@ -21,7 +21,7 @@ import { useOpsUi } from './ui'
 export function Composer({ sid, session, running, focus = false, to, onSent }: {
   sid?: string; session?: SessionInfo; /** a turn of it goes on */ running: boolean; focus?: boolean
   /** The place the words go to, by name, where the button says it. */
-  to?: string; onSent?: () => void
+  to?: string; /** he pressed send, and this is what shows it until it is taken in */ onSent?: (draft: number) => void
 }) {
   const { act, post, on } = useOpsAct()
   const { data: mode } = useRpc<SessionModeResult>('session.mode', { session_id: sid }, 0, { enabled: !!sid })
@@ -49,22 +49,24 @@ export function Composer({ sid, session, running, focus = false, to, onSent }: {
     } finally { reading.files -= list.length }
   }
 
-  const send = (input: string, steer = false) => {
+  /** Whether it went: what is refused here leaves his words in the box. */
+  const send = (input: string, steer: boolean, pressed: boolean): boolean => {
     setError(null)
     const refused = attachRefusal(files)
-    if (refused) { setError(refused); return }
+    if (refused) { setError(refused); return false }
     const draft = sid ? addDraft(sid, input) : null
-    onSent?.()
+    if (draft != null && pressed) onSent?.(draft)
     const sent = files
     const { params, clearOnOk } = submitOf({ sid, input, turnProfile, steer, attachments: sent })
     post('join', 'turn.submit', params)
       .then(() => { setFiles((was) => withoutSent(was, sent)); if (draft != null) dropDraft(draft); if (clearOnOk && sid) setTurnProfile(sid, null) })
       .catch((e: any) => { if (draft != null) failDraft(draft, e?.message ?? String(e)); else setError(e?.message ?? String(e)) })
+    return true
   }
   const step = (e: Parameters<typeof composerStep>[1]) => {
     const r = composerStep(cs, e)
+    if (r.effect && !send(r.effect.send, r.effect.steer, true)) return
     setCs(r.state)
-    if (r.effect) send(r.effect.send, r.effect.steer)
     if ((e.kind === 'enter' || e.kind === 'mod_enter') && (r.effect || r.state.kind === 'queued')) setText('')
   }
   // A turn that starts or ends moves the composer; a held message goes when the turn ends.
@@ -73,7 +75,7 @@ export function Composer({ sid, session, running, focus = false, to, onSent }: {
     if (was.current === running) return
     was.current = running
     const effect = sid ? useComposing.getState().turn(sid, running) : null
-    if (effect) send(effect.send, effect.steer)
+    if (effect && !send(effect.send, effect.steer, false)) setText([effect.send, text].filter(Boolean).join('\n'))
   }, [running]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (cs.kind === 'idle' && running) setCs({ kind: 'running' }) }, [running, cs.kind]) // eslint-disable-line react-hooks/exhaustive-deps
   // Opened again on what was left: what the session is doing now is known once it is read.

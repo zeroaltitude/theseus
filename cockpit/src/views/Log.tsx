@@ -4,13 +4,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Anchor, ArrowUp, ChevronRight, HeartPulse, X } from 'lucide-react'
-import type { ConfirmRequest, Health, LedgerSpendResult, PlaceListResult } from '@protocol'
+import type { ConfirmRequest, ConfirmResolved, Health, LedgerSpendResult, PlaceListResult } from '@protocol'
 import { Page, Stat } from '@/simple/kit'
 import { ConfirmCard } from '@/components/ConfirmCard'
 import { Panel } from '@/components/ui'
 import { usd } from '@/lib/format'
 import { useTick } from '@/lib/hooks'
-import { daysOf, hoursOf, many, midnightOf, type Ask, type Hour, moreWords, took, wentOn, type Block, type Day, type Line, type Rail, type Show, type Talk } from '@/lib/log'
+import { closedHow, daysOf, hoursOf, many, midnightOf, type Ask, type Hour, moreWords, took, wentOn, type Block, type Day, type Line, type Rail, type Show, type Talk } from '@/lib/log'
 import { pennants } from '@/lib/pennants'
 import { client, useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
@@ -22,15 +22,16 @@ import { BENCHES_N } from '@/ship/benches'
 import { LogTalk } from './LogTalk'
 import './log.css'
 
-/** The questions that were answered while the page was open: the daemon lists one no more once it is. */
-function useAnswered(asks: readonly Ask[]): readonly Ask[] {
+/** The questions that were closed while the page was open: the daemon lists one no more once it is. */
+function useClosed(asks: readonly Ask[]): readonly Ask[] {
   const [done, set] = useState<readonly Ask[]>([])
   // The list may be read again before the answer is told.
   const [seen] = useState(() => new Map<string, Ask>())
   useEffect(() => { for (const a of asks) seen.set(a.id, a) }, [asks, seen])
   useEffect(() => client.onNotify((method, p) => {
-    const a = method === 'confirm.resolved' && seen.get((p as { correlation_id: string }).correlation_id)
-    if (a) set((was) => [...was.filter((x) => x.id !== a.id), { ...a, answered: Date.now() }])
+    const c = p as ConfirmResolved
+    const a = method === 'confirm.resolved' && seen.get(c.correlation_id)
+    if (a) set((was) => [...was.filter((x) => x.id !== a.id), { ...a, closed: { how: closedHow(c), at: Date.now() } }])
   }), [seen])
   return done
 }
@@ -76,7 +77,7 @@ const TalkRow = memo(function TalkRow({ t, rails, colour, open, press }: { t: Ta
 const SIGN = { out: '↗', on: '→', ok: '↙', off: '–', fault: '✕', wait: '?' } as const
 
 function LineOf({ l, w, pick, answer }: { l: Line; w: Words; pick: (task: string) => void; answer?: () => void }) {
-  const text = l.answered ? `asked you: ${l.text} Answered ${hm(l.answered)}.` : l.tone === 'wait' ? `asks you: ${l.text}` : l.tone === 'fault' || l.tone === 'off' ? l.text || 'failed' : l.tone === 'ok' ? `${w.ok}. ${l.text ?? ''}` : w[l.tone]
+  const text = l.closed ? `asked you: ${l.text} ${l.closed.how} ${hm(l.closed.at)}.` : l.tone === 'wait' ? `asks you: ${l.text}` : l.tone === 'fault' || l.tone === 'off' ? l.text || 'failed' : l.tone === 'ok' ? `${w.ok}. ${l.text ?? ''}` : w[l.tone]
   return (
     <span className="lg-boat" data-tone={l.tone}>
       <i aria-hidden>{SIGN[l.tone]}</i>
@@ -186,15 +187,15 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const colour = useMemo(() => pennants((pl?.places ?? []).map((p) => p.place)), [pl])
   const show = useMemo<Show>(() => ({ only: params.get('show'), place: params.get('place'), task: params.get('task'), said: params.get('said') === '1' }), [params])
   const waiting = useMemo(() => confirms.map((c) => ({ id: c.correlation_id, session: c.session_id, at: c.requested_at_ms, what: needs?.[c.correlation_id]?.what ?? c.plain?.what ?? 'a question', who: c.plain?.who })), [confirms, needs])
-  const answered = useAnswered(waiting)
+  const closed = useClosed(waiting)
   const read = useMemo(() => {
     if (!log.read) return
     const late = (x?: number) => x !== undefined && then !== undefined && x > then
     // At the time machine's moment what came back later is still out, and nobody knows what was asked.
     const boats = log.read.boats.map((b) => (late(b.end_ms) ? { ...b, end_ms: undefined, line: undefined, state: 'out' as const } : b))
-    const asks = then ? [] : [...waiting, ...answered.filter((a) => !waiting.some((x) => x.id === a.id))]
+    const asks = then ? [] : [...waiting, ...closed.filter((a) => !waiting.some((x) => x.id === a.id))]
     return { since: log.since, turns: log.read.turns, boats, asks }
-  }, [log.read, log.since, waiting, answered, then])
+  }, [log.read, log.since, waiting, closed, then])
   const all = useMemo(() => (read ? daysOf(read, {}, now) : []), [read, now])
   const days = useMemo(() => (read ? daysOf(read, show, now) : []), [read, show, now])
   const next = useMemo(() => log.day && daysOf({ since: log.day.since, turns: log.day.read.turns, boats: log.day.read.boats, asks: [] }, {}, log.day.since).find((d) => d.at === midnightOf(log.day!.since)), [log.day])
@@ -206,7 +207,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const pick = useMemo(() => (task: string) => put({ task }), [put])
   const near = at && !asked ? days.flatMap((d) => d.rows).map((r) => (r.k === 'work' ? r.block.at : r.at)).find((x) => x >= at) : undefined
   // A link goes where it points, once; a press on a talk leaves the page where it is.
-  const [link] = useState(!!asked)
+  const [link, follow] = useState(!!asked)
   const { box, leave, foot, seek, onScroll } = useFoot(String(log.since), link ? '#log-open' : near ? `[data-at="${near}"]` : null)
   // What he opens stays where it is.
   const openTalk = talks.find((t) => t.id === open)
@@ -237,7 +238,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const body = (
     <div className="lg" data-brass={brass || undefined}>
       {filters}
-      <Panel help="log.page" actions={brass ? undefined : <Hours hours={hoursOf(all, now)} colour={colour} go={(hour) => { seek(); put({ at: String(hour), turn: null }) }} />} className="lg-main" bodyClassName="lg-fill" title={<span className="flex items-center gap-2"><Anchor size={14} aria-hidden /> {then ? `The 24 hours before ${hm(then)}` : log.since > now - 25 * 60 * MINUTE ? 'The last 24 hours' : `Since ${dayName(log.since)}`}</span>}>
+      <Panel help="log.page" actions={brass ? undefined : <Hours hours={hoursOf(all, now)} colour={colour} go={(hour) => { seek(); follow(false); put({ at: String(hour), turn: null }) }} />} className="lg-main" bodyClassName="lg-fill" title={<span className="flex items-center gap-2"><Anchor size={14} aria-hidden /> {then ? `The 24 hours before ${hm(then)}` : log.since > now - 25 * 60 * MINUTE ? 'The last 24 hours' : `Since ${dayName(log.since)}`}</span>}>
         <div ref={box} className="lg-scroll" onScroll={onScroll}>
           {!read && <p className="lg-note">{log.error ? `The log could not be read: ${log.error}` : 'Reading…'}</p>}
           {log.day && <button type="button" className="lg-older" onClick={() => { leave(); log.more() }}><ArrowUp size={13} aria-hidden /> Read on: {midnightOf(log.day.since) === midnightOf(log.since) ? 'the rest of ' : ''}{dayName(log.day.since)}{next && next.talks + next.tasks > 0 && `, ${many(next.talks, 'talk')} and ${many(next.tasks, w.task)}`}</button>}
