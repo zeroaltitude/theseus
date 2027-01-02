@@ -280,7 +280,12 @@ pub(crate) fn fit(
         if !held(&text, scrubber)?.is_empty() {
             return Err("it holds a secret's value that could not be taken out");
         }
+        let settings = text.parse::<toml::Table>();
         text = comments(&text, &taken, scrubber, &mut left);
+        // A `#` in a text of many lines reads as a comment: what it takes along is the text's.
+        if text.parse::<toml::Table>() != settings {
+            return Err("it holds what may be a key, which could not be taken out alone");
+        }
     }
     // A comment, or a page in words: only what begins as a known kind of key does.
     let mut keys: Vec<String> = Vec::new();
@@ -446,7 +451,8 @@ fn found(doc: &toml::Table, names: &[String], scrubber: &Scrubber) -> Vec<(Strin
                 let address = !s.contains(' ') && address(&s);
                 let line = command(&at) && !given(&[s.clone().into()], false).is_empty();
                 // A host's pinned key is its public one.
-                let shaped = !at.ends_with("host_key") && words(&s).any(credential_shaped);
+                let judged = if s.contains(' ') { &s } else { past_host(&s) };
+                let shaped = !at.ends_with("host_key") && words(judged).any(credential_shaped);
                 let value = secret || address || line || shaped || looks_like_a_secret(&last(&at));
                 if !refers(&s) && (value && !names.contains(&s) || scrubber.scrub(&s).1 > 0) {
                     out.push((at, s));
@@ -467,23 +473,31 @@ fn given(command: &[toml::Value], remark: bool) -> Vec<String> {
     let says = |n: &str| {
         let flag = n.starts_with('-');
         let n = n.trim_start_matches('-').to_lowercase().replace('-', "_");
-        let auth = n.contains("authorization") || n == "key" || n.ends_with("_key");
-        auth || looks_like_a_secret(&n)
-            || flag && matches!(n.as_str(), "pass" | "pwd" | "pat" | "auth")
+        // A number of tokens, or what makes them.
+        if n.contains("tokeniz") || n.starts_with("max_") && n.ends_with("_tokens") {
+            return false;
+        }
+        let own = n.contains("authorization") || n == "key" || n.ends_with("_key");
+        let flag = flag && matches!(n.as_str(), "pass" | "pwd" | "pat" | "auth");
+        own || flag || looks_like_a_secret(&n)
     };
-    let real = |v: &str| !remark || v.len() >= 16 || v.bytes().any(|b| b.is_ascii_digit());
+    // After `--auth` stands a way of signing in more often than a key.
+    let way = |n: &str| n.trim_start_matches('-').eq_ignore_ascii_case("auth");
+    let real = |v: &str, way: bool| {
+        !(remark || way) || v.len() >= 16 || v.bytes().any(|b| b.is_ascii_digit())
+    };
     let commit = |w: &str| {
         let w = w.trim_matches(|c: char| !c.is_alphanumeric());
         remark && w.len() <= 40 && w.bytes().all(|b| b.is_ascii_hexdigit())
     };
-    let (mut out, mut next) = (Vec::new(), false);
+    let (mut out, mut next, mut of_way) = (Vec::new(), false, false);
     let texts = command.iter().filter_map(|v| v.as_str());
     for s in texts.filter(|s| *s != LEFT_OUT) {
         let mut key = false;
         // JSON in a word is words too.
         let plain = s.replace("${", "$").replace(['"', '\'', '`'], "");
         let apart = |c: char| c.is_whitespace() || "{}[],".contains(c);
-        for w in plain.split(apart).filter(|w| !w.is_empty()) {
+        for w in plain.split(apart).filter(|w| !w.is_empty()).map(unpinned) {
             let (name, rest) = w.split_once(['=', ':']).unwrap_or((w, ""));
             // A reference, or `$NAME`, is where a key is, and no key.
             let of_name = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_';
@@ -493,13 +507,15 @@ fn given(command: &[toml::Value], remark: bool) -> Vec<String> {
             // After a flag for a key, `-x…` is the key and `--x` the next flag.
             let dash = w.starts_with('-') && !(next && w.len() > 3 && !w.starts_with("--"));
             let value = !dash && !place(w);
-            key |= next && value && !scheme && real(w);
+            key |= next && value && !scheme && real(w, of_way);
             let shell = !name.bytes().any(|b| b.is_ascii_lowercase());
-            key |= says(name) && !rest.is_empty() && !place(rest) && (shell || real(rest));
+            key |=
+                says(name) && !rest.is_empty() && !place(rest) && (shell || real(rest, way(name)));
             key |= !place(w) && !place(rest) && (address(w) || address(rest));
             key |= value && !w.contains("://") && !w.contains("@sha256:") && a_key(w) && !commit(w);
             let flag = w.starts_with('-') && rest.is_empty() && says(name);
             let header = w.strip_suffix(':').and_then(|w| w.rsplit('=').next());
+            of_way = flag && way(name) || of_way && scheme;
             next = flag || header.is_some_and(says) || next && scheme;
         }
         if key {
@@ -514,25 +530,49 @@ fn refers(s: &str) -> bool {
     is_local(s) && check_local(s).is_ok() || SecretRef::parse(s).is_ok()
 }
 
-/// Whether an address has a sign-in, a query, or a key in its host or path.
+/// Whether an address has a sign-in, a query, or a key in what follows its host. A host's name is no secret: it goes in
+/// the open wherever it is asked for.
 fn address(s: &str) -> bool {
-    let rest = s.split_once("://").map(|(_, rest)| rest);
-    crate::config_change::show::credential_like(s) || rest.is_some_and(a_key)
+    let key = s.contains("://") && a_key(past_host(unpinned(s)));
+    key || crate::config_change::show::credential_like(s)
+}
+
+/// What follows an address's host; what is no address, whole.
+fn past_host(s: &str) -> &str {
+    let Some((_, rest)) = s.split_once("://") else {
+        return s;
+    };
+    rest.split_once('/').map_or("", |(_, path)| path)
+}
+
+/// A word without the commit a program is pinned to (`git+https://…@<40 hex digits>`).
+fn unpinned(w: &str) -> &str {
+    let commit = |c: &str| c.len() == 40 && c.bytes().all(|b| b.is_ascii_hexdigit());
+    let pinned = w.rsplit_once(['@', '#']);
+    let pinned = pinned.filter(|(program, c)| program.contains('/') && commit(c));
+    pinned.map_or(w, |(program, _)| program)
 }
 
 /// Whether a part of `s` could be a key: 32 hex digits or more, in groups or not; 16 letters and digits in one; or, cut
-/// by `-` and `_` or not, 24 in both cases with a digit, or 32 without.
+/// by `-` and `_` or not, 24 in both cases with a digit, or 32 without. With a plain word between the cuts it is a name.
 fn a_key(s: &str) -> bool {
     let part = |c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_');
     s.split(part).any(|p| {
         let bare = p.replace(['-', '_'], "");
         let has = |r: &str, f: fn(&u8) -> bool| r.bytes().any(|b| f(&b));
         let digit = has(&bare, u8::is_ascii_digit);
+        let plain = |r: &str| {
+            r.len() >= 4
+                && r.bytes().all(|b| b.is_ascii_alphabetic())
+                && r.bytes().skip(1).all(|b| b.is_ascii_lowercase())
+        };
         let cases = has(&bare, u8::is_ascii_uppercase) && has(&bare, u8::is_ascii_lowercase);
         let mixed = |r: &str| has(r, u8::is_ascii_digit) && has(r, u8::is_ascii_alphabetic);
         bare.len() >= 32 && bare.bytes().all(|b| b.is_ascii_hexdigit())
             || p.split(['-', '_']).any(|r| r.len() >= 16 && mixed(r))
-            || cases && (bare.len() >= 32 || digit && bare.len() >= 24)
+            || cases
+                && !p.split(['-', '_']).any(plain)
+                && (bare.len() >= 32 || digit && bare.len() >= 24)
     })
 }
 

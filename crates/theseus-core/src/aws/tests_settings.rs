@@ -374,9 +374,9 @@ async fn a_key_in_a_remark_or_well_hidden_in_a_command_does_not_go() {
         ),
         ("[mcp.servers.g]", "", ""),
         (
-            "url = \"https://k3y1n2the3host4x5.example/mcp\"",
-            "k3y1n2the",
-            "mcp.servers.g.url",
+            "command = [\"g-mcp\", \"--auth\", \"El3venth\"]",
+            "El3venth",
+            "mcp.servers.g.command",
         ),
         ("[mcp.servers.h]", "", ""),
         (
@@ -415,6 +415,25 @@ async fn a_key_in_a_remark_or_well_hidden_in_a_command_does_not_go() {
     sent.parse::<toml::Table>().unwrap();
 }
 
+/// A `#` in a text of many lines is no comment: where taking out what stands behind it would change the settings, they are
+/// not sent, and that is said.
+#[tokio::test]
+async fn settings_that_would_change_by_a_comment_are_not_sent() {
+    let lab = Lab::new();
+    let text = format!(
+        "{REFERENCES}[profiles.tern]\nprovider = \"anthropic\"\nmodel = \"m\"\n\
+         system = \"\"\"\nStart it so:\n  tern # with --token F0urth4\"\"\"\n"
+    );
+    lab.write("etc/own.toml", &text);
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    let out = s.status().settings_left_out.join("\n");
+    let why = "theseus.toml (it holds what may be a key, which could not be taken out alone)";
+    assert_eq!(out, why);
+    assert!(!lab.texts().iter().any(|t| t.contains("F0urth4")));
+    assert_eq!(s.status().settings_files, 4);
+}
+
 /// What is no key goes whole, or a restore is not: a table whose own name says `password`, words about keys in a comment,
 /// a commit, and a variable's name.
 #[tokio::test]
@@ -426,6 +445,9 @@ async fn names_and_words_about_keys_go_whole() {
          # don't ask: the api key is rotated by hand\n\
          [mcp.servers.1password]\ncommand = [\"op-mcp\", \"--account\", \"harbour\", \"--token\", \"${{OP_TOKEN}}\"]\n\
          [mcp.servers.token-desk]\nurl = \"https://desk.example/v1/getting-started-with-notes-2026/mcp\"\n\
+         [mcp.servers.names]\nurl = \"https://harbourworkstation20267desk.example.ts.net:8443/Getting-Started-With-The-Model-Context-Protocol\"\n\
+         [mcp.servers.run]\ncommand = [\"uvx\", \"--from\", \"git+https://forge.example/o/r@0123456789abcdef0123456789abcdef01234567\", \
+         \"--model\", \"DeepSeek-R1-Distill-Qwen-32B-AWQ\", \"--max-tokens\", \"4096\", \"--tokenizer=plain\", \"--auth\", \"none\", \"--auth=oauth\"]\n\
          [broker.secrets.sudo_password]\nposture = \"approve\"\n"
     );
     Config::parse(&text).unwrap();
