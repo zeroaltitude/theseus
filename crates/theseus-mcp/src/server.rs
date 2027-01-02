@@ -826,7 +826,7 @@ fn initialize<C: CoreClient>(s: &Arc<Shared<C>>, id: Value, params: &Value) -> R
     let version = if crate::supports(asked) {
         asked
     } else {
-        crate::LATEST_PROTOCOL_VERSION
+        crate::LATEST_HANDSHAKE_VERSION
     };
     let client: Implementation = params
         .get("clientInfo")

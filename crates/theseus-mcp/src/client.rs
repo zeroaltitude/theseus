@@ -1,5 +1,10 @@
 //! The MCP client (step 36a): one connection to one server.
 //!
+//! **Revisions.** 2026-07-28, which has no handshake and no session, with a
+//! server that knows it, and the handshake's four revisions with any other:
+//! found out at the start ([`era`]). What is said of `initialize`, a session,
+//! the server's own stream and resuming below is theirs alone.
+//!
 //! **Transports.**
 //! - *stdio*: a server process ([`stdio_command`], then
 //!   [`Transport::Stdio`]); one JSON message per line on its stdin and
@@ -17,11 +22,15 @@
 //!   `Last-Event-ID` when it gave an event id (resumable streams, and
 //!   2025-11-25's servers that close a stream on purpose). The server's own
 //!   stream (a GET) carries what it sends unasked, such as `list_changed`.
+//!   Its connections are kept and used again (one, over HTTP/2), a silent one
+//!   with a stream open is asked for a sign of life, and none is used longer
+//!   than [`CONNECTION_LIFE`].
 //!
 //! **Calls.** Each request waits for its answer up to a timeout. A call
 //! that times out, or whose future is dropped (a cancel, or a `/stop`
 //! aborting its task), sends `notifications/cancelled` and forgets the
-//! request; a late answer is dropped. `initialize` is never cancelled. A
+//! request; a late answer is dropped. `initialize` is never cancelled, and a
+//! stateless server over HTTP is told by the closed stream alone. A
 //! call whose connection ends gets [`Error::Closed`], whose outcome is
 //! unknown. The server's own requests are answered at once: `ping`, and
 //! "method not found" for anything else, since v1 declares no sampling,
@@ -32,7 +41,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
@@ -48,10 +57,19 @@ use tokio_util::sync::CancellationToken;
 
 use crate::jsonrpc::{self, Incoming, RpcError};
 use crate::sse;
+use crate::stateless;
 use crate::types::{
     CallToolResult, GetPromptResult, Implementation, InitializeResult, Prompt, ServerCapabilities,
     Tool,
 };
+
+mod era;
+
+/// The handshake's first request.
+const INITIALIZE: &str = "initialize";
+
+/// The longest a connection to a remote server is used for a new request.
+pub const CONNECTION_LIFE: Duration = Duration::from_secs(4 * 3600);
 
 /// How a client behaves. The defaults are the design's (§2.1).
 #[derive(Debug, Clone)]
@@ -72,6 +90,9 @@ pub struct Options {
     /// The server's own requests this connection answers besides `ping`:
     /// none unless the core offers this one server a channel.
     pub serve: Option<Served>,
+    /// The server is known to speak only the handshake's revisions, so it is
+    /// not asked first ([`era`]).
+    pub handshake: bool,
 }
 
 /// How many of the server's own requests a [`Serve`] answers at once; one
@@ -111,6 +132,7 @@ impl Default for Options {
             max_pages: 100,
             max_message_bytes: 16 << 20,
             serve: None,
+            handshake: false,
         }
     }
 }
@@ -202,6 +224,8 @@ pub struct HttpTarget {
     /// Open the server's own stream after `initialize`, for what it sends
     /// unasked.
     pub server_stream: bool,
+    /// How long a connection is used for new requests.
+    pub life: Duration,
 }
 
 impl HttpTarget {
@@ -213,6 +237,7 @@ impl HttpTarget {
             rule: None,
             connect_timeout: Duration::from_secs(10),
             server_stream: true,
+            life: CONNECTION_LIFE,
         }
     }
 }
@@ -230,7 +255,7 @@ impl std::fmt::Debug for HttpTarget {
     }
 }
 
-/// What the server said about itself, at the last `initialize`.
+/// What the server said about itself, when it was last asked.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServerInfo {
     /// The negotiated revision.
@@ -243,7 +268,8 @@ pub struct ServerInfo {
 /// What the server sent unasked, and what became of the connection.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// List the tools again: they apply from the next turn (36b).
+    /// List the tools again: they apply from the next turn (36b). The server
+    /// said so, or what it said of its list no longer holds ([`era`]).
     ToolListChanged,
     PromptListChanged,
     ResourceListChanged,
@@ -264,8 +290,9 @@ pub enum Event {
         method: String,
         params: Value,
     },
-    /// HTTP: the server forgot the session (404), so a new `initialize`
-    /// made another. The server may have changed: list again.
+    /// HTTP: the server forgot the session (404), or speaks another revision
+    /// now, so the connection was begun again. The server may have changed:
+    /// list again.
     Reinitialized,
     /// The connection ended: a stdio server's stdout closed (it exited or
     /// crashed), or the client was closed. Every waiting call failed with
@@ -442,10 +469,11 @@ impl Drop for Inner {
 }
 
 impl Client {
-    /// Connect, and run the handshake: `initialize` (the revision is
-    /// negotiated; the client declares no capabilities), then
-    /// `notifications/initialized`. A server that answers a revision this
-    /// client does not speak is refused, and its connection closed.
+    /// Connect, and find out what the server speaks ([`era`]): 2026-07-28, or
+    /// the handshake, `initialize` (the revision is negotiated; the client
+    /// declares no capabilities), then `notifications/initialized`. A server
+    /// that answers a revision this client does not speak is refused, and its
+    /// connection closed.
     pub async fn connect(transport: Transport, opts: Options) -> Result<(Client, Events), Error> {
         let (events, rx) = mpsc::unbounded_channel();
         let shared = match transport {
@@ -460,14 +488,9 @@ impl Client {
                 shared: shared.clone(),
             }),
         };
-        let info = initialize(&shared).await.map_err(|e| shared.guard(e))?;
-        *shared
-            .server
-            .write()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(info));
-        if shared.http.as_ref().is_some_and(|h| h.server_stream) {
-            start_server_stream(&shared);
-        }
+        begin(&shared, shared.opts.handshake)
+            .await
+            .map_err(|e| shared.guard(e))?;
         Ok((client, rx))
     }
 
@@ -475,7 +498,7 @@ impl Client {
         &self.inner.shared
     }
 
-    /// What the server said at the last `initialize`.
+    /// What the server said when it was last asked.
     pub fn server_info(&self) -> Arc<ServerInfo> {
         self.shared()
             .server
@@ -509,7 +532,32 @@ impl Client {
     /// logged.
     pub async fn list_tools(&self) -> Result<Vec<Tool>, Error> {
         let raw = self.list_all("tools/list", "tools").await?;
-        Ok(parse_each(raw, "tool", self.shared().signed()))
+        let shared = self.shared();
+        let mut tools: Vec<Tool> = parse_each(raw, "tool", shared.signed());
+        if shared.stateless() && shared.http.is_some() {
+            let mut of = HashMap::new();
+            tools.retain(|t| match stateless::param_headers(&t.input_schema) {
+                Ok(h) => {
+                    of.insert(t.name.clone(), h);
+                    true
+                }
+                Err(why) => {
+                    let tool = match shared.signed() {
+                        true => "(its name is not repeated)",
+                        false => t.name.as_str(),
+                    };
+                    tracing::warn!(
+                        tool,
+                        why,
+                        "mcp: a tool whose definition breaks the protocol, left out"
+                    );
+                    false
+                }
+            });
+            of.retain(|_, h| !h.is_empty());
+            shared.lists().param_headers = of;
+        }
+        Ok(tools)
     }
 
     /// Every prompt, over every page.
@@ -538,7 +586,16 @@ impl Client {
             params["_meta"] = json!({ "progressToken": t });
         }
         let timeout = call.timeout.unwrap_or(shared.opts.call_timeout);
-        let v = request(shared, "tools/call", params, timeout).await?;
+        let mut answer = request(shared, "tools/call", params.clone(), timeout).await;
+        let refused = |e: &Error| matches!(e, Error::Rpc { code, .. } if *code == stateless::code::HEADER_MISMATCH);
+        if answer.as_ref().is_err_and(refused) {
+            // Not run: the headers its definition asks for are others now.
+            self.list_tools().await?;
+            shared.event(Event::ToolListChanged);
+            answer = request(shared, "tools/call", params, timeout).await;
+        }
+        shared.tools_may_have_changed();
+        let v = answer?;
         serde_json::from_value(v).map_err(|e| {
             shared.guard(Error::Protocol(format!(
                 "an unreadable tools/call answer: {e}"
@@ -564,11 +621,16 @@ impl Client {
         })
     }
 
-    /// The round trip of one `ping`.
+    /// The round trip of one `ping`, or of what a stateless server has in its
+    /// place.
     pub async fn ping(&self) -> Result<Duration, Error> {
         let shared = self.shared();
         let start = Instant::now();
-        request(shared, "ping", Value::Null, shared.opts.request_timeout).await?;
+        let method = match shared.stateless() {
+            true => stateless::DISCOVER,
+            false => "ping",
+        };
+        request(shared, method, Value::Null, shared.opts.request_timeout).await?;
         Ok(start.elapsed())
     }
 
@@ -608,6 +670,7 @@ impl Client {
         let mut items = Vec::new();
         let mut cursor: Option<String> = None;
         let mut seen = HashSet::new();
+        let mut holds_ms = u64::MAX;
         for _ in 0..shared.opts.max_pages.max(1) {
             let params = match &cursor {
                 Some(c) => json!({ "cursor": c }),
@@ -619,8 +682,10 @@ impl Client {
                 None | Some(Value::Null) => {}
                 Some(_) => return Err(Error::Protocol(format!("{method}: `{key}` is not a list"))),
             }
+            holds_ms = holds_ms.min(page["ttlMs"].as_u64().unwrap_or(0));
             match page.get("nextCursor").and_then(Value::as_str) {
-                Some(c) if !c.is_empty() => {
+                // An empty cursor is one too, once, for a stateless server.
+                Some(c) if !c.is_empty() || (shared.stateless() && !seen.contains(c)) => {
                     if !seen.insert(c.to_string()) {
                         return Err(Error::Protocol(format!(
                             "{method}: the server gave the same cursor twice"
@@ -628,7 +693,15 @@ impl Client {
                     }
                     cursor = Some(c.to_string());
                 }
-                _ => return Ok(items),
+                _ => {
+                    if method == "tools/list" {
+                        let holds = Duration::from_millis(holds_ms);
+                        shared.lists().tools_until = (shared.stateless() && holds_ms > 0)
+                            .then(|| tokio::time::Instant::now().checked_add(holds))
+                            .flatten();
+                    }
+                    return Ok(items);
+                }
             }
         }
         Err(Error::Protocol(format!(
@@ -668,6 +741,9 @@ struct Shared {
     stop: CancellationToken,
     next_id: AtomicI64,
     server: RwLock<Option<Arc<ServerInfo>>>,
+    /// It speaks the revision with no handshake ([`era`]).
+    stateless: AtomicBool,
+    lists: Mutex<era::Lists>,
     process: Option<Proc>,
 }
 
@@ -702,6 +778,8 @@ impl Shared {
             stop: CancellationToken::new(),
             next_id: AtomicI64::new(1),
             server: RwLock::new(None),
+            stateless: AtomicBool::new(false),
+            lists: Mutex::default(),
             process,
         }
     }
@@ -743,7 +821,8 @@ impl Shared {
     /// fails if it cannot be sent.
     fn send(self: &Arc<Self>, msg: Value, carries: Option<i64>) {
         if let Some(pipe) = &self.pipe {
-            if pipe.send(msg.to_string()).is_err() {
+            let line = self.dressed(&msg).unwrap_or(msg).to_string();
+            if pipe.send(line).is_err() {
                 if let Some(id) = carries {
                     let why = self.lock().closed.clone();
                     self.fail(
@@ -787,6 +866,9 @@ impl Shared {
                         }
                         None => self.dropped(&id),
                     }
+                }
+                Ok(Incoming::Notification { method, .. }) if method == era::ACKNOWLEDGED => {
+                    self.acknowledged();
                 }
                 Ok(Incoming::Notification { method, params }) => {
                     self.event(Event::from_notification(method, params));
@@ -900,8 +982,21 @@ impl Shared {
     }
 }
 
-/// One request: send it, and wait for its answer.
+/// One request, and its answer.
 async fn request(
+    shared: &Arc<Shared>,
+    method: &str,
+    params: Value,
+    timeout: Duration,
+) -> Result<Value, Error> {
+    match shared.stateless() {
+        true => era::rounds(shared, method, params, timeout).await,
+        false => request_once(shared, method, params, timeout).await,
+    }
+}
+
+/// Send one request, and wait for its answer.
+async fn request_once(
     shared: &Arc<Shared>,
     method: &str,
     params: Value,
@@ -919,8 +1014,12 @@ async fn request(
     let mut call = Outstanding {
         shared,
         id,
-        // The spec forbids cancelling `initialize`.
-        cancel: method != "initialize",
+        // The spec forbids cancelling `initialize`; an older server never
+        // knew `server/discover`; over HTTP a stateless one has the closed
+        // stream.
+        cancel: method != INITIALIZE
+            && method != stateless::DISCOVER
+            && !(shared.stateless() && shared.http.is_some()),
         live: true,
     };
     shared.send(jsonrpc::request(id, method, params), Some(id));
@@ -981,25 +1080,38 @@ impl Drop for Outstanding<'_> {
     }
 }
 
+/// Begin the connection, or begin it again: what the server speaks and says
+/// of itself is kept, and what it sends unasked is asked for.
+async fn begin(shared: &Arc<Shared>, old: bool) -> Result<(), Error> {
+    let info = Arc::new(era::begin(shared, old).await?);
+    *shared
+        .server
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = Some(info.clone());
+    era::listen(shared, &info);
+    Ok(())
+}
+
 async fn initialize(shared: &Arc<Shared>) -> Result<ServerInfo, Error> {
     let capabilities = match &shared.opts.serve {
         Some(s) => json!({"experimental": {"theseus": {"methods": s.0.methods()}}}),
         None => json!({}),
     };
     let params = json!({
-        "protocolVersion": crate::LATEST_PROTOCOL_VERSION,
+        "protocolVersion": crate::LATEST_HANDSHAKE_VERSION,
         "capabilities": capabilities,
         "clientInfo": shared.opts.client_info,
     });
-    let v = request(shared, "initialize", params, shared.opts.request_timeout).await?;
+    let v = request_once(shared, INITIALIZE, params, shared.opts.request_timeout).await?;
     let r: InitializeResult = serde_json::from_value(v)
         .map_err(|e| Error::Protocol(format!("an unreadable initialize answer: {e}")))?;
     if !crate::supports(&r.protocol_version) {
         return Err(Error::UnsupportedVersion {
-            offered: crate::LATEST_PROTOCOL_VERSION.into(),
+            offered: crate::LATEST_HANDSHAKE_VERSION.into(),
             answered: r.protocol_version,
         });
     }
+    shared.stateless.store(false, Ordering::SeqCst);
     let initialized = jsonrpc::notification("notifications/initialized", Value::Null);
     if let Some(http) = &shared.http {
         http.set_version(Some(r.protocol_version.clone()));
@@ -1330,7 +1442,11 @@ async fn drain_stderr(
 // ---- streamable HTTP ----
 
 struct Http {
-    client: reqwest::Client,
+    /// The client whose connections are used now, and since when: past `life`
+    /// another is made, and what is open on the old one goes on.
+    client: Mutex<(reqwest::Client, tokio::time::Instant)>,
+    life: Duration,
+    connect_timeout: Duration,
     url: reqwest::Url,
     bearer: Option<String>,
     token: Option<Arc<dyn TokenSource>>,
@@ -1341,8 +1457,10 @@ struct Http {
     /// The server gave a session once, so a request without one has lost it.
     had_session: AtomicBool,
     version: Mutex<Option<String>>,
-    /// Held while a new `initialize` runs, so only one does.
+    /// Held while the connection begins again, so only one does, and how
+    /// often it has.
     reinit: tokio::sync::Mutex<()>,
+    begun: AtomicU64,
     stream_task: Mutex<Option<AbortHandle>>,
 }
 
@@ -1350,19 +1468,12 @@ impl Http {
     fn new(t: HttpTarget) -> Result<Self, Error> {
         let url = reqwest::Url::parse(&t.url)
             .map_err(|e| Error::Unreachable(format!("not a URL ({e})")))?;
-        let client = match (&t.token, &t.rule) {
-            (Some(_), Some(rule)) => signed_client(&url, rule, t.connect_timeout)?,
-            (Some(_), None) => {
-                return Err(Error::Unreachable(
-                    "a server that signs in is reached by the daemon's network rule, and none \
-                     was given: nothing was sent"
-                        .into(),
-                ))
-            }
-            (None, _) => plain_client(&url, t.connect_timeout)?,
-        };
+        let rule = t.token.as_ref().map(|_| t.rule.as_ref());
+        let client = http_client(&url, rule, t.connect_timeout)?;
         Ok(Self {
-            client,
+            client: Mutex::new((client, tokio::time::Instant::now())),
+            life: t.life,
+            connect_timeout: t.connect_timeout,
             url,
             bearer: t.bearer,
             token: t.token,
@@ -1372,8 +1483,33 @@ impl Http {
             had_session: AtomicBool::new(false),
             version: Mutex::new(None),
             reinit: tokio::sync::Mutex::new(()),
+            begun: AtomicU64::new(0),
             stream_task: Mutex::new(None),
         })
+    }
+
+    /// The client to send with now.
+    fn client(&self) -> reqwest::Client {
+        let mut c = self.client.lock().unwrap_or_else(PoisonError::into_inner);
+        if c.1.elapsed() >= self.life {
+            let rule = self.token.as_ref().map(|_| self.rule.as_ref());
+            if let Ok(new) = http_client(&self.url, rule, self.connect_timeout) {
+                *c = (new, tokio::time::Instant::now());
+            }
+        }
+        c.0.clone()
+    }
+
+    /// What the server sends unasked comes by `task` from now on.
+    fn streams_in(&self, task: AbortHandle) {
+        let old = self
+            .stream_task
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .replace(task);
+        if let Some(old) = old {
+            old.abort();
+        }
     }
 
     /// A send's failure: for a signed-in connection, in fixed words (the
@@ -1416,17 +1552,18 @@ impl Http {
         *self.version.lock().unwrap_or_else(PoisonError::into_inner) = v;
     }
 
-    /// A request with the session's headers, and the key: a signed-in
+    /// A request with the session's headers, unless it is `bare` (the
+    /// handshake, or a stateless server), and the key: a signed-in
     /// server's token as its source has it now, which is returned too, so
     /// this request's 401 names the very one it sent. A signed-in server
     /// whose source has no token (its sign-in is lost) is sent nothing.
     async fn build(
         &self,
         method: reqwest::Method,
-        initialize: bool,
+        bare: bool,
     ) -> Result<(reqwest::RequestBuilder, Option<Sent>), Error> {
-        let mut req = self.client.request(method, self.url.clone());
-        if !initialize {
+        let mut req = self.client().request(method, self.url.clone());
+        if !bare {
             if let Some(s) = self.session() {
                 req = req.header("mcp-session-id", s);
             }
@@ -1473,14 +1610,25 @@ async fn renewed_after(http: &Http, sent: Option<&Sent>) -> bool {
     }
 }
 
-/// One message over HTTP, with the session's recovery: a request that
-/// finds its session gone makes a new `initialize`, once, and goes again.
+/// Whether `msg` asks the server what it speaks, or for its own stream: no
+/// recovery is for it.
+fn opens(msg: &Value) -> bool {
+    matches!(
+        msg["method"].as_str(),
+        Some(INITIALIZE | stateless::DISCOVER | era::LISTEN)
+    )
+}
+
+/// One message over HTTP, with the connection's recovery: a request that
+/// finds its session gone, or the server at another revision, has the
+/// connection begun again, once, and goes again.
 async fn exchange(shared: Arc<Shared>, msg: Value, carries: Option<i64>) {
-    let initialize = msg.get("method").and_then(Value::as_str) == Some("initialize");
+    let opens = opens(&msg);
     let mut again = true;
     let mut renewed = false;
     loop {
         let mut sent = None;
+        let begun = (shared.http.as_ref()).map_or(0, |h| h.begun.load(Ordering::SeqCst));
         match post(&shared, &msg, carries, &mut sent).await {
             Ok(()) => return,
             Err(Error::Http {
@@ -1507,9 +1655,9 @@ async fn exchange(shared: Arc<Shared>, msg: Value, carries: Option<i64>) {
                     return;
                 }
             }
-            Err(Error::SessionExpired(old)) if !initialize && again => {
+            Err(Error::SessionExpired(_)) if !opens && again => {
                 again = false;
-                if let Err(e) = reinitialize(&shared, &old).await {
+                if let Err(e) = reinitialize(&shared, begun).await {
                     if let Some(id) = carries {
                         shared.fail(id, e);
                     }
@@ -1530,25 +1678,20 @@ async fn exchange(shared: Arc<Shared>, msg: Value, carries: Option<i64>) {
     }
 }
 
-/// A new `initialize`, after the server forgot session `expired`; nothing,
-/// if another request already made one.
-async fn reinitialize(shared: &Arc<Shared>, expired: &str) -> Result<(), Error> {
+/// The connection begun again, after the server forgot its session or changed
+/// its revision; nothing, if it was since (`begun` counts it).
+async fn reinitialize(shared: &Arc<Shared>, begun: u64) -> Result<(), Error> {
     let http = shared.http.as_ref().expect("an HTTP connection");
     let _only = http.reinit.lock().await;
-    if http.session().is_some_and(|now| now != expired) {
+    if http.begun.load(Ordering::SeqCst) != begun {
         return Ok(());
     }
+    let session = http.session().is_some() || http.had_session.load(Ordering::SeqCst);
     http.set_session(None);
     http.set_version(None);
-    let info = initialize(shared).await?;
-    *shared
-        .server
-        .write()
-        .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(info));
+    begin(shared, session).await?;
+    http.begun.fetch_add(1, Ordering::SeqCst);
     shared.event(Event::Reinitialized);
-    if http.server_stream {
-        start_server_stream(shared);
-    }
     Ok(())
 }
 
@@ -1562,23 +1705,35 @@ async fn post(
     sent: &mut Option<Sent>,
 ) -> Result<(), Error> {
     let http = shared.http.as_ref().expect("an HTTP connection");
-    let initialize = msg.get("method").and_then(Value::as_str) == Some("initialize");
-    let session = http.session();
-    if !initialize && session.is_none() && http.had_session.load(Ordering::SeqCst) {
+    let opens = opens(msg);
+    let initialize = msg["method"].as_str() == Some(INITIALIZE);
+    let dressed = shared.dressed(msg);
+    let bare = opens || dressed.is_some();
+    let session = http.session().filter(|_| !bare);
+    if !bare && session.is_none() && http.had_session.load(Ordering::SeqCst) {
         // A new `initialize` is running, or one was interrupted.
         return Err(Error::SessionExpired(String::new()));
     }
-    let (req, carried) = http.build(reqwest::Method::POST, initialize).await?;
+    let (mut req, carried) = http.build(reqwest::Method::POST, bare).await?;
     *sent = carried;
+    if let Some(m) = &dressed {
+        let (method, params) = (m["method"].as_str().unwrap_or(""), &m["params"]);
+        let of_tool = stateless::name_of(method, params)
+            .filter(|_| method == "tools/call")
+            .and_then(|n| shared.lists().param_headers.get(n).cloned());
+        for (k, v) in stateless::headers(method, params, &of_tool.unwrap_or_default()) {
+            req = req.header(k, v);
+        }
+    }
     let resp = req
         .header(CONTENT_TYPE, "application/json")
         .header(ACCEPT, "application/json, text/event-stream")
-        .body(msg.to_string())
+        .body(dressed.as_ref().unwrap_or(msg).to_string())
         .send()
         .await
         .map_err(|e| http.send_error(e))?;
     let status = resp.status();
-    if status == reqwest::StatusCode::NOT_FOUND && !initialize {
+    if status == reqwest::StatusCode::NOT_FOUND {
         if let Some(s) = session {
             return Err(Error::SessionExpired(s));
         }
@@ -1600,30 +1755,8 @@ async fn post(
         };
     }
     if !status.is_success() {
-        let challenge = match status.as_u16() {
-            401 | 403 => resp
-                .headers()
-                .get(reqwest::header::WWW_AUTHENTICATE)
-                .and_then(|v| v.to_str().ok())
-                .map(|v| WwwAuthenticate::new(jsonrpc::clip(v, 2000))),
-            _ => None,
-        };
-        let body = read_body(resp, 2000).await.unwrap_or_default();
-        let body = match http.token.is_some() {
-            // A signed-in server's refusal is said by its standard code
-            // alone: never its own words (issue 55).
-            true => serde_json::from_slice::<Value>(&body)
-                .ok()
-                .and_then(|v| v["error"].as_str().and_then(crate::oauth::standard_code))
-                .map(|c| json!({ "error": c }).to_string())
-                .unwrap_or_default(),
-            false => jsonrpc::clip(String::from_utf8_lossy(&body).trim(), 500),
-        };
-        return Err(Error::Http {
-            status: status.as_u16(),
-            body,
-            challenge,
-        });
+        let recovers = !opens && carries.is_some();
+        return Err(refusal(shared, resp, dressed.is_some(), recovers).await);
     }
     let kind = content_type(&resp);
     if kind.starts_with("text/event-stream") {
@@ -1658,6 +1791,61 @@ async fn post(
     }
 }
 
+/// What a status that is not success says: the connection is to begin again
+/// (when the message `recovers`), a stateless server's JSON-RPC error, or the
+/// status.
+async fn refusal(shared: &Shared, resp: reqwest::Response, dressed: bool, recovers: bool) -> Error {
+    let status = resp.status();
+    let challenge = match status.as_u16() {
+        401 | 403 => resp
+            .headers()
+            .get(reqwest::header::WWW_AUTHENTICATE)
+            .and_then(|v| v.to_str().ok())
+            .map(|v| WwwAuthenticate::new(jsonrpc::clip(v, 2000))),
+        _ => None,
+    };
+    let body = read_body(resp, 64 << 10).await.unwrap_or_default();
+    let answer = serde_json::from_slice::<Value>(&body).unwrap_or_default();
+    let code = answer["error"]["code"].as_i64();
+    let newer = code.is_some_and(stateless::own_code);
+    // What only another revision than the one spoken would answer.
+    let changed = match shared.stateless() {
+        true => {
+            code == Some(stateless::code::UNSUPPORTED_VERSION)
+                || (code.is_none() && matches!(status.as_u16(), 400 | 404 | 405))
+        }
+        // `_meta` is missing: 400 with this code, which an older server says
+        // with 200.
+        false => newer || (status.as_u16() == 400 && code == Some(jsonrpc::code::INVALID_PARAMS)),
+    };
+    if changed && recovers {
+        return Error::SessionExpired(String::new());
+    }
+    if let (Some(code), true) = (code, newer || dressed) {
+        let message = answer["error"]["message"].as_str().unwrap_or("");
+        return Error::Rpc {
+            code,
+            message: jsonrpc::clip(message, 2000),
+            data: answer["error"]["data"].clone(),
+        };
+    }
+    let body = match shared.signed() {
+        // A signed-in server's refusal is said by its standard code
+        // alone: never its own words (issue 55).
+        true => answer["error"]
+            .as_str()
+            .and_then(crate::oauth::standard_code)
+            .map(|c| json!({ "error": c }).to_string())
+            .unwrap_or_default(),
+        false => jsonrpc::clip(String::from_utf8_lossy(&body).trim(), 500),
+    };
+    Error::Http {
+        status: status.as_u16(),
+        body,
+        challenge,
+    }
+}
+
 /// The server closed a request's stream before its answer. Ask for what
 /// followed the last event id on a GET (resumable streams), up to three
 /// times without progress; without an event id, the call's outcome is
@@ -1670,7 +1858,8 @@ async fn resume(
 ) -> Result<(), Error> {
     let mut fruitless = 0;
     loop {
-        let Some(last) = parser.last_event_id().map(String::from) else {
+        let last = parser.last_event_id().filter(|_| !shared.stateless());
+        let Some(last) = last.map(String::from) else {
             let why = ended.err().map(|e| format!(" ({e})")).unwrap_or_default();
             return Err(Error::Closed(format!(
                 "the server's stream ended before the answer{why}"
@@ -1785,14 +1974,7 @@ async fn read_events(
 fn start_server_stream(shared: &Arc<Shared>) {
     let Some(http) = &shared.http else { return };
     let task = tokio::spawn(server_stream(shared.clone()));
-    let old = http
-        .stream_task
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .replace(task.abort_handle());
-    if let Some(old) = old {
-        old.abort();
-    }
+    http.streams_in(task.abort_handle());
 }
 
 /// The server's own stream: what it sends unasked. Reopened when it ends,
@@ -1816,7 +1998,9 @@ async fn server_stream(shared: Arc<Shared>) {
             {
                 failures = 0;
                 parser.restart();
-                let _ = read_events(&shared, r, &mut parser, None).await;
+                let life = shared.http.as_ref().map_or(CONNECTION_LIFE, |h| h.life);
+                let reading = read_events(&shared, r, &mut parser, None);
+                let _ = tokio::time::timeout(life, reading).await;
                 parser.retry().unwrap_or(Duration::from_secs(1))
             }
             _ => {
@@ -1866,10 +2050,38 @@ async fn read_body(resp: reqwest::Response, max: usize) -> Result<Vec<u8>, Error
     Ok(out)
 }
 
-/// A failed send: nothing went out if it never connected.
-/// The client of a server with a fixed key or none: as it always was.
+/// The client to reach `url` with: by `rule` for a server that signs in, which
+/// has none without it.
+fn http_client(
+    url: &reqwest::Url,
+    rule: Option<Option<&crate::oauth::Rule>>,
+    connect_timeout: Duration,
+) -> Result<reqwest::Client, Error> {
+    match rule {
+        None => plain_client(url, connect_timeout),
+        Some(Some(rule)) => signed_client(url, rule, connect_timeout),
+        Some(None) => Err(Error::Unreachable(
+            "a server that signs in is reached by the daemon's network rule, and none was given: \
+             nothing was sent"
+                .into(),
+        )),
+    }
+}
+
+/// What every client begins with. A connection with a stream open that says
+/// nothing is asked for a sign of life, so a lost one is noticed: HTTP/2's own
+/// ping, and the system's under HTTP/1.1.
+fn kept(connect_timeout: Duration) -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .connect_timeout(connect_timeout)
+        .tcp_keepalive(Duration::from_secs(60))
+        .http2_keep_alive_interval(Duration::from_secs(30))
+        .http2_keep_alive_timeout(Duration::from_secs(20))
+}
+
+/// The client of a server with a fixed key or none.
 fn plain_client(url: &reqwest::Url, connect_timeout: Duration) -> Result<reqwest::Client, Error> {
-    let mut builder = reqwest::Client::builder().connect_timeout(connect_timeout);
+    let mut builder = kept(connect_timeout);
     let loopback = url.host_str().is_some_and(|h| {
         let h = h.trim_start_matches('[').trim_end_matches(']');
         h.eq_ignore_ascii_case("localhost")
@@ -1901,8 +2113,7 @@ fn signed_client(
             "its address {why}, so it was not reached: nothing was sent"
         )));
     }
-    reqwest::Client::builder()
-        .connect_timeout(connect_timeout)
+    kept(connect_timeout)
         .no_proxy()
         .dns_resolver(rule.resolver())
         .redirect(reqwest::redirect::Policy::none())
@@ -1910,6 +2121,7 @@ fn signed_client(
         .map_err(|_| Error::Unreachable("its HTTP client could not start: nothing was sent".into()))
 }
 
+/// A failed send: nothing went out if it never connected.
 fn send_error(e: reqwest::Error) -> Error {
     let connect = e.is_connect() || e.is_builder();
     let why = chain(&e.without_url());

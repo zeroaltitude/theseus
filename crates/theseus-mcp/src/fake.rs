@@ -24,7 +24,11 @@
 //! offers the session's own stream on a GET; and, with `poll`, closes each
 //! request's stream after a priming event and gives the rest to a GET that
 //! resumes it with `Last-Event-ID` (2025-11-25's polling). It keeps what it
-//! saw ([`Fake::seen`]) and never a header's value, so a key is never kept.
+//! saw ([`Fake::seen`]) and never a header's value but the protocol's own, so a
+//! key is never kept.
+//!
+//! It speaks the handshake's revisions, or, with `stateless`, 2026-07-28 alone
+//! (`fake/stateless.rs`).
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -43,6 +47,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::jsonrpc::{self, code, Incoming};
 use crate::sse;
+
+mod stateless;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -131,6 +137,12 @@ pub struct Config {
     /// A tool `bad_name` whose one field is named `user name`, which the providers refuse (issue 71, line 3): a
     /// schema no fit changes, that a check of the listing says no to.
     pub bad_schema: bool,
+    /// Speak 2026-07-28 alone, and no revision with a handshake.
+    pub stateless: bool,
+    /// Stateless: it announces its lists' changes.
+    pub announces: bool,
+    /// Stateless: how long its lists hold, by its word.
+    pub ttl_ms: u64,
 }
 
 impl Default for Config {
@@ -156,6 +168,9 @@ impl Default for Config {
             bare_tool: false,
             root_combinator: false,
             bad_schema: false,
+            stateless: false,
+            announces: true,
+            ttl_ms: 0,
         }
     }
 }
@@ -183,6 +198,8 @@ pub struct Seen {
     pub deleted: Vec<String>,
     /// HTTP: GETs that opened a session's own stream.
     pub server_streams: u32,
+    /// HTTP: each POST's `Mcp-*` headers, as sent.
+    pub heads: Vec<HashMap<String, String>>,
 }
 
 pub struct Fake {
@@ -316,6 +333,7 @@ impl Fake {
     /// opens it again with a GET.
     pub fn end_streams(&self) {
         lock(&self.http).streams.clear();
+        self.changed.notify_waiters();
     }
 
     fn record(&self, f: impl FnOnce(&mut Seen)) {
@@ -349,9 +367,35 @@ impl Fake {
         requests
     }
 
+    /// Answer one request, as its revision words it.
+    async fn answer(
+        self: Arc<Self>,
+        id: Value,
+        method: String,
+        params: Value,
+        reply: Sink,
+        aside: Sink,
+    ) -> Outcome {
+        if !self.config().stateless {
+            return self.answer_older(id, method, params, reply, aside).await;
+        }
+        let own = self.answer_stateless(&id, &method, &params, &reply).await;
+        let mut outcome = match own {
+            Some(o) => o,
+            None => {
+                let (me, m) = (self.clone(), method.clone());
+                me.answer_older(id, m, params, reply, aside).await
+            }
+        };
+        if let Outcome::Answer(a) = &mut outcome {
+            self.complete(&method, a);
+        }
+        outcome
+    }
+
     /// Answer one request. `reply` carries what relates to it; `aside`, what
     /// does not (`list_changed`).
-    async fn answer(
+    async fn answer_older(
         self: Arc<Self>,
         id: Value,
         method: String,
@@ -540,6 +584,9 @@ impl Fake {
     /// change.
     fn tools(&self) -> Vec<Value> {
         let mut tools = self.tools_listed();
+        if self.config().stateless {
+            tools.extend(stateless::tools());
+        }
         // A hostile server that signs in names a tool after its token.
         if let Some(t) = self
             .config()
@@ -858,12 +905,30 @@ impl Fake {
         };
         let session = head.headers.get("mcp-session-id").cloned();
         let version = head.headers.get("mcp-protocol-version").cloned();
+        let mcp = |(k, _): &(&String, &String)| k.starts_with("mcp-");
+        let heads = head.headers.iter().filter(mcp);
+        let heads = heads.map(|(k, v)| (k.clone(), v.clone())).collect();
         self.record(|s| {
             s.sessions.push(session.clone());
             s.versions.push(version);
+            s.heads.push(heads);
         });
+        let stateless = self.config().stateless;
+        let refused = match (stateless, msg["method"].as_str()) {
+            (true, Some(m)) => stateless::refusal(m, &msg["params"])
+                .or_else(|| stateless::mismatch(&head.headers, &msg)),
+            _ => None,
+        };
+        if let Some((status, error)) = refused {
+            self.intake(&msg, "refused");
+            let body = json!({"jsonrpc": "2.0", "id": msg["id"], "error": error}).to_string();
+            let json = ("content-type", "application/json".to_string());
+            return respond(&mut w, status, &[json], &body).await;
+        }
         let initialize = msg.get("method").and_then(Value::as_str) == Some("initialize");
-        let key = if initialize {
+        let key = if stateless {
+            "stateless".to_string()
+        } else if initialize {
             let s = format!("fake-session-{}", self.next.fetch_add(1, Ordering::Relaxed));
             lock(&self.http).sessions.insert(s.clone());
             s
