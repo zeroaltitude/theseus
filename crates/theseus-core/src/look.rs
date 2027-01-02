@@ -158,7 +158,7 @@ impl Tool for LookTheseus {
 
     fn description(&self) -> &str {
         "Look at Theseus itself: its model profiles and which is live, each provider and whether its key \
-         resolved, its health and the build that runs; `process`: the daemon as a process (pid, uptime, \
+         resolved, its health, the build that runs and its identity among servers; `process`: the daemon as a process (pid, uptime, \
          memory, binary, unit state); `log`: its journal (`since`, `match`, `limit`); when asked for \
          (`ontology`), its kinds, categories \
          and pending proposals, and the people it holds by name; `proposals`: Jev's waiting ones, paged, \

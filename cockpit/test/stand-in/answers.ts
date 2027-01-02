@@ -10,7 +10,7 @@ import type { NeedsReason, Shelf } from '../../src/protocol.gen/index.ts'
 import { DRAWERS } from '../../src/protocol.gen/Shelves.ts'
 import { fleetOf, nowOf } from './fleet.ts'
 import { logOf, nodesOf } from './log.ts'
-import { healthOf, ledgerOf, ontology, talkOf } from './record.ts'
+import { WHO, healthOf, ledgerOf, ontology, talkOf } from './record.ts'
 
 /** The daemon's one list of what waits for him: every question that is open, every run that ended badly and every task of his that
  *  asks, and what the made-up world says beside them. */
@@ -112,6 +112,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       case 'work.answer': w.confirms = (w.confirms ?? []).filter((c) => c.correlation_id !== p.question_id); return {}
       case 'session.list': return { sessions: Array.isArray(p.ids) ? w.sessions.filter((s) => (p.ids as string[]).includes(s.session_id)) : w.sessions }
       case 'health': return healthOf(now, rows.length, w.sessions)
+      case 'identity.get': return { identity: WHO, sha256: '3f2a11bb90c4d7e6125f08aa7b3ce941'.repeat(2), keys: [{ algorithm: 'ed25519', public: 'AAAA', ssh: 'ssh-ed25519 AAAA theseus' }, { algorithm: 'ml-dsa-87', public: 'BBBB' }] }
       case 'ledger.tail': {
         const own = p.session_id ? rows.filter((r) => r.session_id === p.session_id) : rows
         const n = Number(p.n ?? 100)

@@ -391,7 +391,6 @@ pub fn lines(r: &S3Report) -> String {
 /// warning when the config ships into the restored prefix.
 pub fn after_lines(r: &S3Report) -> String {
     let mut text = r.settings.clone();
-    text.push_str("this machine gets a new identity at its first start\n");
     if let Some(a) = &r.cursor_aside {
         text.push_str(&format!(
             "the durability tender's cursor that was beside the store is kept at {a}\n"

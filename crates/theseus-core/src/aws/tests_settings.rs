@@ -205,6 +205,13 @@ async fn no_secrets_value_goes_and_the_setting_is_named() {
         lab.path("state/personas/tern/way.md"),
     )
     .unwrap();
+    // Nor through a link the identity's key, which lies beside the state (372).
+    lab.write("state-identity/key.json", kept);
+    std::os::unix::fs::symlink(
+        lab.path("state-identity/key.json"),
+        lab.path("state/personas/tern/who.md"),
+    )
+    .unwrap();
     let mut s = lab.shipper();
     s.pass().await.unwrap();
     let out = s.status().settings_left_out.join("\n");

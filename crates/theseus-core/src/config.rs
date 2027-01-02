@@ -1525,6 +1525,10 @@ impl Retries {
 pub struct ServerConfig {
     #[serde(default = "default_state_dir")]
     pub state_dir: String,
+    /// The folder of this Theseus's own identity key (372), which no copy of its state holds: beside `state_dir` when
+    /// unset (`~/.theseus-identity`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_dir: Option<String>,
     /// Retired (route.v10, theseus-h66v4: the China-origin draft is gone):
     /// read, warned of (`Config::parse`), ignored and never written back.
     #[serde(default, skip_serializing)]
@@ -1624,6 +1628,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             state_dir: default_state_dir(),
+            identity_dir: None,
             drafts_dir: None,
             socket: default_socket(),
             stop_grace_ms: default_stop_grace_ms(),

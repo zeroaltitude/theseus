@@ -171,6 +171,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   before and after. `theseus config history`. A change, and the undo of one, are asked of Theseus in a conversation and
   answered on a card; this only reads (yours alone, refused inside a job). `theseus config show [ID]` prints the whole
   text, before and after, of a change waiting for your yes: a prompt file's, or a setting too long for its card.
+- **`identity`**: who this Theseus is to another server: its two public keys and their fingerprint, in groups to read out.
+  `--prove NONCE` has it sign your own random word with both ([identity.md](design/identity.md)).
 - **`own-file`**: your own instruction file, the state directory's `AGENTS.md`. Theseus carries the version you last
   accepted; a different file on disk is named, not read. `theseus own-file` shows what is accepted, what is on disk, and
   the change; `theseus own-file accept` shows the same and asks you, at your terminal, to accept what is on disk (yours
