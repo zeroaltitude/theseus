@@ -10,7 +10,11 @@ turn: DeckTurn,
 /**
  * As in `FleetRow`.
  */
-key: string, name: string, project?: AttachedProject, 
+key: string, name: string, 
+/**
+ * The project it was said for, or that he filed its talk under (`project.attach` with `turns`).
+ */
+project?: AttachedProject, 
 /**
  * Nobody spoke and nothing new came: he went on from the turn before.
  */
