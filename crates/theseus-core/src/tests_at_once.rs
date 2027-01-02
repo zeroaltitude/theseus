@@ -620,6 +620,8 @@ async fn his_words_from_the_web_stand_before_the_answer_to_them() {
         let r = rig(script, 3_000, 60);
         r.will_say(&["DONE\nPier four."]);
         let sid = r.session(false);
+        // At work before the place is bound: a shared one offers it no such tool.
+        let turn = r.at_work(&sid).await;
         r.core.runner.place_rule.bind(vec![BoundPlace {
             target: place.into(),
             name: "#lab".into(),
@@ -630,7 +632,6 @@ async fn his_words_from_the_web_stand_before_the_answer_to_them() {
         r.core.runner.place_rule.viewed(place, ben);
         let bare = place.strip_prefix("discord:").unwrap();
         r.core.outbox.bind_place(bare, &sid).unwrap();
-        let turn = r.at_work(&sid).await;
         let his = r.submit_marked(&sid, "which pier?", surface).await.unwrap();
         turn.await.unwrap();
         assert_eq!(his.words_unseen, None);
