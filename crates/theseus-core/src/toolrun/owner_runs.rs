@@ -17,6 +17,7 @@ use crate::rex::tools::Ran;
 pub(crate) fn floor_paths(cfg: &crate::Config) -> Vec<PathBuf> {
     let mut floor = guarded_paths(cfg).1;
     floor.extend(crate::lsp::own::floor(&super::state_dir_in_use(cfg)));
+    floor.push(crate::identity::dir(cfg));
     floor
 }
 

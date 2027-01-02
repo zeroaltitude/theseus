@@ -351,6 +351,8 @@ fn a_client_opens_a_conversation_sends_it_text_and_gets_the_reply() {
             "conversation_open",
             "conversation_send",
             "conversation_status",
+            "identity_get",
+            "identity_prove",
             "task_list",
             "wake_list"
         ]

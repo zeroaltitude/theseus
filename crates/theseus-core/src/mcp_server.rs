@@ -50,11 +50,11 @@ pub const FLOOR_CEILING: &str = "posture_floor";
 /// The setting a floored call's notice names.
 pub const SETTING: &str = "[mcp_server] posture_floor";
 
-/// The methods an MCP connection may call: the six tools' needs, all reads
-/// but `session.open` and `turn.submit` (`history.read` answers only while
+/// The methods an MCP connection may call: its tools' needs, all reads
+/// but `session.open`, `turn.submit` and `identity.prove`, which signs the caller's own random word and no more (`history.read` answers only while
 /// `[mcp_server] memory` is on). Every other is refused, approvals first
 /// among them.
-pub const ALLOWED: [&str; 8] = [
+pub const ALLOWED: [&str; 10] = [
     method::SESSION_OPEN,
     method::TURN_SUBMIT,
     method::SESSION_WAIT,
@@ -63,6 +63,8 @@ pub const ALLOWED: [&str; 8] = [
     method::WAKE_LIST,
     method::HEALTH,
     method::HISTORY_READ,
+    method::IDENTITY_GET,
+    method::IDENTITY_PROVE,
 ];
 
 /// The owner's acts, which reach their one judgment (`Core::judge_act`) and
@@ -569,7 +571,7 @@ mod tests {
     #[test]
     fn allowed_says_yes_to_each_list_and_no_to_the_rest() {
         let yes: Vec<&str> = [ALLOWED.as_slice(), JUDGED.as_slice(), FORK].concat();
-        assert_eq!(yes.len(), 16, "the methods an MCP connection may call");
+        assert_eq!(yes.len(), 18, "the methods an MCP connection may call");
         for m in &yes {
             assert!(allowed(m), "{m} is listed and allowed() refuses it");
         }

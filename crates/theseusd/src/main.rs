@@ -29,6 +29,7 @@ use theseus_core::config::{Lookup, NO_CONFIG};
 use theseus_core::config_change::restart;
 use theseus_core::config_copy::{self, Compared};
 use theseus_core::config_gate::{self, ConfigGate};
+use theseus_core::identity;
 use theseus_core::secrets::{OpReader, Secret, SecretBoard, Waited};
 use theseus_core::startup::{stop_phase, StartupLog};
 use theseus_core::store::Store;
@@ -660,6 +661,13 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     } else {
         private_dir(&servers)?;
     }
+    // Who this Theseus is to another one (372), there before any job is: no mask covers a folder that comes later.
+    let identity = match cli.scratch && cfg.server.identity_dir.is_none() {
+        true => identity::Stand::None(
+            "a scratch daemon has none, unless [server] identity_dir names a folder".into(),
+        ),
+        false => identity::start(&cfg),
+    };
     // A panic aborts the release build (`panic = "abort"`): its hook first
     // writes what panicked beside the store, which the next start reports
     // (Review 2's consideration 1). Each mode of a state dir has its own file.
@@ -770,6 +778,7 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     );
     // Records `providers`, `kernel`, and `core`, one after another.
     let core = Core::new(cfg, secrets, store, startup.clone(), gate)?;
+    core.take_identity(identity);
     let _ = CORE.set(Arc::downgrade(&core));
     // The instruction files' start step (`after_serving`) has begun: a turn
     // that arrives before it ends waits for it.
@@ -2007,6 +2016,10 @@ fn restore_lines(r: &theseus_core::restore::RestoreReport) -> String {
     if let Some(a) = &r.moved_aside {
         text.push_str(&format!("the store that was there is kept at {a}\n"));
     }
+    text.push_str(
+        "no identity key comes with a copy: where this machine has none, the next start makes one, and other servers \
+         take it for a stranger's until they are paired with it again\n",
+    );
     // Where its time went (theseus-byu).
     let phases: Vec<String> = r
         .phases_ms

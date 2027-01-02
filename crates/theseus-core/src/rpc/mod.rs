@@ -369,6 +369,8 @@ pub struct Core {
     closed: std::sync::RwLock<bool>,
     /// The MCP server's health block, as its listener sets it (step 41b).
     pub mcp_server: crate::mcp_server::Board,
+    /// Who this Theseus is to another one, once the start has looked (372).
+    pub identity: std::sync::OnceLock<crate::identity::Standing>,
     /// The imported episodes' projection for `import.sessions`
     /// (theseus-7n3e), built on a read that finds the import changed.
     pub episodes: crate::import::catalog::Cache,
@@ -1121,6 +1123,7 @@ impl Core {
             crash: Default::default(),
             closed: Default::default(),
             mcp_server: Default::default(),
+            identity: Default::default(),
             episodes: Default::default(),
             resident: Default::default(),
             landing: Default::default(),

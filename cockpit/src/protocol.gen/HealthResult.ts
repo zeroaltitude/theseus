@@ -19,6 +19,7 @@ import type { GrantStatus } from "./GrantStatus";
 import type { HarnessOnly } from "./HarnessOnly";
 import type { HealthImported } from "./HealthImported";
 import type { HostsHealth } from "./HostsHealth";
+import type { IdentityHealth } from "./IdentityHealth";
 import type { IndexHealth } from "./IndexHealth";
 import type { JudgeHealth } from "./JudgeHealth";
 import type { KernelStatus } from "./KernelStatus";
@@ -58,6 +59,10 @@ build: Build,
  * accepted): one line, which names `theseus own-file accept`. Absent otherwise.
  */
 own_file?: string, 
+/**
+ * Who this Theseus is to another one (372), and whether its key can be used.
+ */
+identity?: IdentityHealth, 
 /**
  * The context files the settings name, one line each while what is on disk is not the version
  * accepted (or none is accepted), naming `theseus own-file accept --file PATH`. Empty otherwise.

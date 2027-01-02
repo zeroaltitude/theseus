@@ -700,6 +700,13 @@ fn build(core: &Core) -> String {
         let _ = write!(out, " · commit {c}");
     }
     out.push('\n');
+    if let Some(i) = &h.identity {
+        let _ = match i.state.as_str() {
+            "ready" => writeln!(out, "Identity: {}, made {} ({}); another program gets both public keys from identity.get, \
+                 and a proof of them from identity.prove", i.id, crate::owner_note::day(i.made_at_ms), i.origin),
+            s => writeln!(out, "Identity: {s}: {}", i.why.as_deref().unwrap_or_default()),
+        };
+    }
     out
 }
 

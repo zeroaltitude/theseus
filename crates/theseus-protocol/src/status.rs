@@ -28,6 +28,10 @@ pub struct HealthResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub own_file: Option<String>,
+    /// Who this Theseus is to another one (372), and whether its key can be used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub identity: Option<crate::identity::IdentityHealth>,
     /// The context files the settings name, one line each while what is on disk is not the version
     /// accepted (or none is accepted), naming `theseus own-file accept --file PATH`. Empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

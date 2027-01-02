@@ -74,6 +74,7 @@ pub mod graph;
 pub mod harness;
 pub mod history_tool;
 pub mod hosts;
+pub mod identity;
 pub mod import;
 pub mod improve;
 pub mod initiative;

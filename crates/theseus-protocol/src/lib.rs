@@ -57,6 +57,7 @@ mod health;
 mod history;
 pub mod hosts;
 pub mod human_time;
+pub mod identity;
 pub mod import;
 pub mod import_sync;
 pub mod index;

@@ -374,6 +374,8 @@ pub struct ToolRuntime {
     /// `[places] public_paths`, expanded and canonical: all a shared place's
     /// file tools reach (the place rule, theseus-nbsh).
     pub public_roots: Vec<PathBuf>,
+    /// The folder of the identity's private key ([`crate::identity::refuses`]).
+    pub(crate) identity: PathBuf,
     /// The jobs turns wait on (Tier 7.1): the drain leaves each one's
     /// completion to its turn, and wakes it.
     pub job_waits: Arc<JobWaits>,
@@ -652,6 +654,7 @@ impl ToolRuntime {
             stops: Default::default(),
             behind: Default::default(),
             public_roots: Vec::new(),
+            identity: PathBuf::from("/no/identity"),
             job_waits: Arc::default(),
             reads: Arc::default(),
             outputs: crate::outputs::Outputs::off(),
@@ -1973,6 +1976,9 @@ pub fn build_runtime(
     // The language servers' own settings and program (issue 161): beside the keel's list, which has no say in them.
     let servers = crate::lsp::own::floor(&state);
     floor_paths.extend(servers.iter().cloned());
+    // The identity's private key (372), which no tool may take at all (`refusal`).
+    let identity = crate::identity::dir(cfg);
+    floor_paths.push(identity.clone());
     // Proposed extensions are frozen beside the store (M7 43a).
     let extend = Arc::new(crate::extend::Extensions::new(
         state.join("extensions"),
@@ -2237,6 +2243,7 @@ pub fn build_runtime(
         stops: Default::default(),
         behind: Default::default(),
         public_roots: crate::places::public_roots(cfg),
+        identity,
         job_waits: Arc::new(waits::JobWaits::steered(terms.steers.clone())),
         admission: crate::turn::admission::Admission::new(
             cfg.kernel.admission_ceiling,

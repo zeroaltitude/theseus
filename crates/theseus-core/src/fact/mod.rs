@@ -60,6 +60,7 @@ pub mod flow;
 pub mod github;
 pub mod google;
 pub mod hosts;
+pub mod identity;
 pub mod import;
 pub mod index;
 pub mod initiative;
@@ -451,6 +452,7 @@ facts![
     disk::DiskBelowFloor<'static>,
     disk::DiskOk<'static>,
     disk::DiskCleared<'static>,
+    identity::IdentitySet<'static>,
     hosts::HostReached<'static>,
     hosts::HostUnreachable<'static>,
     hosts::HostKeyMismatch<'static>,
