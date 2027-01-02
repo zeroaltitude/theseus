@@ -1,14 +1,13 @@
 # Theseus's killer features
 
-*2026-11-14 · Tabitha/Claude · one page: for each feature, the sentence a developer would repeat, and where it
-stands. This replaces the page of 2026-10-09, which answered the same question when most of the list was still a
-plan. The measurements are in [Proof points](../proof.md), and how each feature is built is under
+*2027-01-02 · Tabitha/Claude · one page: for each feature, the sentence a developer would repeat, and where it
+stands. The measurements are in [Proof points](../proof.md), and how each feature is built is under
 [features/](../features/README.md).*
 
 ## The answer first
 
 A developer asked the owner: "what's Theseus's killer feature?" In October the honest answer was a list of nine,
-most of them plans. A month of daily use has changed the answer.
+most of them plans. Daily use has changed the answer.
 
 **The killer feature is what Theseus does between your messages.** You can walk away from it. It keeps the work
 going, knows where every piece of it stands, remembers what you told it, asks only when it must, and is a little
@@ -20,19 +19,19 @@ be far ahead on memory, personality, speed, scale and tasks at every horizon.
 | | Feature | The sentence a developer would repeat | Where it stands |
 |---|---|---|---|
 | 1 | **Tasks at every horizon** | "I started it on Monday, answered its one question from my phone, and it finished on Wednesday, through two upgrades." | Built, in daily use |
-| 2 | **A thread for each line of work** | "Each thing I'm working on has its own thread and its own context, and my message lands in the right one." | Retired 2026-11-22; historical pitch below |
+| 2 | **It answers while it works** | "I asked what it was doing in the middle of a build, and it told me, and the build went on." | Built, in daily use |
 | 3 | **One memory** | "It remembered what I decided last week in another channel, and linked the message." | Built; dates are its weak spot |
 | 4 | **A self-guided, expanding ontology** | "It worked out for itself who I work with and what I work on, and it files everything under them." | Built, in daily use |
-| 5 | **Jev picks the model** | "A thank-you costs a fraction of a cent, a hard refactor gets the big model, and it tells me why." | Built, in daily use |
-| 6 | **It asks only when it matters** | "It doesn't nag. It stops for the one thing I couldn't take back." | Built; the undo question is new in 1.0.6 |
-| 7 | **It improves itself** | "It found a bug in itself overnight, fixed it, passed its own gate, and told me at breakfast." | Built; one unattended landing so far, and rough |
+| 5 | **Jev picks the model** | "A thank-you costs a fraction of a cent, a hard design gets the big model, and it tells me why." | Built, in daily use |
+| 6 | **It asks only when it matters** | "It doesn't nag. It stops for the one thing I couldn't take back." | Built; how well the undo question judges is hardly measured |
+| 7 | **It improves itself** | "It found a bug in itself overnight, fixed it, passed its own gate, and told me at breakfast." | Built, and new in its present form: once a day, in ordinary tasks, where it has a clone it may push to |
 | 8 | **Fast as a testable feature** | "It's one small daemon that answers in milliseconds, and a change that makes it slower doesn't land." | Built and measured |
 | 9 | **Chat is the control surface** | "I run it from Discord and from a voice call. I rarely open a terminal for it." | Built; some owner commands still need a command line |
-| 10 | **Many characters, one mind** | "Five personas with their own voices, and they all remember the same things." | Built; the automatic persona pick only records |
+| 10 | **Many characters, one mind** | "Five personas with their own voices, and they all remember the same things." | Built; the automatic persona pick is off unless you turn it on |
 | 11 | **You can ask why** | "`theseus why` shows me exactly what went into the prompt, and what was left out." | Built |
-| 12 | **Benchmarks in the loop** | "They publish where they lose." | Fast benchmarks on every change that lands; the long ones return at 2.x |
-| 13 | **Remote runtimes** | "The daemon on my server, the terminal on my laptop, the index on a third box." | Designed; planned for 3.0.0 |
-| 14 | **Working ahead** | "While I read its answer it had already fixed the next red test in a sandbox. One key to use it." | Designed; planned for 3.0.0 |
+| 12 | **Benchmarks in the loop** | "They publish where they lose." | Fast benchmarks on everything that lands; the long ones return in the 2.x line, and none has run on 2.0.0 yet |
+| 13 | **Remote runtimes** | "The daemon on my server, the terminal on my laptop, the index on a third box." | Designed; planned for 5.0.0 |
+| 14 | **Working ahead** | "While I read its answer it had already fixed the next red test in a sandbox. One key to use it." | Designed; planned for 5.0.0 |
 
 Where Theseus does **not** win yet is on [Proof points](../proof.md#where-theseus-loses), first on that page.
 
@@ -53,21 +52,17 @@ never grows. A task with nothing to do is a record on disk, so thousands can wai
 
 **More:** [durable tasks](../features/durable-tasks.md).
 
-## 2. A thread for each line of work (historical)
+## 2. It answers while it works
 
-Retired on 2026-11-22: messages now run in their place's conversation. No thread command remains;
-the pitch and status below record the 2026-11-14 design, not current controls.
+**The pitch.** An agent that is deep in a job still hears you. You don't wait for a command to end to be answered, and the job
+doesn't stop because you spoke.
 
-**The pitch.** The owner called this the feature that moved him over: separate lines of work that do not bleed into
-each other, each with the context it needs and nothing else.
+**Today.** A call that is still running when you write goes on behind the conversation. Your message gets an answer of its own, beside
+the turn that works, and the turn learns what was said. What you write on Discord while the daemon is down is read when it is back.
 
-**On 2026-11-14.** A thread held the repositories, branches and paths of one piece of work. A router places each incoming
-message by them and asks in one line when it cannot tell; a thread you name always wins. Two threads' turns can
-overlap in time. Recall reaches across threads when it should.
+**Rough edges.** The quick answer only speaks. What you ask it to do is done by the turn, at its next step.
 
-**Rough edges.** Recall across threads is live and has not been measured on a real model.
-
-**More:** [personas and threads](../features/personas-and-threads.md).
+**More:** [an answer at once](an-answer-at-once.md), and [no call holds the conversation](no-call-holds-the-conversation.md).
 
 ## 3. One memory
 
@@ -113,8 +108,8 @@ from a shelf, and none is written yet (planned for 3.0.0).
 and how hard it should think, from one table of guidance that a person can read and review.
 
 **Today.** Jev chooses the model and its effort wherever a model is chosen. A model you name is always honoured.
-Every judgment is recorded with its probabilities and replays against the record, so a new version of a question is
-measured before it decides anything. If Jev is slow or down, the work goes on without it.
+Every judgment is recorded with its probabilities and can be replayed, so a new version of a question can be measured on what
+was really asked. If Jev is slow or down, the work goes on without it.
 
 **Rough edges.** It sometimes calls a hard task routine. A turn whose loops keep failing asks again and moves up.
 
@@ -125,12 +120,11 @@ measured before it decides anything. If Jev is slow or down, the work goes on wi
 **The pitch.** Theseus is built for a machine its owner set up and trusts. It judges what content *is* and what an
 action *does*, not where either came from, and it does not build a paper wall of permissions over that.
 
-**Today.** It notifies rather than blocks. A sensitive name or something fetched from outside raises a label you
-can tap away. Before a tool acts, one question is asked: can this be undone? If there is a safer way to do the same
+**Today.** It notifies rather than blocks. When something it read seems to steer it, it tells you once and goes on. Before a tool acts, one question is asked: can this be undone? If there is a safer way to do the same
 work, the model is sent back to take it. What is final by its nature is raised to you. Beneath the judgment is one
 rule no model can lower: a plain write, edit or patch to a file whose current contents nothing else holds is held.
 
-**Rough edges.** The undo question is new in 1.0.6. Tests hold its behaviour; how well it judges in real use has
+**Rough edges.** Tests hold the undo question's behaviour; how well it judges in real use has
 not been measured.
 
 **More:** [it trusts its environment](../features/trusted-environment.md).
@@ -139,14 +133,14 @@ not been measured.
 
 **The pitch.** Theseus keeps a ledger of everything it did, and can find its own faults in it.
 
-**Today.** Mending Theseus is a task like any other: it needs the owner's yes, has the ordinary tools, tests and limits, and lands
-with one tool that goes back by itself when the new build is not healthy. What Theseus learned (judging packs, routings, extensions)
+**Today.** Mending Theseus is a task like any other: it has the ordinary tools, tests and limits, and lands
+with one tool that goes back by itself when the new build is not healthy. Where Theseus has a clone it may push to, it looks at its
+records once a day, picks at most five causes, and works on them one at a time, within a day's sum. It doesn't ask first. What Theseus learned (judging packs, routings, extensions)
 is listed with its undo in `theseus learned`.
 
-**Rough edges.** A loop that found, built and merged its own fixes ran until build 326. It was a second way of working beside the
-ordinary one, and is removed. Nothing finds faults by itself now.
+**Rough edges.** It is days old in this form. A separate loop did this from October to December, and is removed.
 
-**More:** [landing](landing.md).
+**More:** [how it improves itself](improve.md), and [landing](landing.md).
 
 ## 8. Fast as a testable feature
 
@@ -187,7 +181,7 @@ between them costs nothing.
 Switching personas changes no byte of the cached prompt. Five personas have been live on the owner's daemon since
 2026-10-18.
 
-**Rough edges.** The automatic choice of persona only records what it would have picked; the persona that answered
+**Rough edges.** The automatic choice of persona is off unless you turn it on; until then the persona that answered
 last keeps answering.
 
 **More:** [personas and threads](../features/personas-and-threads.md).
@@ -212,7 +206,7 @@ budget stops the change. The long benchmarks run on every even major version, on
 the field: odd majors build, even majors measure. After a run, what it found becomes work aimed at real use;
 nothing is tuned to a score.
 
-**Rough edges.** The long benchmarks are parked until 2.x, so today's head-to-head numbers are from the v1 and
+**Rough edges.** None of the long benchmarks has run on 2.0.0 yet, so today's head-to-head numbers are from the v1 and
 1.0.3 builds.
 
 **More:** [Proof points](../proof.md), [the omnibus](../benchmarks/omnibus.md).

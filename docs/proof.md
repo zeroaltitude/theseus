@@ -5,8 +5,8 @@ here has a date and comes from a run recorded under [benchmarks/](benchmarks/REA
 omnibus](benchmarks/omnibus.md) lists every run and what it changed. The feature pages under
 [features/](features/README.md) say how each thing is built.
 
-**Read the dates.** The long benchmarks are parked until the 2.x line, which is where measuring begins again, so
-the head-to-head numbers below are the last ones that were run, mostly on the v1 and 1.0.3 builds. They are not a
+**Read the dates.** The long benchmarks were last run in October 2026, mostly on the v1 and 1.0.3 builds. The 2.x
+line is where measuring begins again, and none has run on 2.0.0 yet. So the head-to-head numbers below are not a
 claim about the build you would install today. The fast benchmarks are different: they run on every change that
 lands, and their budgets are in [the development guide](development.md#budgets-the-code-is-held-to).
 
@@ -49,8 +49,8 @@ More: [jev in the core](features/jev-in-the-core.md).
 
 ## A prompt you can read
 
-Tests check the layers, that sessions and threads share their first layers byte for byte so the provider's cache
-holds, and that a project's slice survives three compactions. On the owner's daemon a `theseus why` listed a slice
+Tests check the layers, and that what a turn was shown is on record. On the owner's daemon, with the way requests were
+built before 2.0.0, a `theseus why` listed a slice
 of 177 tokens, five context files, five recalled notes with reasons, and 30 left out for the budget (2026-10-19).
 
 More: [compiled context](features/compiled-context.md).
@@ -60,6 +60,9 @@ More: [compiled context](features/compiled-context.md).
 Over 600 scripted turns in three sessions, Theseus answered 73.1% of recall probes against 56.9% for Pi and 50.7%
 for Claude Code (2026-10-18). Two fresh seeds on the 1.0.3 build scored 68.8% and 77.8%, so about five points of
 any one number is the seed (2026-10-26).
+
+**Not measured yet.** Since November 2026 each request is built afresh from the whole memory, which these runs did not
+have. Whether it answers better, and what it costs, is an open question.
 
 **Rough edge.** Dates are the weak kind of fact: 36.7% right on one 2026-10-26 seed, against 91.3% for paths and
 81.8% for hosts.
@@ -79,22 +82,20 @@ removed. Work on Theseus is now a task like any other ([landing](design/landing.
 
 ## Many characters, one mind
 
-Tests check that switching personas changes no byte of the cached prompt, that two threads' turns overlap in time,
-and that a thread you name always wins. On 40 scripted messages the router places at least 90% and asks about at
-most 10%. Five personas and five threads have been live on the owner's daemon since 2026-10-18.
+Tests check that switching personas changes no byte of the cached prompt, and that a task speaks as the persona that
+started it. Five personas have been live on the owner's daemon since 2026-10-18.
 
 More: [personas and threads](features/personas-and-threads.md).
 
 ## It trusts you, and asks only when it matters
 
-Landed in 1.0.3, in twelve reviewed rows: four removable labels on a session read by one switch, and 6,593 lines of
-the old earned-autonomy machinery deleted because it never fired. The content classifier that raises the labels was
-measured at precision 0.956 at the raising bar against the previous version's 0.875, and recall 0.985 against
-0.955.
+The content classifier that raises the labels was measured at precision 0.956 at the raising bar against the version
+before's 0.875, and recall 0.985 against 0.955 (1.0.3, October 2026). Newer versions, on a newer Jev, are measured in
+[judge-1.16.md](design/judge-1.16.md).
 
-**Not measured yet.** The question asked before a tool acts (can this be undone?) is new in 1.0.6. Its behaviour is
-held by tests; how often it holds something it should have let run, and the reverse, has not been measured on real
-use.
+**Hardly measured.** The question asked before a tool acts (can this be undone?) is held by tests, and was measured once
+on real calls, for posts on GitHub ([undo-v3.md](design/undo-v3.md)). How often it holds something it should have let run,
+and the reverse, over all kinds of work, is not known.
 
 More: [trusted environment](features/trusted-environment.md).
 
@@ -111,7 +112,6 @@ solved 65.6% to Codex's 86.7% (2026-10-27). And it was **expensive**: 1.0.3 cost
 cost a trial, like for like, because a model refusal switched the rest of a turn to a fallback model. The cause was
 named rather than guessed at, and it is narrower now — a refused request is first made again on the model that
 refused it, and only a refusal that survives that goes to the fallback. **What the cost is today is not measured**:
-the benchmarks are parked until the 2.x line, so this paragraph's numbers are the last ones that were run and not a
-claim about the build you would install.
+this paragraph's numbers are the last ones that were run and not a claim about the build you would install.
 
 More: [coding](features/coding.md).

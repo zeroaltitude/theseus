@@ -66,11 +66,8 @@ thousands at once.
 
 ## What is coming
 
-- **1.0.4: a scheduling tool.** A built-in tool the model reaches for when it judges that something should recur or
-  be watched; from the call on, the schedule, the runs, the carried state, the stop and the report are the daemon's
-  deterministic machinery, inspectable like any task.
-- **1.0.4: tasks on the agenda.** Running, scheduled and recurring tasks as blocks on the cockpit's Timeline beside
-  your calendar.
+- **2.0.1:** typed work on other machines you own.
+- **In the 2.x line:** the benchmarks run again, on the build that shipped. None has run on 2.0.0 yet.
 
 Related: [Fast, as a contract](fast-as-a-contract.md) (the budgets a start and a resume are held to),
 [It trusts its environment](trusted-environment.md) (why a self-started task notifies rather than asks).
