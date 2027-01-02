@@ -302,7 +302,7 @@ impl Shared {
     }
 
     /// The owners' ids on Discord.
-    pub(super) fn owner_ids(&self) -> Vec<u64> {
+    pub(crate) fn owner_ids(&self) -> Vec<u64> {
         let owners = self.core.runner.place_rule.owners(&self.core.cfg);
         owners
             .iter()

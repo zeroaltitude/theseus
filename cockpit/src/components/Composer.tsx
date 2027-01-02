@@ -4,12 +4,14 @@
 // Each send shows in the transcript as a draft until the session writes it (`lib/drafts.ts`).
 import { useState } from 'react'
 import { SendHorizontal } from 'lucide-react'
-import type { ProfileList, ProviderErrorData, TurnResult } from '@protocol'
+import type { ProfileList, ProviderErrorData, SessionInfo, TurnResult } from '@protocol'
 import { call, useRpc } from '@/lib/rpc'
 import { addDraft, dropDraft, failDraft } from '@/lib/drafts'
 import { cn } from '@/lib/format'
 import { PromptPicker } from '@/components/PromptPicker'
 import { RouteFooter } from '@/components/RouteFooter'
+import { Readers, useReaders } from '@/components/Readers'
+import { OTHERS_TOLD } from '@/lib/log'
 import { composerPlan, taskIsOver, type TaskContext } from '@/lib/taskpage'
 
 /** A draft deck's composer (theseus-emqx): no session yet; the first send opens it (`session.open`, with the draft's
@@ -17,8 +19,9 @@ import { composerPlan, taskIsOver, type TaskContext } from '@/lib/taskpage'
 export interface DraftOf { label?: string; onOpened: (sessionId: string) => void }
 
 /** `task` on a task's page (theseus-jm46q): a running task is joined, an ended one sends to the mainline instead. */
-export function Composer({ sessionId, busy, draft: drafting, task }: { sessionId: string; busy: boolean; draft?: DraftOf; task?: TaskContext | null }) {
+export function Composer({ sessionId, busy, session, draft: drafting, task }: { sessionId: string; busy: boolean; session?: SessionInfo; draft?: DraftOf; task?: TaskContext | null }) {
   const { data: pl } = useRpc<ProfileList>('profile.list', undefined, 30_000)
+  const readers = useReaders(task ? undefined : session)
   const [text, setText] = useState('')
   const [profile, setProfile] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
@@ -47,8 +50,8 @@ export function Composer({ sessionId, busy, draft: drafting, task }: { sessionId
     setError(null)
     const draft = addDraft(sessionId, input)
     // The call resolves when the turn ends; the transcript follows it live meanwhile.
-    call<TurnResult>('turn.submit', { session_id: sessionId, input, profile: profile || undefined })
-      .then((r) => { dropDraft(draft); setLast(r) })
+    call<TurnResult>('turn.submit', { session_id: sessionId, input, profile: profile || undefined, via: readers.others ? OTHERS_TOLD : undefined })
+      .then((r) => { dropDraft(draft); setLast(r); if (r.words_unseen) setError('others there did not see your words') })
       .catch((e: any) => {
         // A message that raced the task's end goes to the mainline, behind the shared line: never lost.
         if (task && !task.ended && sessionId === task.taskSession && taskIsOver(e ?? {})) {
@@ -71,6 +74,7 @@ export function Composer({ sessionId, busy, draft: drafting, task }: { sessionId
     <div className="border-t border-line bg-hull/80 p-2.5"><div className="sf-composer">
       {last && last.session_id === sessionId && <RouteFooter key={last.turn_id} sessionId={sessionId} result={last} profiles={pl} />}
       {error && <div className="mb-1.5 rounded-md bg-fault/10 px-2.5 py-1 text-[12px] text-fault ring-1 ring-fault/30">{error}</div>}
+      <Readers of={readers} />
       <div className="flex items-end gap-2">
         <textarea
           value={text}

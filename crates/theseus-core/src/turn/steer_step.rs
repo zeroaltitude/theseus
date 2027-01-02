@@ -176,7 +176,7 @@ impl TurnRunner {
         let mut waited_ms = 0;
         let mut brought = Vec::new();
         let mut owing = super::midturn_step::Owing::default();
-        let mut read = Vec::new();
+        let (mut read, mut shown) = (Vec::new(), Vec::new());
         for m in taken.messages() {
             let files = self.accept_files(t, m.attachments.clone());
             let mut node = Node::user_with(sid, Some(turn_id), &m.author, &m.text, files);
@@ -216,6 +216,7 @@ impl TurnRunner {
                 }
                 Outcome::Unanswered => {}
             }
+            self.his_steer(m, &node, (&mut records, &mut shown))?;
             nodes.push((node, m.author.clone(), m.owner, m.arrival.clone()));
         }
         for (parts, rest, text) in &brought {
@@ -241,6 +242,7 @@ impl TurnRunner {
         };
         records.push(t.tc.rec().row(&fact)?);
         t.tc.store.append(&records)?;
+        (shown.iter()).for_each(|(slot, a)| self.his_words_posted(slot, Some(a)));
         t.announce_fact(&fact);
         t.heard.owes(&owing);
         taken.written(&steer);

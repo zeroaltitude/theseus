@@ -70,13 +70,15 @@ test('Ops, Work and the link on every page say one number, and Work lists all of
     const at = `http://127.0.0.1:${own.port}`
     await b.size(1920, 1080)
     await b.go(`${at}/`, '#ops-needs .simple-row')
+    // The questions and the tasks are two reads: the page is whole once both are drawn.
+    await b.until(`document.querySelectorAll('#ops-needs .simple-row').length >= 3 && document.querySelector(${JSON.stringify(BADGE)})`)
+    await b.settle()
     const n = await b.eval<number>(`document.querySelectorAll('#ops-needs .simple-row').length`)
-    assert.ok(n >= 3, `${n} wait on Ops`)
     // One of them is a failed run: it is listed, and in no number.
     assert.equal(await num(BADGE), n - 1, 'the link')
     assert.equal(await num('.sf-stats > :nth-child(1) .simple-stat-n'), n - 1, 'the number on Ops')
     await b.go(`${at}/work?view=waiting`, '[data-col="main"] .wk-line')
-    assert.equal(await b.eval<number>(`document.querySelectorAll('[data-col="main"] .wk-line').length`), n, 'the list on Work')
+    await b.until(`document.querySelectorAll('[data-col="main"] .wk-line').length === ${n}`)
     assert.equal(await num('.sf-stats > :nth-child(1) .simple-stat-n'), n - 1, 'the number on Work')
     assert.equal(await num(BADGE), n - 1, 'the link, on Work')
   } finally { await own.close() }

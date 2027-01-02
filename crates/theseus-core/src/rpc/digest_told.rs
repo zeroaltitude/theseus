@@ -28,8 +28,8 @@ const DAY_MS: u64 = 86_400_000;
 fn word(kind: &str) -> Option<&'static str> {
     Some(match kind {
         // An answer, part of one, or an edit of what stands.
-        "" | "reply" | "answer" | "settle" | "subagent" | "glide" | "hands" | "jev_labeled"
-        | "offer" => return None,
+        "" | "reply" | "his_words" | "answer" | "settle" | "subagent" | "glide" | "hands"
+        | "jev_labeled" | "offer" => return None,
         "report" => "reports",
         "failed" => "failed turns",
         "card" | "needs_you" | "card_question" | "proposal_card" => "questions",

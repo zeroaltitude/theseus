@@ -815,6 +815,12 @@ impl Outbox {
         }
     }
 
+    /// The place that runs on the session now: none for a task, which only reports to one, and none for a conversation its
+    /// place moved on from.
+    pub fn own_place(&self, session_id: &str) -> Option<String> {
+        self.with(|ix| ix.targets.get(session_id).cloned()).ok()?
+    }
+
     /// The tasks started from the place `from` report to `home` (`None`: back
     /// to `from`). The binding sets it; a task opened after it names it as
     /// its `reports_to`, so the core's records say where a report went.
@@ -1323,7 +1329,7 @@ impl Outbox {
             e.is_some_and(|e| e.kind == theseus_kernel::SessionKind::Task)
         };
         match kind_of(a) {
-            "reply" | "mcp_sign_in" | "google_sign_in" | "aws_alerts" => false,
+            "reply" | "his_words" | "mcp_sign_in" | "google_sign_in" | "aws_alerts" => false,
             "card" | "card_question" => of_task(),
             "settle" => {
                 let card = body["card"].as_str().unwrap_or_default();

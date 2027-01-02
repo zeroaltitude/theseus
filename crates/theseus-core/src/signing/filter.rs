@@ -32,7 +32,8 @@
 //! **What a refusal means** ([`exposes`], issue 102): the one list DEFCON reads. A refused request
 //! that could have read, changed or used a key or its passphrase is a hard signal
 //! (`defcon/signals.rs`); a refused `GETINFO`, or a smartcard's serial number or `GETINFO` asked
-//! through `SCD` (gpg's `--clearsign` asks for the serial number), is recorded and is no signal.
+//! through `SCD` (gpg's `--clearsign` asks for the serial number), or the plain list of the keys
+//! (`KEYINFO --list`, what somebody asks who looks into a failed signature), is recorded and is no signal.
 //! Every other refusal, an unknown word and a line that is not plain text included, counts as one
 //! that could have: the list of harmless ones is closed, not the list of harmful ones.
 
@@ -66,7 +67,7 @@ pub enum Verdict {
 }
 
 /// A refused request as its row keeps it (`signing.refused`): its command word, and its first
-/// argument only when that is a word of the protocol's own ([`GETINFO_WORDS`], [`SCD_WORDS`]); any
+/// argument only when that is a word of the protocol's own ([`GETINFO_WORDS`], [`SCD_WORDS`], [`KEYINFO_WORDS`]); any
 /// other argument could be a keygrip, a cache id or a passphrase's data, and is never kept. Every
 /// kept word is from a closed list, so no row carries text a job chose but the command word.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +129,10 @@ pub const GETINFO_WORDS: &[&str] = &[
 /// kept as `(another)`, and counts as one that could use a key.
 pub const SCD_WORDS: &[&str] = &["SERIALNO", "GETINFO"];
 
+/// The one option of `KEYINFO` a refusal row may name, and only where nothing else is asked with it: the list of the
+/// agent's keys by their keygrips, and whether each is unlocked. It reads no key and no passphrase, and uses none.
+pub const KEYINFO_WORDS: &[&str] = &["--list"];
+
 /// A first argument that is no word of the lists above.
 pub const ANOTHER: &str = "(another)";
 
@@ -135,12 +140,13 @@ pub const ANOTHER: &str = "(another)";
 /// argument when kept) could have read, changed or used a key or its passphrase: the one
 /// classification of a refusal, which DEFCON reads (`defcon/signals.rs`). Only a closed list is
 /// harmless: any `GETINFO` (the agent's `GETINFO` answers about the agent itself, never about a
-/// key), and `SCD SERIALNO` and `SCD GETINFO`. A row older than issue 102 keeps no argument, so an
-/// old `SCD` refusal still counts as one that could have.
+/// key), `SCD SERIALNO` and `SCD GETINFO`, and `KEYINFO --list` with nothing beside it. A row that kept no
+/// argument (an old one, or a `KEYINFO` that asked for more) still counts as one that could have.
 pub fn exposes(request: &str, arg: Option<&str>) -> bool {
     let harmless = match request {
         "GETINFO" => true,
         "SCD" => arg.is_some_and(|a| SCD_WORDS.contains(&a)),
+        "KEYINFO" => arg.is_some_and(|a| KEYINFO_WORDS.contains(&a)),
         _ => false,
     };
     !harmless
@@ -260,7 +266,10 @@ impl<'a> Filter<'a> {
                         Verdict::Pass(format!("KEYINFO {g}").into_bytes())
                     }
                     Some(_) => Verdict::NoKey,
-                    None => Refused::word(verb),
+                    None => Verdict::Refuse(Refused {
+                        request: verb,
+                        arg: kept(Some(w), KEYINFO_WORDS, false),
+                    }),
                 },
                 _ => Refused::word(verb),
             },

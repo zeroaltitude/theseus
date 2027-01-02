@@ -8,6 +8,7 @@ use std::sync::{Mutex, PoisonError};
 use anyhow::{Context, Result};
 use tokio::task::JoinHandle;
 
+use super::book::{self, Landing, Step};
 use super::{gate, Place};
 use crate::rpc::Core;
 
@@ -24,6 +25,12 @@ struct Release {
 }
 
 impl Slot {
+    /// The merge that it is of.
+    fn of(&self) -> Option<String> {
+        let one = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        one.as_ref().map(|r| r.merge.clone())
+    }
+
     fn swap(&self, new: Option<Release>) -> Option<Release> {
         std::mem::replace(
             &mut *self.0.lock().unwrap_or_else(PoisonError::into_inner),
@@ -62,6 +69,18 @@ impl Core {
         }
     }
 
+    /// The same, but for the build of what main holds by now: an earlier landing of this pass, which waits for its install.
+    pub(super) async fn release_ends_unless_on_main(&self) {
+        let all = book::read(&self.store).unwrap_or_default();
+        let kept = self.landing.ahead.of().is_some_and(|m| {
+            let on_main = |l: &Landing| l.step == Step::Merged && l.merge.as_deref() == Some(&m);
+            all.iter().any(on_main)
+        });
+        if !kept {
+            self.release_ends().await;
+        }
+    }
+
     /// Throw away what was built ahead, and wait until nothing of it runs.
     pub(super) async fn release_ends(&self) {
         if let Some(r) = self.landing.ahead.swap(None) {
@@ -87,5 +106,34 @@ impl Core {
             }
         }
         begun(p, merge)?.built.await.context("the release build")?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two landings in one pass: what was built for the first, which main holds, outlives the second one's conflict.
+    #[tokio::test]
+    async fn the_build_of_what_main_holds_is_kept() {
+        let y = crate::landing::tests::yard(|_| {});
+        let dir = crate::scratch::tempdir();
+        let l = Landing {
+            call: "act_first".into(),
+            step: Step::Merged,
+            merge: Some("m".into()),
+            ..Landing::default()
+        };
+        book::add(&y.core.store, l).unwrap();
+        y.core.landing.ahead.swap(Some(Release {
+            merge: "m".into(),
+            go: dir.path().join("go"),
+            built: tokio::task::spawn_blocking(|| Ok(PathBuf::new())),
+        }));
+        y.core.release_ends_unless_on_main().await;
+        assert_eq!(y.core.landing.ahead.of().as_deref(), Some("m"));
+        book::of(&y.core.store, "act_first", |l| l.step = Step::Live).unwrap();
+        y.core.release_ends_unless_on_main().await;
+        assert_eq!(y.core.landing.ahead.of(), None);
     }
 }

@@ -32,6 +32,9 @@ pub struct SessionOpenParams {
     pub persona: Option<String>,
 }
 
+/// `via` of a box of the web UI that showed him who reads what he writes.
+pub const OTHERS_TOLD: &str = "others-told";
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TurnSubmitParams {
@@ -113,7 +116,9 @@ pub struct TurnSubmitParams {
     /// of the message (theseus-slvl.3): `ask`, `tui`, or `voice`. A label for
     /// the model's register, never an authority: the connection's own
     /// surface decides the rest, and a word this build does not know is
-    /// read as none.
+    /// read as none. From the web UI, [`OTHERS_TOLD`]: its box said, as he
+    /// wrote, that others in the channel read these words. They are posted
+    /// there only then (issue 361).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub via: Option<String>,

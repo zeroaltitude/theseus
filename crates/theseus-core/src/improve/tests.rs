@@ -335,7 +335,13 @@ async fn what_read_a_planted_instruction_asks_the_owner() {
     let asked = asked
         .iter()
         .filter(|b| b["text"].as_str().unwrap().starts_with("Shall this land?"));
-    assert_eq!(asked.count(), 1, "he is asked in one line");
+    let asked: Vec<_> = asked.collect();
+    assert_eq!(asked.len(), 1, "he is asked in one line");
+    let text = asked[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("I have not looked whether it changes guarded files"),
+        "{text}"
+    );
     assert!(book::read(&core.store).unwrap().is_empty(), "nothing lands");
     assert_eq!(y.main(), main);
     let nodes = json!(model.requests.lock().unwrap().last().unwrap().messages).to_string();
@@ -412,6 +418,38 @@ async fn what_a_helper_read_stops_it_right_before_the_push() {
             .filter(|b| b["text"].as_str().unwrap().starts_with("Shall this land?"));
         assert_eq!(asked.count(), 1, "marks: {marks}");
     }
+}
+
+/// A call that is refused as the next day begins does not put that day to rest; one of the day itself does.
+#[tokio::test]
+async fn a_call_refused_as_the_day_turns_costs_no_day() {
+    let y = crate::landing::tests::yard(|_| {});
+    let (store, runner) = (&y.core.store, &y.core.runner);
+    let of = |day: &str| Book {
+        money: day.into(),
+        ..Book::default()
+    };
+    store.append(&[record(&of("2027-01-02")).unwrap()]).unwrap();
+    let rests = || (runner.tools.job_waits.steers.pauses.day_spent).load(SeqCst);
+    runner.rest_of(store, &of("2027-01-01")).unwrap();
+    assert!(!rests(), "the new day goes on");
+    runner.rest_of(store, &of("2027-01-02")).unwrap();
+    assert!(rests());
+}
+
+/// A remote that does not answer is said as that, with no word of a fork.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_remote_that_does_not_answer_is_no_missing_right() {
+    let (y, ..) = day(None, |c| {
+        let clone = std::path::PathBuf::from(c.landing.repo.as_ref().unwrap());
+        git(
+            &clone,
+            &["remote", "set-url", "origin", "/nowhere/else.git"],
+        );
+    });
+    let said = || (y.core.improves_health()).is_some_and(|h| h.contains("does not answer"));
+    crate::test_support::until_within("word of it", 30, said).await;
+    assert!(!y.core.improves_health().unwrap().contains("fork"));
 }
 
 /// KEY: where the clone cannot be pushed to it is off, calls no model, and says what would turn it on.

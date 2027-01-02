@@ -77,7 +77,7 @@ export interface CardFacts {
 /** The four answers of a finished card. */
 export interface ToldFacts { asked?: string; outcome: string; left?: string; changed: string }
 
-const STARTED: Readonly<Record<Started['by'], string>> = { owner: 'started by you', conversation: 'started by a conversation', theseus: 'started by Theseus', agent: 'started by an agent' }
+const STARTED: Readonly<Record<Started['by'], string>> = { owner: 'started by you', conversation: 'started from a talk', theseus: 'started by Theseus', agent: 'started by an agent' }
 /** `theseus_protocol::work::card::Started::words`. */
 export const startedWords = (s: Started): string => (s.by === 'agent' && s.name ? `${STARTED.agent} (${s.name})` : STARTED[s.by])
 

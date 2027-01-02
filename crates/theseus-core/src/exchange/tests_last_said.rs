@@ -21,6 +21,9 @@ enum By {
     Other,
 }
 
+/// The talk of a shared channel from when it was private.
+const PRIVATE_THEN: &str = "ses_then";
+
 /// An exchange at `place`, `ago` ms old: what was written, and the reply if it has one.
 fn said(r: &Rig, (place, ses, ago): (&str, &str, u64), by: By, ask: Node, reply: Option<&str>) {
     let (at, turn) = (now_unix_ms() - ago, crate::new_id("trn"));
@@ -55,7 +58,7 @@ fn said(r: &Rig, (place, ses, ago): (&str, &str, u64), by: By, ask: Node, reply:
         turn_id: turn.clone(),
         session_id: ses.into(),
         place: place.into(),
-        private: true,
+        private: place != ROOM || ses == PRIVATE_THEN,
         opened_by: Opener::Message,
         person: him.then(|| OWNER.into()),
         start_ms: at,
@@ -222,6 +225,16 @@ async fn another_persons_words_are_not_his_and_a_picture_alone_says_so() {
         ["#harbor ses_r you: a picture"],
         "a surface that reads nothing private"
     );
+    // The channel is shared now; what was said in it while it was private is not for such a surface.
+    said(
+        &r,
+        (ROOM, PRIVATE_THEN, 10),
+        By::Him("discord"),
+        words("before"),
+        None,
+    );
+    assert_eq!(listed(&r, true).len(), 2);
+    assert_eq!(listed(&r, false), ["#harbor ses_r you: a picture"]);
 }
 
 #[tokio::test]

@@ -201,6 +201,10 @@ impl Core {
             .frame(&[&id], |k| self.hold_in_frame(k, &id, on, by))?
             || over;
         self.holds_changed();
+        if !on {
+            // What ended below it meanwhile woke nobody.
+            self.unread_wakes(&id);
+        }
         if changed {
             let rec = self.rec_for(&session_id);
             match on {

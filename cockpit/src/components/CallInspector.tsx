@@ -9,6 +9,7 @@ import { ChevronRight, Copy, ExternalLink, ScanSearch, X } from 'lucide-react'
 import type { LedgerEntry, NodeInfo, SessionHistory } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { deckReads } from '@/lib/deckread'
+import { useAsOf } from '@/lib/timemachine'
 import { useLedger } from '@/lib/derive'
 import { summarize } from '@/lib/summary'
 import { cn, ms, stamp } from '@/lib/format'
@@ -77,7 +78,7 @@ export function CallInspector({ sessionId }: { sessionId: string }) {
   const [params, setParams] = useSearchParams()
   const key = params.get('call')
   const close = () => setParams((p) => { p.delete('call'); return p }, { replace: true })
-  const { data: hist } = useRpc<SessionHistory>('session.history', { session_id: sessionId, n: deckReads(params) }, 5000, { enabled: !!key })
+  const { data: hist } = useRpc<SessionHistory>('session.history', { session_id: sessionId, n: deckReads(params, useAsOf((x) => x.t) !== null) }, 5000, { enabled: !!key })
   const { call, result } = useMemo(() => {
     const nodes = hist?.nodes ?? []
     const match = (n: NodeInfo) => { const d = (n.detail ?? {}) as D; return d.tool_use_id === key || d.correlation_id === key }

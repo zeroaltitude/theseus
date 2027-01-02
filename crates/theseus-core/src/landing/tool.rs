@@ -152,7 +152,8 @@ fn begun(
         ..Landing::default()
     };
     if let Some(q) = &a.agreed {
-        l.cleared = Some(public::agreed(tc, q, &l.title).map_err(|e| format!("{e:#}"))?);
+        let (commit, unsure) = public::agreed(tc, q, &l.title).map_err(|e| format!("{e:#}"))?;
+        (l.cleared, l.unsure) = (Some(commit), unsure);
     }
     if !asked_for
         && steered(tc.store, tc.kernel, tc.execution_id, false).map_err(|e| format!("{e:#}"))?

@@ -66,6 +66,9 @@ enum Try {
     Stopped(String),
 }
 
+/// Why one ended that its caller, or he, took back.
+pub(super) const CALLED_OFF: &str = "it was called off";
+
 /// What main has of a landing.
 enum There {
     /// The merge that was made for it.
@@ -205,7 +208,7 @@ impl Core {
             Err(e) => return Err(e),
         }
         if self.landing_called_off(l)? {
-            return self.landing_ends(l, Step::Stopped("it was called off".into()));
+            return self.landing_ends(l, Step::Stopped(CALLED_OFF.into()));
         }
         if self.kernel.held_since().is_some() {
             return self.landing_waits(l, "all work is paused");
@@ -224,7 +227,7 @@ impl Core {
             let Some(now) = now else { return Ok(()) };
             let done = self.landing_tries(&now, &p, &remote).await;
             if !matches!(done, Ok(Try::Merged(_))) {
-                self.release_ends().await;
+                self.release_ends_unless_on_main().await;
             }
             let at = p.clone();
             if let Err(e) = blocking(move || git::close(&at)).await {
@@ -317,7 +320,7 @@ impl Core {
             Judged::Stopped => return Ok(Try::Later("Theseus stopped while its tests ran".into())),
         };
         if self.landing_called_off(l)? {
-            return Ok(Try::Stopped("it was called off".into()));
+            return Ok(Try::Stopped(CALLED_OFF.into()));
         }
         // Once more, now that Jev has had an hour for what its work read.
         if !crate::exchange::cause::owners_call(&self.store, &l.session, &l.call)

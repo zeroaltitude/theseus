@@ -52,6 +52,11 @@ pub struct AtOnce {
     changed: Notify,
     /// The records of its answers (`crate::answered`), the message's own while anything holds the slot.
     records: Mutex<Vec<Hold>>,
+    /// The box he wrote in said that others in the place read these words (`turn/his_words_step.rs`).
+    pub others_told: std::sync::atomic::AtomicBool,
+    /// Their post there, once it is written. Set under the slot's lock by the call that answers the message, and asked by
+    /// the turn that takes it in only after it took the slot: so one of the two posts them.
+    pub his_words: std::sync::OnceLock<String>,
 }
 
 impl AtOnce {
