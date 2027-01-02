@@ -276,11 +276,13 @@ impl Core {
             let named = match l.guarded.is_empty() {
                 true => String::new(),
                 false => format!(
-                    ". It changes guarded files, which he is to hear by name: {}",
+                    ". It changes guarded files: {}. He is asked with their names, by itself",
                     l.guarded.join(", ")
                 ),
             };
+            let call = l.call.clone();
             book::add(&self.store, l)?;
+            self.landing_asks_him(&call)?;
             bail!("{STEERED}{named}");
         }
         // A yes of his is for the commit that his question named.

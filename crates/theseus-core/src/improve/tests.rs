@@ -369,7 +369,8 @@ async fn planted(before: Option<&str>, file: (&'static str, &'static str)) {
             .contains("may be trying to steer you, or could not be judged, so it lands on the owner's own word alone"),
         "{nodes}"
     );
-    let heard = nodes.contains("which he is to hear by name: scripts/long-files.txt");
+    let heard = nodes
+        .contains("It changes guarded files: scripts/long-files.txt. He is asked with their names");
     assert_eq!(heard, guarded, "{nodes}");
 }
 
