@@ -831,6 +831,10 @@ fn keep_total(weak: &std::sync::Weak<crate::rpc::Core>, tick: std::time::Duratio
         // The costs beside the turns too (342), a page a unit: the first time, the whole past.
         while let Some(core) = crate::startup::core_for_a_unit(weak) {
             if !matches!(core.beside.read_on(&core.store), Ok(Some(false))) {
+                // Then what every task cost (366), which those costs are part of.
+                if let Err(e) = core.keep_task_costs() {
+                    tracing::warn!(error = %format!("{e:#}"), "what the tasks cost was not kept");
+                }
                 break;
             }
         }

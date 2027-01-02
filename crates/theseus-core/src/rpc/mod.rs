@@ -241,6 +241,8 @@ mod tests_submit_deadline;
 #[cfg(test)]
 mod tests_surface;
 #[cfg(test)]
+mod tests_task_costs;
+#[cfg(test)]
 mod tests_thread_list;
 #[cfg(test)]
 mod tests_thread_recall;

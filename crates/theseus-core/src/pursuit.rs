@@ -221,7 +221,7 @@ pub fn plan_records(
         }
         .build(now);
         let created = g::tools::change(tc, &item, None, serde_json::json!({"pursuit": p.session}));
-        out.push(g::record(&item)?);
+        out.push(g::written(tc.store, &item)?);
         out.push(crate::fact::task_graph::row_of(
             &tc.rec(),
             "created",
@@ -831,7 +831,7 @@ pub fn abandoned(
             by: by.into(),
             at_ms: now,
         });
-        out.push(crate::task_graph::record(&rec)?);
+        out.push(crate::task_graph::written(store, &rec)?);
     }
     let ended = crate::fact::pursuit::PursuitEnded {
         session: &p.session,

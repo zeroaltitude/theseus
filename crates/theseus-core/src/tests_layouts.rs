@@ -312,6 +312,26 @@ fn a_format_59_task_was_started_for_no_project() {
     assert_eq!(back, t);
 }
 
+/// A task's own record at format 62, before what it cost (366): one that had ended, started for a project. By hand, invented
+/// ids; it reads with no cost, which is not zero, and writes back byte for byte.
+pub(crate) const TASK_AT_62: &str = r#"{"id":"tsk_00000000000000000000000000000621","version":2,"title":"Paint the north mark","objective":"paint the north mark and say when it is dry","acceptance":[],"state":"done","deps":[],"owner":"agent","session":"ses_00000000000000000000000000000621","origin":{"session":"ses_00000000000000000000000000000620","principal":"operator","project":"tsk_00000000000000000000000000000629"},"evidence":[],"created_at_ms":1790000000621,"updated_at_ms":1790000000622}"#;
+
+#[test]
+fn a_format_62_task_says_nothing_of_its_cost() {
+    use theseus_protocol::tasks::{Dollars, TaskRecord};
+    let mut t: TaskRecord = serde_json::from_str(TASK_AT_62).unwrap();
+    assert_eq!((t.cost_usd, t.cost_with_parts_usd), (None, None));
+    assert_eq!(serde_json::to_string(&t).unwrap(), TASK_AT_62);
+    t.cost_usd = Some(Dollars(0.0));
+    t.cost_with_parts_usd = Some(Dollars(1.25));
+    let text = serde_json::to_string(&t).unwrap();
+    assert!(
+        text.contains(r#""cost_usd":0.0,"cost_with_parts_usd":1.25"#),
+        "{text}"
+    );
+    assert_eq!(serde_json::from_str::<TaskRecord>(&text).unwrap(), t);
+}
+
 /// A look back's result as format 60 wrote it (issue 37's build), before references (61, issue 44): a history
 /// page that holds the words it showed in `content`. By hand (invented ids and words); it reads with no parts and
 /// writes back byte for byte, and `a_format_60_tool_result_reads_with_no_parts_and_writes_back` holds it apart from

@@ -937,7 +937,7 @@ pub fn create<'a>(
             if let Some(t) = &target {
                 records.push(tc.outbox.task_record(&task.session_id, t)?);
             }
-            records.push(crate::task_graph::record(&graph)?);
+            records.push(crate::task_graph::written(tc.store, &graph)?);
             records.push(created_row.clone());
             if let Some(p) = &pursued {
                 records.push(p.record()?);

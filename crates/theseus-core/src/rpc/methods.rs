@@ -952,8 +952,15 @@ impl Core {
         p: theseus_protocol::TaskListParams,
         mask: &dyn Fn(&str) -> String,
     ) -> Result<theseus_protocol::TaskListResult, RpcFailure> {
-        let tasks = self.tasks(p.session_id.as_deref(), p.target.as_deref())?;
+        let mut tasks = self.tasks(p.session_id.as_deref(), p.target.as_deref())?;
         let records = self.task_records(p.session_id.as_deref())?;
+        // One that has ended says what its record keeps (366), which has what no turn of it booked too.
+        let kept = |r: &crate::task_graph::TaskRecord| Some((r.session.clone()?, r.cost_usd?.0));
+        let kept: std::collections::HashMap<String, f64> =
+            records.iter().filter_map(kept).collect();
+        for t in &mut tasks {
+            t.cost_usd = kept.get(&t.task_id).copied().unwrap_or(t.cost_usd);
+        }
         if p.narrows() {
             return self.task_history(&p, tasks, records, mask);
         }

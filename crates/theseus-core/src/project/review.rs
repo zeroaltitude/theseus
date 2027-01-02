@@ -71,7 +71,7 @@ pub fn with_project(
     routine::create_with(kernel, store, book, prepared, by, |s| {
         let mut named = project.clone();
         named.review = Some(s.session_id.clone());
-        let mut out = vec![crate::task_graph::record(&named)?];
+        let mut out = vec![crate::task_graph::written(store, &named)?];
         out.extend(frame.into_iter().filter(|r| {
             r.kind != theseus_store::kinds::TASK || r.key.as_deref() != Some(&project.id)
         }));

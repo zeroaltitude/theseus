@@ -554,7 +554,9 @@ async fn the_status_line_counts_what_waits_elsewhere_with_every_place_quiet() {
             .find(|t| t.title == "Tar the moorings")
             .unwrap();
         (t.state, t.version) = (state, t.version + 1);
-        store.append(&[task_graph::record(&t).unwrap()]).unwrap();
+        store
+            .append(&[task_graph::written(store, &t).unwrap()])
+            .unwrap();
     };
     set(TaskState::Blocked);
     r.until("it is counted", || {

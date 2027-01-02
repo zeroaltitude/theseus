@@ -311,7 +311,7 @@ fn started_itself(r: &Rig) {
     t.origin.because = Some("the reef survey was left unfinished".into());
     r.core
         .store
-        .append(&[theseus_core::task_graph::record(&t).unwrap()])
+        .append(&[theseus_core::task_graph::written(&r.core.store, &t).unwrap()])
         .unwrap();
 }
 

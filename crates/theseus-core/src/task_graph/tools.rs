@@ -33,7 +33,7 @@ use theseus_store::{kinds, NewRecord};
 use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
 use super::{
-    check, get, record, NewTask, TaskEvidence, TaskOrigin, TaskProposal, TaskRecord, TaskState,
+    check, get, written, NewTask, TaskEvidence, TaskOrigin, TaskProposal, TaskRecord, TaskState,
 };
 use crate::fact::task_graph::{self as facts, Change};
 use crate::project::planned::{planned, whose_by_record, Whose};
@@ -878,7 +878,7 @@ impl<'a> Done<'a> {
         c: Change,
     ) -> Result<(), String> {
         self.records
-            .push(record(&c.task).map_err(|e| format!("{e:#}"))?);
+            .push(written(tc.store, &c.task).map_err(|e| format!("{e:#}"))?);
         self.records
             .push(facts::row_of(&tc.rec(), verb, &c).map_err(|e| format!("{e:#}"))?);
         self.changes.push((verb, c));
@@ -1649,7 +1649,7 @@ pub fn proposed(
     }
     let c = change(tc, &rec, None, detail);
     let records = vec![
-        record(&rec)?,
+        written(tc.store, &rec)?,
         facts::row_of(&tc.rec(), "change_proposed", &c)?,
     ];
     Ok(Some((records, c)))
@@ -1732,7 +1732,7 @@ fn cleared(
         from: None,
         detail,
     };
-    let records = vec![record(&t)?, facts::row_of(rec, verb, &c)?];
+    let records = vec![written(store, &t)?, facts::row_of(rec, verb, &c)?];
     Ok(Some((records, c)))
 }
 
@@ -1814,7 +1814,7 @@ impl<'a> StepsEnd<'a> {
                 detail: json!({"added": 1, "by": "run", "evidence": task.evidence}),
                 task,
             };
-            records.push(record(&c.task)?);
+            records.push(written(self.store, &c.task)?);
             records.push(crate::fact::row(
                 &facts::TaskClosed(&c),
                 Some(session),
@@ -1892,7 +1892,7 @@ impl<'a> Closing<'a> {
             .closed
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(c);
-        records.extend([record(&rec)?, row]);
+        records.extend([written(self.store, &rec)?, row]);
         Ok(records)
     }
 

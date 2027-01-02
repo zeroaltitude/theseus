@@ -348,7 +348,7 @@ impl Core {
         };
         let to = self.session_rec(&lapsed.session);
         let records = vec![
-            super::record(&rec)?,
+            super::written(&self.store, &rec)?,
             crate::fact::task_graph::row_of(&to, "lease_expired", &c)?,
         ];
         self.store.append(&records)?;

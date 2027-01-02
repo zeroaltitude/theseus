@@ -69,8 +69,8 @@ export function Outline({ rank, led, show, book, projects, records, c, now, sel,
             <dd><span className="num">{g.steps_done}</span> of <span className="num">{g.steps_total}</span></dd>
             <dd className="wk-fact-s" title="every task and subtask of the project; its runs are no tasks">tasks; {g.milestones_total ? `${g.milestones_done} of ${g.milestones_total} milestones` : 'no milestones'}{g.overdue > 0 && <span className="text-wait">, {g.overdue} past its date</span>}</dd></div>
           <div><dt title={COST_WHOLE}>Cost on record</dt>
-            <dd title={COST_WHOLE}>{cost.listed === 0 ? 'No runs yet' : cost.usd == null ? 'Not known' : <span className="num">{usd(cost.usd, 2)}</span>}</dd>
-            <dd className="wk-fact-s">{cost.usd == null ? `no sum: ${cost.missing} of ${cost.listed} listed ${cost.listed === 1 ? 'run' : 'runs'} ${cost.missing === 1 ? 'has' : 'have'} no cost on record` : [cost.listed > 0 && `${cost.counted} listed ${cost.counted === 1 ? 'run' : 'runs'}`, cost.reviewUsd > 0 && `${usd(cost.reviewUsd, 2)} of it weekly reviews`, ...costNotes(cost)].filter(Boolean).join('; ')}</dd></div>
+            <dd title={COST_WHOLE}>{record?.cost_usd != null ? <span className="num">{usd(record.cost_usd, 2)}</span> : cost.listed === 0 ? 'No runs yet' : cost.usd == null ? 'Not known' : <span className="num">{usd(cost.usd, 2)}</span>}</dd>
+            <dd className="wk-fact-s">{record?.cost_usd != null ? ['its tasks, and what it spent itself', cost.reviewUsd > 0 && `${usd(cost.reviewUsd, 2)} of it weekly reviews`].filter(Boolean).join('; ') : cost.usd == null ? `no sum: ${cost.missing} of ${cost.listed} listed ${cost.listed === 1 ? 'run' : 'runs'} ${cost.missing === 1 ? 'has' : 'have'} no cost on record` : [cost.listed > 0 && `${cost.counted} listed ${cost.counted === 1 ? 'run' : 'runs'}`, cost.reviewUsd > 0 && `${usd(cost.reviewUsd, 2)} of it weekly reviews`, ...costNotes(cost)].filter(Boolean).join('; ')}</dd></div>
         </dl>
         {record && <TaskActs r={record} projects={projects} records={records} className="wk-head-acts" />}
         {p.acceptance.length > 0 && <details className="wk-accept"><summary>What done means</summary><ul>{p.acceptance.map((a, i) => <li key={i}>{a}</li>)}</ul></details>}
@@ -101,7 +101,7 @@ export function Outline({ rank, led, show, book, projects, records, c, now, sel,
   )
 }
 
-const COST_WHOLE = 'What the runs listed here cost, as recorded: each run counted once, resets included. It is not a bill for the whole project.'
+const COST_WHOLE = 'What its record keeps: every run of its tasks, each counted once, and what the project spent itself. Until that is there, what the runs listed here cost.'
 
 /** How many open tasks there are to choose from. */
 const g0 = (groups: readonly Group[]): number => groups.flatMap((g) => g.rows).filter((r) => r.kind === 'entry' && r.entry.record && !r.entry.task && !isOver(r.entry.stand)).length
