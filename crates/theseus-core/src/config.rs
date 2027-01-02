@@ -1682,12 +1682,16 @@ impl Config {
             .map(|(key, _)| key)
     }
 
+    fn checked(text: &str) -> Result<Self> {
+        let cfg = Self::from_toml(text).context("parsing config TOML")?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
     /// Parse and validate a config document. The warnings name what it sets
     /// that does nothing; the caller logs them at startup.
     pub fn parse(text: &str) -> Result<(Self, Vec<String>)> {
-        let cfg = Self::from_toml(text).context("parsing config TOML");
-        let cfg = cfg.and_then(|c| c.validate().map(|()| c));
-        let cfg = cfg.map_err(|e| unshown::mask(text, e))?;
+        let cfg = Self::checked(text).map_err(|e| unshown::mask(text, e))?;
         let mut warnings = retired_keys::warnings(&cfg);
         warnings.extend(cfg.persona_warnings());
         warnings.extend(cfg.option_profile_warnings());
