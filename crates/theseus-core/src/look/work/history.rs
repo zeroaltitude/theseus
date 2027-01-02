@@ -19,6 +19,7 @@ pub(super) fn who(origin: Origin, author: Option<&str>) -> &'static str {
         Origin::Harness => match author.unwrap_or("") {
             a if a.starts_with("task:") => "a task's report",
             a if a.starts_with("wake:") => "a wake's note",
+            crate::wake_home::TELLS => "what the owner was told",
             _ => "a note that carries other words",
         },
         _ => "a message",

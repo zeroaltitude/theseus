@@ -59,7 +59,11 @@ fn tell(core: &Core, a: &Action) -> anyhow::Result<bool> {
     let id = &a.correlation_id;
     let (receipt, said) = match words(core, a, &body) {
         Some(text) => {
-            let quiet = body["silent"] == true || body["quiet"] == true || announces(&body);
+            // A reminder has pinged as itself when it fired.
+            let quiet = body["silent"] == true
+                || body["quiet"] == true
+                || announces(&body)
+                || kind_of(a) == "reminder";
             if !core.tell_here(id, &text, !quiet)? {
                 return Ok(false);
             }
@@ -103,11 +107,17 @@ fn words(core: &Core, a: &Action, body: &Value) -> Option<String> {
             body["then"].as_str(),
             body["turns"].as_u64().unwrap_or(1),
         )),
-        // A task's or a routine's report: its last words, which the post names.
-        "report" => (body["node"].as_str())
-            .and_then(|n| core.outbox.said(n))
-            .map(|s| core.exits.text(&s).0.into_owned())
-            .or_else(text),
+        // A task's or a routine's report: whose it is and how it ended, its last words whole, which the post names, and its cost.
+        "report" => {
+            let said = (body["node"].as_str())
+                .and_then(|n| core.outbox.said(n))
+                .map(|s| core.exits.text(&s).0.into_owned())
+                .or_else(text);
+            let card = render::report(body, None, 0, None);
+            let (head, facts) = card.rsplit_once('\n').unwrap_or((&card, ""));
+            let said = said.unwrap_or_default();
+            Some(format!("{head}\n\n{said}\n\n{facts}").replace("\n\n\n\n", "\n\n"))
+        }
         // A card that is nothing but its button: the command is all there is to say.
         "mcp_sign_in" | "google_sign_in" | "aws_alerts" => Some(String::new()),
         // Of a place that is no more, and no word for him.
@@ -127,6 +137,9 @@ fn how(kind: &str, body: &Value, post: &str) -> Option<String> {
     let of = |v: &Value| v.as_str().unwrap_or_default().to_string();
     Some(match kind {
         "told" => format!("To undo it: `theseus told undo {post}`"),
+        "reminder" if of(&body["purpose"]).starts_with("routine_") => {
+            "`theseus routine` lists them, to run it again, to pause it or to change it".into()
+        }
         "reminder" => {
             let id = of(&body["wake_id"]);
             format!("`theseus answer {id} done`, or `theseus answer {id} snooze`")

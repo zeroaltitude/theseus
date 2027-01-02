@@ -104,5 +104,45 @@ async fn what_was_left_for_discord_waits_for_nothing() {
         assert_eq!(notices(&core).len(), told, "{kind}");
     }
     assert!(core.outbox.open_targets().is_empty());
-    assert_eq!(notices(&core)[0], "The harbour is open.");
+    let report = &notices(&core)[0];
+    assert!(report.contains("\n\nThe harbour is open.\n\n"), "{report}");
+}
+
+/// A report says whose it is and how it ended, one that failed without a word too; and a notice names what answers it.
+#[tokio::test]
+async fn a_report_has_its_name_and_its_end() {
+    let d = tempfile::tempdir().unwrap();
+    let core = core(d.path());
+    let report = |outcome: &str, reason: &str, text: Option<&str>| {
+        let body = json!({"kind": "report", "title": "Morning news", "outcome": outcome, "reason": reason,
+            "text": text, "short": "a1b2c3", "turns": 2, "spent_usd": 0.01, "limit_usd": 0.5, "elapsed_ms": 9000});
+        core.outbox.to_operator(None, body).unwrap();
+        assert!(pass(&core));
+        notices(&core).pop().unwrap()
+    };
+    let done = report("complete", "", Some("All clear."));
+    assert!(
+        done.contains("Morning news** is done\n\nAll clear.\n\n"),
+        "{done}"
+    );
+    let failed = report("failed", "the tide was out", Some("All clear."));
+    let (head, _) = failed.split_once("\n\nAll clear.").unwrap();
+    assert!(
+        head.contains("did not finish") && head.contains("the tide was out"),
+        "{failed}"
+    );
+    let dumb = report("failed", "the tide was out", None);
+    assert!(dumb.contains("Morning news** did not finish"), "{dumb}");
+    for (purpose, command) in [
+        ("remind", "theseus answer wak_1 done"),
+        ("routine_failed", "`theseus routine`"),
+    ] {
+        let body =
+            json!({"kind": "reminder", "text": "Tide.", "wake_id": "wak_1", "purpose": purpose});
+        core.outbox.to_operator(None, body).unwrap();
+        assert!(pass(&core));
+        let said = notices(&core).pop().unwrap();
+        assert!(said.contains(command), "{said}");
+        assert_eq!(said.contains("snooze"), purpose == "remind", "{said}");
+    }
 }

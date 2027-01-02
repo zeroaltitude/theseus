@@ -133,6 +133,22 @@ fn it_works_in_the_terminal_and_on_the_page_alone() {
         "{text}"
     );
 
+    // His next word there is his; what stands before it is not.
+    let notices = until(&d, "Notices", || {
+        let all = d.call("session.list", json!({})).ok()?;
+        let all = all["sessions"].as_array()?.clone();
+        let it = all.iter().find(|s| s["label"] == "Notices")?;
+        it["session_id"].as_str().map(String::from)
+    });
+    let p = json!({"session_id": notices, "input": "thanks, I saw it"});
+    d.call("turn.submit", p).unwrap();
+    let sent = until(&d, "the turn in Notices", || {
+        let last = model.requests().last()?.to_string();
+        last.contains("thanks, I saw it").then_some(last)
+    });
+    let told = sent.find("The owner did not write it").expect(&sent);
+    assert!(told < sent.find("thanks, I saw it").unwrap());
+
     // Nothing is left waiting for a Discord that is not there.
     until(&d, "the outbox is empty", || {
         let h = d.call("health", Value::Null).ok()?;

@@ -483,7 +483,10 @@ fn last_ask(nodes: &[Node], task: bool) -> Option<String> {
             .rev()
             .filter(user)
             .find(|n| n.origin == Origin::Operator)
-            .or_else(|| nodes.iter().rev().find(user))
+            .or_else(|| {
+                let mut all = nodes.iter().rev().filter(user);
+                all.find(|n| !crate::wake_home::is_told(n))
+            })
     };
     match ask.map(|n| &n.body) {
         Some(Body::UserMessage { text, .. }) => Some(text.clone()),

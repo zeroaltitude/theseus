@@ -253,7 +253,7 @@ async fn who_has_others_at_work_asks_and_goes_on() {
                     _ => Scripted::text("Going on."),
                 }
             },
-            |_| {},
+            |c| c.discord.enabled = false,
         );
         *r.model.hold.lock().unwrap() = Some("CHILD: chart".into());
         let parent = crate::tests_tasks::parent_session(&r.core);
@@ -271,6 +271,20 @@ async fn who_has_others_at_work_asks_and_goes_on() {
             }
             false => {
                 assert_eq!(r.core.expire_questions(u64::MAX / 2), 1);
+                // With no card left in his direct messages, a word says what it went on with.
+                let told = r.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+                let told: Vec<String> = (told.iter())
+                    .filter_map(|a| {
+                        crate::outbox::body_of(a)["text"]
+                            .as_str()
+                            .map(str::to_string)
+                    })
+                    .filter(|t| t.contains("Which plan?"))
+                    .collect();
+                assert!(
+                    told.len() == 1 && told[0].contains("so I went on with: "),
+                    "{told:?}"
+                );
                 "the default applied"
             }
         };

@@ -975,8 +975,29 @@ impl Core {
                 ..Closed::new("asked_expired", None)
             },
         );
+        self.tell_ran_out(a, life);
         self.admission.notify_waiters();
         Ok(())
+    }
+
+    /// Where no card of it stays behind in his direct messages, he is told of a question that ran out while he was away.
+    fn tell_ran_out(&self, a: &Action, life: u64) {
+        let Some(ask) = crate::ask::input_of(a).filter(|_| self.runner.place_rule.local()) else {
+            return;
+        };
+        let went_on = match ask.default_index() {
+            Some(i) => format!("so I went on with: {}", ask.options[i].label),
+            None => "so I decided it myself".into(),
+        };
+        let within = fact::answer::within(life);
+        let text = format!(
+            "A question of mine ran out: {}\nNobody answered within {within}, {went_on}.",
+            ask.question
+        );
+        let body = serde_json::json!({"kind": "notice", "text": text});
+        if let Err(e) = self.outbox.to_operator(None, body) {
+            tracing::warn!(error = %format!("{e:#}"), "a question that ran out was not told");
+        }
     }
 
     /// The one judgment of every approval-like act (theseus-sgh): an answer
