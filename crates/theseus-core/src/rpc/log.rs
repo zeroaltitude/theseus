@@ -64,6 +64,8 @@ fn who(
 
 impl Core {
     pub(super) fn log_read(&self, p: &LogReadParams) -> Result<LogResult, RpcFailure> {
+        // So that what was said a moment ago has its project.
+        self.beside.read_on(&self.store)?;
         if let Some(project) = &p.project {
             return self.said_for(project);
         }
@@ -124,7 +126,7 @@ impl Core {
     fn said_for(&self, project: &str) -> Result<LogResult, RpcFailure> {
         let (mut sorter, mut out) = (Sorter::new(self), LogResult::default());
         let said = self.beside.said().into_iter().rev();
-        for (turn_id, s) in said.filter(|(_, s)| s.project == project) {
+        for (turn_id, s) in said.filter(|(_, s)| s.project.as_deref() == Some(project)) {
             if out.turns.len() == PAGE {
                 out.older = Some((0, s.at));
                 break;
@@ -158,6 +160,11 @@ impl Core {
         let Some(x) = read else {
             return Ok(out);
         };
+        if let Some(p) = self.beside.said_of(&x.turn_id).and_then(|s| s.project) {
+            let p = crate::task_graph::get(&self.store, &p)?;
+            out.project =
+                p.map(|p| super::project_attach::attached(std::slice::from_ref(&p), &p.id));
+        }
         let root = Root::Place(&x.place);
         // What a rebuild wrote stands after all of them.
         let began = touch_position(&self.store, root, x.start_ms, &x.turn_id)?;

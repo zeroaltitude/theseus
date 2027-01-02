@@ -98,6 +98,8 @@ pub struct SessionProject<'a> {
     pub session_id: &'a str,
     pub was: Option<&'a str>,
     pub project: Option<&'a str>,
+    /// One talk of it alone, by its turns; else the conversation.
+    pub turns: &'a [String],
     pub by: &'a str,
     pub via: &'a str,
 }
@@ -107,7 +109,12 @@ impl Fact for SessionProject<'_> {
     const METHOD: Option<&'static str> = Some(notify::SESSION_PROJECT);
 
     fn row(&self) -> Value {
-        json!({"was": self.was, "project": self.project, "by": self.by, "via": self.via})
+        let mut row =
+            json!({"was": self.was, "project": self.project, "by": self.by, "via": self.via});
+        if !self.turns.is_empty() {
+            row["turns"] = json!(self.turns);
+        }
+        row
     }
 
     fn event(&self) -> Option<Event> {
@@ -119,9 +126,11 @@ impl Fact for SessionProject<'_> {
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
-        let what = match self.project {
-            Some(p) => format!("files its work under {p}"),
-            None => "is in no project".into(),
+        let what = match (self.project, self.turns.is_empty()) {
+            (Some(p), true) => format!("files its work under {p}"),
+            (Some(p), false) => format!("has one talk filed under {p}"),
+            (None, true) => "is in no project".into(),
+            (None, false) => "has one talk filed under no project".into(),
         };
         say.line(
             Session,

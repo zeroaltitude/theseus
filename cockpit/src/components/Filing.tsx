@@ -4,11 +4,12 @@
 import { useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, FolderMinus, FolderPlus } from 'lucide-react'
-import type { Filed, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult } from '@protocol'
+import type { AttachedProject, Filed, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult } from '@protocol'
 import { call, useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
 import { cn } from '@/lib/format'
-import { choicesOf, fileCall, FUTURE_ONLY, projectWords } from '@/lib/filed'
+import { choicesOf, fileCall, FUTURE_ONLY, projectWords, TALK_ONLY } from '@/lib/filed'
+import type { Talk } from '@/lib/log'
 import { wordsOf } from '@/ops/refusal'
 
 const ALL = { all: true }
@@ -21,7 +22,18 @@ export function FilingOf({ sessionId, className, label }: { sessionId: string; c
   return error ? <p className={cn('text-[12px] text-ink-faint', className)}>Its project could not be read: {wordsOf(error)}</p> : null
 }
 
-export function Filing({ a, className, label }: { a: Filed; className?: string; /** what the line says in place of “Project” */ label?: string }) {
+/** What he chose for a talk since the Log read it, by its first turn. */
+const chosen = new Map<string, AttachedProject | undefined>()
+
+/** The project one talk belongs to (367): chosen here it wins over its conversation's, which stays as it is. */
+export function Belongs({ talk, className }: { talk: Talk; className?: string }) {
+  const [, again] = useState(0)
+  const project = chosen.has(talk.id) ? chosen.get(talk.id) : talk.turns[0].project
+  const a: Filed = { session: talk.session, title: talk.said ?? talk.name, place: talk.name, shared: false, project, last_active_ms: talk.at }
+  return <Filing a={a} className={className} label="Belongs to" turns={talk.turns.map((t) => t.turn.turn_id)} onFiled={(p) => { chosen.set(talk.id, p); again((n) => n + 1) }} />
+}
+
+export function Filing({ a, className, label, turns, onFiled }: { a: Filed; className?: string; /** what the line says in place of “Project” */ label?: string; /** one talk of it alone */ turns?: string[]; onFiled?: (p: AttachedProject | undefined) => void }) {
   const qc = useQueryClient()
   const past = useAsOf((x) => x.t !== null)
   const { data, error } = useRpc<ProjectListResult>('project.list', ALL, 0)
@@ -37,7 +49,9 @@ export function Filing({ a, className, label }: { a: Filed; className?: string; 
     if (past) return
     setBusy(true)
     try {
-      const r = await call<ProjectAttachResult>('project.attach', fileCall(a, project))
+      const r = await call<ProjectAttachResult>('project.attach', fileCall(a, project, turns))
+      const now = data?.projects.find((p) => p.id === project)
+      onFiled?.(now && { id: now.id, title: now.title, closed: false })
       setSaid({ ok: true, words: r.said })
     } catch (e) {
       setSaid({ ok: false, words: wordsOf(e) })
@@ -54,8 +68,8 @@ export function Filing({ a, className, label }: { a: Filed; className?: string; 
         <span className="min-w-0 break-words text-ink-dim">{label ?? 'Project'}: <b className="font-semibold text-ink">{label && !a.project ? 'no project' : name}</b>{note && <span className="text-ink-faint"> ({note})</span>}</span>
         {!past && (
           <span className="flex flex-wrap gap-1.5">
-            {!a.shared && <button type="button" className={btn} disabled={busy} aria-expanded={open} aria-controls={list} onClick={() => { setOpen(!open); setSaid(null) }}><FolderPlus size={12} aria-hidden /> Attach to…<ChevronDown size={12} aria-hidden /></button>}
-            {a.project && <button type="button" className={btn} disabled={busy} onClick={() => void press(null)}><FolderMinus size={12} aria-hidden /> Detach</button>}
+            {!a.shared && <button type="button" className={btn} disabled={busy} aria-expanded={open} aria-controls={list} onClick={() => { setOpen(!open); setSaid(null) }}><FolderPlus size={12} aria-hidden /> {turns ? 'Choose…' : 'Attach to…'}<ChevronDown size={12} aria-hidden /></button>}
+            {a.project && <button type="button" className={btn} disabled={busy} onClick={() => void press(null)}><FolderMinus size={12} aria-hidden /> {turns ? 'No project' : 'Detach'}</button>}
           </span>
         )}
       </div>
@@ -66,7 +80,7 @@ export function Filing({ a, className, label }: { a: Filed; className?: string; 
             {choices.map((p) => <button key={p.id} type="button" disabled={busy} onClick={() => void press(p.id)} className="block w-full rounded-md px-2 py-1.5 text-left text-[13px] text-ink hover:bg-white/[0.06] disabled:opacity-50">{p.title}</button>)}
             {!choices.length && <p className="px-2 py-1.5 text-ink-faint">{error ? `The projects could not be read: ${wordsOf(error)}` : !data ? 'Reading…' : a.project ? 'No other project is open.' : 'No project is open.'}</p>}
           </div>
-          <p className="px-2 pb-1 pt-1.5 text-[11.5px] text-ink-faint">{FUTURE_ONLY}</p>
+          <p className="px-2 pb-1 pt-1.5 text-[11.5px] text-ink-faint">{turns ? TALK_ONLY : FUTURE_ONLY}</p>
         </div>
       )}
       {said && <p role="status" className={cn('mt-1.5 text-[12.5px] leading-snug', said.ok ? 'text-ink-dim' : 'text-wait')}>{said.words}</p>}

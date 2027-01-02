@@ -5,7 +5,7 @@ import type { DiscordOrigin } from "./DiscordOrigin";
  * `project.attach`: the conversation files its work under `project` from now on, and its requests carry the project's
  * slice. Without `project`, or with `none`, it detaches. The owner's own act, in person. `was` names what it replaces.
  */
-export type ProjectAttachParams = { session: string, project?: string, 
+export type ProjectAttachParams = { session: string, turns?: Array<string>, project?: string, 
 /**
  * The project it was under when the asker looked (its whole id), or `none`: a change over anything else is
  * refused, and so is one that does not say (issue 157).

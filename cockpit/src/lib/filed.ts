@@ -7,7 +7,7 @@ import type { AttachedProject, Filed, ProjectAttachParams, ProjectInfo } from '@
 export const seenOf = (a: Filed): string => a.project?.id ?? 'none'
 
 /** The change: under `project`, or out of any. */
-export const fileCall = (a: Filed, project: string | null): ProjectAttachParams => ({ session: a.session, project: project ?? 'none', was: seenOf(a) })
+export const fileCall = (a: Filed, project: string | null, turns?: string[]): ProjectAttachParams => ({ session: a.session, project: project ?? 'none', was: seenOf(a), ...(turns ? { turns } : {}) })
 
 /** The project's name as it is shown, and what became of it. */
 export const projectWords = (p: AttachedProject | undefined): { name: string; note?: string } =>
@@ -19,3 +19,5 @@ export const choicesOf = (projects: readonly ProjectInfo[], a: Filed): ProjectIn
 
 /** Said beside the control before anything is pressed: what a change does not touch. */
 export const FUTURE_ONLY = 'Future work only. Tasks already started and weekly reviews stay as they are.'
+/** The same beside one talk. */
+export const TALK_ONLY = 'This talk alone, with all it cost. Its conversation stays where it is.'

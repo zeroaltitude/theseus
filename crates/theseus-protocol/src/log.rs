@@ -54,6 +54,10 @@ pub struct LogTurn {
     /// As in `FleetRow`.
     pub key: String,
     pub name: String,
+    /// The project it was said for, or that he filed its talk under (`project.attach` with `turns`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub project: Option<crate::projects::AttachedProject>,
     /// Nobody spoke and nothing new came: he went on from the turn before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
