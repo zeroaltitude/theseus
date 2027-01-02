@@ -439,11 +439,14 @@ fn his(store: &crate::store::Store, node: &str) -> bool {
 }
 
 /// `n`, wherever it stands in the transcript, came from outside or from anyone but the owner in person.
-fn foreign(store: &crate::store::Store, n: &crate::node::Node) -> bool {
+pub(crate) fn foreign(store: &crate::store::Store, n: &crate::node::Node) -> bool {
     match &n.body {
         Body::UserMessage { .. } => match n.origin {
             Origin::Operator => !his(store, &n.id),
-            Origin::Harness => n.author.as_deref().is_some_and(|a| a.starts_with("task:")),
+            Origin::Harness => {
+                n.author.as_deref().is_some_and(|a| a.starts_with("task:"))
+                    || crate::wake_home::is_told(n)
+            }
             _ => true,
         },
         Body::ToolResult { .. } => crate::external::is_outside(n),

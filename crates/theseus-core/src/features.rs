@@ -29,6 +29,13 @@ pub fn of(cfg: &Config, key: Option<&str>) -> Features {
         cfg.kernel.daily_spend_ceiling_usd
     );
     let without: Vec<&str> = (needs::lacking(cfg).iter()).map(|l| l.need.name).collect();
+    let not_added = match needs::not_added(cfg) {
+        none if none.is_empty() => String::new(),
+        some => format!(
+            " · not set up: {} (`theseus init` adds what you want)",
+            some.join(", ")
+        ),
+    };
     let scratch = match without.is_empty() {
         true => String::new(),
         false if cfg.lacks.is_none() => {
@@ -40,7 +47,7 @@ pub fn of(cfg: &Config, key: Option<&str>) -> Features {
         ),
     };
     Features {
-        line: format!("features: {memory} · {jev} · {scrub} · {budgets}{scratch}"),
+        line: format!("features: {memory} · {jev} · {scrub} · {budgets}{not_added}{scratch}"),
         memory,
         jev,
         scrub,
@@ -110,12 +117,12 @@ mod tests {
         let mut bare = cfg("", "");
         let none = of(&bare, None);
         assert_eq!(none.jev, "Jev off");
-        let without = " · a scratch Theseus, without Web search, Jev, Discord";
+        let without = " · not set up: Web search, Discord (`theseus init` adds what you want) · a scratch Theseus, without Jev";
         assert!(none.line.ends_with(without), "{}", none.line);
         bare.lacks = needs::refusal(&bare, "/h/theseus.toml", "Do this.");
         let line = of(&bare, None).line;
         assert!(
-            line.contains("NOT SET UP, and answers nothing: it lacks Web search, Jev, Discord."),
+            line.contains("NOT SET UP, and answers nothing: it lacks Jev."),
             "{line}"
         );
         let off = of(&cfg(SET, "[judge]\nenabled = false"), None);

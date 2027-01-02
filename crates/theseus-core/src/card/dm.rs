@@ -145,7 +145,7 @@ impl Core {
         if cfg.dm_per_day == 0
             || !cfg.observe
             || local(now_ms).hour < hour
-            || !self.runner.place_rule.owner_dm_bound()
+            || !self.runner.place_rule.owner_reached()
             || !self
                 .outbox
                 .pacer

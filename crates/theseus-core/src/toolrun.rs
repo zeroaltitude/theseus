@@ -2167,7 +2167,7 @@ pub fn build_runtime(
     let broker = Broker::new(&cfg.broker, secrets, std::env::var("PATH").ok());
     // web.search's key: its calls run at no looser a posture than the
     // key's, and health lists the grant with its uses (DD5).
-    if t.enabled {
+    if t.enabled && t.web.search {
         broker.grant_tool("web.search", &t.web.search_key_secret);
     }
     // A program's AWS job session comes from these accounts (C2).

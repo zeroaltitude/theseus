@@ -9,7 +9,7 @@ import type { WakeAnswer } from "./WakeAnswer";
  */
 export type WakeNoticed = { wake_id: string, short: string, session_id: string, execution_id: string, 
 /**
- * `remind`, `routine`, `watch`, or `check`.
+ * `remind`, `routine`, `watch`, or `check`; or `told` and `told_quietly`, what is told here where there is no Discord.
  */
 purpose: string, note: string, due_at_ms: number, 
 /**

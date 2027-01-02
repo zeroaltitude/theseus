@@ -9,11 +9,11 @@ labelled with its release. Every number on these pages is recomputed from the da
 |---|---|---|
 | 1 | [Durable tasks you can watch, answer and steer from anywhere](durable-tasks.md) | A durable state machine; kill and resume; questions on every surface; thousands held as records; a heartbeat that never calls a model |
 | 2 | [Fast, as a contract](fast-as-a-contract.md) | Written budgets, and a gate that fails the commit |
-| 3 | [Jev in the core](jev-in-the-core.md) | Small typed judgments steer every message: model, effort, labels, thread, persona |
+| 3 | [Jev in the core](jev-in-the-core.md) | Small typed judgments steer every message: model, effort, labels, persona |
 | 4 | [Context compiled for each turn](compiled-context.md) | Layers, a budget, a manifest, and `theseus why` |
-| 5 | [It remembers everything, across sessions and tools](memory-across-sessions.md) | Recall over one graph, with citations and imports |
-| 6 | [Many characters, one memory; separate lines of work](personas-and-threads.md) | Personas and threads |
-| 7 | [It trusts its environment and keeps a true record](trusted-environment.md) | Notify, don't block; the raw record; removable labels; the China-origin floor (landing in 1.0.3) |
+| 5 | [It remembers everything, across conversations and tools](memory-across-sessions.md) | Recall over one graph, with citations and imports |
+| 6 | [Many characters, one memory](personas-and-threads.md) | Personas |
+| 7 | [It trusts its environment and keeps a true record](trusted-environment.md) | Notify, don't block; the raw record; removable labels on single items |
 | 8 | [Coding at the level of the field](coding.md) | Terminal-Bench 2.0, with the cost regression named |
 
 These pages change when a feature does. [The status page](../status.md) changes with every step.

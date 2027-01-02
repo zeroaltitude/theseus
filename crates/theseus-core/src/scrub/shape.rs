@@ -28,6 +28,21 @@ pub(crate) fn holds_a_key(text: &str) -> bool {
     text.contains("-----BEGIN")
         || text.split(apart).any(|w| {
             let w = w.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+            // Keys with `-` and `_` among their letters: one piece with capitals, small letters and digits is enough.
+            let mixed = |p: &str| {
+                let has = |f: fn(&char) -> bool| p.chars().any(|c| f(&c));
+                p.len() >= 10
+                    && has(char::is_ascii_uppercase)
+                    && has(char::is_ascii_lowercase)
+                    && has(char::is_ascii_digit)
+            };
+            if w.len() >= 24 && w.split(['-', '_', '.', '+']).any(mixed) {
+                return true;
+            }
+            // A commit's short id or its whole one is none; what is between them has the length of a key.
+            if (24..=39).contains(&w.len()) && w.chars().all(|c| c.is_ascii_hexdigit()) {
+                return true;
+            }
             match SECRET_PREFIXES.iter().any(|p| w.contains(p)) {
                 true => w.len() >= 16 && SECRET_PREFIXES.iter().any(|p| w.starts_with(p)),
                 false => secret_shaped(w),
@@ -44,6 +59,8 @@ fn a_key_among_words_is_seen_and_words_are_not_taken_for_one() {
         format!("token={long}"),
         format!("(ghp_{long})"),
         "-----BEGIN OPENSSH PRIVATE KEY-----".into(),
+        "It is 9f86d081884c7d659a2feaa0c55ad015, he said.".into(),
+        "key: aB3-dE5fGh7iJkL_mN9pQrStU-vWxYz2".into(),
     ] {
         assert!(holds_a_key(&key), "{key}");
     }

@@ -113,7 +113,8 @@ fn meaning(a: &PartnerAsked) -> String {
         "If you say yes, {} may ask your Theseus things. It answers on your money, at\n\
          most ${:.0} a day, and may read the web for it, from this machine and under its\n\
          address. It is told nothing of you, your talks or your files. What it says is\n\
-         kept in your Theseus's memory, as another's words. You can end it at any time:\n\
+         kept in your Theseus's memory, as another's words. Your Theseus may ask it things\n\
+         too, and you see each question as it goes. You can end it at any time:\n\
          `theseus partner end`.",
         a.name, a.day_usd
     )
@@ -300,6 +301,7 @@ mod tests {
                 "from this machine",
                 "nothing of you",
                 "memory",
+                "you see each question",
                 "partner end",
             ] {
                 assert!(q.contains(said), "{said:?} is not in {q}");

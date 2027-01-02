@@ -230,7 +230,7 @@ pub struct WakeNoticed {
     pub short: String,
     pub session_id: String,
     pub execution_id: String,
-    /// `remind`, `routine`, `watch`, or `check`.
+    /// `remind`, `routine`, `watch`, or `check`; or `told` and `told_quietly`, what is told here where there is no Discord.
     pub purpose: String,
     pub note: String,
     pub due_at_ms: u64,

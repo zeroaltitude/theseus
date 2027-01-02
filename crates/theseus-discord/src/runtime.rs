@@ -256,7 +256,21 @@ pub fn run(
 async fn bind_and_serve(core: Arc<Core>, cfg: DiscordConfig, path: PathBuf) {
     let board = Board::new(core.clone());
     if !cfg.enabled {
-        board.state("disabled", Some("[discord].enabled = false".into()));
+        // A token and no person yet is a setup that was left half-way; else it is not there, and no fault.
+        let token = theseus_core::config::needs::named(&core.cfg.secrets, &cfg.token_secret);
+        let (state, why) = match token && !path.exists() {
+            true => (
+                "unconfigured",
+                "its bot does not know you yet: `theseus init` introduces you",
+            ),
+            false => ("disabled", "not set up: `theseus init` adds it"),
+        };
+        board.state(
+            state,
+            Some(format!("{why}. What Theseus has to tell you is in Notices")),
+        );
+        // What it would have told its owner there, it tells them here.
+        crate::desk::run(core).await;
         return;
     }
     board.update(|s| s.bindings_file = Some(path.display().to_string()));

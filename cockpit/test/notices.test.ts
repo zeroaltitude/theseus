@@ -47,4 +47,8 @@ test('a set reminder interrupts; a model\'s check-in does not', () => {
   assert.deepEqual([n.urgency, n.why, n.line, n.work.kind], ['interrupt', 'woke', '⏰ Water the ferns', 'wake'])
   assert.deepEqual(deliver(n, away), { as: 'ping', sound: true })
   assert.equal(reminderNotice({ ...wake, purpose: 'check' }), undefined)
+  // Where there is no Discord: what would be a direct message pings with its own first line, and what is quiet does not.
+  const told = reminderNotice({ ...wake, purpose: 'told', note: 'The disk is full.\nMore.' })!
+  assert.deepEqual([told.urgency, told.line], ['interrupt', 'The disk is full.'])
+  assert.equal(reminderNotice({ ...wake, purpose: 'told_quietly' }), undefined)
 })

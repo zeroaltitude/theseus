@@ -319,7 +319,7 @@ impl Core {
                 return;
             }
             // Where he has no direct messages yet, it waits for them; what came while the daemon was down is said now.
-            if !self.runner.place_rule.owner_dm_bound() {
+            if !self.runner.place_rule.owner_reached() {
                 return;
             }
             *last = Some(day.clone());

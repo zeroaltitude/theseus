@@ -7,7 +7,8 @@
 Theseus edits, builds, tests and fixes the way a good coding agent does: language servers as tools, each edit's new
 compiler errors in its result, sandboxed commands, and long jobs in the background. The honest summary, on
 Terminal-Bench 2.0: level with the harnesses that run on its own model, behind the harnesses on GPT-6 Astra on pass
-rate at a fraction of their cost, and carrying a cost regression of its own that 1.0.4 fixes.
+rate at a fraction of their cost, and carrying a cost regression of its own, narrowed since and
+not measured again. All of it is from October 2026, on 1.0.3 and older; no coding benchmark has run on 2.0.0.
 
 ## How it works
 
@@ -49,7 +50,8 @@ the median and 2.79 times at the mean on the high tier, and 2.3 to 2.6 times on 
 also takes 3.8 times the wall clock. The cause is the refusal fallback: on `stop_reason == "refusal"` the turn
 switches to a fallback model and keeps the rest of the turn there. On the hard 30 it touched 35 of 90 trials and
 71% of the cell's spend came after the switch; on the high tier it touched 69 of 267 trials. Fallback trials passed
-at about the same rate as the rest, so this is a cost fault, not a correctness one. The fix is in 1.0.4.
+at about the same rate as the rest, so this is a cost fault, not a correctness one. Since then a refused request is first made
+again on the model that refused it.
 
 **Bug Hunt** ([2026-10-26](../benchmarks/2026-10-26-bughunt-rs-theseus-k3.md)): on a Rust repository with 13
 planted bugs, three trials fixed 3.3 bugs a trial and 10 of 39 bug-trials, with 31 of 78 hidden tests passing.
@@ -57,16 +59,14 @@ planted bugs, three trials fixed 3.3 bugs a trial and 10 of 39 bug-trials, with 
 ## The limits today
 
 - Behind the GPT-6 Astra harnesses by 4 to 7 points on the high tier and 21 points on the hard 30.
-- The cost regression above, until 1.0.4.
+- The cost regression above: what it is today has not been measured.
 - Stopping early with budget left is the most common loss on Terminal-Bench; the rule since 2026-10-25 is that a
   stop is judged on lack of progress, never on elapsed time.
 - The late-October harness runs are one trial a task; their intervals are wider than Theseus's.
 
 ## What is coming
 
-- **1.0.4:** the refusal fallback fixed at its cause; then every bench rerun on the 1.0.4 build, with the rivals
-  rerun only where a model or a harness changed.
-- **After 1.0.4:** Theseus on GPT-6 Astra, and the harnesses on their best models, in one table.
+- **In the 2.x line:** the benchmarks run again, on the build that shipped. None has run on 2.0.0 yet.
 
 Related: [Jev in the core](jev-in-the-core.md), [Fast, as a contract](fast-as-a-contract.md),
 [every report](../benchmarks/README.md).

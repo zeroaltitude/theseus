@@ -1,5 +1,5 @@
-//! The four things Theseus needs (issue 177), with the real daemon, not started as a scratch one: where its settings lack one it runs and
-//! answers nothing but which, and how that is mended; where all four are named it works, though three of them do not.
+//! The two things Theseus needs (issue 177), with the real daemon, not started as a scratch one: where its settings lack one it runs and
+//! answers nothing but which, and how that is mended; where both are named it works, though neither addition does.
 
 mod common;
 
@@ -46,7 +46,7 @@ fn ask(d: &Served) -> (bool, String) {
 #[test]
 fn a_theseus_that_lacks_one_runs_and_says_which_instead_of_an_answer() {
     let model = FakeModel::start(|_| vec![]);
-    // The test's own settings turn Jev and Discord off, as only a scratch one may.
+    // The test's own settings turn Jev off, as only a scratch one may. An addition that is not there is not named.
     let d = ordinary(&model, |t| {
         table(t, "secrets").remove("brave_api_key");
     });
@@ -54,13 +54,14 @@ fn a_theseus_that_lacks_one_runs_and_says_which_instead_of_an_answer() {
     assert!(!good, "{said}");
     for part in [
         "Theseus is not set up",
-        "there is no brave_api_key under [secrets]",
         "[judge] turns it off (enabled = false",
-        "[discord] enabled = false turns it off",
         "init --keys",
         "systemctl --user restart theseusd",
     ] {
         assert!(said.contains(part), "{part}: {said}\n{}", d.log());
+    }
+    for addition in ["Discord", "brave", "Web search"] {
+        assert!(!said.contains(addition), "{said}");
     }
     assert!(model.requests().is_empty(), "a model was asked");
     let health = d.call("health", serde_json::Value::Null).unwrap();
@@ -88,21 +89,24 @@ fn a_theseus_that_lacks_one_asks_jev_nothing() {
             let key = secrets["anthropic_api_key"].clone();
             secrets.insert("jev_api_key".into(), key);
             if !whole {
-                secrets.remove("brave_api_key");
+                secrets.insert(
+                    "anthropic_api_key".into(),
+                    "op://<vault>/<item>/<field>".into(),
+                );
             }
         })
     };
     let d = start(false);
     let (good, said) = ask(&d);
     assert!(
-        !good && said.contains("there is no brave_api_key"),
+        !good && said.contains("anthropic_api_key under [secrets] is still a placeholder"),
         "{said}"
     );
     std::thread::sleep(std::time::Duration::from_secs(4));
     let asked = jev.seen().len() + jev.warmups();
     assert_eq!(asked, 0, "{}", d.log());
     drop(d);
-    // The same with all four: there it is asked, so the first says something.
+    // The same with both: there it is asked, so the first says something.
     let d = start(true);
     let t0 = std::time::Instant::now();
     while jev.seen().is_empty() {

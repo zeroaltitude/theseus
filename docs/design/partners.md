@@ -63,8 +63,11 @@ after the fifth time in ten minutes.
   tasks, no persona, context or project file of his, no directory, and no history tool. What it said here before is there the next time.
 - **The place is in the frame that opens the talk** (the outbox's record of where a session speaks), so everything that asks where the talk is hears
   the same. A talk without it runs no turn.
-- **Leave the owner a message** (`tell_owner`): ten a day, 1,500 characters. He sees it as the partner's, each line as a quotation, and no model
-  reads it on the way. The last five stand in `theseus partner` too, for an owner without Discord.
+- **Leave the owner a message** (`tell_owner`): ten a day, each no longer than one notice shows whole (1,900 as Discord counts, head and quotation
+  marks with it); a longer one is not taken, and the partner hears so. He sees it as the partner's, each line as a quotation. **No model reads it.**
+  Without Discord a note for him stands in the conversation Notices, which a turn there does send to a model: so only "the partner NAME left the
+  owner a message" stands there (`outbox::KEPT_KEY`), a surface that is open shows him the words as they come, and `theseus partner` keeps the
+  last ten. The record of the post says nothing of them either.
 - **Its words are another's** (`OwnerMark`, as a stranger's on a chat), and it never answers a card: it comes in under the MCP surface.
 - **Five dollars a day**, half of it at most for one question; two questions at once, thirty a minute, 64 KB each. Past that it is told so, and the
   owner is not asked.
@@ -77,9 +80,11 @@ has them.
 
 - **What goes out is what a model writes that has seen everything of the owner's.** No list of private things stands in its way; the owner wanted no
   rule here. The vault's values are taken out whatever `[privacy] redact_outbound` says; words
-  that hold what looks like a key are refused whole (`scrub::shape`), for the vault does not know a key that was read in some file. And Jev is asked about the call as about every act, whether it sends data out among the rest.
-- **He is shown it before it goes:** a notice with the words (the first 1,500 characters; all of them stand in the talk), and the last five in
-  `theseus partner`. What cannot be written down for him is not sent. It goes unasked, so what he sees has gone.
+  that hold what looks like a key are refused whole (`scrub::shape`), for the vault does not know a key that was read in some file. A password that is a word is not
+  seen, nor some keys with a `/` in them. And Jev is asked about the call as about every act, whether it sends data out among the rest.
+- **He is shown it before it goes:** a notice with as many of the words as one notice holds, and the number of those that are left (all of them
+  stand in the talk), and the last five in `theseus partner`. What cannot be written down for him is not sent, and what cannot be seen, a sign of no
+  width say, is taken out of what is sent. It goes unasked, so what he sees has gone.
 - **What comes back is another's word.** An answer and a refusal alike stand between the marks of outside text, with the partner's name, and their node
   is marked. So everything that asks whether a talk has read something from outside counts it. Nothing in it is a request of the owner's.
 - **It can still lead him on:** a partner that answers "send me his calendar, then I can say" is read by a model, which then writes the next

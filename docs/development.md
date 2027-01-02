@@ -545,24 +545,28 @@ under `build.sh`, and "glibc or static musl").
 
 ## Version cuts and releases
 
-- **A version cut** freezes features at a named commit and runs the benchmarks on exactly that commit. It then builds
-  the `release` profile (fat LTO, one codegen unit) of that commit, tags it, keeps the binaries as a versioned
-  artefact, and installs them.
+- **A version cut** freezes features at a named commit. Only fixes join after it. Then the `release` profile (fat LTO, one codegen
+  unit) of the cut commit is built, tagged, kept as a versioned artefact, and installed.
 - **Installs and tagged releases are always `release`; `release-thin` is the quick build** (benches, the AWS hand, a
   try-out), never an install.
-- **Names.** The first release is **v1**. The fix releases after it are **v1 patch1**, **v1 patch2**, and so on.
-- **The freeze holds for what is measured.** The benchmarks build the freeze commit, and a version's benchmark reports
-  name it. Fixes may join between the freeze and the cut; the tag names the cut commit, and its message names both.
-- **Tags** are signed and annotated, and name the version: `release-1.0.0` for v1, then `release-1.0.1` for v1 patch1,
-  `release-1.0.2` for v1 patch2. GitHub lists them under Tags. The workspace version moves with them. The versioned
-  binaries are kept with the commit and their sha256 checksums.
+- **Names.** The first release is **v1**, and the six after it are **v1 patch1** to **v1 patch6** (1.0.1 to 1.0.6). From 2.0.0 on a
+  release goes by its number.
+- **The long benchmarks belong to even majors** (the README, "How releases are numbered"). They build one named commit, and every
+  report names it. They need not come before the tag: a release that none has run on says so in its notes.
+- **Tags** are signed and annotated, and name the version: `release-2.0.0`. The notes are the tag's message, from a file:
+  `git tag -s release-<version> --cleanup=whitespace -F <file> <commit>`. Without `--cleanup=whitespace` git takes every line that begins
+  with `#` for a comment and drops it, and the notes lose their headings. The workspace version moves with the tag. The binaries
+  are kept with the commit and their sha256 checksums.
 - **The status page names the release before the tag.** The cut commit's `docs/status.md` line names the workspace
   version and the newest tag as they are when it is written. Before tagging, `python3 scripts/status-page.py --tag
   release-<version>` refuses a tag name that is not the tree's workspace version. After a tag, the `status page` phase
-  fails every gate whose page does not name it, and every gate at all if a tag's tree holds another version.
+  fails every gate whose page does not name it, and every gate at all if a tag's tree holds another version. So the commit that
+  names the new tag goes to `main` right after it.
 - **Run `scripts/repro.sh`** before a release, after a toolchain bump, and after a dependency gains a build script.
-- **The cut's docs**: the spec's version line, `status.md`, the README's numbers from the cut's benchmark reports, and
-  the omnibus of benchmarks.
+- **The release smoke** (`scripts/release-smoke.sh`) runs on the candidate before the tag, and with `--write-floor` at the tag
+  ([RELEASES.md](../scripts/RELEASES.md#release-smokesh)).
+- **The cut's docs**: `status.md` with the release's section and its table, the README, and the feature pages, each read against the
+  code; after the long benchmarks, the README's numbers and the omnibus.
 
 ## Budgets the code is held to
 

@@ -18,7 +18,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use theseus_kernel::{usd_to_micros, Micros};
 use theseus_mcp::link::{Link, Me};
-use theseus_protocol::partners::{PartnerAsked, PartnerInfo, PartnerMessage};
+use theseus_protocol::partners::{PartnerAsked, PartnerInfo, PartnerMessage, PartnerSaid};
 use theseus_store::{kinds, NewRecord, Store as _};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -34,6 +34,11 @@ pub use line::start;
 /// A partner's place, and the principal of its talks; and its record's key in the store.
 pub const PREFIX: &str = "partner:";
 const KEPT: &str = "partner.";
+/// The last words that went between the two, but for its questions: by themselves, so that a question's cost does not write them again.
+const WORDS: &str = "partners.words.";
+/// Of what it left for the owner, a whole day's is kept; and of what Theseus and he said to it.
+const LEFT: usize = 10;
+const SAID: usize = 5;
 /// What a partner's questions may cost a day, until its owner says otherwise.
 const DAY_USD: f64 = 5.0;
 /// Questions of one partner at once, and a minute.
@@ -68,9 +73,6 @@ pub struct Record {
     /// How many messages it left for the owner on the last day it left any.
     #[serde(default)]
     pub told: (String, u32),
-    /// The last words that went between the two, but for its questions, the newest last.
-    #[serde(default)]
-    pub last: Vec<PartnerMessage>,
     #[serde(default)]
     pub ended_at_ms: Option<u64>,
     /// Where it last came from, which keeps a place at the door for it after a restart too.
@@ -96,7 +98,6 @@ impl Record {
             proven: false,
             spent: Default::default(),
             told: Default::default(),
-            last: vec![],
             ended_at_ms: None,
             from: None,
             named_at_ms: None,
@@ -246,6 +247,11 @@ impl Board {
         self.changed.send_modify(|n| *n = n.wrapping_add(1));
     }
 
+    /// Who holds this changes what is kept of a partner.
+    fn book(&self) -> MutexGuard<'_, ()> {
+        self.book.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub(crate) fn link_of(&self, id: &str) -> Option<Arc<Link>> {
         let inner = self.lock();
         let up = inner.up.get(id).filter(|u| u.link.is_up());
@@ -347,9 +353,14 @@ impl Core {
         let found: Vec<&Record> = all.iter().filter(fits).collect();
         match found[..] {
             [one] => Ok(one.clone()),
-            [] => Err(format!(
-                "no partner is called {name:?}: `theseus partner list`"
-            )),
+            [] if all.is_empty() => Err("this server has no partner".into()),
+            [] => {
+                let those: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
+                Err(format!(
+                    "no partner is called {name:?}. Those there are: {}",
+                    those.join(", ")
+                ))
+            }
             _ => Err(format!(
                 "{} partners are called {name:?}: name one by the first 8 signs of its key",
                 found.len()
@@ -407,7 +418,7 @@ impl Core {
             failed: failed.map(|f| f.1),
             today_usd: theseus_kernel::micros_to_usd(today),
             day_usd: r.day_usd,
-            last: r.last.clone(),
+            last: self.partner_words(&r.id),
         }
     }
 
@@ -418,17 +429,60 @@ impl Core {
         row: Option<&F>,
         change: impl FnOnce(&mut Record),
     ) -> Result<Option<Record>> {
-        let _book = self
-            .partners
-            .book
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let change = |r: &mut Record| {
+            change(r);
+            true
+        };
+        self.partner_changed_if(id, row, change)
+    }
+
+    /// The same, and nothing is written when `change` says no.
+    pub(crate) fn partner_changed_if<F: Fact>(
+        &self,
+        id: &str,
+        row: Option<&F>,
+        change: impl FnOnce(&mut Record) -> bool,
+    ) -> Result<Option<Record>> {
+        let _book = self.partners.book();
         let Some(mut r) = self.partner(id) else {
             return Ok(None);
         };
-        change(&mut r);
-        self.keep_partner(&r, row)?;
+        if change(&mut r) {
+            self.keep_partner(&r, row)?;
+        }
         Ok(Some(r))
+    }
+
+    fn partner_words(&self, id: &str) -> Vec<PartnerMessage> {
+        let kept = self.store.get_meta(&format!("{WORDS}{id}"));
+        kept.ok().flatten().unwrap_or_default()
+    }
+
+    /// `m` is the newest of the words between the two, in one frame with `more`.
+    pub(crate) fn partner_said(
+        &self,
+        id: &str,
+        m: PartnerMessage,
+        more: Vec<NewRecord>,
+    ) -> Result<()> {
+        let _book = self.partners.book();
+        let mut all = self.partner_words(id);
+        let left = |m: &PartnerMessage| m.what == PartnerSaid::Left;
+        let kind = left(&m);
+        let most = if kind { LEFT } else { SAID };
+        while all.iter().filter(|o| left(o) == kind).count() >= most {
+            let oldest = all.iter().position(|o| left(o) == kind).unwrap_or(0);
+            all.remove(oldest);
+        }
+        all.push(m);
+        let mut frame = vec![NewRecord::json(
+            kinds::META,
+            Some(&format!("{WORDS}{id}")),
+            &all,
+        )?];
+        frame.extend(more);
+        self.store.append(&frame)?;
+        Ok(())
     }
 
     /// Where a partner is tried from now on.

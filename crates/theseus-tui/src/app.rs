@@ -758,7 +758,10 @@ impl App {
         match notices::deliver(&notice, &viewer) {
             notices::Delivery::Ping { sound } if !self.quiet => {
                 vec![Effect::Notice {
-                    title: "Reminder".into(),
+                    title: match n.purpose == notices::TOLD {
+                        true => "Theseus".into(),
+                        false => "Reminder".into(),
+                    },
                     line: notice.line,
                     sound,
                 }]

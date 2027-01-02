@@ -271,7 +271,10 @@ async fn theseus_asks_his_partner_himself() {
     };
     let got = results("partner.ask");
     assert_eq!(got.len(), 2, "{got:?}");
-    assert!(got[0].0.contains("no partner is called"), "{got:?}");
+    assert!(
+        got[0].0.contains("no partner is called") && got[0].0.contains("there are: Halcyon"),
+        "{got:?}"
+    );
     assert!(got[1].0.contains("Halcyon says so") && got[1].1, "{got:?}");
     // And the model reads it between the marks of outside text, with whose it is.
     let read = format!("{:?}", a.model.requests.lock().unwrap().last().unwrap());
@@ -314,7 +317,8 @@ async fn a_key_in_a_question_does_not_leave() {
     assert!(shown.is_empty());
 }
 
-/// A partner's message is shown to the owner as the partner's, a few a day, and no model is asked about it.
+/// A partner's message is shown to the owner as the partner's, a few a day, and no model is asked about it. Where he is told in a
+/// conversation, its words do not stand there. Past the day's number nothing is written at all.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_partner_leaves_the_owner_a_message() {
     let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
@@ -324,35 +328,110 @@ async fn a_partner_leaves_the_owner_a_message() {
         async move { core.partner_says("Halcyon", THEIRS_TELL, &text).await }
     };
     assert!(tell(" ".into()).await.is_err());
-    let why = tell("word ".repeat(A_MESSAGE)).await.unwrap().1;
-    assert!(why.contains("A message has words"), "{why}");
-    let first = tell("The [tide table](http://192.168.7.9/) is wrong.\nAsk \u{202e}Ada.".into())
-        .await
-        .unwrap();
-    assert!(first.1.contains("left for the owner"), "{first:?}");
+    let id = b.core.partners().unwrap()[0].id.clone();
     let shown = || b.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
-    let text = format!("{:?}", shown());
+    let body = |n: usize| crate::outbox::body_of(&shown()[n]).clone();
+    let words = "The [tide table](http://192.168.7.9/) is wrong.\nAsk \u{202e}Ada.";
+    b.core.partner_told(&id, words).unwrap();
+    let text = body(0)["text"].as_str().unwrap().to_string();
+    let (head, said) = text.split_once('\n').unwrap();
     assert!(
-        text.contains("**Lantern**, a partner of this server"),
+        head.starts_with("**Lantern**, a partner of this server"),
         "{text}"
     );
-    assert!(
-        text.contains("> The tide table is wrong.\\\\n> Ask Ada.") || text.contains("> Ask Ada."),
-        "{text}"
-    );
-    for n in 1..MESSAGES_A_DAY {
-        tell(format!("And {n}.")).await.unwrap();
-    }
-    // The last of them stand in the list too, for an owner whom no chat reaches.
-    let last = &b.core.partner_list().unwrap().partners[0].last;
     assert_eq!(
-        (last.len(), last[4].what, last[4].text.as_str()),
-        (5, PartnerSaid::Left, "> And 9.")
+        said,
+        "> The [tide table] (http://192.168.7.9/) is wrong.\n> Ask Ada."
     );
-    let why = tell("One more.".into()).await.unwrap().1;
-    assert!(why.contains("10 messages of yours today"), "{why}");
+    let kept = body(0)[KEPT_KEY].as_str().unwrap().to_string();
+    assert!(
+        kept.contains("partner Lantern left") && !kept.contains("tide"),
+        "{kept}"
+    );
+    assert_eq!(body(0)[PRIVATE_KEY], true);
+    for n in 1..MESSAGES_A_DAY {
+        let r = tell(format!("And {n}.")).await.unwrap();
+        assert!(r.1.contains("left for the owner"), "{r:?}");
+    }
+    // They stand in the list too, a whole day's, for an owner whom no chat reaches.
+    let last = || b.core.partner_list().unwrap().partners[0].last.clone();
+    let (first, newest) = (last()[0].clone(), last()[9].clone());
+    assert_eq!(last().len(), 10);
+    assert!(first.text.contains("tide table") && first.what == PartnerSaid::Left);
+    assert_eq!(newest.text, "> And 9.");
+    let end = || {
+        b.core
+            .store
+            .ledger_tail::<crate::ledger::LedgerRow>(1)
+            .unwrap()[0]
+            .0
+    };
+    let (before, kept) = (end(), b.core.partner(&id).unwrap().told);
+    for _ in 0..100 {
+        let why = b.core.partner_told(&id, "One more.").unwrap_err();
+        assert!(why.contains("10 messages of yours today"), "{why}");
+    }
+    assert_eq!((end(), b.core.partner(&id).unwrap().told), (before, kept));
     assert_eq!(shown().len(), MESSAGES_A_DAY as usize);
     assert!(b.model.requests.lock().unwrap().is_empty());
+}
+
+/// Whatever the words are, the notice that shows them is one that Discord takes: many short lines, signs that count as two, a long head.
+/// A message that does not fit is not taken, and the one who left it hears so.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_shown_always_fits_one_notice() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let size = |s: &Server| {
+        let all = s.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+        let all = all.iter().map(|a| {
+            crate::outbox::body_of(a)["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        });
+        all.map(|t| (t.encode_utf16().count(), t))
+            .collect::<Vec<_>>()
+    };
+    for (n, text) in [
+        "ab\n".repeat(500),
+        "\u{1f30a}".repeat(1_500),
+        "x ".repeat(20_000),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let said = a.core.partner_says("Halcyon", THEIRS_ASK, &text).await;
+        assert_eq!(said.unwrap().1, "Halcyon says so");
+        let (units, shown) = size(&a)[2 * n].clone();
+        assert!((1_700..=2_000).contains(&units), "{units}");
+        assert!(shown.ends_with(" characters more)"), "{shown}");
+        let left = a.core.partner_says("Halcyon", THEIRS_TELL, &text).await;
+        assert!(left
+            .unwrap()
+            .1
+            .contains("no more of them than one note shows"));
+        // What he was told of that try fits as well.
+        assert!(size(&a)[2 * n + 1].0 <= 2_000);
+    }
+    assert!(size(&b).is_empty());
+    let whole = "High water is at six.\n".repeat(60);
+    let left = a.core.partner_says("Halcyon", THEIRS_TELL, &whole).await;
+    assert!(left.unwrap().1.contains("left for the owner"));
+    let all = size(&b);
+    assert!(all.len() == 1 && all[0].0 <= 2_000 && all[0].1.ends_with("> High water is at six."));
+}
+
+/// Nothing goes out that the owner is not shown because nobody can see it.
+#[test]
+fn what_is_sent_is_what_is_seen() {
+    assert_eq!(
+        clean("Is it \u{200b}\u{e0041}six\u{202e}?\n\tYes."),
+        "Is it six?\n\tYes."
+    );
+    assert_eq!(quoted("a\n\nb", 100), ("> a\n> \n> b".into(), 0));
+    assert_eq!(quoted("abcdef", 5), ("> abc".into(), 3));
+    assert_eq!(quoted("\u{1f30a}\u{1f30a}", 5), ("> \u{1f30a}".into(), 1));
 }
 
 /// A partner's talk has nothing of the owner's: not his talks, not his notes of today, not his files, not where he keeps them. The

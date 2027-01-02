@@ -188,6 +188,10 @@ pub const NOW_KEY: &str = "now";
 /// Set true on a post whose words are his plans or his calendar's: its receipt says where it went and not what it said.
 pub const PRIVATE_KEY: &str = "private";
 
+/// Where a note is told in a conversation, for want of a Discord, this is all of it that stands there, and so all that any model ever
+/// reads: the words of the note itself are another's, and for the owner's eyes alone.
+pub const KEPT_KEY: &str = "kept";
+
 /// Whether a post staged to [`OPERATOR_TARGET`] is an announcement rather
 /// than something that needs the owner: [`ANNOUNCE_KEY`] set true on the body,
 /// or a kind of [`ANNOUNCEMENT_KINDS`] whose body does not set it false.

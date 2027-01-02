@@ -215,7 +215,11 @@ async fn write_when_free(
 
 /// Write `node` into `session`, in a frame of its execution: false while a
 /// turn holds it, so the caller tries again.
-fn write_note(core: &crate::rpc::Core, session: &str, node: &Node) -> anyhow::Result<bool> {
+pub(crate) fn write_note(
+    core: &crate::rpc::Core,
+    session: &str,
+    node: &Node,
+) -> anyhow::Result<bool> {
     let exec = core
         .store
         .get_session::<crate::session::SessionRecord>(session)?

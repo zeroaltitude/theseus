@@ -379,7 +379,9 @@ fn user_blocks(
         .iter()
         .flat_map(|a| crate::attach::blocks(a, n.author.as_deref(), media, spend))
         .collect();
-    if !text.is_empty() || attachments.is_empty() {
+    if crate::wake_home::is_told(n) {
+        blocks.push(json!({"type": "text", "text": crate::wake_home::told_as_read(n)}));
+    } else if !text.is_empty() || attachments.is_empty() {
         blocks.push(json!({"type": "text", "text": text}));
     }
     crate::surface::lead(n, blocks)

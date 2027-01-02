@@ -120,7 +120,15 @@ fn described(name: &str, catalog: &[Value]) -> (String, bool) {
     if let Some(tools) = groups.get(&want) {
         let mut out = format!(
             "{want}: {} ({} tool{})\n",
-            family::summary(&want).unwrap_or_default(),
+            family::holds(
+                &want,
+                tools
+                    .iter()
+                    .map(|d| wire_of(d))
+                    .collect::<Vec<_>>()
+                    .iter()
+                    .map(String::as_str)
+            ),
             tools.len(),
             if tools.len() == 1 { "" } else { "s" }
         );

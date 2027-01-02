@@ -4,8 +4,8 @@
 //! 1. **Where.** The settings the installed service names, else those a start would find, else `~/.theseus/theseus.toml`; or
 //!    `--dir`. Settings that are there are gone on with: only what is answered is changed, and the file as it was is kept beside
 //!    it as `<file>.bak-<ms>` first.
-//! 2. **The person's own part** ([`mine`], issue 177): the four things Theseus needs and only they can get, each tried with its maker
-//!    and written before the next is asked for; and whether its tasks start by themselves. A key is a reference the settings name,
+//! 2. **The person's own part** ([`mine`], issue 177): the two things Theseus needs and only they can get, then what is worth adding,
+//!    each tried with its maker and written before the next is asked for; and whether its tasks start by themselves. A key is a reference the settings name,
 //!    never a value in them: `env:NAME`, `file:PATH` or an `op://` reference (1Password is optional). One that is pasted is written
 //!    to a file in `<dir>/secrets/`, mode 600, and named by `file:`.
 //! 3. **Pairing** (`theseus_discord::pair`): the bot connects, the terminal shows a one-time code, and whoever sends the
@@ -41,7 +41,7 @@ const MODEL_SECRET: &str = "anthropic_api_key";
 const NO_KEY: &str = "op://<vault>/<item>/<field>";
 /// The end of the person's part.
 const YOUR_PART: &str =
-    "\nThat was your part, and all four are there. If an agent sets Theseus up for you, tell it that you are done; if not, \
+    "\nThat was your part, and Theseus has what it needs. If an agent sets Theseus up for you, tell it that you are done; if not, \
      `theseus init --plan` says what is left. A Theseus that runs already takes a change up when it starts again: \
      `systemctl --user restart theseusd`.";
 
@@ -77,7 +77,7 @@ pub struct InitArgs {
     /// What this one server is called among others, if you have more than one or mean to pair it with a friend's. Asked when absent.
     #[arg(long)]
     pub server_name: Option<String>,
-    /// Only your own part: the four things Theseus needs, your name, the code you send the bot. The agent that sets Theseus up does
+    /// Only your own part: the two things Theseus needs, and what you want to add. The agent that sets Theseus up does
     /// the rest. Run again, it goes on where you left, and changes what you answer and nothing else.
     #[arg(long, conflicts_with_all = ["install", "plan", "apply"])]
     pub keys: bool,
@@ -143,8 +143,8 @@ impl Place {
                 Some(note) if note.starts_with("op://") => {
                     bail!(
                         "these settings are a note in 1Password ({note}), which this setup neither reads nor changes. What Theseus \
-                         needs goes into the note's [secrets], as op:// references: anthropic_api_key, brave_api_key, jev_api_key and \
-                         discord_bot_token"
+                         needs goes into the note's [secrets], as op:// references: anthropic_api_key and jev_api_key, and where you want \
+                         them brave_api_key and discord_bot_token"
                     )
                 }
                 Some(file) => std::path::absolute(theseus_core::config::expand(file))?,
@@ -230,8 +230,7 @@ pub(crate) fn mend(source: &str, flags: &Named<'_>) -> String {
     format!("This asks for what is missing and tries it, in your own terminal:\n  {command} init --keys")
 }
 
-/// What the settings that `flags` name lack before Theseus can work with them, and how that is mended: one of the four, or a bot that
-/// does not know its person. No secret is read, and of a note in 1Password nothing is said.
+/// What the settings that `flags` name lack before Theseus can work with them, and how that is mended. No secret is read, and of a note in 1Password nothing is said.
 pub(crate) fn lacks(flags: &Named<'_>) -> Option<String> {
     let found = theseus_core::config::find_config(flags.config);
     let source = found.source().filter(|s| !s.starts_with("op://"))?;
@@ -240,12 +239,7 @@ pub(crate) fn lacks(flags: &Named<'_>) -> Option<String> {
         Err(e) => return Some(format!("Its settings do not load: {e:#}\n")),
     };
     let mend = mend(source, flags);
-    let unknown = !mine::knows_its_person(&cfg.discord.bindings_path(&cfg.state_dir()));
-    theseus_core::config::needs::refusal(&cfg, source, &mend)
-        .or_else(|| {
-            unknown.then(|| format!("Its Discord bot does not know its person yet.\n{mend}"))
-        })
-        .map(|w| w + "\n")
+    theseus_core::config::needs::refusal(&cfg, source, &mend).map(|w| w + "\n")
 }
 
 /// Where the questions go: a terminal's, or none (every answer from a flag).
@@ -310,7 +304,7 @@ impl Ask for Terminal {
 }
 
 /// A new setup's settings for `at`: `template` (the bundled one, as this machine can run it) with none of its keys, cut to what
-/// differs from the defaults. It lacks all four things Theseus needs, and the setup asks for them.
+/// differs from the defaults. It lacks both things Theseus needs, and the setup asks for them.
 pub fn new_settings(at: &Place, written: &str, template: &str) -> Result<String> {
     let mut doc: toml::Table = template.parse().context("the bundled template")?;
     let text = |s: &str| toml::Value::String(s.to_string());
@@ -611,7 +605,7 @@ pub fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Result<i32>
     let missing = mine::asks(args, &at, &template, ask)?;
     if !missing.is_empty() {
         ask.say(&format!(
-            "\nStill missing: {}. Theseus needs all four. What you gave is kept, and the same command goes on from here.",
+            "\nStill missing: {}. Theseus needs it before it starts. What you gave is kept, and the same command goes on from here.",
             missing.join(", ")
         ));
         return Ok(3);

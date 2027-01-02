@@ -114,7 +114,7 @@ impl Core {
                     Err(_) => return false,
                 }
             }
-            if !self.runner.place_rule.owner_dm_bound() {
+            if !self.runner.place_rule.owner_reached() {
                 return false;
             }
             // The one pacing rule (`pacer.rs`): an unprompted post waits for

@@ -26,6 +26,7 @@ use super::Core;
 use crate::approval::{Client, Surface};
 use crate::fact::partners::PartnerCall;
 use crate::mcp_server::FLOOR_CEILING;
+use crate::outbox::{KEPT_KEY, PRIVATE_KEY};
 use crate::partner_tools::{THEIRS_ASK, THEIRS_TELL};
 use crate::partners::{line, said_by, target, Record, Step, PREFIX};
 
@@ -194,7 +195,12 @@ impl Core {
     /// The owner asks a partner himself, over the line that stands.
     async fn partner_ask(&self, name: &str, text: &str) -> Result<PartnerAskResult, String> {
         let (r, link, text) = self.partner_line(name, text)?;
-        if let Err(e) = self.partner_said(&r.id, PartnerSaid::Asked, as_its_words(&text)) {
+        let m = PartnerMessage {
+            at_ms: now_unix_ms(),
+            what: PartnerSaid::Asked,
+            text: with_rest(quoted(&text, A_NOTICE)),
+        };
+        if let Err(e) = self.partner_said(&r.id, m, vec![]) {
             tracing::warn!(error = %format!("{e:#}"), "what a partner was asked was not written down");
         }
         says(&r.name, &link, THEIRS_ASK, &text).await
@@ -212,17 +218,20 @@ impl Core {
             return Err("That holds what looks like a key or a token, and none goes to another server. It was not sent: leave it out.".into());
         }
         let (r, link, text) = self.partner_line(name, text)?;
-        let (what, did) = match tool {
+        let (what, head, kept) = match tool {
             THEIRS_ASK => (
                 PartnerSaid::Asked,
                 format!("Theseus asks **{}**, a partner of this server:", r.name),
+                format!("Theseus asked the partner {}. `theseus partner` shows what.", r.name),
             ),
             _ => (
                 PartnerSaid::Told,
                 format!("Theseus leaves a message for the owner of **{}**:", r.name),
+                format!("Theseus left a message for the owner of the partner {}. `theseus partner` shows it.", r.name),
             ),
         };
-        self.partner_shown(&r.id, what, &did, &text).map_err(|e| {
+        let words = with_rest(quoted(&text, room(&head)));
+        self.partner_shown(&r.id, what, (&head, &kept), words).map_err(|e| {
             tracing::error!(error = %format!("{e:#}"), "what was to go to a partner was not written down");
             "It could not be written down for the owner, so it was not sent.".to_string()
         })?;
@@ -246,47 +255,39 @@ impl Core {
             };
             return Err(format!("{} is not connected: {why}.", r.name));
         };
+        // What is sent is what can be seen: a sign that nobody sees would go out unshown.
+        let text = clean(text);
         if text.trim().is_empty() || text.len() > theseus_mcp::link::ASK_MAX {
             return Err(NO_WORDS.into());
         }
         // The vault's values are taken out whatever the setting for other exits says: this is another owner's server.
-        Ok((r, link, self.tools.scrubber.scrub(text).0))
+        Ok((r, link, self.tools.scrubber.scrub(&text).0))
     }
 
-    /// `words` are the last that went between the two.
-    fn partner_said(&self, id: &str, what: PartnerSaid, words: String) -> anyhow::Result<()> {
-        let keep = |r: &mut Record| {
-            r.last.push(PartnerMessage {
-                at_ms: now_unix_ms(),
-                what,
-                text: words,
-            });
-            let old = r.last.len().saturating_sub(WORDS_KEPT);
-            r.last.drain(..old);
-        };
-        self.partner_changed::<PartnerCall<'_>>(id, None, keep)
-            .map(drop)
-    }
-
-    /// The same, and the owner is shown them now.
+    /// Words that went between the two are shown to the owner under `head`, and kept as the last of them, in one frame. Where he is told
+    /// in a conversation, only `kept` stands there.
     fn partner_shown(
         &self,
         id: &str,
         what: PartnerSaid,
-        did: &str,
-        text: &str,
+        (head, kept): (&str, &str),
+        words: String,
     ) -> anyhow::Result<()> {
-        let words = as_its_words(text);
-        let shown = format!("{did}\n{words}");
-        self.partner_said(id, what, words)?;
         // A message for him comes where messages for him come. What Theseus said elsewhere is news, and goes beside them.
         let beside = what != PartnerSaid::Left;
-        (self.outbox)
-            .to_operator(
-                None,
-                json!({"kind": "notice", "announce": beside, "text": shown}),
-            )
-            .map(drop)
+        let shown = format!("{head}\n{words}");
+        let (post, frame) = self.outbox.stage_to_operator(
+            None,
+            json!({"kind": "notice", "announce": beside, "text": shown, KEPT_KEY: kept, PRIVATE_KEY: true}),
+        )?;
+        let m = PartnerMessage {
+            at_ms: now_unix_ms(),
+            what,
+            text: words,
+        };
+        self.partner_said(id, m, frame)?;
+        self.outbox.posted(&post);
+        Ok(())
     }
 
     /// One message of partner `id`, on its own line: the revision's questions, and the one tool there is.
@@ -353,40 +354,43 @@ impl Core {
         ran.await.unwrap_or_else(|_| Err(STOPPED.into()))
     }
 
-    /// A partner's message for this server's owner: shown to him as the partner's, a few a day, and no model reads it on the way.
+    /// A partner's message for this server's owner: shown to him as the partner's, a few a day, and no model reads it. One that cannot be
+    /// shown whole is not taken, since nobody here has the rest; and one past the day's number writes nothing at all.
     fn partner_told(&self, id: &str, text: &str) -> Result<String, String> {
-        let text = text.trim();
-        if text.is_empty() || text.chars().count() > A_MESSAGE {
-            return Err(format!(
-                "A message has words, and at most {A_MESSAGE} characters of them."
-            ));
+        let Some(r) = self.partner(id) else {
+            return Err("The two servers are not paired any more.".into());
+        };
+        let head = format!(
+            "**{}**, a partner of this server, leaves you a message. These are its words, and Theseus has not read them:",
+            r.name
+        );
+        let (words, rest) = quoted(text, room(&head));
+        if text.trim().is_empty() || rest > 0 {
+            return Err("A message has words, and no more of them than one note shows: about 1,700 characters, and fewer in many short lines.".into());
         }
         let (day, ..) = self.kernel.day_ceiling().day_of(now_unix_ms());
-        // Counted before it is shown, under the record's lock.
         let mut may = false;
         let count = |r: &mut Record| {
             let before = if r.told.0 == day { r.told.1 } else { 0 };
             may = before < MESSAGES_A_DAY;
-            r.told = (day.clone(), before + u32::from(may));
+            r.told = (day.clone(), before + 1);
+            may
         };
         let failed = |e: anyhow::Error| {
             tracing::error!(error = %format!("{e:#}"), "a partner's message was not kept");
             String::from("It could not be kept here.")
         };
-        let r = self.partner_changed::<PartnerCall<'_>>(id, None, count);
-        let Some(r) = r.map_err(failed)? else {
-            return Err("The two servers are not paired any more.".into());
-        };
+        (self.partner_changed_if::<PartnerCall<'_>>(id, None, count)).map_err(failed)?;
         if !may {
             return Err(format!(
                 "Its owner has {MESSAGES_A_DAY} messages of yours today. It was not left."
             ));
         }
-        let did = format!(
-            "**{}**, a partner of this server, leaves you a message. These are its words, and Theseus has not read them:",
+        let kept = format!(
+            "The partner {} left the owner a message. Theseus has not read it: `theseus partner` shows it to the owner.",
             r.name
         );
-        self.partner_shown(id, PartnerSaid::Left, &did, text)
+        self.partner_shown(id, PartnerSaid::Left, (&head, &kept), words)
             .map_err(failed)?;
         self.partner_spent(id, THEIRS_TELL, 0, 0, true);
         Ok("It was left for the owner.".into())
@@ -504,13 +508,12 @@ impl Core {
     }
 }
 
-/// The longest message for the owner, in characters, and how many of them a partner has a day.
-const A_MESSAGE: usize = 1_500;
+/// How many messages for the owner a partner has a day.
 const MESSAGES_A_DAY: u32 = 10;
-/// How many of the words that went between the two `theseus partner` still shows.
-const WORDS_KEPT: usize = 5;
-/// The longest that is shown of one of them, in characters: the whole of a question stands in the talk it was asked in.
-const WORDS_SHOWN: usize = 1_500;
+/// The most of one notice, head and all, as Discord counts (UTF-16): past 2,000 it takes none of it.
+const A_NOTICE: usize = 1_900;
+/// For "(64000 characters more)".
+const THE_REST: usize = 32;
 const NO_WORDS: &str = "A question has words, and at most 64 KB of them.";
 
 /// `text` to the tool `tool` of partner `name`, at the other end of `link`: what it answers, or why there is no answer.
@@ -531,25 +534,43 @@ async fn says(
     heard(name, &v)
 }
 
-/// Each line behind the sign of a quotation, with nothing in it that is not seen, and no link that says another address than it has.
-fn as_its_words(text: &str) -> String {
-    let seen = |c: &char| !crate::view::text::literal::hidden(*c);
-    let line = |l: &str| {
-        format!(
-            "> {}",
-            l.chars()
-                .filter(seen)
-                .collect::<String>()
-                .replace("](", "] (")
-        )
-    };
-    let all = text.chars().count();
-    // plain cut: what leaves was masked before, and the other server's words hold no key of this one's.
-    let mut shown: String = text.chars().take(WORDS_SHOWN).collect();
-    if all > WORDS_SHOWN {
-        shown += &format!("\n({} characters more)", all - WORDS_SHOWN);
+/// What a notice has left for words under `head`.
+fn room(head: &str) -> usize {
+    A_NOTICE.saturating_sub(head.encode_utf16().count() + 1 + THE_REST)
+}
+
+/// `text` as somebody's words: each line behind the sign of a quotation, with nothing in it that is not seen, and no link that says another
+/// address than it has. At most `room`, as Discord counts; and how many characters did not fit.
+fn quoted(text: &str, room: usize) -> (String, usize) {
+    let lines: Vec<String> = (clean(text).lines())
+        .map(|l| l.replace("](", "] (").replace('\t', " "))
+        .collect();
+    let (mut out, mut used, mut shown) = (String::new(), 0, 0);
+    'all: for l in &lines {
+        let begins = if out.is_empty() { "> " } else { "\n> " };
+        if used + begins.len() > room {
+            break;
+        }
+        out += begins;
+        used += begins.len();
+        for c in l.chars() {
+            used += c.len_utf16();
+            if used > room {
+                break 'all;
+            }
+            out.push(c);
+            shown += 1;
+        }
     }
-    shown.lines().map(line).collect::<Vec<_>>().join("\n")
+    let all: usize = lines.iter().map(|l| l.chars().count()).sum();
+    (out, all - shown)
+}
+
+fn with_rest((words, rest): (String, usize)) -> String {
+    match rest {
+        0 => words,
+        n => format!("{words}\n({n} characters more)"),
+    }
 }
 
 /// Another server's words with every sign that is seen, its lines and its tabs, and no other: nothing that moves a cursor, or writes from

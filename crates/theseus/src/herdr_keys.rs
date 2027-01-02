@@ -118,15 +118,22 @@ fn plugin_lines_for(dir: Option<PathBuf>, candidates: &[PathBuf]) -> Vec<String>
     ]
 }
 
-/// Where the plugin may be: a checkout beside the binary, the tree this binary was built in, then
+/// The tree a debug build was made in. A release build names none: that path would stand in the program for everybody to read,
+/// and two builds of one commit would not be the same bytes (`scripts/repro.sh`).
+const BUILT_IN: Option<&str> = if cfg!(debug_assertions) {
+    Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+} else {
+    None
+};
+
+/// Where the plugin may be: a checkout beside the binary, the tree a debug build was made in, then
 /// the current directory and its ancestors.
 fn plugin_candidates(exe: &Path) -> Vec<PathBuf> {
     let rel = "contrib/herdr/theseus";
-    let build = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let cwd = std::env::current_dir().ok();
     exe.ancestors()
         .map(Path::to_path_buf)
-        .chain(std::iter::once(build))
+        .chain(BUILT_IN.map(PathBuf::from))
         .chain(
             cwd.iter()
                 .flat_map(|c| c.ancestors().map(Path::to_path_buf)),

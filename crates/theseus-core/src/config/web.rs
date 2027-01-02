@@ -18,8 +18,14 @@ pub struct WebToolsConfig {
     /// The `[secrets]` entry that holds the Brave Search API key.
     #[serde(default = "default_search_key_secret")]
     pub search_key_secret: String,
+    /// `web.search` is offered: no setting, but what a start finds (`needs::settle`).
+    #[serde(skip, default = "offered")]
+    pub search: bool,
 }
 
+fn offered() -> bool {
+    true
+}
 fn default_web_timeout_secs() -> u64 {
     30
 }
@@ -36,6 +42,7 @@ impl Default for WebToolsConfig {
             timeout_secs: default_web_timeout_secs(),
             max_bytes: default_web_max_bytes(),
             search_key_secret: default_search_key_secret(),
+            search: offered(),
         }
     }
 }

@@ -37,14 +37,21 @@ scripts/setup.sh --wait         # waits for its end, and says how it ended and w
 ```
 
 Tell your person how long the build takes when you give them the line with sudo, and that you will come back to them after it.
-**In the same message send them the table below**: Theseus needs all four, only they can get them, and the build leaves them the time.
+**In the same message send them the tables below**: Theseus needs the first two, only they can get them, and the build leaves them the time.
 
 <!-- the needs of crates/theseus-protocol/src/setup.rs: a test writes it -->
 | | What it is | Where, and what to do there | What it asks and costs |
 |---|---|---|---|
 | **Claude** | the model that thinks and answers | <https://platform.claude.com/keys/api-keys>: make an account, buy credit under Billing, then press Create key | A card and prepaid credit. Roughly $2 to $60 a month for 40 messages a day, by the models it uses, and more when it works with tools |
-| **Web search** | so that it can look things up, with Brave | <https://api-dashboard.search.brave.com/app/keys>: make an account, take the Search plan, then press Add API Key | A card. The first 1,000 searches each month are free, the next 1,000 cost $5 |
 | **Jev** | the judge that picks a model for each message and checks whether an action can be undone, from TypeSafe | <https://console.typesafe.ai/keys>: sign in, add credit under Settings, Billing, then make a key | A card and prepaid credit; there is no free amount. Less than $1 a month for 300 judgments a day |
+<!-- its end -->
+
+Worth adding, and theirs to take or leave; `theseus init` offers both after the two it needs:
+
+<!-- the additions of crates/theseus-protocol/src/setup.rs: a test writes it -->
+| | What it is | Where, and what to do there | What it asks and costs |
+|---|---|---|---|
+| **Web search** | so that it can look things up, with Brave | <https://api-dashboard.search.brave.com/app/keys>: make an account, take the Search plan, then press Add API Key | A card. The first 1,000 searches each month are free, the next 1,000 cost $5 |
 | **Discord** | where you talk to it from anywhere, and where it tells you what it did | <https://discord.com/developers/applications?new_application=true>: give your bot a name and press Create; on its Bot page turn on Message Content Intent and save, then press Reset Token and copy the token | A Discord account. No payment is asked for |
 <!-- its end -->
 
@@ -52,7 +59,7 @@ Give `--wait` the longest time limit your tool has. It comes back after nine min
 give it again. Being cut off stops nothing but the waiting. The log has a line a minute, and long silences are normal. `theseus init --apply` may
 take five minutes: that one works while you wait, so give it a limit that is long enough.
 
-`theseus init --keys` asks your person for the four, tries each at once, and asks whether a task may start by itself and what this server is called. For
+`theseus init --keys` asks your person for the two, tries each at once, offers web search and Discord in one list, which one Enter passes, and asks whether a task may start by itself and what this server is called. For
 Discord it shows a code, which they send to their bot in a direct message within ten minutes. Tell them so. They can leave it at
 any question, and the same command goes on from there. The plan's step `keys` tells you which are
 there and which are missing, and never a key. It says of each whether its maker takes it, or that this could not be seen from here, which is
@@ -94,7 +101,7 @@ The first two make a Theseus. Offer the other three once, at the end, and set on
 | Command | What there is after it | What it does itself | Your person's own |
 |---|---|---|---|
 | `scripts/setup.sh` | Theseus's programs, built on this machine | `machine`, `rust`, `node`, `build`, `programs`, `memory`, `service` | `system`, `vault`, `settings` |
-| `theseus init` | a Theseus that runs and answers, in a terminal and on Discord | `service`, `question` | `keys`, `linger` |
+| `theseus init` | a Theseus that runs and answers, in a terminal and on its web page, and on Discord where that is added | `service`, `question` | `keys`, `linger` |
 | `theseus lsp setup` | better answers to questions about code | `server-*`, `program`, `settings`, `unit`, `theseus`, `theseus-code-files`, `list`, `service`, `question`, `by-hand`, `services`, `delete`, `stays`, `remove` | `folders`, `not-running`, `yours`, `theseus-code-rust`, `theseus-code`, `restart`, `clone` |
 | `theseus aws bootstrap` | an AWS account it can work in | nothing | `account`, `stacks` |
 <!-- its end -->

@@ -13,9 +13,8 @@
 //! tests drive is the production decision in `job::launch`, over the
 //! production count. `theseusd/tests/` is where real wrappers run.
 //!
-//! What is NOT proved here, and is named rather than left implied: the row's
-//! other half, two hundred jobs ending at once with the daemon answering
-//! throughout. That is a daemon test with real wrappers, not a core one.
+//! The other half, two hundred jobs at once with the daemon answering
+//! throughout, is `theseusd/tests/job_cap.rs`, by hand.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -199,4 +198,14 @@ async fn with_the_cap_off_the_same_call_runs() {
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert!(text.contains("second"), "{text}");
     assert!(!text.contains("max_jobs"), "{text}");
+}
+
+/// The cap of a daemon whose config names none is 200, the owner's number
+/// (S30-1, 2026-11-13), and the template an operator copies says the same.
+#[test]
+fn a_config_that_names_no_cap_has_two_hundred() {
+    let unnamed: crate::config::ToolsConfig = toml::from_str("").unwrap();
+    assert_eq!(unnamed.max_jobs, 200);
+    assert_eq!(crate::config::ToolsConfig::default().max_jobs, 200);
+    assert_eq!(Config::example().tools.max_jobs, 200);
 }

@@ -20,3 +20,20 @@ fn the_built_program_carries_one_stamp_naming_its_commit() {
         assert!(theseus_root_install::stamp::names(&bytes, commit).is_ok());
     }
 }
+
+#[allow(dead_code)]
+mod script {
+    include!("../../build_stamp.rs");
+
+    /// The refs every worktree shares are watched only where the branch stands nowhere else (issue 7).
+    #[test]
+    fn a_neighbours_refs_move_no_stamp() {
+        let main = "refs/heads/main";
+        assert_eq!(moves_head(Some(main), |_| true), ["HEAD", main]);
+        assert_eq!(moves_head(None, |_| true), ["HEAD"]);
+        assert_eq!(
+            moves_head(Some(main), |name| name != main),
+            ["HEAD", "packed-refs", "logs/HEAD"]
+        );
+    }
+}

@@ -227,7 +227,8 @@ fn an_agent_is_given_what_is_its_persons_and_starts_nothing_before_that() {
     let keys = r.plan();
     let keys = &step(&keys, "keys").does;
     assert!(
-        keys.starts_with("missing: Web search (there is no brave_api_key")
+        keys.starts_with("missing: Jev (there is no jev_api_key")
+            && !keys.contains("Discord")
             && keys.contains("There: Claude"),
         "{keys}"
     );

@@ -5,7 +5,7 @@
 //! the daemon answers in one frame, whatever the conversation is doing.
 //!
 //! A reminder set with no `--session` lives in the owner's Home: the
-//! conversation their Discord DM runs on, or a "Reminders" conversation when no
+//! conversation their Discord DM runs on, or a "Notices" conversation when no
 //! DM is bound. When it is due its note is posted as it is, with Done, Snooze 10
 //! min, Snooze 1 h and Tomorrow 9:00, and every surface that watches hears it.
 

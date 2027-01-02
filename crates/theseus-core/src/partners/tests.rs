@@ -59,7 +59,6 @@ fn a_days_money_is_shared_by_what_runs_and_opens_again() {
         proven: true,
         spent: Default::default(),
         told: Default::default(),
-        last: vec![],
         ended_at_ms: None,
         from: None,
         named_at_ms: None,

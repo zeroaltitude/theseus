@@ -291,7 +291,7 @@ impl TurnRunner {
         let today = crate::judge::spend::local_day(theseus_protocol::now_unix_ms());
         let key = mark_key(id);
         // One stop, one notice (issue 163): this one, whose mark outlives a restart, and not its rule's as well.
-        let dm = self.place_rule.owner_dm_bound();
+        let dm = self.place_rule.owner_reached();
         let its_rule = (crate::rule_notice::RULES.iter())
             .find(|r| r.id == s.row)
             .filter(|_| at == Stage::Stopped);
