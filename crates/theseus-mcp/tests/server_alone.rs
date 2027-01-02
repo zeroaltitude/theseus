@@ -144,7 +144,8 @@ async fn requests_by_hand() {
     let whole = json!({"_meta": meta()});
     let caps = "io.modelcontextprotocol/clientCapabilities";
     let version = "io.modelcontextprotocol/protocolVersion";
-    let cases: [(&str, &Value, &[(&str, &str)], &str, i64); 9] = [
+    type Case<'a> = (&'a str, &'a Value, &'a [(&'a str, &'a str)], &'a str, i64);
+    let cases: [Case; 9] = [
         ("tools/list", &without(version), &[], "400", -32602),
         ("tools/list", &without(caps), &[], "400", -32602),
         (

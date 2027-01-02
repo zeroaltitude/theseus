@@ -458,7 +458,8 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   is in Discord (`/tasks`) and the cockpit's task graph (Item 163).
 - **MCP both ways.** MCP servers' tools in turns (`[mcp.servers]`, private places only, their results outside text;
   Item 106), their prompts (`/prompt`, `theseus prompt`, the cockpit's picker; Item
-  115), and Theseus's own MCP server on loopback, off unless configured (Item 110).
+  115), and Theseus's own MCP server on loopback, off unless configured (Item 110). Both speak revision 2026-07-28 and the
+  four before it (build 373).
   **Self-proposed extensions:** `extend.propose` freezes a stdio MCP server, tries it in L1 and asks the owner; an acked
   one loads, restarts with the daemon, and can be revoked (`/extensions`, the cockpit's Extensions card; Items
   118 and 133).
