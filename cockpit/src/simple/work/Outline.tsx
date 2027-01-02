@@ -73,7 +73,7 @@ export function Outline({ rank, led, show, book, projects, records, c, now, sel,
             <dd title={COST_WHOLE}>{record?.cost_usd != null ? <span className="num">{usd(record.cost_usd, 2)}</span> : cost.listed === 0 ? 'No runs yet' : cost.usd == null ? 'Not known' : <span className="num">{usd(cost.usd, 2)}</span>}</dd>
             <dd className="wk-fact-s">{record?.cost_usd != null ? [record.cost_discussions_usd == null ? 'its tasks' : `${usd(record.cost_tasks_usd ?? 0, 2)} its tasks, ${usd(record.cost_discussions_usd, 2)} discussions`, cost.reviewUsd > 0 && `${usd(cost.reviewUsd, 2)} of it weekly reviews`].filter(Boolean).join('; ') : cost.usd == null ? `no sum: ${cost.missing} of ${cost.listed} listed ${cost.listed === 1 ? 'run' : 'runs'} ${cost.missing === 1 ? 'has' : 'have'} no cost on record` : [cost.listed > 0 && `${cost.counted} listed ${cost.counted === 1 ? 'run' : 'runs'}`, cost.reviewUsd > 0 && `${usd(cost.reviewUsd, 2)} of it weekly reviews`, ...costNotes(cost)].filter(Boolean).join('; ')}</dd></div>
         </dl>
-        {record?.cost_discussions_usd != null && <Discussions project={record.id} now={now} />}
+        {record?.cost_discussions_usd != null && <Discussions project={record.id} />}
         {record && <TaskActs r={record} projects={projects} records={records} className="wk-head-acts" />}
         {p.acceptance.length > 0 && <details className="wk-accept"><summary>What done means</summary><ul>{p.acceptance.map((a, i) => <li key={i}>{a}</li>)}</ul></details>}
       </header>
