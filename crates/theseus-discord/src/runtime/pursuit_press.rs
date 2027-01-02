@@ -182,7 +182,7 @@ impl Shared {
         if !r.changed {
             return unchanged(pause);
         }
-        self.flip_controls(task, pause).await;
+        self.flip_controls(task, r.paused).await;
         match pause {
             true => "Paused: it stops at its next step, until you let it go on.".into(),
             false => "It goes on.".into(),

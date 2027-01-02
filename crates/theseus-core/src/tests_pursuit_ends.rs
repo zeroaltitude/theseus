@@ -180,7 +180,7 @@ async fn it_waits_for_its_builder_and_ends_when_main_holds_what_a_review_sent_ba
     );
     let all = read(&r, &p.session);
     for words in [
-        "sent the work back. Mend it",
+        "sent the work back. Mend what is open",
         "main does not hold deadbeef",
         "What would earn a pass",
         "the_ebb_is_said",
@@ -367,15 +367,80 @@ async fn a_cancelled_builder_wakes_its_pursuit_unless_it_is_held_or_goes_too() {
     }
 }
 
-/// Six at work in the conversation: the seventh is not refused. It waits in line, takes no turn, and starts when one ends.
+/// Two pieces were sent back: an answer for one is none for the other, and the refusal names both.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_seventh_waits_in_line_and_starts_when_one_ends() {
+async fn each_piece_that_was_sent_back_is_answered() {
+    let r = rig_parts(script, false, |_| {}, |_| {});
+    said_yes(&r, "sleep").await;
+    let mut p = pursuits(&r).pop().unwrap();
+    p.lane = None;
+    let k = &r.core.kernel;
+    let [reef, sails] = ["reef", "sails"].map(|work| {
+        let (how, id) = (theseus_kernel::Opening::default(), format!("act_{work}1"));
+        let t = k
+            .open_task_owned(&p.execution, &id, 100_000, how, |_| Ok(vec![]))
+            .unwrap()
+            .task;
+        k.cancel_execution(&t.id, "t").unwrap();
+        crate::pursuit_end::tests::reviewed(&r.core.store, &t.session_id, work, "fail");
+        crate::task::short(&t.session_id)
+    });
+    let owed = |of: &[&String]| {
+        let one = |id: &&String| {
+            let e = json!({"identity": format!("answers:{id}"), "by": "t", "at_ms": 1, "note": "mended"});
+            serde_json::from_value::<TaskEvidence>(e).unwrap()
+        };
+        let all: Vec<_> = of.iter().map(one).collect();
+        crate::pursuit_end::owed((&r.core.store, k), &p, None, &all)
+    };
+    for some in [&[][..], &[&reef], &[&sails]] {
+        let why = owed(some).unwrap_err();
+        assert!(why.contains(&reef) && why.contains(&sails), "{why}");
+    }
+    assert_eq!(owed(&[&reef, &sails]), Ok(()));
+}
+
+/// He paused one and six others began: as he lets it go on it stays held, in line, says so, and goes on when one of them ends. A new
+/// pause takes it out of the line.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paused_one_goes_on_only_when_there_is_room() {
     let r = rig_parts(script, true, |_| {}, |_| {});
-    let sid = r.owners();
-    let mut others: Vec<Pursuit> = (0..pursuit::MAX_OPEN_HERE)
+    let (sid, _) = said_yes(&r, "loop").await;
+    let p = pursuits(&r).pop().unwrap();
+    let kids = || r.core.kernel.tasks(Some(&p.execution)).unwrap();
+    until_within("the pursuit sleeps and its builder waits", 30, || {
+        now(&r, &p).turns == 1 && kids().iter().any(|k| k.state == ExecState::Waiting)
+    })
+    .await;
+    let hold = |on| r.core.task_hold(&p.session, on, &cli()).unwrap();
+    let held = || r.core.runner.task_paused(&p.session);
+    hold(true);
+    let mut others = at_work(&r, &sid);
+    let went = hold(false);
+    assert!(
+        went.paused && went.said.is_some() && held() && now(&r, &p).resumes,
+        "{went:?}"
+    );
+    let last = || lines(&r).pop().unwrap()["text"].to_string();
+    assert!(last().contains("in line"), "{}", last());
+    hold(true);
+    assert!(!now(&r, &p).resumes, "paused again, it is in no line");
+    hold(false);
+    r.core.pursuits_in_line();
+    assert!(held());
+    others[0].state = State::Ended;
+    r.core.store.append(&[others[0].record().unwrap()]).unwrap();
+    r.core.pursuits_in_line();
+    assert!(!held() && !now(&r, &p).resumes);
+    assert!(last().contains("going on"), "{}", last());
+}
+
+/// As many at work in the conversation `sid` as there may be, by their records alone.
+fn at_work(r: &Rig, sid: &str) -> Vec<Pursuit> {
+    let others: Vec<Pursuit> = (0..pursuit::MAX_OPEN_HERE)
         .map(|n| Pursuit {
             session: format!("ses_other{n}"),
-            conversation: sid.clone(),
+            conversation: sid.into(),
             title: format!("Reef {n}"),
             ..Default::default()
         })
@@ -383,6 +448,15 @@ async fn the_seventh_waits_in_line_and_starts_when_one_ends() {
     for o in &others {
         r.core.store.append(&[o.record().unwrap()]).unwrap();
     }
+    others
+}
+
+/// Six at work in the conversation: the seventh is not refused. It waits in line, takes no turn, and starts when one ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_seventh_waits_in_line_and_starts_when_one_ends() {
+    let r = rig_parts(script, true, |_| {}, |_| {});
+    let sid = r.owners();
+    let mut others = at_work(&r, &sid);
     r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
     let (_, _) = r.turn(&sid, "sleep", YES).await;
     let p = pursuits(&r)

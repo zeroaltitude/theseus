@@ -2229,7 +2229,9 @@ impl TurnRunner {
                     t.record(&fact::turn::LoopCut {
                         decision: "day_spent",
                     });
-                    self.paused_at(t);
+                    // Said here, and not read from the hold: where the next day has just begun there is none any more, and the
+                    // task would end unfinished instead of taking one more turn.
+                    t.stop_reason = "paused".into();
                     break;
                 }
                 Called::PursuitSpent => {
