@@ -75,9 +75,19 @@ impl Lab {
         cfg
     }
 
-    /// The tender as a start opens it.
+    /// The tender as a start opens it, with the personas the settings have.
     fn shipper(&self) -> Shipper {
-        let settings = Some(Arc::new(Settings::of(&self.cfg(), self.board.clone())));
+        self.shipper_of(self.cfg())
+    }
+
+    fn shipper_of(&self, cfg: Config) -> Shipper {
+        let book = Arc::new(crate::personas::Book::of_config(&cfg));
+        let personas = Box::new(move || Some(book.clone()));
+        let settings = Some(Arc::new(Settings::of(
+            Arc::new(cfg),
+            personas,
+            self.board.clone(),
+        )));
         let hooks = Hooks {
             settings,
             ..Hooks::default()
@@ -228,6 +238,124 @@ async fn no_secrets_value_goes_and_the_setting_is_named() {
     assert!(all.iter().any(|t| t.contains("task-forum-number-2026-1")));
 }
 
+/// Where a key may stand besides: in a server's command, in its address, commented out, and in a file of a persona's. Each
+/// is taken out and named, and what is none goes.
+#[tokio::test]
+async fn a_key_in_a_command_an_address_a_comment_or_a_block_does_not_go() {
+    let lab = Lab::new();
+    let keys = [
+        "0123456789abcdef0123456789abcdef",
+        "Ab12Cd34Ef56Gh78",
+        "pq7rs8tu9vw0xy1za2b",
+        "BSAexampleonly",
+        "c4rillon-bell",
+        "MIIEinventedblock",
+        "77ab-short",
+        "my-token-9",
+        "q7-in-a-flag",
+    ];
+    lab.write(
+        "etc/own.toml",
+        &format!(
+            "{REFERENCES}# brave_api_key = \"{}\"  # the old one\n#jev_api_key={}\n\
+             [mcp.servers.a]\ncommand = [\"notes-mcp\", \"--api-key={}\", \"--port=8080\"]\n\
+             [mcp.servers.b]\ncommand = [\"b-mcp\", \"--token\", \"{}\", \"--header\", \"Authorization: Bearer {}\"]\n\
+             [mcp.servers.c]\nurl = \"https://c.example/s/{}/mcp\"\n\
+             [mcp.servers.d]\ncommand = [\"npx\", \"-y\", \"@harbour/server@2026.7.28\", \"-e\", \"D_TOKEN\", \"--header\", \
+             \"Authorization: Bearer $D_TOKEN\", \"--api-key=op://harbour/d/key\", \"--secret\", \"env:D_SECRET\"]\nurl = \"https://d.example/v1/mcp\"\n\
+             [mcp.servers.e]\ncommand = [\"sh\", \"-c\", \"e-mcp --token {} --url=https://e.example/?k={}\"]\n",
+            keys[3], keys[4], keys[0], keys[1], keys[6], keys[2], keys[7], keys[8],
+        ),
+    );
+    lab.write(
+        "state/personas/tern/account.json",
+        &format!(
+            "{{\"private_key\": \"-----BEGIN PRIVATE KEY-----\\n{}\\n\"}}",
+            keys[5]
+        ),
+    );
+    lab.write(
+        "state/personas/tern/soul.md",
+        "Use **ghp_0Example1Example2Example3**.\n",
+    );
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    let out = s.status().settings_left_out.join("\n");
+    for named in [
+        "brave_api_key in a comment, line 4, in theseus.toml",
+        "jev_api_key in a comment, line 5, in theseus.toml",
+        "mcp.servers.a.command in theseus.toml",
+        "mcp.servers.b.command in theseus.toml",
+        "mcp.servers.c.url in theseus.toml",
+        "mcp.servers.e.command in theseus.toml",
+        "personas/tern/account.json (it holds a private key)",
+        "line 1 in personas/tern/soul.md",
+    ] {
+        assert!(out.contains(named), "{named} in {out}");
+    }
+    assert!(!out.contains("servers.d"), "{out}");
+    let state = lab.fake.state.lock().unwrap();
+    let all: Vec<_> = state
+        .objects
+        .values()
+        .map(|(b, _)| String::from_utf8_lossy(b))
+        .collect();
+    for v in keys.iter().chain([&"ghp_0Example"]) {
+        assert!(!all.iter().any(|t| t.contains(v)), "{v} left");
+        assert!(!out.contains(v), "{v} in health: {out}");
+    }
+    let config = all.iter().find(|t| t.contains("mcp.servers.d")).unwrap();
+    assert!(
+        config.contains("--port=8080") && config.contains("Bearer $D_TOKEN"),
+        "{config}"
+    );
+}
+
+/// A persona's soul goes wherever it lies, and a restore says where it was. One that is not there just then, and a folder
+/// that went, keep their last copy and are named; what never was there is no matter.
+#[tokio::test]
+async fn a_soul_elsewhere_goes_and_what_is_missing_keeps_its_last_copy() {
+    let lab = Lab::new();
+    lab.write("far/soul.md", "A voice from elsewhere.\n");
+    let far = lab.path("far/soul.md").display().to_string();
+    let mut cfg = lab.cfg();
+    let soul = format!("[personas.heron]\nname = \"Heron\"\nfiles = [\"{far}\"]\n");
+    cfg.personas = Config::parse(&format!("{REFERENCES}{soul}"))
+        .unwrap()
+        .0
+        .personas;
+    let mut s = lab.shipper_of(cfg);
+    s.pass().await.unwrap();
+    assert_eq!(s.status().settings_files, 6, "{:?}", s.status());
+    assert!(s.status().settings_left_out.is_empty(), "{:?}", s.status());
+    std::fs::remove_dir_all(lab.path("far")).unwrap();
+    std::fs::remove_dir_all(lab.path("state/personas")).unwrap();
+    s.pass().await.unwrap();
+    assert_eq!(s.status().settings_files, 6, "{:?}", s.status());
+    let stands = "(it is not there; the copy before it stands)";
+    let want = [
+        format!("personas {stands}"),
+        format!("elsewhere{far} {stands}"),
+    ];
+    assert_eq!(s.status().settings_left_out, want);
+
+    let into = lab.path("new");
+    let said = lab.back(&into, u64::MAX - 1).await;
+    let at = format!("{}/elsewhere{far}", into.display());
+    assert_eq!(
+        std::fs::read_to_string(&at).unwrap(),
+        "A voice from elsewhere.\n"
+    );
+    assert!(said.contains(&format!("{at} was at {far}")), "{said}");
+    assert!(
+        said.contains(&format!(
+            "{}/AGENTS.md was not there, and is now",
+            into.display()
+        )),
+        "{said}"
+    );
+}
+
 /// A lost machine: its settings come back into an empty folder and load, yesterday's too. What is there already is never
 /// written over, and what the copy does not have is said.
 #[tokio::test]
@@ -241,7 +369,7 @@ async fn the_settings_come_back_beside_the_store_and_over_nothing() {
     s.pass().await.unwrap();
     let first = s.status().settings_unix_ms.unwrap();
     std::thread::sleep(std::time::Duration::from_millis(5));
-    lab.write("etc/own.toml", &format!("{REFERENCES}narrative = 3\n"));
+    lab.write("etc/own.toml", &format!("narrative = true\n{REFERENCES}"));
     lab.write("state/AGENTS.md", "Say less.\n");
     s.pass().await.unwrap();
 
@@ -357,6 +485,8 @@ fn every_name_in_the_state_folder_is_decided() {
         "lsp",
         "personas",
         "mcp-server-key",
+        "mcp",
+        "spool",
     ] {
         assert!(
             found.contains(known),
@@ -432,6 +562,12 @@ fn names(texts: &[(PathBuf, String)]) -> BTreeSet<String> {
                     found.insert(name);
                 }
             }
+        }
+    }
+    for (_, text) in texts {
+        for (at, hit) in text.match_indices(".replacen(\"store\",\"") {
+            let name = text[at + hit.len()..].split('"').next();
+            found.insert(name.unwrap().to_string());
         }
     }
     found
