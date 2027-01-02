@@ -2060,10 +2060,10 @@ fn restore_phase(
         }
     }
     let (restored, said) = last.context("no restore ran")?;
-    // "… frames …\n5 session(s), 105 node(s), 806 ledger row(s)\n…"
+    // "… frames …\n5 conversation(s) and task(s), 105 node(s), 806 ledger row(s)\n…"
     let sessions_restored = said
         .lines()
-        .find(|l| l.contains(" session(s), "))
+        .find(|l| l.contains(" node(s), "))
         .and_then(|l| l.split(' ').next()?.parse().ok())
         .with_context(|| format!("no session count in the restore's report: {said}"))?;
     let served = rig.with_state(restored.clone());
