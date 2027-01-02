@@ -67,10 +67,9 @@ A change to what a session carries (a membership, guidance, a context file) appl
 - The manifest is checked against the sent digest in tests; a live check of the digest on the owner's daemon is not
   yet published.
 
-## The 1.0.4 plan (historical)
+## What is coming
 
-- **1.0.4:** the context-size work rows in the patch bundle, with the memory-spike bench whose harness shipped in
-  1.0.3 and whose measurement did not.
+- **2.0.1:** a measurement of the new context: whether it answers as well, and what it costs.
 
 Related: [Jev in the core](jev-in-the-core.md) (who orders the notes),
 [It remembers everything](memory-across-sessions.md) (where the notes come from),

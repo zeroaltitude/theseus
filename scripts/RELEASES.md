@@ -122,7 +122,7 @@ on the WSL host.
     `kernel-sim` user and system time), and a musl run in the gate or a nightly job, so that what ships is tested.
 - **`repro.sh [--rev REV] [--profile P] [--keep] [--bench]`** extracts the commit twice with `git archive`, into two
   directories whose names differ in length, builds each with `build.sh` into a fresh target and with no compile cache (a
-  cached object would copy, and prove nothing), and `cmp`s the five shipped binaries. Two full builds of the five from
+  cached object would copy, and prove nothing), and `cmp`s the six binaries that ship. Two full builds of the six from
   scratch: about 1,140 CPU-seconds a build for `release-thin` (2026-10-03; about 5 minutes each at `-j 4`), a little more
   for `release` (`THESEUS_REPRO_BUILD_ARGS=--workspace` builds the whole workspace instead), so run it niced and
   detached. It exits 1 when a binary differs, and keeps the trees. With `--bench`, a reproducible

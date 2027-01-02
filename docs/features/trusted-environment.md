@@ -1,6 +1,6 @@
 # It trusts its environment and keeps a true record
 
-*One page on the principles. Updated 2026-11-23; the proof below records the 1.0.3 work.*
+*One page on the principles. Updated 2027-01-02.*
 
 ## What it is
 
@@ -43,14 +43,9 @@ the design spends its complexity on. Four principles follow.
 
 ## The proof
 
-- **Nine of eleven rows are joined on the lane** as of 2026-10-28, each gated green and each reviewed by a
-  different model; three of them are in `main` and installed on the owner's daemon. Every review returned findings,
-  and four caught things that would have shipped, among them a Remove that did not stick because the pack put the
-  label back nineteen milliseconds later, and an exit that let an encoded value through.
 - **The classifier:** `content.v3` at precision 0.956 against `content.v2`'s 0.875, recall held, on the owner's 28
   replayed corrections.
-- **Tests:** the lane's red-then-green tests for each row, among them `crates/theseusd/tests/exits.rs` for what
-  leaves the machine.
+- **Tests:** among them `crates/theseusd/tests/exits.rs`, for what leaves the machine.
 
 ## The limits today
 
@@ -64,11 +59,6 @@ the design spends its complexity on. Four principles follow.
   bump and a re-evaluation of the whole labelled set, which is not a price worth paying for a comment.** They
   are inert: nothing reads a pack's comments, and the rule itself lives in the core. The wording moves the next
   time one of those packs is bumped for a reason of its own.
-
-## The 1.0.3 plan (historical)
-
-- **1.0.3:** the lane's last two rows, one gate of the merged lane, one merge, the install, and the tag.
-- **1.0.4:** an inventory of every stop rule, applied.
 
 Related: [Durable tasks](durable-tasks.md) (a task that notifies rather than asks),
 [Jev in the core](jev-in-the-core.md) (the content judgment).

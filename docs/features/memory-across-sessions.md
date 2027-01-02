@@ -69,9 +69,8 @@ day one.
 
 ## What is coming
 
-- **After 1.0.4:** the recall bench runs again on the 1.0.4 build, with Claude Code and Pi rerun only if a model
-  or a harness changed.
-- The single-memory recall path has not yet been measured by a new head-to-head run.
+- **In the 2.x line:** the benchmarks run again, on the build that shipped. None has run on 2.0.0 yet.
+- The single memory, in use since November 2026, has not been measured by a head-to-head run.
 
 Related: [Context compiled for each turn](compiled-context.md) (how recalled notes reach the model),
 [Many characters, one memory](personas-and-threads.md) (one memory under every persona).

@@ -73,9 +73,7 @@ The idle daemon with an empty store used 49 MB and 0.008% of one CPU over thirty
 
 ## What is coming
 
-- **1.0.4:** the cost regression's fix (see [Coding](coding.md)) also cuts the wall clock of a long turn, which
-  tripled on the hardest tasks between the v1 and 1.0.3 builds.
-- **After 1.0.4:** the benchmarks run again on the 1.0.4 build.
+- **In the 2.x line:** the benchmarks run again, on the build that shipped. None has run on 2.0.0 yet.
 
 Related: [Durable tasks](durable-tasks.md) (what the start and resume budgets protect),
 [Context compiled for each turn](compiled-context.md) (why the cache holds across sessions).

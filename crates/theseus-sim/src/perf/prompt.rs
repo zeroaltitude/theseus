@@ -52,16 +52,32 @@ const BENCH_PLACE: &str = "harness";
 /// The key a scratch daemon's secret resolves from; a stand-in, since nothing calls a model.
 const KEY_ENV: &str = "THESEUS_PROMPT_BENCH_KEY";
 
+/// The two files it reads by default: this tree's in a debug build, which the gate runs; from the current directory in a release build,
+/// which names no path of the machine it was made on (`scripts/repro.sh`).
+const BENCH_CONFIG: &str = if cfg!(debug_assertions) {
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../bench/theseus-bench.toml"
+    )
+} else {
+    "bench/theseus-bench.toml"
+};
+const BASELINE: &str = if cfg!(debug_assertions) {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/baselines/prompt.json")
+} else {
+    "crates/theseus-sim/baselines/prompt.json"
+};
+
 #[derive(Args)]
 pub struct PromptArgs {
     /// The daemon to count with (default: the `theseusd` beside this binary).
     #[arg(long)]
     theseusd: Option<PathBuf>,
     /// The benchmark's profile, for the `harness` row.
-    #[arg(long, default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/../../bench/theseus-bench.toml"))]
+    #[arg(long, default_value = BENCH_CONFIG)]
     bench_config: PathBuf,
     /// The committed baseline the rows are compared with.
-    #[arg(long, default_value = concat!(env!("CARGO_MANIFEST_DIR"), "/baselines/prompt.json"))]
+    #[arg(long, default_value = BASELINE)]
     baseline: PathBuf,
     /// Write this run's rows as the baseline (a change you mean: say why in the commit).
     #[arg(long)]

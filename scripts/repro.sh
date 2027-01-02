@@ -11,7 +11,7 @@
 # its own path shows), then builds it with scripts/build.sh into a fresh target
 # directory, with no compile cache: a cached object would make two builds the same
 # by copying, and prove nothing. So this is two full builds, from scratch, of what
-# scripts/build.sh builds, the five shipped binaries: about 1,140 CPU-seconds each for
+# scripts/build.sh builds, the six binaries that ship: about 1,140 CPU-seconds each for
 # release-thin (2026-10-03), a little more for release
 # (`THESEUS_REPRO_BUILD_ARGS=--workspace` builds the whole workspace instead). Run it
 # niced, and detached. It prints each binary's sha256, then

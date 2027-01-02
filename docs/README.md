@@ -6,8 +6,8 @@
    a page of its own under **[features/](features/README.md)**: how it is built, what is measured, what is still
    rough, and what is coming. The measurements behind the README, with their dates and where Theseus loses, are
    on **[Proof points](proof.md)**.
-2. **[Status and roadmap](status.md)**: what works today, what is being wired in, what comes next, and when.
-   It is updated with every step that lands.
+2. **[Status and roadmap](status.md)**: what works today, what is rough, what comes next, and the releases so far.
+   What it said of the builds before 2.0.0 is in [status-history.md](status-history.md), a record.
 3. **[Technical overview](technical-overview.md)**: the core in depth. It covers the protocol, the store (a
    write-ahead log with a rebuildable index), the kernel (executions, actions, budgets, cancellation), and the tool
    loop, with the commands to see each one work.

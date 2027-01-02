@@ -600,6 +600,8 @@ impl Mask {
 
 const NULL: *const libc::c_char = std::ptr::null();
 const TMPFS: &CStr = c"tmpfs";
+/// `statvfs`'s flag for a relatime mount: the kernel's own value, which `libc` names for glibc and not for musl.
+const ST_RELATIME: libc::c_ulong = 4096;
 /// A cover's name in the child's mountinfo.
 pub(crate) const TMPFS_NAME: &CStr = c"theseus-mask";
 /// Every cover: nothing set-user-id, no device, nothing run from it.
@@ -664,13 +666,13 @@ unsafe fn read_only_as_is(at: &CStr) -> Result<(), libc::c_int> {
         (libc::ST_NOEXEC, libc::MS_NOEXEC),
         (libc::ST_NOATIME, libc::MS_NOATIME),
         (libc::ST_NODIRATIME, libc::MS_NODIRATIME),
-        (libc::ST_RELATIME, libc::MS_RELATIME),
+        (ST_RELATIME, libc::MS_RELATIME),
     ] {
         if has & kept != 0 {
             flags |= as_flag;
         }
     }
-    if has & (libc::ST_NOATIME | libc::ST_RELATIME) == 0 {
+    if has & (libc::ST_NOATIME | ST_RELATIME) == 0 {
         flags |= libc::MS_STRICTATIME;
     }
     match libc::mount(NULL, at.as_ptr(), NULL, flags, NULL.cast()) {

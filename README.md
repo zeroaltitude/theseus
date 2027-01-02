@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 1.0.6" src="https://img.shields.io/badge/version-1.0.6-d6a548?style=flat-square">
+  <img alt="Version 2.0.0" src="https://img.shields.io/badge/version-2.0.0-d6a548?style=flat-square">
   <img alt="Rust 1.98 or later" src="https://img.shields.io/badge/rust-1.98%2B-13314d?style=flat-square">
   <img alt="Runs on Linux" src="https://img.shields.io/badge/runs%20on-Linux-13314d?style=flat-square">
   <img alt="License: MIT or Apache-2.0" src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-13314d?style=flat-square">
@@ -36,7 +36,7 @@
 Theseus is a personal AI agent that lives on your own Linux machine as one small service. You talk to it in Discord,
 in a terminal, in your browser or out loud in a voice call, and it does real work with real tools: it edits code,
 runs commands, reads the web, drives AWS and Google Workspace, and keeps long jobs running in the background. It
-calls Anthropic's Claude models directly, and any model served through the same API.
+calls Anthropic's Claude models directly, and can add others that speak the same API, or OpenAI's.
 
 It is built for work that outlives a conversation: the job you start on Monday and answer from your phone on
 Wednesday, the check it runs every Friday, the fault it found in itself overnight. And it has opinions. It would
@@ -44,7 +44,7 @@ rather tell you than ask you, remember than be told twice, and be measured than 
 
 The claims on this page are measured wherever they can be, with their dates and with the places where Theseus
 loses. Proof points are collected in **[Proof points](docs/proof.md)**, and the raw runs are in [the
-benchmarks](docs/benchmarks/omnibus.md).
+benchmarks](docs/benchmarks/omnibus.md). The long ones were last run in October 2026, on earlier builds: read the dates.
 
 It is one daemon (`theseusd`), the memory index it starts and looks after as a second process (`theseus-index`), a
 thin command line (`theseus`), a terminal UI, and a web cockpit the daemon serves itself. Linux only, by design: it is built on cgroups, namespaces, seccomp and pidfds, with no portability layer.
@@ -62,8 +62,11 @@ Ask for something long and it becomes a task with a context of its own: a post i
 pinned board that moves from *working* to *needs you* to *done*, and the same task in the terminal, the cockpit and
 a voice call. When a task has a question it appears on every surface at once, and one answer (a button, a key,
 `theseus answer`, or a spoken "approve") clears it everywhere. Type into a running task and it takes your message
-at its next step. Ask for something to run every morning and each run is a fresh task. Ask to be reminded on Friday
-and it sets a wake for then.
+at its next step. Write while a conversation is at work, and you get an answer in seconds while the work goes on. Ask for
+something to run every morning and each run is a fresh task. Ask to be reminded on Friday and it sets a wake for then.
+
+Your own plans live in the same place. A thing you mention as something to do is written down for you, a project holds
+its tasks in one order, and `theseus project take` has Theseus work through them by itself, for as much money as you say.
 
 A task with nothing to do is a record on disk, not a process, and a task due later sleeps until then, so you can
 hold thousands of them. Pull the plug and each one picks up where it was. [Durable
@@ -81,17 +84,16 @@ contract](docs/features/fast-as-a-contract.md).
 ### Judgment in the loop
 
 Before the model answers, Theseus asks [TypeSafe](https://typesafe.ai)'s Jev a handful of small typed questions:
-what kind of message this is, which model should answer and with how much effort, which persona speaks, and what
-the message carries. A thank-you goes to a small model and a hard refactor to a
-large one, and `theseus why` says which, and why. Every judgment is recorded with its probabilities and can be
-replayed, so a new version of a question is measured before it decides anything. Jev takes a key of its own; when it is
-slow or down, the work goes on without its judgments. [Jev in the core](docs/features/jev-in-the-core.md).
+what kind of message this is, which model should answer and with how much effort, and what the message carries. A
+thank-you goes to a small model, most code to Claude Sonnet, and design to Claude Opus, and `theseus why` says which, and
+why. Every judgment is recorded with its probabilities and can be replayed, so a new version of a question can be measured
+on what was really asked. Jev takes a key of its own; when it is slow or down, the work goes on without its judgments. [Jev in the core](docs/features/jev-in-the-core.md).
 
 ### A prompt you can read
 
 Each request is compiled from the store for that turn: the standing instructions and personas, your context files,
-the guidance for the conversation's topics, the conversation so far with a summary in place of what no longer fits, the
-notes recall found, and an attached project's slice at the end. Every request has a manifest, and `theseus why`
+the guidance for the conversation's topics, the last exchanges here and in your other places, one line each for the older
+ones, the notes recall found, and an attached project's slice at the end. Every request has a manifest, and `theseus why`
 prints it: each block, its tokens, where it came from, and what was left out and why. [Context compiled for each
 turn](docs/features/compiled-context.md).
 
@@ -100,14 +102,15 @@ turn](docs/features/compiled-context.md).
 Something you said last week, in another channel, about another project, comes back when it matters, with a link to
 the message it came from. Bring your history from Claude Code, Codex or OpenClaw with `theseus import`, and it
 knows your past from the first day. Every persona, conversation and task draws on the same memory, so nothing has to be
-told twice. [It remembers everything](docs/features/memory-across-sessions.md).
+told twice. That holds in shared channels too: put it only where you trust the people with what it knows
+([privacy](docs/privacy.md)). [It remembers everything](docs/features/memory-across-sessions.md).
 
 ### A self-guided, expanding ontology
 
 Theseus keeps its own map of the people, places and things it meets. The kinds of context are data, not code: a
 table of twelve kinds, from where you are (a guild, a channel, a thread, a project, a person) to what it is about
 (a topic, an event, a resource, a capability, an expertise, a culture, a persona), whose entries form a tree, and
-any entry can carry guidance. Each session is placed in the entries it belongs to, and each prompt is compiled with
+any entry can carry guidance. Each conversation is placed in the entries it belongs to, and each prompt is compiled with
 their guidance.
 
 The map grows by itself. As you talk, Theseus files each private conversation under the entries it fits and starts
@@ -128,22 +131,23 @@ ontology](docs/design/m4-boundaries.md#28-the-ontologys-first-slice).
 When you correct a judgment or a choice of model, Theseus keeps it as a label. Each night it measures its judgments against those
 labels, on cases it held back. `theseus learned` lists what it changed about itself that way, each with its undo.
 
-When it finds a fault in its own code, mending it is a task like any other. It needs your yes, it is tested and it lands by the same
-steps as all work on Theseus, and it goes back by itself when the new build is not healthy. [From a commit to the running
+It can mend its own code, too. Give it a clone of this repository that it may push to, and once a day it looks at its own records,
+picks what went wrong most, and works on it in ordinary tasks, within a day's limit you can lower or switch off. Such a change
+is tested and lands by the same steps as all work on Theseus, without asking first, and goes back by itself when the new build
+is not healthy. [How it improves itself](docs/design/improve.md), and [from a commit to the running
 program](docs/design/landing.md).
 
 ### Many characters, one mind
 
 Give it more than one persona: a name, an emoji, a voice, and a file that describes its character. Start a message
-with `@name` and that persona answers, in the same conversation, with the same memory. Messages run in their
-place's conversation; tasks have runs of their own. Activity threads and their router were retired; old records
-remain readable. [Personas and historical threads](docs/features/personas-and-threads.md).
+with `@name` and that persona answers, in the same conversation, with the same memory. A task speaks as the persona that
+started it. [Personas](docs/features/personas-and-threads.md).
 
 ### It trusts you, and asks only when it matters
 
 Theseus is built for a machine its owner set up and trusts, so it does not nag. It notifies rather than blocks: a
-task it started itself, a long turn, a chain of tasks ten deep all run, and you hear about them. A sensitive name
-or something fetched from outside raises a label you can tap away, not a refusal you cannot.
+task it started itself, a long turn, a chain of tasks ten deep, a command as root all run, and you hear about them. When
+something it read seems to be steering it, it tells you once and goes on: a label, not a refusal.
 
 What it does stop for is the thing that cannot be taken back. Before a tool acts, Theseus asks Jev whether the action
 could be undone. If there is a safer way to do the same work, such as keeping a copy first, the model is sent back to
@@ -157,11 +161,12 @@ the machine. [It trusts its environment and keeps a true record](docs/features/t
 
 Discord is a full surface: a lively chat with the tool lines small and grey so you can tell them from the answer, a
 home for every task, and a voice channel where it listens, talks back and lets you interrupt. The terminal UI and
-the web cockpit show the same sessions and tasks, live. We keep shrinking the list of things that need a command
+the web cockpit show the same conversations and tasks, live. We keep shrinking the list of things that need a command
 line: answering a call that waits for your approval is a button or a spoken word, and trusting a project is a slash
-command. [Discord](docs/discord.md), [the command line](docs/cli.md).
+command. What you write while it is away is read when it comes back. [Discord](docs/discord.md), [the command
+line](docs/cli.md).
 
-<p align="center"><img src="docs/assets/cockpit-tasks/01-tasks-page.png" alt="The cockpit's Tasks page: a New task box, one task that needs an answer with its options as buttons, two working tasks (one paused) with their spend against their limits, and the done tasks with their report lines." width="720"></p>
+<p align="center"><img src="docs/assets/readme/work.png" alt="The cockpit's Work page, with made-up data. On the left what waits, the projects and the places. In the middle one project: its next date, what it has cost, its milestones on a line, and a panel of an architect, a writer and a reviewer whose second round passed. On the right one task, with buttons to have Theseus do it, be reminded, or mark it done." width="820"></p>
 
 ### A real coding agent underneath
 
@@ -176,13 +181,14 @@ field, in places it is behind, and [Proof points](docs/proof.md#a-real-coding-ag
 
 Measuring is part of how every change lands, and it runs at two speeds.
 
-- **Fast benchmarks on every change that lands.** `main` moves one change at a time, and only through a gate that
+- **Fast benchmarks on everything that lands.** `main` moves only through a gate that
   runs the start, restart, upgrade, job and turn benchmarks against written budgets: 50 ms from start to answering,
   150 ms for a crash and restart, 200 ms for a binary swap under load. A missed budget stops the change exactly as
-  a failed test does, and raising a budget needs the owner's signed yes.
+  a failed test does, and raising a budget needs the owner's own word.
 - **Long benchmarks on every even major version.** Odd majors build and even majors measure. On an even major the
   long benchmarks run on the build that shipped, against the field: coding on Terminal-Bench 2.0, recall across
-  sessions, kill and resume, threads, and speed and memory beside other harnesses. `2.x` is the first of these.
+  conversations, kill and resume, and speed and memory beside other harnesses. `2.x` is the first of these. 2.0.0 opens it:
+  its own long runs come after it, and until then every such number here is an older build's.
 - **Improve, never tune.** After a run we ask what would make Theseus better for a person using it, and that
   becomes work. Nothing is tuned to a score. The losses are published beside the wins: [Proof
   points](docs/proof.md#where-theseus-loses) opens with them.
@@ -194,25 +200,26 @@ Measuring is part of how every change lands, and it runs at two speeds.
 Theseus numbers releases `MAJOR.MINOR.PATCH`, but the fields do not do their usual jobs, because this project ships
 one build to one machine rather than a library to the world.
 
-- **The major number is the phase, and whether it is odd or even says which kind.** Odd majors build. `1` is v1:
-  the feature set that Part I of the design document specifies, built and running since 2026-10-18. Even majors
-  measure: `2` is where the long benchmarks run again. `3` is the next phase of building, and its first two pieces
-  are already designed: the daemon, the command line and the index each on its own machine ([remote
-  runtimes](docs/design/remote-runtimes.md)), and working ahead on the likely next ask
-  ([speculation](docs/design/speculation.md)).
-- **The patch number is a themed release, not a bug-fix dribble.** Each `1.0.N` has a subject, is tagged
-  `release-1.0.N`, and is built with the `release` profile. [The status page](docs/status.md) names each one's
-  subject.
-- **The minor number is unused so far.** Every release to date has been `1.0.N`.
-- **The version is one number for the whole workspace**, and the store's format is a separate one: a build refuses
-  a store written by a newer one.
+- **The major number is the phase, and whether it is odd or even says which kind.** Odd majors build: `1` was the
+  feature set that Part I of the design document specifies, from 2026-10-18. Even majors refine and measure: `2`
+  is what daily use made of those features, and the phase in which the long benchmarks run again. `3` is the next phase of
+  building.
+- **The patch number is a themed release, not a bug-fix dribble.** Each release has a subject, is tagged
+  `release-MAJOR.MINOR.PATCH` with its notes in the tag, and is built with the `release` profile. [The status
+  page](docs/status.md) names each one's subject.
+- **The minor number is unused so far.** Every release to date has been `1.0.N` or `2.0.N`.
+- **The version is one number for the whole workspace**, but for the language-server service, which is installed apart and keeps its
+  own. The store's format is a separate number: a build refuses a store written by a newer one, and moves an older one forward at
+  its first write, for good.
+- **Between two releases `main` moves every day.** `theseus health` names the commit a daemon was built from, which says
+  more than the version.
 
 ## How it works
 
-<p align="center"><img src="docs/assets/readme/a-turn.svg" alt="One turn: you say something; Jev judges what kind of message it is, which model and effort, and which persona; the context is compiled for this turn with a manifest; the model works with real tools, and each call is first asked whether it can be undone; and all of it is written down before it is attempted." width="820"></p>
+<p align="center"><img src="docs/assets/readme/a-turn.svg" alt="One turn: you say something; Jev judges what kind of message it is, which model and effort; the context is compiled for this turn with a manifest; the model works with real tools, and each call is first asked whether it can be undone; and all of it is written down before it is attempted." width="820"></p>
 
 - **One agent over one graph.** Every message, tool call, result, task and summary is a node in one store. Personas
-  are views of the same agent, and tasks are sessions of their own, so nothing is copied between
+  are views of the same agent, and tasks are runs of their own, so nothing is copied between
   agents.
 - **A durable kernel under the model.** Every action is written before it is attempted and its result when it
   settles, so a restart resumes and nothing runs twice. The write-ahead log of checksummed frames is the truth, and
@@ -221,8 +228,8 @@ one build to one machine rather than a library to the world.
   their probabilities and outcomes.
 - **Context is compiled, not piled up.** Each prompt is built from the graph for that turn, with a manifest of what
   went in and what was left out.
-- **Append-only.** The record only grows: compaction, supersession and forgetting are new records, not edits. The
-  one receipted exception is erasing a payload on request.
+- **Append-only.** The record only grows: setting right, forgetting and erasing are new records, not edits. What you
+  erase is read and recalled no more; its bytes stay in the log on your disk.
 - **Linux only, by design.** cgroups, namespaces, seccomp and pidfds, with no portability layer. A command can run
   in a sandbox with no network, no credentials and an empty home.
 
@@ -233,17 +240,17 @@ These hold whatever the model does:
 | | Promise | What it means |
 |---|---|---|
 | 💵 | **Money is a gate.** | Every model call reserves its worst-case cost before it runs. Limits warn you; a runaway stops. |
-| 🌐 | **A label you can remove, not a refusal you can't.** | Text that tries to steer it, a name you listed, or anything fetched from outside puts a label on the session and tells you. You remove it with one tap. |
+| 🌐 | **A label you can remove, not a refusal you can't.** | Each thing it reads is asked whether it tries to steer, and whether it shows a secret or something private. What is found is a label on that one thing. An attempt to steer is told to you, and to the model. Nothing is refused for a label, and you can clear it. |
 | ⚓ | **The only copy is not overwritten on a model's say-so.** | A plain write, edit or patch to a file whose current contents nothing else holds (an untracked file, one outside a repository, or one with uncommitted changes) is held, whatever the model answers. It needs Jev's answer to act: while Jev is down, the write takes the ordinary route. |
 | 🔑 | **Its own keys are replaced on the way out.** | Every value the vault gave Theseus is replaced by its name in each request to a model and each Discord post; what is stored is never rewritten. A value of a secret the daemon no longer holds, or one a size limit cut in two, is not recognised. |
 | 📒 | **You can always ask why.** | Every turn, call, approval and dollar goes into a tamper-evident ledger, and `theseus why` reads it back. |
-| 🧱 | **A test does not quietly get weaker.** | Deleting a test, ignoring one, dropping an assertion or raising a budget fails the commit gate unless a signed commit carries the owner's quoted yes. |
+| 🧱 | **A check does not quietly get weaker.** | Raising a speed or spending limit, or touching the gate itself, fails the commit gate without the owner's own word. Every test that is removed or changed is named, for the reviewer to answer for. |
 
 ## Where it stands
 
-Theseus is at **version 1.0.6**, runs on Linux, and has one daily user. **[The status page](docs/status.md)** says
+Theseus is at **version 2.0.0**, runs on Linux, and has one daily user. **[The status page](docs/status.md)** says
 what works today, what is still rough and what comes next, and [Proof points](docs/proof.md) says where it loses,
-including the places it loses badly. Those pages change with every step that lands.
+including the places it loses badly.
 
 **About the name.** Plutarch's ship of Theseus was kept afloat by replacing its planks one at a time as they wore
 out, until a philosopher could ask whether it was still the same ship. Theseus is built the same way: in small,
