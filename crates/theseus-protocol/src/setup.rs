@@ -437,6 +437,29 @@ mod tests {
         }
     }
 
+    /// The README's table of dependencies says "Required" of the services in [`NEEDS`] and of no other, and "Optional" of each
+    /// of the [`ADDITIONS`].
+    #[test]
+    fn the_readme_requires_what_theseus_needs_and_nothing_else() {
+        let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md");
+        let text = std::fs::read_to_string(at).unwrap();
+        let (_, rest) = text.split_once("\n**Services**\n").expect("the table");
+        let (services, _) = rest.split_once("\n**On the machine**\n").expect("its end");
+        let says = |word: &str| -> Vec<&str> {
+            let rows = services
+                .lines()
+                .filter(|l| l.contains(&format!("| {word} |")));
+            rows.filter_map(|l| l.split("**").nth(1)).collect()
+        };
+        let named = |of: &[Need]| -> Vec<&str> { of.iter().map(|n| n.name).collect() };
+        assert_eq!(says("Required"), named(&NEEDS));
+        let optional = says("Optional");
+        assert!(
+            named(&ADDITIONS).iter().all(|a| optional.contains(a)),
+            "{optional:?}"
+        );
+    }
+
     /// A step is one its setup lists, by its whole name or by the start a `*` leaves open; what is the person's own is never to do.
     #[test]
     fn a_setup_has_the_steps_it_lists_and_no_other() {

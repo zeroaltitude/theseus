@@ -264,6 +264,50 @@ Theseus has one daily user so far, and we would like to hear from a second.
 - **Before a large pull request,** open an issue and say what you have in mind. The project is built in small,
   reviewed, gated steps, and it helps to agree on the shape first.
 
+## Dependencies
+
+Theseus needs two keys and a Linux machine. Everything else adds something, in one particular way, and nothing breaks without it.
+There is no database server, no vector store and no container system to run.
+
+**Services**
+
+| Dependency | What it does here | Required? | Without it | Why this one |
+|---|---|---|---|---|
+| **Claude** (Anthropic's API) | Thinks, writes and uses the tools | Required | Theseus starts, and answers nothing but how to add the key | The model it is built around, [called directly](docs/spec/02-part1-s0.md) and not through a middleman |
+| **Jev** (TypeSafe) | Makes the small judgments around a message: which model fits it, whether an action can be undone, whether text from outside looks wrong | Required | As with Claude | Under a dollar a month for 300 judgments a day, so it can be asked all the time |
+| **Web search** (Brave) | Looks things up | Optional | It has no search, and still reads an address you give it | Ranked results with their titles and a few lines of text |
+| **Discord** | Talks to you on your phone, in text and by voice | Optional | You talk to it in the terminal and on its web page; its questions are asked there, and its notices are in a conversation called Notices | It reaches you anywhere, and an answer is one press of a button |
+| **1Password** | Keeps the keys; the settings only say where each one is | Optional | Keys are in files only you can read, or in the environment | [No key is ever written](docs/spec/02-part1-s0.md) to a settings file, a log or a backup, and one is changed or cut off in one place |
+| **Amazon S3** | Holds a live copy of everything it remembers, seconds behind | Optional | The only copy is on your own disk | If the machine is lost, it [comes back on another](docs/back-up-and-restore.md); the copy is in your account and nowhere else |
+| **Deepgram** | Turns speech into text and text into speech | Optional | No voice; a recording is kept, and it says that it can't transcribe it | [Both directions with one key](docs/design/m7-surface.md) |
+| **Google**, **GitHub** | Mail, calendar and files; pull requests and issues | Optional | It can't work in those accounts | |
+| **Other model providers** | Answer where you choose them over Claude | Optional | Claude answers everything | |
+
+**On the machine**
+
+| Dependency | What it does here | Required? | Without it | Why this one |
+|---|---|---|---|---|
+| **Linux**, with systemd | Starts processes, watches files, and shuts a risky command in a room of its own | Required | It does not run | It [uses what the kernel offers](docs/spec/02-part1-s0.md) instead of what every system has in common. The sandbox starts without Docker and without root |
+| **nomic-embed-text-v1.5** (an open model, 550 MB) | Search by meaning: ask for "the load balancer decision" and it finds the talk where nobody used those words | Optional | Search goes by words alone, and health says so | It runs on your own processor. On hard questions it [found 22 of 34 notes, and words found 14](docs/benchmarks/omnibus.md). Its numbers still work when they are cut short: a fast look with the short ones, then the best 100 again with the long ones |
+| **Language servers** | Know code as a compiler does: where a thing is defined, and who uses it | Optional | Code is read and searched as text | One takes up to two minutes to warm up and then answers in milliseconds, so it is [a service of the machine](docs/design/language-servers.md) that stays |
+| **git** (the program) | Lands finished work on a branch | Optional | It still reads a repository's history and changes, with code of its own | |
+| **ffmpeg** | Takes the sound and a strip of pictures out of a video | Optional | A recording is still transcribed; of a video it sees no pictures | |
+| A C compiler, `cmake`, Rust, Node | Build it | To build only | A finished build runs without them | |
+
+**Built in**, with nothing to install or to look after:
+
+| Dependency | What it does here, and what it is good at | Why this one |
+|---|---|---|
+| **The log** (our own) | The one true record: every message, tool call, decision and cost is added at its end. Once a write returns it is safely on disk, and a write that a crash cut in half is taken off at the next start | [All the rest can be thrown away and made again from it](docs/spec/02-part1-s0.md). It is also what is copied to S3 |
+| **redb**, a database in one file | The card catalogue of the log: how does this task stand, show me this conversation, what happened on Tuesday. It finds one thing among millions at once, and reading never waits for writing | [Measured against fjall](docs/spec/02-part1-s0.md): it opens 2 times faster and is 10 to 17 times faster at "the latest of everything". fjall writes 1.7 times faster, but there the disk sets the pace |
+| **tantivy**, a search library | Search by words, like the index at the back of a book for every word ever said. Rare words count for more, so the best match comes first | [Pure Rust](docs/design/m6-memory.md), inside our own search process |
+| **candle**, which runs models | Runs the nomic model, with no Python and no model server | [Measured against tract](docs/benchmarks/omnibus.md): about 1.3 to 1.4 times faster, and 1.6 MB in the program instead of 22 |
+| **Our own scan**, in place of a vector database | Finds the texts that mean nearly the same. Before each answer it looks at what is recent, often used and important, and at the nearest part of the rest; when you search on purpose it looks at every one | Reading everything before each message [took up to 1.5 seconds, and a quarter of one is allowed](docs/design/index-hot-cold.md) |
+| **tokio**, **reqwest**, **rustls** | Keep conversations, tasks, timers and connections going side by side | |
+| **axum**, **React**, **ECharts**, **three.js** | The web page, its charts and the Ship, served by Theseus itself | |
+| **ratatui** | The full screen in a terminal, also over SSH | |
+| **twilight**, **songbird** | Discord's messages, and its voice channels | |
+
 ## Set it up
 
 On Linux with systemd (WSL2 included). Two things only you can get. Get them while it builds:
