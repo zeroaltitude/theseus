@@ -9,6 +9,8 @@
 use super::*;
 use crate::turn::admit_hook;
 
+mod index_gap;
+
 /// The turn's syncs before its first call, from its trace.
 fn syncs(res: &TurnSubmitResult) -> u64 {
     res.trace.as_ref().expect("a trace").attrs["syncs_before_call"]
