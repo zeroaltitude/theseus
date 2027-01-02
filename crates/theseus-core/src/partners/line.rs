@@ -215,8 +215,13 @@ async fn came_in(core: &Arc<Core>, me: &Me, line: Line, peer: Peer, ip: IpAddr) 
     let known = core.partner(&short(&sha256)).filter(|r| r.sha256 == sha256);
     let why = match (peer.kind, known) {
         _ if peer.id == me.id() => Said::Name,
-        _ if core.partner_may_be_called(&peer.name, &sha256).is_err() => Said::Name,
+        // By the rules that anybody can read. What this server and its owner are called is asked further down alone: of a partner, or once
+        // the try is counted, or a stranger could guess names here as fast as he connects.
+        _ if server_name::may_be_called(&peer.name, &sha256).is_err() => Said::Name,
         (Kind::Known, None) => Said::Unknown,
+        (Kind::Known, Some(_)) if core.partner_may_be_called(&peer.name, &sha256).is_err() => {
+            Said::Name
+        }
         (Kind::Known, Some(r)) => {
             let line = match timeout(PROMPT, me.let_in(line)).await {
                 Ok(Ok(line)) => line,
@@ -235,7 +240,9 @@ async fn came_in(core: &Arc<Core>, me: &Me, line: Line, peer: Peer, ip: IpAddr) 
                 let mut inner = core.partners.lock();
                 inner.open.is_none() && inner.strangers.may_ask(ip, now)
             };
-            if may {
+            if may && core.partner_may_be_called(&peer.name, &sha256).is_err() {
+                Said::Name
+            } else if may {
                 let heard = timeout(PROMPT, me.hear(line, peer)).await;
                 match heard {
                     Ok(Ok(p)) => {
@@ -248,8 +255,9 @@ async fn came_in(core: &Arc<Core>, me: &Me, line: Line, peer: Peer, ip: IpAddr) 
                     }
                 }
                 return;
+            } else {
+                Said::Later
             }
-            Said::Later
         }
     };
     core.sent_away(
@@ -315,7 +323,12 @@ async fn tending(core: &Arc<Core>, id: &str) {
             continue;
         };
         match reach(core, &r, &at).await {
-            Ok(()) => continue,
+            Ok(()) if core.partners.link_of(id).is_some() => continue,
+            // It was there, and its line is gone already: a try that failed. The news of that line is no reason to try at once.
+            Ok(()) => {
+                news.borrow_and_update();
+                (core.partners).failed(id, "it let this server in and went away at once");
+            }
             Err(why) => {
                 tracing::debug!(partner = %r.name, why = %why, "a partner was not reached");
                 core.partners.failed(id, &why);
@@ -430,11 +443,16 @@ pub(crate) async fn connect(core: &Arc<Core>, at: &str) -> Result<PartnerAsked, 
         return Err("There is a request already: `theseus partner wait` shows it.".into());
     }
     let io = dialed(at).await?;
+    let mut not = None;
     let fits = |p: &Peer| {
-        core.partner_may_be_called(&p.name, &hex::encode(p.id))
-            .is_ok()
+        not = core
+            .partner_may_be_called(&p.name, &hex::encode(p.id))
+            .err();
+        not.is_none()
     };
-    let p = me.ask_to_pair(io, fits).await.map_err(|e| e.to_string())?;
+    let p = me.ask_to_pair(io, fits).await;
+    // The owner here is told which name it is that does not do: the other server's.
+    let p = p.map_err(|e| not.map_or_else(|| e.to_string(), |why| format!("Not asked: {why}.")))?;
     open(core, p, Err(at.into())).ok_or_else(|| "There is a request already.".into())
 }
 

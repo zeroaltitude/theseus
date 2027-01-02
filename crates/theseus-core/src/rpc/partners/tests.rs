@@ -802,6 +802,76 @@ async fn a_lasting_crowd_keeps_no_partner_out_after_a_restart() {
     crowd.abort();
 }
 
+/// What this server and its owner are called cannot be found out by guessing. A stranger who says he is paired hears the same whatever he
+/// calls himself; one who asks to be hears it only for a try that counts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stranger_cannot_guess_names() {
+    use theseus_mcp::link::{End, Said};
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let (r, at) = (a.core.partner_called("Halcyon").unwrap(), b.at().await);
+    let whole = |h: &str| -> [u8; 32] { hex::decode(h).unwrap().try_into().unwrap() };
+    let c = Server::new("Osprey", false);
+    let who = c.core.identity.get().unwrap().identity.clone().unwrap();
+    let io = || async { Box::new(tokio::net::TcpStream::connect(&at).await.unwrap()) };
+    for name in ["Halcyon", "Osprey"] {
+        let me = who.shown(name).unwrap();
+        let end = me.open(io().await, whole(&r.sha256), whole(&r.key)).await;
+        assert!(matches!(end, Err(End::Refused(Said::Unknown))), "{name}");
+    }
+    // The pairing was the first of the three this address has in an hour.
+    let mut heard = Vec::new();
+    for name in ["Halcyon", "Halcy0n", "Halcyon", "Osprey"] {
+        let me = who.shown(name).unwrap();
+        match me.ask_to_pair(io().await, |_| true).await {
+            Err(End::Refused(said)) => heard.push(said),
+            other => panic!("{name}: {:?}", other.err()),
+        }
+    }
+    assert_eq!(heard, [Said::Name, Said::Name, Said::Later, Said::Later]);
+    assert!(b.core.partners.asked().is_none());
+}
+
+/// Nor is one that is gone before anybody has looked at its line: reached, and no line, is a try that failed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_partner_that_is_gone_at_once_is_tried_with_a_wait() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let id = a.core.partner_called("Halcyon").unwrap().id;
+    // The same keys at another address, which let in and hang up.
+    let me = (b.core.identity.get().unwrap().identity.as_ref().unwrap()).shown("Halcyon");
+    let (me, l) = (
+        me.unwrap(),
+        tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(),
+    );
+    let (at, times) = (l.local_addr().unwrap(), Arc::new(AtomicUsize::new(0)));
+    let n = times.clone();
+    let door = tokio::spawn(async move {
+        loop {
+            let (io, _) = l.accept().await.unwrap();
+            n.fetch_add(1, Ordering::SeqCst);
+            let Ok((line, _)) = me.take(Box::new(io)).await else {
+                continue;
+            };
+            let Ok(line) = me.let_in(line).await else {
+                continue;
+            };
+            let none: theseus_mcp::link::Serve =
+                Arc::new(|_, _| Box::pin(async { (404, Value::Null) }));
+            if let Ok(link) = theseus_mcp::link::Link::begin(line, none).await {
+                link.close();
+            }
+        }
+    });
+    a.core.partner_moved(&id, Some(at.to_string())).unwrap();
+    a.core.partners.link_of(&id).unwrap().close();
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    door.abort();
+    let times = times.load(Ordering::SeqCst);
+    assert!((2..=6).contains(&times), "{times} tries in eight seconds");
+}
+
 /// A partner that lets in and closes is not called again at once, and again, and again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_that_closes_at_once_is_tried_with_a_wait() {

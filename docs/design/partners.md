@@ -22,11 +22,13 @@ Another Theseus, the owner's own or a friend's, that this one knows by its key. 
   asked, sends the hash of a random number, Lantern sends its number, and only then does Halcyon send its own. The code is made of both numbers, both
   fingerprints and what the connection alone has. So six digits are one chance in a million at each try. Lantern's owner begins each of his by hand.
   Halcyon's sees only those that stay to the end, so **Halcyon counts them: ten an hour from everywhere**, counted before a number of its own goes
-  out. That is one in 100,000 an hour at most for somebody on the way. The price: strangers on an open address can use up the ten, and then nobody
-  is paired there for an hour. A code made of the keys alone would be found by making keys until one fits.
+  out. What remains for somebody on the way: one in 100,000 an hour at Halcyon, and one in a million more for each time Lantern's owner begins
+  anew. The count is in memory, so a restart of Halcyon gives ten new ones. The price: strangers on an open address can use up the ten, and then
+  nobody is paired there for an hour. A code made of the keys alone would be found by making keys until one fits.
 - **Who may ask.** Where `[server] listen` is set, anybody who reaches it: one request at a time, three an hour from one address (one `/64` of
   IPv6), none for an hour after a no. Before the owner sees anything the name must be one, and must not be kept for another key,
-  nor be a role ("owner"), this server's name or its owner's (`server_name.rs`). A stranger can still take up that one place on an open address; a no frees it. Listening on a VPN's address keeps strangers
+  nor be a role ("owner"), this server's name or its owner's (`server_name.rs`). The last two are looked at only once the try is
+  counted, and every name that does not do gets the same word, so nobody finds out quickly what the owner is called. A stranger can still take up that one place on an open address; a no frees it. Listening on a VPN's address keeps strangers
   out altogether.
 
 ## The line
