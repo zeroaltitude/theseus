@@ -175,6 +175,9 @@ pub struct PlaceRule {
     /// While a starting binding has places to name: the executions held for
     /// one so far. None once it has named them, and where no binding starts.
     awaited: std::sync::Mutex<Option<BTreeSet<String>>>,
+    /// Discord is turned off, on purpose: this Theseus talks to its owner in
+    /// the terminal and on the page alone.
+    local: std::sync::atomic::AtomicBool,
 }
 
 impl PlaceRule {
@@ -196,12 +199,41 @@ impl PlaceRule {
     }
 
     /// Whether the binding binds a DM, where the owner's notices go (the day
-    /// ceiling's, theseus-kp20): none on a headless daemon.
+    /// ceiling's, theseus-kp20). Whether one reaches them at all is
+    /// [`Self::owner_reached`].
     pub fn owner_dm_bound(&self) -> bool {
         let bound = self.bound.read().unwrap();
         bound
             .iter()
             .any(|b| b.place.target.starts_with("discord:dm:"))
+    }
+
+    /// There is no Discord here, and that is meant.
+    pub(crate) fn keep_local(&self) {
+        self.local.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether the owner is talked to here alone: in the terminal and on the
+    /// page. Who they are needs no name then: the daemon's own user.
+    pub fn local(&self) -> bool {
+        self.local.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Where what is for the owner goes, and the one place that says it: their
+    /// DM; where there is no Discord, the outbox's operator lane, which is told
+    /// here (`Core::tell_here`); nowhere, on a daemon that has Discord and no
+    /// DM yet.
+    pub fn owner_target(&self) -> Option<String> {
+        let dm = self
+            .owner_dm_places()
+            .first()
+            .map(|p| format!("discord:{p}"));
+        dm.or_else(|| self.local().then(|| crate::outbox::OPERATOR_TARGET.into()))
+    }
+
+    /// Whether a notice for the owner reaches them.
+    pub fn owner_reached(&self) -> bool {
+        self.local() || self.owner_dm_bound()
     }
 
     /// The places of the DMs the binding binds, as the outbox keys them

@@ -120,7 +120,7 @@ pub fn matches(query: &str, hidden: &[HiddenTool]) -> Vec<(String, Vec<HiddenToo
         .filter_map(|(fam, tools)| {
             let mut text = fam.clone();
             text.push(' ');
-            text.push_str(&family::summary(&fam).unwrap_or_default());
+            text.push_str(&family::holds(&fam, tools.iter().map(|t| t.wire.as_str())));
             for t in &tools {
                 text.push(' ');
                 text.push_str(&t.wire);
@@ -154,7 +154,10 @@ pub fn answer(query: &str, hidden: &[HiddenTool]) -> (String, Vec<String>, Vec<S
         fams.dedup();
         let list = fams
             .iter()
-            .map(|f| format!("- {f}: {}", family::summary(f).unwrap_or_default()))
+            .map(|f| {
+                let of = hidden.iter().filter(|h| h.family == *f);
+                format!("- {f}: {}", family::holds(f, of.map(|h| h.wire.as_str())))
+            })
             .collect::<Vec<_>>()
             .join("\n");
         let text = if fams.is_empty() {
@@ -172,7 +175,7 @@ pub fn answer(query: &str, hidden: &[HiddenTool]) -> (String, Vec<String>, Vec<S
     for (fam, ts) in found.into_iter().take(3) {
         text.push_str(&format!(
             "\n{fam}: {}\n",
-            family::summary(&fam).unwrap_or_default()
+            family::holds(&fam, ts.iter().map(|t| t.wire.as_str()))
         ));
         for t in &ts {
             // One line a tool: a server's description may hold line breaks, and `served` reads whole lines.

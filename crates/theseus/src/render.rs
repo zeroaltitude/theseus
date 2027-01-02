@@ -1986,7 +1986,8 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
         let tag = if c.this_start { Tag::Bad } else { Tag::Plain };
         push(o, tag, &crash_line(c));
     }
-    for b in &h.bindings {
+    // One that is not set up is said in the first line, and no more.
+    for b in h.bindings.iter().filter(|b| b.state != "disabled") {
         push(o, Tag::Plain, &binding_line(b));
         if let Some(outbox) = &b.outbox {
             push(o, Tag::Plain, &outbox_line(&b.kind, outbox));

@@ -106,7 +106,7 @@ impl Core {
             *claimed = Some(slot);
             return false;
         }
-        if !self.runner.place_rule.owner_dm_bound() {
+        if !self.runner.place_rule.owner_reached() {
             return false;
         }
         // The one pacing rule: the slot waits for the window and is claimed

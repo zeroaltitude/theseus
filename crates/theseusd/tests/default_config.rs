@@ -210,7 +210,8 @@ fn the_lookup_takes_the_flag_then_the_variable_then_the_operators_file_then_the_
     // scratch Theseus, which goes without the rest.
     assert!(
         text.contains("\nfeatures: memory live (baseline) · Jev off")
-            && text.contains("a scratch Theseus, without Web search, Jev, Discord"),
+            && text.contains("not set up: Web search, Discord")
+            && text.contains("a scratch Theseus, without Jev"),
         "{text}"
     );
     // The unit a plan writes names that file, so the service needs no

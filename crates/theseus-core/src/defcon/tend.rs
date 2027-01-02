@@ -774,7 +774,7 @@ impl Core {
                 &s.cache(now),
             )?);
             let mut post = None;
-            if let Some((from, to)) = worse.filter(|_| self.runner.place_rule.owner_dm_bound()) {
+            if let Some((from, to)) = worse.filter(|_| self.runner.place_rule.owner_reached()) {
                 let (staged, more) = self
                     .outbox
                     .stage_to_operator(None, dm_body(s, from, to, now))?;

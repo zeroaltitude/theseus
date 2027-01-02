@@ -43,7 +43,7 @@ impl crate::Core {
         let text = lapse_text(account);
         let told = (|| -> anyhow::Result<()> {
             let mut frame = Vec::new();
-            let post = if self.runner.place_rule.owner_dm_bound() {
+            let post = if self.runner.place_rule.owner_reached() {
                 // The Google upkeep note is an announcement, by the owner's
                 // own list (theseus-nuqut): with a notify thread bound it
                 // goes there, not to his DM.

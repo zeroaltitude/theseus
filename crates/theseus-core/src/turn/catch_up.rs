@@ -284,7 +284,7 @@ impl TurnRunner {
         let last = nodes
             .iter()
             .rev()
-            .find(|(_, n)| !crate::stub::Kind::is_note(n.kind));
+            .find(|(_, n)| !crate::stub::Kind::is_note(n.kind) && !crate::wake_home::is_told(n));
         // A recall's note, written by a turn's compile after the message it
         // fed, is no reply and no input, nor is a summary its compaction
         // wrote: a message with only those after it still waits

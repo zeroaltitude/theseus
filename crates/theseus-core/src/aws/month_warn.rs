@@ -129,7 +129,7 @@ impl crate::Core {
         let text = warning_text(&account.id, b.actual_cents, warn, b.limit_cents);
         let written = (|| -> anyhow::Result<()> {
             let mut frame = Vec::new();
-            let post = match self.runner.place_rule.owner_dm_bound() {
+            let post = match self.runner.place_rule.owner_reached() {
                 true => {
                     let (a, records) = self
                         .outbox

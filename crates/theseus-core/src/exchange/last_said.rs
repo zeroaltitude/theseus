@@ -53,6 +53,7 @@ impl Core {
         }
         if private {
             self.local_said(since, &mut places)?;
+            places.extend(self.notices_said(since)?);
         }
         places.sort_by_key(|p| std::cmp::Reverse(p.at_ms));
         Ok(PlaceListResult { places })
@@ -81,6 +82,36 @@ impl Core {
             }
             Ok(left.is_empty())
         })
+    }
+
+    /// Notices, where there is no Discord (`Core::tell_here`): its last note, which is Theseus's.
+    fn notices_said(&self, since: u64) -> anyhow::Result<Option<PlaceSaid>> {
+        let last = self
+            .store
+            .get_meta::<String>(crate::wake_home::LAST_NOTICE)?;
+        let Some((_, n)) = last
+            .map(|id| self.store.get_node(&id))
+            .transpose()?
+            .flatten()
+        else {
+            return Ok(None);
+        };
+        let Body::UserMessage { text, .. } = &n.body else {
+            return Ok(None);
+        };
+        // Its first line says what it is about; the last may be a command.
+        let first = self.exits.text(text).0.lines().next().map(str::to_string);
+        let line = first.and_then(|l| crate::needs_you::plain::reason_line(&l));
+        Ok(line
+            .filter(|_| n.created_at_ms >= since)
+            .map(|line| PlaceSaid {
+                place: "notices".into(),
+                name: "Notices".into(),
+                session: n.session_id.clone(),
+                yours: false,
+                line,
+                at_ms: n.created_at_ms,
+            }))
     }
 
     /// The last line in the exchanges of `place` (of one `session` there, when it is given); what was said while the place was

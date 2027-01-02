@@ -264,16 +264,72 @@ Theseus has one daily user so far, and we would like to hear from a second.
 - **Before a large pull request,** open an issue and say what you have in mind. The project is built in small,
   reviewed, gated steps, and it helps to agree on the shape first.
 
+## Dependencies
+
+Theseus needs two keys and a Linux machine. What is optional adds something, in one particular way, and nothing breaks without it.
+What is built in is part of the program: nothing to install and nothing to look after. There is no database server, no vector store
+and no container system to run.
+
+Where it says "Measured against", we ran both. What stands after "Instead" is our opinion, not a test of ours.
+[How it is laid out, and what happens as it grows](docs/how-it-is-laid-out.md) has a page of its own.
+
+**How it remembers**, all on your own disk
+
+| Role | What it is, and what it does | What we use | Why it is good at this, and what else there is |
+|---|---|---|---|
+| **Write-ahead log** | A diary that is only ever added to. Every message, tool call, decision and cost goes in here first. One log for every place: there are no separate sessions, so what was said in one is known in all | **A file format of our own** ([byte by byte](docs/how-it-is-laid-out.md#the-log-byte-by-byte)) · built in | An entry is in the file before the next step is taken, and the disk confirms it a moment later. So a crash of Theseus loses nothing, and a power cut at most that moment. Each entry has a checksum, and one that was cut in half is taken off at the next start. [The indexes below can be thrown away and made again from it](docs/spec/02-part1-s0.md); [pictures and files lie beside it](docs/how-it-is-laid-out.md#what-lies-beside-the-log)<br>**Without it:** no memory at all, and nothing to copy elsewhere.<br>**Instead:** letting a database be the truth; then a fault in it costs the data and not only an index. |
+| **Exact lookup** | The card catalogue of the log: how does this task stand, show me this conversation, what happened on Tuesday. It says where in the log to look | **redb**, a database in one file (Rust) · built in | It finds one thing among millions at once, reading never waits for writing, and there is no server.<br>**Without it:** the whole log is read to answer anything.<br>**Measured against** [fjall](docs/spec/02-part1-s0.md): redb opens 2 times faster and is 10 to 17 times faster at "the latest of everything". fjall writes 1.7 times faster, but there the disk sets the pace.<br>**Instead:** SQLite, RocksDB. |
+| **Search by words** | Like the index at the back of a book, for every word ever said. Good when you know the word: a ticket number, a name | **tantivy**, a search library (Rust) · built in | The best match comes first, because rare words count for more. It is [pure Rust](docs/design/m6-memory.md) and runs in a process of our own.<br>**Without it:** exact words and numbers are hard to find; meaning alone is poor at those.<br>**Instead:** Elasticsearch (a server to look after), the text search of SQLite. |
+| **Search by meaning** | Turns a text into a list of numbers; texts that mean nearly the same get nearly the same numbers. Ask for "the load balancer decision" and it finds the talk where nobody used those words | **nomic-embed-text-v1.5**, an open model of 550 MB · optional | It runs on your own processor. On hard questions it [found 22 of 34 notes, and words found 14](docs/benchmarks/omnibus.md). Its numbers still work when they are cut short: a fast look with the short ones, then the best 100 again with the long ones.<br>**Without it:** search goes by words alone, and health says so.<br>**Instead:** OpenAI's or Cohere's service; then all you say is sent to them. |
+| **Running that model** | Does the model's arithmetic | **candle**, a library from Hugging Face (Rust) · built in | No Python and no model server.<br>**Without it:** no search by meaning.<br>**Measured against** [tract](docs/benchmarks/omnibus.md): candle is about 1.3 to 1.4 times faster, and 1.6 MB in the program instead of 22.<br>**Instead:** ONNX Runtime, or a server such as Ollama. |
+| **Finding the nearest meanings** | Compares your question's numbers with the stored ones. Before each answer it looks at what is recent, often used and important, and at the nearest part of the rest; when you search on purpose it looks at every one | **A scan of our own** · built in | Simple, and fast enough. Reading everything before each message [took up to 1.5 seconds, and a quarter of one is allowed](docs/design/index-hot-cold.md); hence the two ways.<br>**Without it:** no search by meaning.<br>**Instead:** a vector database such as Qdrant, Pinecone or LanceDB; one more system to run. |
+
+**How it thinks and works**
+
+| Role | What it is, and what it does | What we use | Why it is good at this, and what else there is |
+|---|---|---|---|
+| **Thinking** | Reads, reasons, writes, and decides which tool to use | **Claude**, a service of Anthropic · required | Strong at long work with many tools. It is [called directly](docs/spec/02-part1-s0.md), with no middleman.<br>**Without it:** Theseus starts, and answers nothing but how to add the key.<br>**Instead:** GPT, GLM and others, which you can use beside Claude (optional). |
+| **Quick judgment** | The small questions around every message: which model fits it, can this action be undone, does text from outside look wrong | **Jev**, a service of TypeSafe · required | It judges, where a list of words only matches. 300 judgments a day cost under a dollar a month, so it can be asked all the time.<br>**Without it:** as without Claude.<br>**Instead:** asking a large model each time (slow and dear), or fixed rules (blind). |
+| **A safe room for commands** | Gives a risky command files and a network of its own and takes its powers away. The system also starts Theseus and watches files for it | **Linux**, with systemd · required | It [uses what the kernel offers](docs/spec/02-part1-s0.md): it starts without root and without anything to install.<br>**Without it:** Theseus does not run.<br>**Instead:** Docker or a virtual machine; heavier, and one more thing to run. |
+| **Doing many things at once** | Keeps conversations, tasks, timers and connections going side by side | **tokio** (Rust) · built in | Thousands of things can wait without holding each other up, and most network libraries in Rust expect it.<br>**Without it:** one long task holds up everything else.<br>**Instead:** smol, or plain threads. |
+| **Knowing code** | Knows code as a compiler does: where a thing is defined, and who uses it | **Language servers**, one for each language · optional | One takes up to two and a half minutes to warm up and then answers in milliseconds, so it is [a service of the machine](docs/design/language-servers.md) that stays.<br>**Without it:** code is read and searched as text. |
+| **Landing finished work** | Puts finished work on a branch | **git**, the program · optional | It is what the repositories are kept with.<br>**Without it:** a repository's history and changes are still read, with code of our own. |
+| **Looking into a video** | Takes the sound and a strip of pictures out of it | **ffmpeg**, a program · optional | It reads nearly every format.<br>**Without it:** a recording is still written out; of a video no pictures are seen. |
+| **Web page** | Tasks, costs, the log and the Ship in your browser | **axum** (Rust) and **React**, with ECharts and three.js · built in | Theseus serves it itself, so there is no web server to set up.<br>**Without it:** the terminal, and Discord if you have it.<br>**Instead:** nginx and a second program. |
+| **Terminal** | The full screen in a terminal | **ratatui** (Rust) · built in | A real app in plain text, also over SSH.<br>**Without it:** typed commands only. |
+
+**How it reaches the world**
+
+| Role | What it is, and what it does | What we use | Why it is good at this, and what else there is |
+|---|---|---|---|
+| **Reaching your phone** | Messages, buttons for a yes or a no, threads and voice calls | **Discord**, a service; through twilight and songbird (Rust) · optional | It is on every device, and an answer is one press of a button.<br>**Without it:** you talk to Theseus in the terminal and on its web page; its questions are asked there, and its notices are in a conversation called Notices.<br>**Instead:** Slack, Telegram, or an app of our own. |
+| **Web search** | Looks things up | **Brave Search**, a service · optional | It has an index of the web of its own, and gives ranked results with their titles and a few lines of text.<br>**Without it:** there is no search; an address you give is still read.<br>**Instead:** Google, Bing, Exa, Tavily. |
+| **Ears and voice** | Turns speech into text and text into speech | **Deepgram**, a service · optional | [Both directions with one key](docs/design/m7-surface.md).<br>**Without it:** no voice; a recording is kept, and Theseus says that it can't write it out.<br>**Instead:** Whisper, ElevenLabs. |
+| **Keeping keys** | The settings only say where a key is; the key stays in the vault | **1Password**, a service · optional | A key is changed or cut off in one place. Theseus never writes one into the settings. Before something goes to a model or to Discord, keys that came from the vault are taken out of it. But a command that prints a key does put it into the log, and so into the copy elsewhere.<br>**Without it:** keys are in files only you can read, or in the environment.<br>**Instead:** HashiCorp Vault, AWS Secrets Manager. |
+| **A copy elsewhere** | A live copy of the log, seconds behind, in your own account | **Amazon S3**, a service · optional | It hardly ever loses anything and costs little. If the machine is lost, Theseus [comes back on another](docs/back-up-and-restore.md).<br>**Without it:** the only copy is on your own disk.<br>**Instead:** another disk, or another cloud. |
+| **Mail, calendar, files and code** | Works in your accounts there | **Google** and **GitHub**, services · optional | They are where these things already are.<br>**Without it:** Theseus can't work in those accounts. |
+| **Being known to another Theseus** | A pair of keys made at the first start. What it signs shows that it is the same Theseus as before | **aws-lc-rs**, the cryptography of AWS (Rust around C) · built in | It has both kinds of key that are used together: Ed25519, and ML-DSA-87, which still holds if a quantum computer breaks the first.<br>**Without it:** no other server could tell whom it talks to.<br>**Instead:** ring, which the rest of the program uses, has no ML-DSA. |
+| **Encrypted connections** | Carries everything that goes to a service | **reqwest** and **rustls** (Rust) · built in | Both are in the program, so there is no OpenSSL to install.<br>**Without it:** no service is reached.<br>**Instead:** OpenSSL. |
+
+To build it you also need Rust, a C compiler, `cmake` and Node. A finished build runs without them.
+
 ## Set it up
 
-On Linux with systemd (WSL2 included). Four things only you can get, and Theseus needs all four. Get them while it builds:
+On Linux with systemd (WSL2 included). Two things only you can get. Get them while it builds:
 
 <!-- the needs of crates/theseus-protocol/src/setup.rs: a test writes it -->
 | | What it is | Where, and what to do there | What it asks and costs |
 |---|---|---|---|
 | **Claude** | the model that thinks and answers | <https://platform.claude.com/keys/api-keys>: make an account, buy credit under Billing, then press Create key | A card and prepaid credit. Roughly $2 to $60 a month for 40 messages a day, by the models it uses, and more when it works with tools |
-| **Web search** | so that it can look things up, with Brave | <https://api-dashboard.search.brave.com/app/keys>: make an account, take the Search plan, then press Add API Key | A card. The first 1,000 searches each month are free, the next 1,000 cost $5 |
 | **Jev** | the judge that picks a model for each message and checks whether an action can be undone, from TypeSafe | <https://console.typesafe.ai/keys>: sign in, add credit under Settings, Billing, then make a key | A card and prepaid credit; there is no free amount. Less than $1 a month for 300 judgments a day |
+<!-- its end -->
+
+Worth adding, now or later; `theseus init` offers both:
+
+<!-- the additions of crates/theseus-protocol/src/setup.rs: a test writes it -->
+| | What it is | Where, and what to do there | What it asks and costs |
+|---|---|---|---|
+| **Web search** | so that it can look things up, with Brave | <https://api-dashboard.search.brave.com/app/keys>: make an account, take the Search plan, then press Add API Key | A card. The first 1,000 searches each month are free, the next 1,000 cost $5 |
 | **Discord** | where you talk to it from anywhere, and where it tells you what it did | <https://discord.com/developers/applications?new_application=true>: give your bot a name and press Create; on its Bot page turn on Message Content Intent and save, then press Reset Token and copy the token | A Discord account. No payment is asked for |
 <!-- its end -->
 
@@ -282,7 +338,7 @@ On Linux with systemd (WSL2 included). Four things only you can get, and Theseus
 > Set up Theseus on this machine for me: https://github.com/zeroaltitude/theseus
 
 It follows [docs/agent-setup.md](docs/agent-setup.md): it does the steps and asks you for two things in your own terminal,
-your password once, for a compiler, and the four above. It is told which of them are there, never a key.
+your password once, for a compiler, and the two above. It is told which of them are there, never a key.
 
 **Yourself**, it is a few commands from a checkout:
 
@@ -291,7 +347,7 @@ git clone https://github.com/zeroaltitude/theseus && cd theseus
 scripts/setup.sh --plan           # what this machine lacks, and what it would do; it changes nothing
 scripts/setup.sh --apply ID       # Rust and Node for you alone, the build, the programs: 20 to 30 minutes, in the background
 scripts/setup.sh --wait           # wait for its end, and hear how it ended
-~/.local/bin/theseus init         # asks for the four, tries each, and starts it
+~/.local/bin/theseus init         # asks for the two, tries each, offers the rest, and starts it
 ```
 
 It is safe to run again, and after a `git pull` it installs what changed. Keys can also stay in

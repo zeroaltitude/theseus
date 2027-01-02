@@ -289,6 +289,14 @@ fn aws_family(wire: &str) -> &'static str {
     }
 }
 
+/// [`summary`] of a family whose tools are `wires`: of the web's, no search where there is none.
+pub fn holds<'a>(family: &str, mut wires: impl Iterator<Item = &'a str>) -> String {
+    match family == "web" && !wires.any(|w| w == "web_search") {
+        true => "fetch web pages".into(),
+        false => summary(family).unwrap_or_default(),
+    }
+}
+
 /// The summary line of a family: the table's, an MCP server's, or none.
 pub fn summary(family: &str) -> Option<String> {
     if let Some(server) = family.strip_prefix("mcp:") {

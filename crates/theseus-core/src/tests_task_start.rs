@@ -171,7 +171,7 @@ async fn home_is_made_once() {
         .live_sessions::<SessionRecord>()
         .unwrap()
         .into_iter()
-        .filter(|s| s.label.as_deref() == Some("Reminders"))
+        .filter(|s| s.label.as_deref() == Some("Notices"))
         .count();
     assert_eq!(homes, 1);
 }

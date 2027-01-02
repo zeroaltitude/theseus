@@ -635,6 +635,8 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         // Its owner's bot answers in one place: a scratch one is on Discord only through a stand-in.
         cfg.discord.enabled = false;
     }
+    let bound = cli.scratch || cfg.discord.bindings_path(&state_dir).exists();
+    theseus_core::config::needs::settle(&mut cfg, bound);
     if let (Some(why), None) = (&cfg.lacks, &cli.cmd) {
         tracing::error!("{why}");
         // No turn would run, so Jev is asked nothing that would cost.

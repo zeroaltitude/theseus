@@ -7,11 +7,13 @@ import type { Delivery, Viewer, WakeNoticed, WorkNotice, WorkRef } from '@protoc
 /** A set reminder's notice (`reminder_notice`, purpose `remind`): an interrupt naming its note's first line. A model's
  *  own check-ins and routines are the digest's, and the page does not ping for them. */
 export function reminderNotice(n: WakeNoticed): WorkNotice | undefined {
-  if (n.purpose !== 'remind') return undefined
+  // `told`: where there is no Discord, what would be in the owner's direct messages.
+  const told = n.purpose === 'told'
+  if (n.purpose !== 'remind' && !told) return undefined
   const title = n.note.split('\n')[0].trim()
   const work: WorkRef = { id: n.wake_id, kind: 'wake', session_id: n.session_id, title }
   const at = n.due_at_ms + n.late_ms
-  return { urgency: 'interrupt', why: 'woke', work, root: work, line: `⏰ ${title}`, position: at, at_ms: at }
+  return { urgency: 'interrupt', why: 'woke', work, root: work, line: told ? title : `⏰ ${title}`, position: at, at_ms: at }
 }
 
 /** How a notice reaches a viewer (`notices::deliver`): nothing for a quiet notice, for the work in focus while the

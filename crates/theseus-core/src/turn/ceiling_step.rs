@@ -90,7 +90,7 @@ impl TurnRunner {
         let text =
             crate::day_ceiling::warning_text(&w, &super::budget_step::stop_how(t.tc.session_id));
         let mut posted = false;
-        if self.place_rule.owner_dm_bound() {
+        if self.place_rule.owner_reached() {
             let body = json!({"kind": "spend_ceiling", "text": text});
             let (post, records) = self.outbox.stage_to_operator(Some(t.tc.session_id), body)?;
             for r in records {

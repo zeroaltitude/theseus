@@ -15,7 +15,7 @@
 //!   its own board from `Tasks::project`; the counts for the bot's status line
 //!   (`Counts`) are the whole model's, one number each.
 //! - **Home's tasks are the owner's DM's.** A task the CLI starts before the DM
-//!   has a session lives under the "Reminders" Home conversation
+//!   has a session lives under the "Notices" Home conversation
 //!   (`wake_home.rs`), a root no place runs on. The owner's DM place adopts it
 //!   (`Tasks::set_home`): the watch names that conversation too, and its tasks
 //!   are the DM's for the board, the forum and the commands, since every task

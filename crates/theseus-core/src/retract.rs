@@ -301,7 +301,7 @@ impl Core {
         let notes = notes_for(&found, &node_id, &gist, why, now);
         let tasks: Vec<&Found> = found.iter().filter(|f| f.e.kind == kind::TASK).collect();
         let card_text = card_text(&gist, why, &tasks, &cuts);
-        let dm = !tasks.is_empty() && self.runner.place_rule.owner_dm_bound();
+        let dm = !tasks.is_empty() && self.runner.place_rule.owner_reached();
 
         let mut frame = Vec::new();
         let memory = &self.runner.memory;

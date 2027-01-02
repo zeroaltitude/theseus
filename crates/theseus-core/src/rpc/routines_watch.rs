@@ -202,7 +202,7 @@ impl Core {
     /// call is already answered.
     fn tell_dropped(&self, a: &Action, purpose: &str, text: &str, mut records: Vec<NewRecord>) {
         let mut post = None;
-        if self.runner.place_rule.owner_dm_bound() {
+        if self.runner.place_rule.owner_reached() {
             let mut body = json!({"kind": "notice", "text": text, "quiet": true,
                                   "purpose": purpose, "correlation_id": a.correlation_id});
             // A dropped call is a scheduled run's news, and the run goes on: an announcement (issue

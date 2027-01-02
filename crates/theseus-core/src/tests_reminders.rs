@@ -1,6 +1,6 @@
 //! Reminders through the whole core (theseus-8ux6x): a reminder always
 //! reaches the owner. Set with no session it lives in Home, the session the
-//! owner's DM runs on, or a "Reminders" conversation when no DM is bound; a
+//! owner's DM runs on, or a "Notices" conversation when no DM is bound; a
 //! `Remind` wake set in a placeless session posts to the DM when it fires;
 //! with no place at all every surface still hears `wake.noticed`, with its four
 //! answers; and none of it takes a turn or calls a model. A snooze, from a
@@ -296,7 +296,7 @@ async fn with_no_dm_it_lives_in_a_reminders_conversation_and_every_surface_hears
     .unwrap();
     let home = made["wake"]["session_id"].as_str().unwrap().to_string();
     let rec: crate::session::SessionRecord = r.core.store.get_session(&home).unwrap().unwrap();
-    assert_eq!(rec.label.as_deref(), Some("Reminders"));
+    assert_eq!(rec.label.as_deref(), Some("Notices"));
     // A second reminder lives in the same Home.
     let again = rpc(
         &r.core,

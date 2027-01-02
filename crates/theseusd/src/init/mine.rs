@@ -1,4 +1,5 @@
-//! The person's own part of the setup (issues 168, 177): the four things only they can get ([`NEEDS`]), and whether Theseus may start
+//! The person's own part of the setup (issues 168, 177): the two things Theseus needs and only they can get
+//! ([`NEEDS`]), what is worth adding ([`ADDITIONS`]), and whether Theseus may start
 //! its tasks by itself. It is asked at their own terminal, by `theseus init` and, alone, by `theseus init --keys`, which the agent that
 //! sets Theseus up asks them to run.
 //!
@@ -18,7 +19,7 @@ use theseus_core::config_change::write;
 use theseus_core::provider::key::{self, takes, At, Takes};
 use theseus_core::secrets::{check_local, local_value, Secret, SecretRef};
 use theseus_core::Config;
-use theseus_protocol::setup::{Maker, Need, NEEDS};
+use theseus_protocol::setup::{Maker, Need, ADDITIONS, NEEDS};
 
 use super::{
     bindings_text, is_reference, keep_old, pair_owner, set_mode, value_of, write_private, yes, Ask,
@@ -27,8 +28,7 @@ use super::{
 
 /// How often a key that its maker refuses is asked for again, and a pairing that failed.
 const TRIES: usize = 3;
-const INTRO: &str = "Theseus needs four things that only you can get: a key for Claude, one for web search, one for Jev, and a Discord \
-                     bot. Each is asked for here and tried at once. Nothing you paste is shown, and it is kept in a file only you can \
+const INTRO: &str = "Theseus needs two things that only you can get: a key for Claude and one for Jev. Each is asked for here and tried at once. Nothing you paste is shown, and it is kept in a file only you can \
                      read. Press Enter to leave one for later: what you gave is kept, and the same command goes on from there.";
 
 /// `value` in a new file of the person's alone, and the reference that names it. What an earlier key is in stays as it is: the settings
@@ -76,7 +76,7 @@ pub(super) fn knows_its_person(bindings: &Path) -> bool {
     theseus_discord::bindings::Bindings::load(bindings).is_ok()
 }
 
-/// How one of the four stands.
+/// How one of them stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Stands {
     /// The settings lack it, or what they name can't be read: why.
@@ -89,9 +89,8 @@ pub(super) enum Stands {
 
 /// How `need` stands with the settings `cfg`, whose bindings are at `bindings`: its key is read and tried.
 pub(super) fn stands(args: &InitArgs, cfg: &Config, bindings: &Path, need: &Need) -> Stands {
-    let lacks = needs::lacking(cfg);
-    if let Some(l) = lacks.into_iter().find(|l| l.need == need) {
-        return Stands::Missing(l.why);
+    if let Some(why) = needs::why_not(cfg, need) {
+        return Stands::Missing(why);
     }
     let there = &cfg.secrets[needs::secret(cfg, need)];
     // A variable is the service's own, and what this terminal has under its name says nothing of it.
@@ -171,6 +170,8 @@ struct Settings<'a> {
     cfg: Config,
     /// The file as it was is kept already, or there was none.
     kept: bool,
+    /// The addition to go on to, where its name is given in place of a key.
+    next: Option<&'static str>,
 }
 
 impl Settings<'_> {
@@ -263,7 +264,7 @@ fn given_key(given: &str, args: &InitArgs) -> Result<Option<Secret>, &'static st
 /// it is. One that is there and waits for something (`held`: credit, a switch on its page, the bot's person) is gone on with on Enter.
 fn asked_for(
     args: &InitArgs,
-    s: &Settings<'_>,
+    s: &mut Settings<'_>,
     need: &Need,
     keeps: bool,
     mut held: Option<(String, Takes)>,
@@ -279,13 +280,21 @@ fn asked_for(
         false => keep(&s.at.dir, need, &given),
     };
     for _ in 0..TRIES {
+        let other = s.next.map(|n| {
+            format!(
+                "  Paste it, write {} to add that alone, or press Enter to go on without either:",
+                n.to_lowercase()
+            )
+        });
         let question = match (&held, keeps) {
             (Some((_, said)), _) if refused(said) => {
                 "  Press Enter when that is done, or paste another:"
             }
             (Some(_), _) => "  Press Enter to go on with it, or paste the token of another bot:",
             (_, true) => "  Paste another to put in its place, or press Enter to keep it:",
-            _ => "  Paste it, or give env:NAME, file:PATH or op://<vault>/<item>/<field>:",
+            _ => (other.as_deref()).unwrap_or(
+                "  Paste it, or give env:NAME, file:PATH or op://<vault>/<item>/<field>:",
+            ),
         };
         let by_flag = flagged.is_some();
         let given = match flagged.take() {
@@ -298,6 +307,10 @@ fn asked_for(
                 _ => return Ok(None),
             },
         };
+        if s.next.is_some_and(|n| n.eq_ignore_ascii_case(&given)) {
+            s.next = None;
+            return Ok(None);
+        }
         let key = match given_key(&given, args) {
             Ok(key) => key,
             Err(why) => {
@@ -376,23 +389,17 @@ fn paired(args: &InitArgs, s: &mut Settings<'_>, ask: &mut dyn Ask) -> Result<bo
     Ok(false)
 }
 
-/// One of the four, the `n`th, which stands as `there`: said, asked for where it is missing or refused, tried and written. With
+/// `need`, which stands as `there` and is called `title`: said, asked for where it is missing or refused, tried and written. With
 /// `all_work` it is offered to be changed. How it stands then.
 fn one(
     args: &InitArgs,
     s: &mut Settings<'_>,
-    (n, there): (usize, Stands),
+    need: &'static Need,
+    (title, there): (&str, Stands),
     all_work: bool,
     ask: &mut dyn Ask,
 ) -> Result<Stands> {
-    let need = &NEEDS[n];
-    ask.say(&format!(
-        "\n{} of {}: {}, {}.",
-        n + 1,
-        NEEDS.len(),
-        need.name,
-        need.is
-    ));
+    ask.say(&format!("\n{title}: {}, {}.", need.name, need.is));
     let good = there.good();
     match &there {
         Stands::Said(said) => ask.say(&format!("  {}", words(need, said))),
@@ -450,7 +457,38 @@ fn one(
     Ok(now)
 }
 
-/// The person's part, on the settings that are there or on `template`, a new one's. What is still missing of the four, by name.
+/// How `need` stands once it is not turned off: asked about where it is, and never turned on unasked (a second Theseus on the same bot,
+/// say). None where it stays off.
+fn turned_on(
+    args: &InitArgs,
+    s: &mut Settings<'_>,
+    need: &'static Need,
+    there: Stands,
+    ask: &mut dyn Ask,
+) -> Result<Option<Stands>> {
+    let Some(table) = needs::turned_off(&s.cfg, need) else {
+        return Ok(Some(there));
+    };
+    let off = off_lines(&s.text, table)?;
+    let said: Vec<String> = off.iter().map(|(k, v)| format!("{k} = {v}")).collect();
+    let needed = match NEEDS.contains(need) {
+        true => "Theseus needs it: turn it on?",
+        false => "Turn it on?",
+    };
+    let q = format!(
+        "\nYour settings turn {} off ([{table}] {}). {needed} [y/N]",
+        need.name,
+        said.join(", ")
+    );
+    if !ask.line(&q)?.is_some_and(|a| yes(&a)) {
+        return Ok(None);
+    }
+    let gone = |(k, _): &(String, _)| Change::Remove(vec![table.into(), k.clone()]);
+    s.change(&off.iter().map(gone).collect::<Vec<_>>(), ask)?;
+    Ok(Some(stands(args, &s.cfg, &s.at.bindings, need)))
+}
+
+/// The person's part, on the settings that are there or on `template`, a new one's. What is still missing of what Theseus needs, by name.
 pub(super) fn asks(
     args: &InitArgs,
     at: &Place,
@@ -474,6 +512,7 @@ pub(super) fn asks(
         text,
         cfg,
         kept: fresh,
+        next: None,
     };
     let all: Vec<Stands> = (NEEDS.iter())
         .map(|need| stands(args, &s.cfg, &at.bindings, need))
@@ -481,30 +520,48 @@ pub(super) fn asks(
     let all_work = all.iter().all(Stands::good);
     let mut left = Vec::new();
     ask.say(match all_work {
-        true => "All four things that Theseus needs are there. What you answer here is changed, and nothing else.",
+        true => "Theseus has what it needs. What you answer here is changed, and nothing else.",
         false => INTRO,
     });
-    for (n, mut there) in all.into_iter().enumerate() {
-        let need = &NEEDS[n];
-        // Never turned on unasked: a second Theseus on the same bot, say.
-        if let Some(table) = needs::turned_off(&s.cfg, need) {
-            let off = off_lines(&s.text, table)?;
-            let said: Vec<String> = off.iter().map(|(k, v)| format!("{k} = {v}")).collect();
-            let q = format!(
-                "\nYour settings turn {} off ([{table}] {}). Theseus needs it: turn it on? [y/N]",
-                need.name,
-                said.join(", ")
-            );
-            if !ask.line(&q)?.is_some_and(|a| yes(&a)) {
-                left.push(need.name);
-                continue;
-            }
-            let gone = |(k, _): &(String, _)| Change::Remove(vec![table.into(), k.clone()]);
-            s.change(&off.iter().map(gone).collect::<Vec<_>>(), ask)?;
-            there = stands(args, &s.cfg, &at.bindings, need);
-        }
-        if !one(args, &mut s, (n, there), all_work, ask)?.good() {
+    for (n, there) in all.into_iter().enumerate() {
+        let (need, title) = (&NEEDS[n], format!("{} of {}", n + 1, NEEDS.len()));
+        let Some(there) = turned_on(args, &mut s, need, there, ask)? else {
             left.push(need.name);
+            continue;
+        };
+        if !one(args, &mut s, need, (&title, there), all_work, ask)?.good() {
+            left.push(need.name);
+        }
+    }
+    // One list, after what it needs, and one Enter goes on past it: nothing waits for an addition.
+    let absent = |s: &Settings<'_>, a: &Need| needs::why_not(&s.cfg, a).is_some();
+    let list = ADDITIONS.iter().filter(|a| absent(&s, a));
+    let list: Vec<String> = list.map(|a| format!("\n  {}, {}", a.name, a.is)).collect();
+    if left.is_empty() && !list.is_empty() {
+        ask.say(&format!("\nWorth adding, now or later:{}", list.concat()));
+    }
+    for (n, need) in ADDITIONS.iter().enumerate() {
+        if !left.is_empty() && flag(args, need)?.is_none() {
+            continue;
+        }
+        let there = stands(args, &s.cfg, &at.bindings, need);
+        let Some(there) = turned_on(args, &mut s, need, there, ask)? else {
+            continue;
+        };
+        let asked = matches!(there, Stands::Missing(_)) && flag(args, need)?.is_none();
+        let mut later = ADDITIONS[n + 1..].iter().filter(|a| asked && absent(&s, a));
+        let later = later.next().map(|a| a.name);
+        s.next = later;
+        let now = one(args, &mut s, need, ("Worth adding", there), all_work, ask)?;
+        let goes_to_it = later.is_some() && s.next.take().is_none();
+        match now {
+            _ if now.good() || goes_to_it => {}
+            Stands::Missing(_) if later.is_some() => break,
+            Stands::Missing(_) => {}
+            _ => ask.say(&format!(
+                "  {} is not there yet, and nothing waits for it: the same command goes on from here.",
+                need.name
+            )),
         }
     }
     if left.is_empty() && !s.text.parse::<toml::Table>()?.contains_key("tasks") {

@@ -1017,7 +1017,13 @@ impl Core {
             latest_stops: Default::default(),
             admit_waiting: Default::default(),
             // Told by the binding as it starts (the place rule).
-            place_rule: Default::default(),
+            place_rule: {
+                let rule = crate::places::PlaceRule::default();
+                if !cfg.discord.enabled {
+                    rule.keep_local();
+                }
+                rule
+            },
             // Built after serving, by one META scan (theseus-8kk.1).
             ontology: Default::default(),
             own_words: Default::default(),

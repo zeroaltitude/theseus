@@ -51,7 +51,7 @@ pub fn ask_of<'n>(
     }
     (nodes.clone().rev().filter(user))
         .find(|n| n.origin == Origin::Operator)
-        .or_else(|| nodes.rev().find(user))
+        .or_else(|| (nodes.rev().filter(user)).find(|n| !crate::wake_home::is_told(n)))
 }
 
 /// The input, from the session's nodes, oldest first. The ask is

@@ -25,6 +25,14 @@ pub fn card(cfg: &crate::Config, tools: &ToolRuntime, place: PlaceView) -> Strin
         |name: &str| tools.registry.get(name).is_some() && place.offered(name, &tools.public_roots);
     let mut lines: Vec<String> = Vec::new();
     lines.extend(voice_line(cfg, place));
+    if place.class == crate::places::PlaceClass::Private && !cfg.discord.enabled {
+        lines.push(
+            "You are not on Discord: wherever you would tell them something in direct messages, it is in \
+             the conversation Notices instead, in their terminal and on the web page. What has a button there has a \
+             `theseus` command here."
+                .into(),
+        );
+    }
     if offers(crate::wake::AT) || offers("task.create") {
         lines.push("You can set a wake to follow up later and run background tasks.".into());
     }

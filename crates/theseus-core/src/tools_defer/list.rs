@@ -123,7 +123,7 @@ impl crate::rpc::Core {
                         let brief = self.runner.tools.terse().families().contains(f);
                         DeferFamily {
                             family: f.clone(),
-                            summary: family::summary(f).unwrap_or_default(),
+                            summary: family::holds(f, tools.iter().map(String::as_str)),
                             tools: tools.clone(),
                             tokens: cost.get(f).copied().unwrap_or(0),
                             loaded: brief || why.is_none_or(|w| w.loads()),
