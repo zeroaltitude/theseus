@@ -161,15 +161,24 @@ async fn a_question_about_money_is_kept_and_a_withdrawn_one_says_so() {
     assert_eq!(ended(&a, &[]), None);
 }
 
-/// KEY: a secret in a question is masked before the line is cut, so no part of one is left at its end.
+/// KEY: a secret in a question is masked before the line is cut, so no part of one is left at its end. It became one after the question,
+/// whose row holds it as it was asked.
 #[tokio::test]
 async fn a_question_is_masked_before_it_is_cut() {
     let r = rig(model, |_| {});
-    let value = Ok(crate::secrets::Secret::new(SECRET.into()));
-    (r.core.secrets).publish([("log_test_secret".to_string(), value)].into(), "test");
     let long = format!("{} {SECRET} or the other?", "x".repeat(228));
     asks(&r, &format!("ASK {long}")).await;
     asks(&r, &format!("ASK Is it {SECRET}?")).await;
+    let (rows, _) = (r
+        .core
+        .newest_rows(&["tool.confirm_requested"], None, None, 9, u64::MAX / 4))
+    .unwrap();
+    assert!(
+        rows.iter().all(|r| r.data.to_string().contains(SECRET)),
+        "the rows hold it"
+    );
+    let value = Ok(crate::secrets::Secret::new(SECRET.into()));
+    (r.core.secrets).publish([("log_test_secret".to_string(), value)].into(), "test");
     let all = kept(&r.core, 0, None);
     assert_eq!(all.len(), 2);
     for a in all {
