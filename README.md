@@ -208,8 +208,9 @@ one build to one machine rather than a library to the world.
   `release-MAJOR.MINOR.PATCH` with its notes in the tag, and is built with the `release` profile. [The status
   page](docs/status.md) names each one's subject.
 - **The minor number is unused so far.** Every release to date has been `1.0.N` or `2.0.N`.
-- **The version is one number for the whole workspace**, and the store's format is a separate one: a build refuses
-  a store written by a newer one, and moves an older one forward at its first write, for good.
+- **The version is one number for the whole workspace**, but for the language-server service, which is installed apart and keeps its
+  own. The store's format is a separate number: a build refuses a store written by a newer one, and moves an older one forward at
+  its first write, for good.
 - **Between two releases `main` moves every day.** `theseus health` names the commit a daemon was built from, which says
   more than the version.
 
