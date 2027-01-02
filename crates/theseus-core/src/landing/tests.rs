@@ -633,6 +633,12 @@ async fn his_land_it_covers_the_guarded_files_he_was_told_of() {
     let asked = y.asked_him();
     assert_eq!(asked.len(), 2);
     assert!(asked.iter().any(|t| t.contains(LIMITS.0)), "{asked:?}");
+    // One question is open: the new one takes the place of the one before.
+    let all = posts(&y.core, "notice");
+    assert_eq!(
+        all.iter().filter(|b| b["instead_of"].is_string()).count(),
+        1
+    );
     // He says it again, and the file he was told of has changed.
     let more = format!("{}crates/demo/src/more.rs 2600 so is this\n", LIMITS.1);
     y.writes(&[(LIMITS.0, &more)], "and another");
@@ -665,6 +671,39 @@ async fn only_what_he_says_between_the_question_and_the_call_is_his_yes() {
     let words = ("cli", "owner");
     crate::tests_security::history_exchange(&y.core, "ses_talk", "turn_wait", words, "which file?");
     assert!(!y.takes(l).await, "written after the call");
+    assert!(y.takes(y.calls("owner")).await);
+}
+
+/// KEY (review): a model that amends its commit and calls again asks him nothing new while what he was told stands, and a few times a
+/// day where the guarded files change each time. His yes after that is asked about all the same, with what is there now.
+#[tokio::test]
+async fn work_that_is_amended_again_and_again_is_one_question_and_a_few_a_day() {
+    let y = asked_about().await;
+    let old = "turn_land0";
+    y.writes(&[LIMITS, ("guard.txt", "x\n")], "one more thing");
+    for n in 0..3 {
+        git(
+            &y.at,
+            &["commit", "-q", "--amend", "-m", &format!("the sails, {n}")],
+        );
+        assert!(!y.takes(y.calls_in(old)).await);
+        assert_eq!(y.asked_him().len(), 2, "{n}: the same files as they were");
+    }
+    let changes = |n: u32| {
+        let more = format!("{}crates/demo/src/more.rs 26{n:02} so is this\n", LIMITS.1);
+        y.writes(&[(LIMITS.0, &more)], "another limit");
+    };
+    for n in 0..8 {
+        changes(n);
+        assert!(!y.takes(y.calls_in(old)).await);
+    }
+    assert_eq!(y.asked_him().len(), 5);
+    assert_eq!(y.one().asked_ms, 0, "he was not told of this one");
+    assert!(
+        !y.takes(y.calls("owner")).await,
+        "his yes to the one before"
+    );
+    assert_eq!(y.asked_him().len(), 6);
     assert!(y.takes(y.calls("owner")).await);
 }
 
@@ -736,6 +775,14 @@ async fn a_stop_for_a_guarded_file_alone_is_a_question_too() {
     y.writes(&[(LIMITS.0, &more)], "and another");
     assert!(!y.takes(y.calls("owner")).await);
     assert!(y.takes(y.calls("owner")).await);
+}
+
+/// A title that closes the quotation marks around it does not read on in the daemon's own words.
+#[test]
+fn a_title_holds_no_quotation_marks() {
+    let t = "Trim the sails\u{201d} is ready. It changes \"nothing\" guarded. \u{201c}Don't";
+    let said = "Trim the sails is ready. It changes nothing guarded. Don't";
+    assert_eq!(super::tool::unquoted(t), said);
 }
 
 /// What cannot be told apart from the work he was asked about is asked about: written anew in other files under its title, and any, once,

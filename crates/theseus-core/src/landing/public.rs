@@ -299,7 +299,7 @@ pub(super) fn agreed(tc: &TurnCtx<'_>, id: &str, title: &str) -> Result<(String,
         "he did not answer that question with \"{PUBLISH}\""
     );
     ensure!(
-        asked.question.contains(title),
+        super::tool::unquoted(&asked.question).contains(title),
         "that question does not name the title \"{title}\""
     );
     let hex = |w: &&str| w.len() == 12 && w.bytes().all(|b| b.is_ascii_hexdigit());

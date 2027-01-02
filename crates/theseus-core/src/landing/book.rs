@@ -51,6 +51,8 @@ pub struct Landing {
     pub quiet: bool,
     /// When the daemon itself put the question to him that this one is ([`Landing::asks`]), with its guarded files by name.
     pub asked_ms: u64,
+    /// The post that question is, which the next one about the same work takes the place of.
+    pub question: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
