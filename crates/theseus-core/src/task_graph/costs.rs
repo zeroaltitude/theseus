@@ -24,16 +24,6 @@ fn booked(store: &Store, session: &str) -> Option<u64> {
     Some(usd_to_micros(rec.cost_usd))
 }
 
-/// Whether `t` is a step of a run, whose turns paid for it among other things.
-fn part_of_a_run(store: &Store, t: &TaskRecord) -> Result<bool> {
-    let up = t
-        .parent
-        .as_deref()
-        .map(|p| super::get(store, p))
-        .transpose()?;
-    Ok(up.flatten().is_some_and(|p| p.session.is_some()))
-}
-
 /// `t` as it is written: one that has ended says what it cost itself, as far as it is booked.
 pub(super) fn ended(store: &Store, t: &TaskRecord) -> Result<TaskRecord> {
     let mut t = t.clone();
@@ -42,7 +32,7 @@ pub(super) fn ended(store: &Store, t: &TaskRecord) -> Result<TaskRecord> {
     }
     let own = match &t.session {
         Some(s) => booked(store, s),
-        None if part_of_a_run(store, &t)? => None,
+        // A step of a run has no run of its own, and is paid by that one among other things.
         None => {
             let all = super::all(store)?;
             let runs = all.iter().filter(|r| r.parent.as_ref() == Some(&t.id));
@@ -108,7 +98,7 @@ impl Core {
         };
         let all = super::all(&self.store)?;
         let by: HashMap<&str, &TaskRecord> = all.iter().map(|t| (t.id.as_str(), t)).collect();
-        // Who a run works for: the run that launched it, else what its record hangs under. A project's weekly review is the
+        // Who a run works for: what its record hangs under, else the run that launched it. A project's weekly review is the
         // project's.
         let launched: HashMap<String, String> = (self.kernel.tasks(None)?.into_iter())
             .filter_map(|e| Some((e.session_id, e.parent?)))
@@ -134,18 +124,19 @@ impl Core {
             if let Some(micros) = session.and_then(of) {
                 sums.own.insert(&t.id, micros);
             }
+            // A planned task is paid by every run whose record hangs under it, whoever launched it ([`ended`]).
+            let under = t.parent.as_deref().and_then(|p| by.get(p)).copied();
             let by_whom = t.session.as_deref().and_then(|s| launched.get(s));
             let up = match by_whom.map(|id| (id, self.kernel.execution(id))) {
+                _ if under.is_some() => under,
                 Some((_, Ok(Some(e)))) if e.kind == SessionKind::Task => {
                     by.get(super::of_session(&e.session_id).as_str()).copied()
                 }
                 Some((id, _)) => reviews.get(id).copied(),
                 None => None,
             };
-            let up = (up)
-                .or_else(|| by.get(t.parent.as_deref()?).copied())
-                // Started for it, from a conversation that is attached to it.
-                .or_else(|| by.get(t.origin.project.as_deref()?).copied());
+            // Started for it, from a conversation that is attached to it.
+            let up = up.or_else(|| by.get(t.origin.project.as_deref()?).copied());
             if let Some(up) = up {
                 sums.parts.entry(&up.id).or_default().push(&t.id);
                 if t.session.is_some() && up.session.is_none() && up.kind == TaskKind::Item {

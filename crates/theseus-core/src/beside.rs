@@ -25,7 +25,7 @@ use crate::ledger::LedgerRow;
 use crate::store::Store;
 
 /// The record's key; a new one when [`of`] changes what a row counts, and the past is read again.
-const KEY: &str = "spend.beside.3";
+const KEY: &str = "spend.beside.4";
 pub(crate) const STEP: u64 = 6 * 3_600_000;
 /// Rows read at a time, and the most a start reads again.
 const PAGE: usize = 512;
@@ -72,6 +72,13 @@ pub(crate) struct Cost {
     pub micros: u64,
     pub calls: u64,
     pub usage: Usage,
+    /// What of it is the most that a call may have cost, whose end nobody saw.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub at_most: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// By `whose|model`, where speech's whose is its session.
@@ -81,6 +88,7 @@ fn add(to: &mut Costs, whose: String, c: &Cost) {
     let its = to.entry(whose).or_default();
     its.micros += c.micros;
     its.calls += c.calls;
+    its.at_most += c.at_most;
     crate::turn::add_usage(&mut its.usage, &c.usage);
 }
 
@@ -115,6 +123,10 @@ fn of(row: &LedgerRow) -> Option<(String, Cost)> {
         micros,
         calls: 1,
         usage,
+        at_most: match row.kind == "action.outcome_unknown" {
+            true => micros,
+            false => 0,
+        },
     };
     (micros > 0).then(|| (format!("{whose}|{model}"), cost))
 }
@@ -136,9 +148,12 @@ pub(crate) struct Said {
     pub micros: u64,
 }
 
-/// The project a turn of `session` that begins now is for: none of a task's or a routine's, whose costs are a task's.
-pub(crate) fn project_of(store: &Store, session: &str) -> Option<String> {
-    crate::project::involved::attached(store, session).filter(|_| talks(store, session))
+/// The project a turn of `session` that begins now is for, where the conversation is attached: to one that has ended, none.
+/// Nothing is said of a task's or a routine's, whose costs are a task's.
+pub(crate) fn project_of(store: &Store, session: &str) -> Option<Option<String>> {
+    let rec = store.get_session::<crate::session::SessionRecord>(session);
+    rec.ok()??.project?;
+    talks(store, session).then(|| crate::project::involved::attached(store, session))
 }
 
 fn talks(store: &Store, session: &str) -> bool {
@@ -189,8 +204,10 @@ impl Kept {
             }
             ("turn.started", Some(turn)) => {
                 let Some(s) = &row.session_id else { return };
-                let project = row.data["project"].as_str();
-                let project = project.or(self.attached.get(s).map(String::as_str));
+                let project = match row.data.get("project") {
+                    Some(p) => p.as_str(),
+                    None => self.attached.get(s).map(String::as_str),
+                };
                 let Some(project) = project.map(str::to_string) else {
                     self.newest.remove(s);
                     return;
@@ -265,7 +282,10 @@ impl Beside {
             if TURNS.contains(&r.kind.as_str()) {
                 k.turns(store, r);
             } else if let Some((whose, cost)) = of(r) {
-                k.for_project(r.turn_id.as_ref(), &whose, cost.micros);
+                // What is not a conversation's own is Upkeep's, whatever turn it was for.
+                if whose.starts_with("ses_") {
+                    k.for_project(r.turn_id.as_ref(), &whose, cost.micros);
+                }
                 let step = k.steps.entry(r.at_unix_ms / STEP).or_default();
                 add(step, whose, &cost);
             }
@@ -303,6 +323,14 @@ impl Beside {
         let mut said: Vec<_> = said.map(|(t, s)| (t.clone(), s.clone())).collect();
         said.sort_by_key(|(_, s)| s.at);
         said
+    }
+
+    /// What `session` paid outside its turns' books, as far as that is read.
+    pub(crate) fn paid_by(&self, session: &str) -> f64 {
+        let kept = self.kept.lock().unwrap();
+        let costs = kept.iter().flat_map(|k| k.costs());
+        let its = costs.filter(|(w, _)| w.split('|').next() == Some(session));
+        its.map(|(_, c)| c.micros).sum::<u64>() as f64 / 1e6
     }
 
     /// What was paid from `since` to `until`, both included: none while the past is still being read.

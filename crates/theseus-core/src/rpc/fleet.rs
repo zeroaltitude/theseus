@@ -220,7 +220,7 @@ impl Core {
                 state: self.stands(h, p.at_ms),
                 turns: rec.turns,
                 tools: rec.tool_calls,
-                usd: micros(rec.cost_usd),
+                usd: micros(rec.cost_usd + self.beside.paid_by(&h.session_id)),
             });
         }
         let checks = r.hands.iter().filter(|h| h.check).count();
