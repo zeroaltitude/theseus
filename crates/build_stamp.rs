@@ -45,7 +45,7 @@ fn commit() -> String {
 /// that has no file of its own: every worktree of the repository shares it, so a neighbour's `git fetch` or deleted branch
 /// would compile these programs, and the core's tests with them, a second time, under the gate's lock (issue 7). Such a branch
 /// gets its file at the next commit, which touches neither HEAD nor `packed-refs`, but always HEAD's own log.
-fn moves_head<'a>(branch: Option<&'a str>, is_there: impl Fn(&str) -> bool) -> Vec<&'a str> {
+fn moves_head(branch: Option<&str>, is_there: impl Fn(&str) -> bool) -> Vec<&str> {
     match branch {
         None => vec!["HEAD"],
         Some(b) if is_there(b) => vec!["HEAD", b],
