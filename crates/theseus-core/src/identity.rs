@@ -243,6 +243,18 @@ impl Machine {
     }
 }
 
+/// The forms a seed is looked for in: as the file has it, but without the `=` at its end, which a search for words leaves out;
+/// and as hex, its first 60 digits, where `xxd -p` breaks the line (the last four say nothing of use).
+fn forms(seed: &str) -> Vec<(String, &'static str)> {
+    let mut forms = vec![(seed.trim_end_matches('=').to_string(), "")];
+    if let Some(raw) = B64.decode(seed).ok().filter(|raw| raw.len() == 32) {
+        let digits = hex::encode(&raw[..30]);
+        forms.push((digits.to_uppercase(), "-hex-upper"));
+        forms.push((digits, "-hex"));
+    }
+    forms
+}
+
 /// Every seed a file in `dir` holds: of the key in use, of one set aside or refused, and of a file that is not whole.
 fn seeds_in(dir: &Path) -> Vec<String> {
     let mut seeds = Vec::new();
@@ -514,12 +526,15 @@ impl Core {
     /// and keep them, and only them, out of what is written down here.
     fn hold_seeds(self: &std::sync::Arc<Self>, i: Option<&Identity>) {
         let used = i.and_then(|i| i.pair.seeds()).into_iter().flatten();
-        let mut seeds: Vec<(String, String)> = (used.zip(pair::NAMES))
-            .map(|(s, name)| (B64.encode(s.as_slice()), format!("identity-key-{name}")))
-            .collect();
-        for s in seeds_in(&dir(&self.cfg)) {
-            if crate::scrub::protectable(&s) && seeds.iter().all(|(v, _)| *v != s) {
-                seeds.push((s, format!("identity-key-unused-{}", seeds.len())));
+        let used = (used.zip(pair::NAMES)).map(|(s, name)| (B64.encode(s.as_slice()), name.into()));
+        let others = seeds_in(&dir(&self.cfg)).into_iter().enumerate();
+        let others = others.map(|(n, s)| (s, format!("unused-{}", n + 1)));
+        let mut seeds: Vec<(String, String)> = Vec::new();
+        for (s, name) in used.chain(others) {
+            for (form, of) in forms(&s) {
+                if crate::scrub::protectable(&form) && seeds.iter().all(|(v, _)| *v != form) {
+                    seeds.push((form, format!("identity-key-{name}{of}")));
+                }
             }
         }
         if seeds.is_empty() {

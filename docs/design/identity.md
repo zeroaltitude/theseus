@@ -29,8 +29,11 @@ in silence would be a new identity in silence.
 - **No copy Theseus makes has it:** not the continuous copy to S3, not an export, not the ledger or the store (they know the public
   half), not the log. The record keeps what a command prints as it was, and his own shell can print this file. So the seeds, and
   nothing else, are taken out of every frame where the store writes it, whoever wrote it, and out of a long output that is kept as
-  a file (`identity/unkept.rs`); and the owner is told, once. They are found as they stand in the file, and in base64, percent- or
-  JSON-encoded. A program that prints them in a form of its own, a hex dump say, is not stopped by this.
+  a file (`identity/unkept.rs`); and the owner is told, once. They are found as they stand in the file, as plain hex
+  digits, and in base64, percent- or JSON-encoded. **Not found** are a hex dump with offsets, a hex dump of the file itself,
+  url-safe base64, and a part of a key: what is printed so is in the record and in every copy, and nobody is told. And while a
+  job runs, its raw output lies in the spool, a file on the state's disk that only its user can read, until the job has ended and
+  its result is written.
 - **A snapshot of the whole disk does have it.** So does `cp -a ~`. If such copies are made of the disk your home is on, name a
   folder on a disk that is not copied (`identity_dir`), owned by the user Theseus runs as, mode 0700.
 

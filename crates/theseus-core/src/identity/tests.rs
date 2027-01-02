@@ -128,16 +128,28 @@ async fn a_key_of_the_folder_is_held_and_in_no_record() {
         c.take_identity(open(&dir, here()));
         assert_eq!(c.identity_health().unwrap().state, "broken");
         let all = seeds.join(" and ");
+        let bare: Vec<&str> = seeds.iter().map(|s| s.trim_end_matches('=')).collect();
+        let raw = |s: &String| hex::encode(B64.decode(s).unwrap());
+        let digits: Vec<String> = seeds.iter().map(raw).collect();
         let printed = [
             all.clone(),
             B64.encode(&all),
             json!({ "in": json!({ "a string": all }).to_string() }).to_string(),
             key[..cut].to_string(),
+            // `grep -ow`, `xxd -p`, and one line of digits.
+            bare.join(" "),
+            digits
+                .iter()
+                .map(|d| format!("{}\n{}", &d[..60], &d[60..]))
+                .collect(),
+            digits.join("\n").to_uppercase(),
         ];
         let masked = crate::scrub::Scrubber::from_board(c.secrets.clone());
         for (n, text) in printed.iter().enumerate() {
             let out = masked.scrub(text).0;
             assert!(!seeds.iter().any(|s| out.contains(&s[..30])), "{n}: {out}");
+            let low = out.to_lowercase();
+            assert!(!digits.iter().any(|d| low.contains(&d[..40])), "{n}: {out}");
             let row = json!({ "said": text, "beside": "a word that stays" });
             let rec = || NewRecord::json(kinds::META, Some(&format!("t.{n}")), &row).unwrap();
             c.store.append(&[rec()]).unwrap();
@@ -150,7 +162,9 @@ async fn a_key_of_the_folder_is_held_and_in_no_record() {
                 .contains("[redacted:identity-key-"));
             c.store.shared().append(&[rec()]).unwrap();
         }
-        let words: Vec<&[u8]> = seeds.iter().map(|s| &s.as_bytes()[..30]).collect();
+        let upper: Vec<String> = digits.iter().map(|d| d.to_uppercase()).collect();
+        let long = seeds.iter().chain(&digits).chain(&upper);
+        let words: Vec<&[u8]> = long.map(|s| &s.as_bytes()[..30]).collect();
         let coded = B64.encode(&all);
         assert_eq!(walk(&t.path().join("state"), &words), 0);
         assert_eq!(
