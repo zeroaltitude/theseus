@@ -10,11 +10,8 @@ months of daily use. **Measured** means that a test was run; **expected** means 
 are no separate sessions on the disk; which conversation an entry belongs to is a label on it. That is why what was said in one
 place can be found in another.
 
-- *Layout.* Files of 64 MB, numbered in order. A full one is never written again, and none is removed. A batch of entries is one
-  frame: a mark, a length, a checksum, and then the entries. An entry is packed field by field, smallest byte first: its position,
-  kind, version and time, the lengths of what follows, its key, its conversation, and its content as JSON. It is not a copy of a
-  structure in memory, so another program can read it. The log has no index of its own: redb holds the file, the offset and the
-  length of every entry. The exact bytes are at the top of `crates/theseus-store/src/wal.rs`.
+- *Layout.* Files of 64 MB, numbered in order (`000000001.seg`). A full one is never written again, and none is removed. The log has
+  no index of its own. [Byte by byte](#the-log-byte-by-byte) is below.
 - *As it grows.* A start reads only the newest end, so it takes the same time however long the log is; the older part is checked
   again behind it. 1 TB is about 15,000 files, and nothing in the layout stops there (expected). 1 PB does not fit one machine: old
   files would have to live in S3 alone, which is not built.
@@ -46,6 +43,52 @@ place can be found in another.
 - *As it grows.* **This is what will need work first.** Before an answer it reads the part at hand and an eighth of the rest, and a
   search on purpose reads it all, so both slow as the list grows. At 1 TB a search on purpose would take many seconds
   (expected). Long before that an index such as HNSW is worth its trouble; [the design](design/m6-memory.md) leaves room for one.
+
+### The log, byte by byte
+
+A file is one frame after another, with nothing before, between or behind them. A frame is what was written in one go, and holds
+one entry or several. Every number is little-endian, the smallest byte first.
+
+| Frame | Bytes | What it is |
+|---|---|---|
+| Signature | 4 | `THWM` as a number, `0x5448574D`; so a hex dump shows `MWHT` |
+| Length | 4 | of all that follows the checksum |
+| Checksum | 4 | CRC-32 over the signature and all that follows the checksum |
+| Mark | 8 | the last entry that was known to be safely on the disk when this frame was written |
+| Count | 4 | how many entries follow |
+| Entries | | one after another |
+
+| Entry | Bytes | What it is |
+|---|---|---|
+| Position | 8 | its number in the whole log, one more than the entry before |
+| Kind | 2 | a message, a task, a cost … |
+| Version | 2 | not used any more: written as 0, and nothing reads it |
+| Time | 8 | milliseconds since 1970 |
+| Length of the key | 2 | |
+| Length of the conversation's name | 2 | |
+| Length of the content | 4 | |
+| *These are 28 bytes; then follow* | | |
+| Key | as said | what the entry is about, if it has one |
+| Conversation | as said | the label that says where it belongs, if it has one |
+| Content | as said | JSON; empty in an entry that only takes a key away |
+
+**Packed, and written field by field.** There are no gaps, and it is not a copy of a structure in memory. So neither the compiler
+nor the processor has a say in it, and a program in any language can read it.
+
+**Two signatures in one file.** Frames from before the mark was added begin with `THWL` (`0x5448574C`), have no mark, and their
+checksum leaves the signature out. They are read for ever and never written. The reader looks at the signature of each frame, so both
+kinds can lie side by side in one file, and a log never has to be converted.
+
+**What the mark is for.** A broken frame at the end of the log is either a write that a crash cut in half, which may go, or a
+disk that has lost something, which may not. If a later frame's mark says that the broken one was already safe, it is the
+disk.
+
+**How redb points into it.** For each position redb holds 16 bytes: the number of the file (4), the offset of the entry in it
+(8) and its length (4). One read then fetches the entry.
+
+**The other way round in redb's keys.** Keys made of several parts, such as kind and minute, or conversation and position, are
+compared byte by byte from the left. So the numbers in them are big-endian, the largest byte first: then the order of the bytes is
+the order of the numbers, and everything of one kind and one day lies together.
 
 ## How it thinks and works
 
