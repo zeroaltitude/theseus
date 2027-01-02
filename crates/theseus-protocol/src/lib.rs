@@ -200,7 +200,7 @@ pub use sessions::{RetiredReason, SessionLink, SessionRetired, SessionState};
 pub use speed::{Decode, Window, SPEED_MIN_TOKENS};
 pub use standing::*;
 pub use status::*;
-pub use submit::{SessionOpenParams, TurnSubmitParams};
+pub use submit::{SessionOpenParams, TurnSubmitParams, OTHERS_TOLD};
 pub use tasks::{TaskDetail, TaskListParams, TaskListResult};
 pub use term::{TerminalInfo, TerminalLeft};
 pub use tighten::*;
