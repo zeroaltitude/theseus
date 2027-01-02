@@ -103,7 +103,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         return { by: 'part', groups, more: 0, more_usd: 0, total_usd: its.reduce((a, g) => a + g.usd, 0), turns: its.reduce((a, g) => a + g.turns, 0), sessions: its.length, turns_without_cost: 0, no_cost_recorded: false, overlaps: false, building: false, beside_usd: 5.7 }
       }
       case 'log.read': {
-        if (p.after) return { turns: [], boats: [], last: p.after }
+        if (p.after) return { turns: [], boats: [], asks: [], last: p.after }
         const log = logOf(now, false, p.to ? 900 - Number(p.to) + 1 : 0)
         return p.to || !p.until_ms ? log : { ...log, turns: log.turns.filter((t) => t.turn.at_ms <= p.until_ms), boats: log.boats.filter((b) => b.start_ms <= p.until_ms) }
       }

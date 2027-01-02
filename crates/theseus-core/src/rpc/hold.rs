@@ -143,8 +143,9 @@ impl Core {
                 format!("{name} waits on your answer to its question: answer that, and it goes on.")
             }
             Act::Resume => {
-                self.pause_task(&e.id, false, who)?;
+                let done = self.pause_task(&e.id, false, who)?;
                 match self.runner.task_paused(&e.session_id) {
+                    _ if done.said.is_some() => format!("{name}: {}", done.said.unwrap_or_default()),
                     true => format!("{name} goes on with what holds it: a task above it, or everything (`resume`)."),
                     false => format!("▶️ Going on: {name}."),
                 }
@@ -190,7 +191,7 @@ impl Core {
                  nothing is posted until you resume but your own reminders and a serious alert.{ends}\n`resume` lets it all go on."
             )));
         }
-        let (mut still, mut go) = (alone, rest);
+        let (mut still, mut go, mut line) = (alone, rest, vec![]);
         if was.on {
             let gone = Held {
                 on,
@@ -204,13 +205,16 @@ impl Core {
             still.extend::<Vec<Execution>>(more);
         } else {
             (still, go) = still.into_iter().partition(|e| self.waits_on_answer(e));
-            for e in &go {
-                self.pause_task(&e.id, on, who)?;
+            for e in std::mem::take(&mut go) {
+                match self.pause_task(&e.id, on, who)?.said {
+                    Some(_) => line.push(e),
+                    None => go.push(e),
+                }
             }
             for e in &still {
                 self.let_below_go(e)?;
             }
-            if go.is_empty() && still.is_empty() {
+            if go.is_empty() && still.is_empty() && line.is_empty() {
                 return Ok(None);
             }
         }
@@ -224,6 +228,14 @@ impl Core {
             let still = self.names_of(&still);
             out += &format!(
                 "\nStill paused: {still}. `resume <task>` lets one go on, or your answer where it asks."
+            );
+        }
+        if !line.is_empty() {
+            let line = self.names_of(&line);
+            out += &format!(
+                "
+In line: {line}. {}",
+                crate::pursuit::GOES_ON_LATER
             );
         }
         Ok(Some(out))

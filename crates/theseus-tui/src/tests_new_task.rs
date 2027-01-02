@@ -119,7 +119,7 @@ async fn shift_p_pauses_a_running_task_and_resumes_a_paused_one() {
         w.answers.insert("task.pause".into(), Ok(ok(true)));
         w.answers.insert("task.resume".into(), Ok(ok(false)));
     }
-    let mut rig = Rig::new(100, 24, script(world));
+    let mut rig = Rig::new(100, 24, script(world.clone()));
     rig.shows("ready  DM +1").await;
     // Nothing selected, or a conversation: nothing is sent.
     rig.press(&[KeyCode::Char('P')]).await;
@@ -138,4 +138,13 @@ async fn shift_p_pauses_a_running_task_and_resumes_a_paused_one() {
     rig.asked("task.resume", 1).await;
     assert_eq!(rig.daemon().asked("task.pause").len(), 1);
     rig.shows("resuming task").await;
+    // Let go on while there is no room: it stays held, and the daemon's words say when it goes on.
+    let line = json!({"task_id": "ses_tide01", "paused": true, "changed": true, "said": "it goes on by itself"});
+    world
+        .lock()
+        .unwrap()
+        .answers
+        .insert("task.resume".into(), Ok(line));
+    rig.press(&[KeyCode::Char('P')]).await;
+    rig.shows("it goes on by itself").await;
 }

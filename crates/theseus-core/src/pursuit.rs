@@ -85,6 +85,9 @@ pub const STARTED: &str = "Pursuing it: the harness drives this task turn after 
 pub const IN_LINE: &str = "In line: as many pursuits are at work as there may be. This one starts by itself when another ends \
     or waits on the owner. Do not build it here, and do not ask him again whether to start; say in a line that it waits.";
 
+/// What he reads as he lets one go on past as many as may be at work.
+pub const GOES_ON_LATER: &str = "As many orchestrators are at work as there may be: it goes on by itself when another ends or waits on you.";
+
 /// What `task_create` says with `[tasks] pursue = false`.
 pub const OFF: &str = "Not started: pursuits are off here (`[tasks] pursue = false`). Start the \
     task without `pursue`; it reports once, and its conversation picks the work up from there.";
@@ -353,6 +356,9 @@ pub struct Pursuit {
     /// He paused it himself while it waited on a question: what it started is held too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub his_pause: bool,
+    /// He let it go on while as many were at work as may be: it stays held, and goes on by itself when there is room.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resumes: bool,
     /// The adviser's last course, for the next turn's note.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub advice: Option<String>,
@@ -727,7 +733,7 @@ pub enum Line<'a> {
     Opened {
         asks: bool,
     },
-    /// It waits in line.
+    /// It waits in line, to begin or to go on.
     InLine,
     Item,
     Waits(&'a str),
@@ -785,7 +791,9 @@ pub fn line(p: &Pursuit, what: &Line<'_>) -> String {
             )
         }
         Line::InLine => {
-            format!("{name}: in line on your yes. It starts when another ends or waits on you.")
+            format!(
+                "{name}: in line on your yes. Its turn comes when another ends or waits on you."
+            )
         }
         Line::Item => format!("{name}: {} of {} plan items done.", p.items_done, p.items),
         Line::Waits(q) => format!("✋ {who} waits on you: {q}"),
@@ -980,6 +988,26 @@ impl crate::rpc::Core {
         }
     }
 
+    /// Whether the pursuit of `session`, which he paused and lets go on (`!on`), waits in line for room instead: written to its
+    /// record, which a new pause takes back. Under its lock.
+    pub(crate) fn resumes_in_line(&self, session: &str, on: bool) -> anyhow::Result<bool> {
+        let p = read(&self.store, session)?.filter(|p| p.state == State::InProgress);
+        let Some(mut p) = p else { return Ok(false) };
+        let mut others = open(&self.store)?;
+        others.retain(|o| o.session != session);
+        let held = |s: &str| self.runner.task_paused(s);
+        let waits =
+            !on && self.runner.held_itself(session) && !has_room(&others, &p.conversation, &held);
+        if p.resumes != waits {
+            p.resumes = waits;
+            self.store.append(&[p.record()?])?;
+            if waits {
+                crate::pursuit_lines::stage(&self.outbox, &self.store, &p, &Line::InLine);
+            }
+        }
+        Ok(waits)
+    }
+
     /// The task `id` was cancelled, which wakes no parent: a pursuit that sleeps until its report is woken ([`Self::unread_wakes`]).
     pub(crate) fn pursuit_lost_a_task(&self, id: &str) {
         let parent = self
@@ -1021,6 +1049,18 @@ impl crate::rpc::Core {
     pub(crate) fn pursuits_in_line(&self) {
         if self.kernel.held_since().is_some() {
             return;
+        }
+        // Those he had paused first: they were at work before the ones in line.
+        let mut all = open(&self.store).unwrap_or_default();
+        all.sort_by_key(|p| p.opened_ms);
+        for p in all.iter().filter(|p| p.resumes) {
+            match self.hold_set(&p.execution, &p.session, false, "the line of pursuits") {
+                Ok(r) if r.paused => {}
+                Ok(_) => crate::pursuit_lines::stage(&self.outbox, &self.store, p, &Line::Resumed),
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), session = %p.session, "a pursuit in line did not go on")
+                }
+            }
         }
         match next_in_line(&self.store, &self.kernel, &|s| self.runner.task_paused(s)) {
             Ok(started) => {

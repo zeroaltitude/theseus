@@ -4,11 +4,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use theseus_kernel::{micros_to_usd, ExecState, Execution};
+use theseus_kernel::{micros_to_usd, Action, ActionState, ExecState, Execution, BUDGET_TOOL};
 use theseus_protocol::fleet::FleetState;
-use theseus_protocol::log::{LogBoat, LogReadParams, LogResult, LogTurn};
+use theseus_protocol::log::{LogAsk, LogBoat, LogReadParams, LogResult, LogTurn};
 use theseus_protocol::ship::DeckTurn;
-use theseus_protocol::{now_unix_ms, LedgerEntry};
+use theseus_protocol::{now_unix_ms, BudgetAsk, ConfirmRequest, LedgerEntry};
 
 use super::server::RpcFailure;
 use super::ship::{turn_of, BOOKED, PAGE, PAGES};
@@ -25,6 +25,9 @@ const SAID: usize = 240;
 const NEW: usize = 40;
 /// What a turn's end and its start are booked as.
 const TOLD: [&str; 3] = [BOOKED[0], BOOKED[1], "turn.started"];
+/// What a question is booked as, and what closes one that was answered or ran out.
+const ASKED: [&str; 2] = ["tool.confirm_requested", "budget.asked"];
+const CLOSED: [&str; 2] = ["action.confirm_answered", "action.expired"];
 /// Later than any row: to ask for a moment reads the rows of its minute.
 const ALWAYS: u64 = u64::MAX / 4;
 /// What stands for a text that was erased.
@@ -33,6 +36,44 @@ const ERASED: &str = "erased";
 const FIRST: usize = 12;
 /// How many turns of one talk are read back for the one that began it.
 const BACK: usize = 30;
+
+/// The question that its own row holds; none of a row that does not hold it whole.
+fn question_of(r: &LedgerEntry) -> Option<ConfirmRequest> {
+    if r.kind == ASKED[0] {
+        return serde_json::from_value(r.data.clone()).ok();
+    }
+    Some(ConfirmRequest {
+        correlation_id: r.data["correlation_id"].as_str()?.into(),
+        session_id: r.session_id.clone()?,
+        tool: BUDGET_TOOL.into(),
+        budget: Some(BudgetAsk {
+            needed_usd: r.data["needed_usd"].as_f64()?,
+            ..Default::default()
+        }),
+        ..Default::default()
+    })
+}
+
+/// How and when the question `a` ended, by the row that closed it, else by what it was settled with; none where neither says.
+pub(super) fn ended(a: &Action, rows: &[LedgerEntry]) -> Option<(&'static str, u64)> {
+    let its = |r: &&LedgerEntry| r.data["correlation_id"] == a.correlation_id.as_str();
+    if let Some(r) = rows.iter().find(its) {
+        let out = r.kind == CLOSED[1] || r.data["by"] == super::EXPIRY;
+        return Some((if out { "It expired" } else { "Answered" }, r.at_unix_ms));
+    }
+    let why = a.resolution.as_deref().unwrap_or_default();
+    let declined = why
+        .strip_prefix("declined by ")
+        .and_then(|w| w.split_once(": "));
+    let how = match declined.map_or(why, |(_, why)| why) {
+        w if w.starts_with("superseded by") => "A newer question came instead",
+        w if w.starts_with("superseded") => "A newer message came instead",
+        w if w.starts_with("withdrawn") => "Withdrawn",
+        _ if a.state == ActionState::Cancelled => "Stopped",
+        _ => return None,
+    };
+    Some((how, a.settled_at_ms?))
+}
 
 /// A task or a routine's run, and the sessions whose turns and dollars are its own.
 struct Run {
@@ -116,7 +157,61 @@ impl Core {
             self.goes_on(&mut sorter, &mut out.turns)?;
         }
         (out.turns).sort_by_key(|t| (t.turn.at_ms - t.turn.ms.min(t.turn.at_ms), t.turn.position));
+        out.asks = self.log_asks(&mut sorter, p.since_ms, p.until_ms.unwrap_or(ALWAYS))?;
         out.boats = self.log_boats(&mut sorter, (p.since_ms, now), work)?;
+        Ok(out)
+    }
+
+    /// The questions asked from `since` to `until`, each as its own row has it, and how it ended.
+    fn log_asks(
+        &self,
+        sorter: &mut Sorter<'_>,
+        since: u64,
+        until: u64,
+    ) -> Result<Vec<LogAsk>, RpcFailure> {
+        let (mut out, mut before) = (Vec::new(), None);
+        let (mut ends, mut seen) = (HashMap::new(), HashSet::new());
+        // By each row's own time: one at the edge was written a moment after it.
+        for _ in 0..PAGES {
+            let (rows, older) = self.newest_rows(&ASKED, None, before, PAGE, ALWAYS)?;
+            before = older.filter(|_| rows.first().is_some_and(|r| r.at_unix_ms >= since));
+            for r in rows
+                .iter()
+                .filter(|r| r.at_unix_ms >= since && r.at_unix_ms <= until)
+            {
+                let Some(q) = question_of(r).filter(|q| seen.insert(q.correlation_id.clone()))
+                else {
+                    continue;
+                };
+                let Some(a) = self.kernel.action(&q.correlation_id)? else {
+                    continue;
+                };
+                if !ends.contains_key(&q.session_id) {
+                    let (rows, _) =
+                        self.newest_rows(&CLOSED, Some(&q.session_id), None, PAGE, ALWAYS)?;
+                    ends.insert(q.session_id.clone(), rows);
+                }
+                let end = ended(&a, &ends[&q.session_id]);
+                if end.is_none() && !a.awaits_confirm() {
+                    continue;
+                }
+                let name = sorter.of(&q.session_id, r.turn_id.as_deref()).1;
+                let name = self.exits.text(&name).0.into_owned();
+                out.push(LogAsk {
+                    what: safe::head(&self.asked_words(&q, &name), SAID).0.to_string(),
+                    id: q.correlation_id,
+                    session_id: q.session_id,
+                    at_ms: r.at_unix_ms,
+                    name,
+                    how: end.map(|(how, _)| how.into()),
+                    end_ms: end.map(|(_, at)| at),
+                });
+            }
+            if before.is_none() {
+                break;
+            }
+        }
+        out.sort_by_key(|a| a.at_ms);
         Ok(out)
     }
 

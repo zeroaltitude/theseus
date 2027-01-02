@@ -312,11 +312,27 @@ async fn a_guarded_change_of_his_own_waits_for_the_owner() {
 /// KEY (review): a task that has read something which Jev marked as steering it does not land by itself: it is told to ask the owner.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_read_a_planted_instruction_asks_the_owner() {
+    // Before it: no landing, one that a conflict stopped, and one of another commit that got as far as the push.
+    for before in [None, Some("it conflicts"), Some(tool::STEERED)] {
+        planted(before).await;
+    }
+}
+
+async fn planted(before: Option<&str>) {
     let (y, model, mut entered) = day(Some(("sails.txt", "trimmed")), |_| {});
     *model.hold.lock().unwrap() = Some("Mend this in yourself".into());
     let (core, main) = (&y.core, y.main());
     let b = until_book(&y, "task", |b| b.causes.iter().any(|c| c.run.is_some())).await;
     let run = b.causes[0].run.clone().unwrap();
+    if let Some(why) = before {
+        let l = book::Landing {
+            call: "act_before".into(),
+            session: run.clone(),
+            step: book::Step::Stopped(why.into()),
+            ..book::Landing::default()
+        };
+        book::add(&core.store, l).unwrap();
+    }
     entered.recv().await.unwrap();
     model.gate.add_permits(1);
     // Its commit is made, and its next call is the landing. What it read meanwhile is marked.
@@ -342,7 +358,8 @@ async fn what_read_a_planted_instruction_asks_the_owner() {
         text.contains("I have not looked whether it changes guarded files"),
         "{text}"
     );
-    assert!(book::read(&core.store).unwrap().is_empty(), "nothing lands");
+    let landings = book::read(&core.store).unwrap().len();
+    assert_eq!(landings, before.iter().len(), "nothing lands");
     assert_eq!(y.main(), main);
     let nodes = json!(model.requests.lock().unwrap().last().unwrap().messages).to_string();
     assert!(
@@ -416,7 +433,13 @@ async fn what_a_helper_read_stops_it_right_before_the_push() {
         let asked = asked
             .iter()
             .filter(|b| b["text"].as_str().unwrap().starts_with("Shall this land?"));
-        assert_eq!(asked.count(), 1, "marks: {marks}");
+        let asked: Vec<_> = asked.collect();
+        assert_eq!(asked.len(), 1, "marks: {marks}");
+        let text = asked[0]["text"].as_str().unwrap();
+        assert!(
+            !text.contains("guarded files"),
+            "it was looked at, and there are none: {text}"
+        );
     }
 }
 
