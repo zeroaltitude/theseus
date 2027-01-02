@@ -27,18 +27,28 @@ fn commit() -> String {
         .filter(|c| !c.trim().is_empty())
         .map(|c| c.trim().to_string())
         .or_else(|| git(&["rev-parse", "HEAD"]));
-    // What moves HEAD: HEAD itself, the branch it names (loose, or packed),
-    // each where git keeps it (a worktree keeps its HEAD apart from the
-    // refs). A path that does not exist is not watched: cargo would run the
-    // script on every build.
-    let mut watched = vec!["HEAD".to_string(), "packed-refs".to_string()];
-    watched.extend(git(&["symbolic-ref", "-q", "HEAD"]));
-    for name in &watched {
-        if let Some(p) = git(&["rev-parse", "--path-format=absolute", "--git-path", name]) {
-            if Path::new(&p).exists() {
-                println!("cargo:rerun-if-changed={p}");
-            }
+    // A path that does not exist is not watched: cargo would run the script on every build.
+    let path = |name: &str| {
+        git(&["rev-parse", "--path-format=absolute", "--git-path", name])
+            .filter(|p| Path::new(p).exists())
+    };
+    let branch = git(&["symbolic-ref", "-q", "HEAD"]);
+    for name in moves_head(branch.as_deref(), |name| path(name).is_some()) {
+        if let Some(p) = path(name) {
+            println!("cargo:rerun-if-changed={p}");
         }
     }
     commit.unwrap_or_default()
+}
+
+/// What moves HEAD, each where git keeps it: HEAD itself, and the file of the branch it names. `packed-refs` only for a branch
+/// that has no file of its own: every worktree of the repository shares it, so a neighbour's `git fetch` or deleted branch
+/// would compile these programs, and the core's tests with them, a second time, under the gate's lock (issue 7). Such a branch
+/// gets its file at the next commit, which touches neither HEAD nor `packed-refs`, but always HEAD's own log.
+fn moves_head(branch: Option<&str>, is_there: impl Fn(&str) -> bool) -> Vec<&str> {
+    match branch {
+        None => vec!["HEAD"],
+        Some(b) if is_there(b) => vec!["HEAD", b],
+        Some(_) => vec!["HEAD", "packed-refs", "logs/HEAD"],
+    }
 }
