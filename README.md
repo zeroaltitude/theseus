@@ -266,47 +266,51 @@ Theseus has one daily user so far, and we would like to hear from a second.
 
 ## Dependencies
 
-Theseus needs two keys and a Linux machine. Everything else adds something, in one particular way, and nothing breaks without it.
-There is no database server, no vector store and no container system to run.
+Theseus needs two keys and a Linux machine. What is optional adds something, in one particular way, and nothing breaks without it.
+What is built in is part of the program: nothing to install and nothing to look after. There is no database server, no vector store
+and no container system to run.
 
-**Services**
+Where it says "Measured against", we ran both. What stands after "Instead" is our opinion, not a test of ours.
 
-| Dependency | What it does here | Required? | Without it | Why this one |
-|---|---|---|---|---|
-| **Claude** (Anthropic's API) | Thinks, writes and uses the tools | Required | Theseus starts, and answers nothing but how to add the key | The model it is built around, [called directly](docs/spec/02-part1-s0.md) and not through a middleman |
-| **Jev** (TypeSafe) | Makes the small judgments around a message: which model fits it, whether an action can be undone, whether text from outside looks wrong | Required | As with Claude | Under a dollar a month for 300 judgments a day, so it can be asked all the time |
-| **Web search** (Brave) | Looks things up | Optional | It has no search, and still reads an address you give it | Ranked results with their titles and a few lines of text |
-| **Discord** | Talks to you on your phone, in text and by voice | Optional | You talk to it in the terminal and on its web page; its questions are asked there, and its notices are in a conversation called Notices | It reaches you anywhere, and an answer is one press of a button |
-| **1Password** | Keeps the keys; the settings only say where each one is | Optional | Keys are in files only you can read, or in the environment | [No key is ever written](docs/spec/02-part1-s0.md) to a settings file, a log or a backup, and one is changed or cut off in one place |
-| **Amazon S3** | Holds a live copy of everything it remembers, seconds behind | Optional | The only copy is on your own disk | If the machine is lost, it [comes back on another](docs/back-up-and-restore.md); the copy is in your account and nowhere else |
-| **Deepgram** | Turns speech into text and text into speech | Optional | No voice; a recording is kept, and it says that it can't transcribe it | [Both directions with one key](docs/design/m7-surface.md) |
-| **Google**, **GitHub** | Mail, calendar and files; pull requests and issues | Optional | It can't work in those accounts | |
-| **Other model providers** | Answer where you choose them over Claude | Optional | Claude answers everything | |
+**How it remembers**, all on your own disk
 
-**On the machine**
+| Role | What it is, and what it does | What we use | Why it is good at this, and what else there is |
+|---|---|---|---|
+| **Write-ahead log** | A diary that is only ever added to. Every message, tool call, decision and cost goes in here first. It is the one true record | **A file format of our own** · built in | Once a write returns, it is on the disk. Each entry has a checksum, and one that a crash cut in half is taken off at the next start. [All the rest can be thrown away and made again from it](docs/spec/02-part1-s0.md)<br>**Without it:** no memory at all, and nothing to copy elsewhere.<br>**Instead:** letting a database be the truth; then a fault in it costs the data and not only an index. |
+| **Exact lookup** | The card catalogue of the log: how does this task stand, show me this conversation, what happened on Tuesday. It says where in the log to look | **redb**, a database in one file (Rust) · built in | It finds one thing among millions at once, reading never waits for writing, and there is no server.<br>**Without it:** the whole log is read to answer anything.<br>**Measured against** [fjall](docs/spec/02-part1-s0.md): redb opens 2 times faster and is 10 to 17 times faster at "the latest of everything". fjall writes 1.7 times faster, but there the disk sets the pace.<br>**Instead:** SQLite, RocksDB. |
+| **Search by words** | Like the index at the back of a book, for every word ever said. Good when you know the word: a ticket number, a name | **tantivy**, a search library (Rust) · built in | The best match comes first, because rare words count for more. It is [pure Rust](docs/design/m6-memory.md) and runs in a process of our own.<br>**Without it:** exact words and numbers are hard to find; meaning alone is poor at those.<br>**Instead:** Elasticsearch (a server to look after), the text search of SQLite. |
+| **Search by meaning** | Turns a text into a list of numbers; texts that mean nearly the same get nearly the same numbers. Ask for "the load balancer decision" and it finds the talk where nobody used those words | **nomic-embed-text-v1.5**, an open model of 550 MB · optional | It runs on your own processor. On hard questions it [found 22 of 34 notes, and words found 14](docs/benchmarks/omnibus.md). Its numbers still work when they are cut short: a fast look with the short ones, then the best 100 again with the long ones.<br>**Without it:** search goes by words alone, and health says so.<br>**Instead:** OpenAI's or Cohere's service; then all you say is sent to them. |
+| **Running that model** | Does the model's arithmetic | **candle**, a library from Hugging Face (Rust) · built in | No Python and no model server.<br>**Without it:** no search by meaning.<br>**Measured against** [tract](docs/benchmarks/omnibus.md): candle is about 1.3 to 1.4 times faster, and 1.6 MB in the program instead of 22.<br>**Instead:** ONNX Runtime, or a server such as Ollama. |
+| **Finding the nearest meanings** | Compares your question's numbers with the stored ones. Before each answer it looks at what is recent, often used and important, and at the nearest part of the rest; when you search on purpose it looks at every one | **A scan of our own** · built in | Simple, and fast enough. Reading everything before each message [took up to 1.5 seconds, and a quarter of one is allowed](docs/design/index-hot-cold.md); hence the two ways.<br>**Without it:** no search by meaning.<br>**Instead:** a vector database such as Qdrant, Pinecone or LanceDB; one more system to run. |
 
-| Dependency | What it does here | Required? | Without it | Why this one |
-|---|---|---|---|---|
-| **Linux**, with systemd | Starts processes, watches files, and shuts a risky command in a room of its own | Required | It does not run | It [uses what the kernel offers](docs/spec/02-part1-s0.md) instead of what every system has in common. The sandbox starts without Docker and without root |
-| **nomic-embed-text-v1.5** (an open model, 550 MB) | Search by meaning: ask for "the load balancer decision" and it finds the talk where nobody used those words | Optional | Search goes by words alone, and health says so | It runs on your own processor. On hard questions it [found 22 of 34 notes, and words found 14](docs/benchmarks/omnibus.md). Its numbers still work when they are cut short: a fast look with the short ones, then the best 100 again with the long ones |
-| **Language servers** | Know code as a compiler does: where a thing is defined, and who uses it | Optional | Code is read and searched as text | One takes up to two and a half minutes to warm up and then answers in milliseconds, so it is [a service of the machine](docs/design/language-servers.md) that stays |
-| **git** (the program) | Lands finished work on a branch | Optional | It still reads a repository's history and changes, with code of its own | |
-| **ffmpeg** | Takes the sound and a strip of pictures out of a video | Optional | A recording is still transcribed; of a video it sees no pictures | |
-| A C compiler, `cmake`, Rust, Node | Build it | To build only | A finished build runs without them | |
+**How it thinks and works**
 
-**Built in**, with nothing to install or to look after:
+| Role | What it is, and what it does | What we use | Why it is good at this, and what else there is |
+|---|---|---|---|
+| **Thinking** | Reads, reasons, writes, and decides which tool to use | **Claude**, a service of Anthropic · required | Strong at long work with many tools. It is [called directly](docs/spec/02-part1-s0.md), with no middleman.<br>**Without it:** Theseus starts, and answers nothing but how to add the key.<br>**Instead:** GPT, GLM and others, which you can use beside Claude (optional). |
+| **Quick judgment** | The small questions around every message: which model fits it, can this action be undone, does text from outside look wrong | **Jev**, a service of TypeSafe · required | It judges, where a list of words only matches. 300 judgments a day cost under a dollar a month, so it can be asked all the time.<br>**Without it:** as without Claude.<br>**Instead:** asking a large model each time (slow and dear), or fixed rules (blind). |
+| **A safe room for commands** | Gives a risky command files and a network of its own and takes its powers away. The system also starts Theseus and watches files for it | **Linux**, with systemd · required | It [uses what the kernel offers](docs/spec/02-part1-s0.md): it starts without root and without anything to install.<br>**Without it:** Theseus does not run.<br>**Instead:** Docker or a virtual machine; heavier, and one more thing to run. |
+| **Doing many things at once** | Keeps conversations, tasks, timers and connections going side by side | **tokio** (Rust) · built in | Thousands of things can wait without holding each other up, and most network libraries in Rust expect it.<br>**Without it:** one long task holds up everything else.<br>**Instead:** smol, or plain threads. |
+| **Knowing code** | Knows code as a compiler does: where a thing is defined, and who uses it | **Language servers**, one for each language · optional | One takes up to two and a half minutes to warm up and then answers in milliseconds, so it is [a service of the machine](docs/design/language-servers.md) that stays.<br>**Without it:** code is read and searched as text. |
+| **Landing finished work** | Puts finished work on a branch | **git**, the program · optional | It is what the repositories are kept with.<br>**Without it:** a repository's history and changes are still read, with code of our own. |
+| **Looking into a video** | Takes the sound and a strip of pictures out of it | **ffmpeg**, a program · optional | It reads nearly every format.<br>**Without it:** a recording is still written out; of a video no pictures are seen. |
+| **Web page** | Tasks, costs, the log and the Ship in your browser | **axum** (Rust) and **React**, with ECharts and three.js · built in | Theseus serves it itself, so there is no web server to set up.<br>**Without it:** the terminal, and Discord if you have it.<br>**Instead:** nginx and a second program. |
+| **Terminal** | The full screen in a terminal | **ratatui** (Rust) · built in | A real app in plain text, also over SSH.<br>**Without it:** typed commands only. |
 
-| Dependency | What it does here, and what it is good at | Why this one |
-|---|---|---|
-| **The log** (our own) | The one true record: every message, tool call, decision and cost is added at its end. Once a write returns it is safely on disk, and a write that a crash cut in half is taken off at the next start | [All the rest can be thrown away and made again from it](docs/spec/02-part1-s0.md). It is also what is copied to S3 |
-| **redb**, a database in one file | The card catalogue of the log: how does this task stand, show me this conversation, what happened on Tuesday. It finds one thing among millions at once, and reading never waits for writing | [Measured against fjall](docs/spec/02-part1-s0.md): it opens 2 times faster and is 10 to 17 times faster at "the latest of everything". fjall writes 1.7 times faster, but there the disk sets the pace |
-| **tantivy**, a search library | Search by words, like the index at the back of a book for every word ever said. Rare words count for more, so the best match comes first | [Pure Rust](docs/design/m6-memory.md), inside our own search process |
-| **candle**, which runs models | Runs the nomic model, with no Python and no model server | [Measured against tract](docs/benchmarks/omnibus.md): about 1.3 to 1.4 times faster, and 1.6 MB in the program instead of 22 |
-| **Our own scan**, in place of a vector database | Finds the texts that mean nearly the same. Before each answer it looks at what is recent, often used and important, and at the nearest part of the rest; when you search on purpose it looks at every one | Reading everything before each message [took up to 1.5 seconds, and a quarter of one is allowed](docs/design/index-hot-cold.md) |
-| **tokio**, **reqwest**, **rustls** | Keep conversations, tasks, timers and connections going side by side | |
-| **axum**, **React**, **ECharts**, **three.js** | The web page, its charts and the Ship, served by Theseus itself | |
-| **ratatui** | The full screen in a terminal, also over SSH | |
-| **twilight**, **songbird** | Discord's messages, and its voice channels | |
+**How it reaches the world**
+
+| Role | What it is, and what it does | What we use | Why it is good at this, and what else there is |
+|---|---|---|---|
+| **Reaching your phone** | Messages, buttons for a yes or a no, threads and voice calls | **Discord**, a service; through twilight and songbird (Rust) · optional | It is on every device, and an answer is one press of a button.<br>**Without it:** you talk to Theseus in the terminal and on its web page; its questions are asked there, and its notices are in a conversation called Notices.<br>**Instead:** Slack, Telegram, or an app of our own. |
+| **Web search** | Looks things up | **Brave Search**, a service · optional | It has an index of the web of its own, and gives ranked results with their titles and a few lines of text.<br>**Without it:** there is no search; an address you give is still read.<br>**Instead:** Google, Bing, Exa, Tavily. |
+| **Ears and voice** | Turns speech into text and text into speech | **Deepgram**, a service · optional | [Both directions with one key](docs/design/m7-surface.md).<br>**Without it:** no voice; a recording is kept, and Theseus says that it can't write it out.<br>**Instead:** Whisper, ElevenLabs. |
+| **Keeping keys** | The settings only say where a key is; the key stays in the vault | **1Password**, a service · optional | A key is changed or cut off in one place. [None is ever written](docs/spec/02-part1-s0.md) to a settings file, a log or a backup.<br>**Without it:** keys are in files only you can read, or in the environment.<br>**Instead:** HashiCorp Vault, AWS Secrets Manager. |
+| **A copy elsewhere** | A live copy of the log, seconds behind, in your own account | **Amazon S3**, a service · optional | It hardly ever loses anything and costs little. If the machine is lost, Theseus [comes back on another](docs/back-up-and-restore.md).<br>**Without it:** the only copy is on your own disk.<br>**Instead:** another disk, or another cloud. |
+| **Mail, calendar, files and code** | Works in your accounts there | **Google** and **GitHub**, services · optional | They are where these things already are.<br>**Without it:** Theseus can't work in those accounts. |
+| **Being known to another Theseus** | A pair of keys made at the first start. What it signs shows that it is the same Theseus as before | **aws-lc-rs**, the cryptography of AWS (Rust around C) · built in | It has both kinds of key that are used together: Ed25519, and ML-DSA-87, which still holds if a quantum computer breaks the first.<br>**Without it:** no other server could tell whom it talks to.<br>**Instead:** ring, which the rest of the program uses, has no ML-DSA. |
+| **Encrypted connections** | Carries everything that goes to a service | **reqwest** and **rustls** (Rust) · built in | Both are in the program, so there is no OpenSSL to install.<br>**Without it:** no service is reached.<br>**Instead:** OpenSSL. |
+
+To build it you also need Rust, a C compiler, `cmake` and Node. A finished build runs without them.
 
 ## Set it up
 

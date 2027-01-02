@@ -437,27 +437,29 @@ mod tests {
         }
     }
 
-    /// The README's table of dependencies says "Required" of the services in [`NEEDS`] and of no other, and "Optional" of each
-    /// of the [`ADDITIONS`].
+    /// The README's tables of dependencies say "required" of Linux and the services in [`NEEDS`] and of nothing else, and
+    /// "optional" of each of the [`ADDITIONS`].
     #[test]
     fn the_readme_requires_what_theseus_needs_and_nothing_else() {
         let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md");
         let text = std::fs::read_to_string(at).unwrap();
-        let (_, rest) = text.split_once("\n**Services**\n").expect("the table");
-        let (services, _) = rest.split_once("\n**On the machine**\n").expect("its end");
-        let says = |word: &str| -> Vec<&str> {
-            let rows = services
-                .lines()
-                .filter(|l| l.contains(&format!("| {word} |")));
-            rows.filter_map(|l| l.split("**").nth(1)).collect()
+        let (_, rest) = text.split_once("\n## Dependencies\n").expect("the tables");
+        let (tables, _) = rest.split_once("\n## ").expect("their end");
+        let marked = |word: &str| -> Vec<&str> {
+            let end = format!("· {word} |");
+            tables.lines().filter(|l| l.contains(&end)).collect()
         };
-        let named = |of: &[Need]| -> Vec<&str> { of.iter().map(|n| n.name).collect() };
-        assert_eq!(says("Required"), named(&NEEDS));
-        let optional = says("Optional");
-        assert!(
-            named(&ADDITIONS).iter().all(|a| optional.contains(a)),
-            "{optional:?}"
-        );
+        // What is used stands in the third column, after the role's own name.
+        let used = |l: &&str| l.split("**").nth(3).unwrap().to_string();
+        let mut required: Vec<String> = NEEDS.iter().map(|n| n.name.into()).collect();
+        required.push("Linux".into());
+        let rows = marked("required");
+        assert_eq!(rows.iter().map(used).collect::<Vec<_>>(), required);
+        let optional = marked("optional");
+        for a in &ADDITIONS {
+            let name = format!("**{}**", a.name);
+            assert!(optional.iter().any(|l| l.contains(&name)), "{name}");
+        }
     }
 
     /// A step is one its setup lists, by its whole name or by the start a `*` leaves open; what is the person's own is never to do.
