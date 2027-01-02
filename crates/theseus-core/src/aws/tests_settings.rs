@@ -251,6 +251,8 @@ async fn a_key_in_a_command_an_address_a_comment_or_a_block_does_not_go() {
         "c4rillon-bell",
         "MIIEinventedblock",
         "77ab-short",
+        "my-token-9",
+        "q7-in-a-flag",
     ];
     lab.write(
         "etc/own.toml",
@@ -260,8 +262,9 @@ async fn a_key_in_a_command_an_address_a_comment_or_a_block_does_not_go() {
              [mcp.servers.b]\ncommand = [\"b-mcp\", \"--token\", \"{}\", \"--header\", \"Authorization: Bearer {}\"]\n\
              [mcp.servers.c]\nurl = \"https://c.example/s/{}/mcp\"\n\
              [mcp.servers.d]\ncommand = [\"npx\", \"-y\", \"@harbour/server@2026.7.28\", \"-e\", \"D_TOKEN\", \"--header\", \
-             \"Authorization: Bearer $D_TOKEN\"]\nurl = \"https://d.example/v1/mcp\"\n",
-            keys[3], keys[4], keys[0], keys[1], keys[6], keys[2],
+             \"Authorization: Bearer $D_TOKEN\", \"--api-key=op://harbour/d/key\", \"--secret\", \"env:D_SECRET\"]\nurl = \"https://d.example/v1/mcp\"\n\
+             [mcp.servers.e]\ncommand = [\"sh\", \"-c\", \"e-mcp --token {} --url=https://e.example/?k={}\"]\n",
+            keys[3], keys[4], keys[0], keys[1], keys[6], keys[2], keys[7], keys[8],
         ),
     );
     lab.write(
@@ -284,6 +287,7 @@ async fn a_key_in_a_command_an_address_a_comment_or_a_block_does_not_go() {
         "mcp.servers.a.command in theseus.toml",
         "mcp.servers.b.command in theseus.toml",
         "mcp.servers.c.url in theseus.toml",
+        "mcp.servers.e.command in theseus.toml",
         "personas/tern/account.json (it holds a private key)",
         "line 1 in personas/tern/soul.md",
     ] {

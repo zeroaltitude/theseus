@@ -396,14 +396,12 @@ fn found(doc: &toml::Table, names: &[String], scrubber: &Scrubber) -> Vec<(Strin
             }
             toml::Value::Integer(n) if secret => out.push((at, n.to_string())),
             toml::Value::String(s) if s != LEFT_OUT && !s.is_empty() => {
-                let local = is_local(&s) && check_local(&s).is_ok();
-                let fine = local || SecretRef::parse(&s).is_ok();
                 let address = !s.contains(' ') && address(&s);
                 let line = command(&at) && !given(&[toml::Value::String(s.clone())]).is_empty();
                 // A host's pinned key is its public one.
                 let shaped = !at.ends_with("host_key") && words(&s).any(credential_shaped);
                 let value = secret || address || line || shaped || looks_like_a_secret(&last(&at));
-                if !fine && (value && !names.contains(&s) || scrubber.scrub(&s).1 > 0) {
+                if !refers(&s) && (value && !names.contains(&s) || scrubber.scrub(&s).1 > 0) {
                     out.push((at, s));
                 }
             }
@@ -420,8 +418,8 @@ fn found(doc: &toml::Table, names: &[String], scrubber: &Scrubber) -> Vec<(Strin
 fn given(command: &[toml::Value]) -> Vec<String> {
     let says = |n: &str| {
         let n = n.trim_start_matches('-').to_lowercase().replace('-', "_");
-        let auth = n.contains("authorization") || n == "bearer" || n == "basic";
-        auth || looks_like_a_secret(&n) || n == "key" || n.ends_with("_key")
+        let auth = n.contains("authorization") || n == "key" || n.ends_with("_key");
+        auth || looks_like_a_secret(&n)
     };
     let (mut out, mut next) = (Vec::new(), false);
     let texts = command.iter().filter_map(|v| v.as_str());
@@ -429,20 +427,28 @@ fn given(command: &[toml::Value]) -> Vec<String> {
         let mut key = false;
         for w in s.split_whitespace() {
             let (name, rest) = w.split_once(['=', ':']).unwrap_or((w, ""));
-            // `$NAME` is where a key is, and no key.
-            let value = !w.starts_with(['-', '$']);
-            key |= next && value && !says(name);
-            key |= says(name) && !rest.is_empty() && !rest.starts_with('$');
-            key |= address(w) || value && !w.contains("://") && !w.contains("@sha256:") && a_key(w);
+            // A reference, or `$NAME`, is where a key is, and no key.
+            let place = |w: &str| w.starts_with('$') || refers(w);
+            let scheme = matches!(w.to_lowercase().as_str(), "bearer" | "basic");
+            let value = !w.starts_with('-') && !place(w);
+            key |= next && value && !scheme;
+            key |= says(name) && !rest.is_empty() && !place(rest);
+            key |= !place(w) && !place(rest) && (address(w) || address(rest));
+            key |= value && !w.contains("://") && !w.contains("@sha256:") && a_key(w);
             let flag = w.starts_with('-') && rest.is_empty() && says(name);
             let header = w.strip_suffix(':').and_then(|w| w.rsplit('=').next());
-            next = flag || header.is_some_and(says) || next && says(name);
+            next = flag || header.is_some_and(says) || next && scheme;
         }
         if key {
             out.push(s.to_string());
         }
     }
     out
+}
+
+/// Whether `s` says where a secret is.
+fn refers(s: &str) -> bool {
+    is_local(s) && check_local(s).is_ok() || SecretRef::parse(s).is_ok()
 }
 
 /// Whether an address has a sign-in, a query, or a key in what follows its host.
