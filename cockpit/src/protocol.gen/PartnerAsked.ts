@@ -27,4 +27,8 @@ came: boolean,
 /**
  * Its owner has said yes, and this one's word is the last.
  */
-theirs_yes: boolean, ends_at_ms: number, };
+theirs_yes: boolean, ends_at_ms: number, 
+/**
+ * What its questions may cost a day, once the two are paired.
+ */
+day_usd: number, };
