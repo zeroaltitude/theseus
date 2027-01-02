@@ -6,9 +6,21 @@
 //! address only. A POST carries one JSON-RPC message, and the answer is
 //! `application/json`: v1 streams nothing, so a long turn answers with its
 //! status instead. A GET answers 405, since there is no server stream.
-//! `Mcp-Session-Id` is set at `initialize`, rides on every later request
-//! (none: 400; unknown or idle too long: 404, and the client makes a new
-//! one), and a DELETE ends it.
+//! HTTP/1.1, or HTTP/2 from a client that begins with it (there is no TLS to
+//! agree on it by).
+//!
+//! **Revisions**, side by side, by how the request comes:
+//! - one that says 2026-07-28 is answered for itself ([`alone`]): its headers
+//!   are held against its body, and nothing of it is kept but its client's
+//!   name, for health;
+//! - one that begins with `initialize` has a session, as before:
+//!   `Mcp-Session-Id` is set there, rides on every later request (none: 400;
+//!   unknown or idle too long: 404, and the client makes a new one), and a
+//!   DELETE ends it.
+//!
+//! No rule here hangs on a session. What a client may do and which
+//! conversations are its own is the core's, from the conversation named in the
+//! call (`session_id`, the one handle there is).
 //!
 //! **Security**, in order, before anything is read:
 //! - the connection's peer, when the wire-in gives an `admit` check (the
@@ -31,8 +43,8 @@
 //! as an in-process protocol client, as the Discord binding's
 //! `rpc_client.rs` is, and [`FakeCore`] stands in for tests. The server
 //! passes each call's [`Caller`]: the MCP client's name (the session's
-//! label is `mcp <name>`), its MCP session, and the connection's two ends,
-//! for the peer trace. Approvals never come from here: that is the core's
+//! label is `mcp <name>`), its MCP session if it has one, and the connection's
+//! two ends, for the peer trace. Approvals never come from here: that is the core's
 //! rule for `Surface::Mcp`.
 //!
 //! **Tools.** `conversation_open`, `conversation_send`,
@@ -64,6 +76,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::jsonrpc::{self, clip, code, Incoming};
 use crate::types::Implementation;
+
+mod alone;
 
 /// How the server runs. The wire-in fills it from `[mcp_server]` and the
 /// vault's key.
@@ -131,12 +145,14 @@ calls wait for the operator's approval, which is never given through MCP.";
 /// Who is calling: the MCP client, and the connection it called on.
 #[derive(Debug, Clone)]
 pub struct Caller {
-    /// `clientInfo.name` from its `initialize`: a session it opens is
-    /// labelled `mcp <name>`.
+    /// `clientInfo.name`, from its `initialize` or this very request: a
+    /// session it opens is labelled `mcp <name>`. Its own word, so nothing is
+    /// decided by it.
     pub client_name: String,
     pub client_version: String,
-    /// The MCP session (not a Theseus session).
-    pub mcp_session: String,
+    /// The MCP session (not a Theseus session), for a client that began with
+    /// `initialize`.
+    pub mcp_session: Option<String>,
     /// The connection's two ends, for the peer trace (the loopback owner,
     /// through `/proc/net/tcp`).
     pub ends: Ends,
@@ -314,10 +330,12 @@ pub trait CoreClient: Send + Sync + 'static {
 pub struct Stats {
     pub listening: bool,
     pub port: u16,
+    /// Live sessions, and the clients without one seen within `session_idle`.
     pub sessions: usize,
-    /// The client names of the live sessions, sorted, once each.
+    /// The names of both, sorted, once each.
     pub clients: Vec<String>,
-    /// Sessions opened since the start, and the last client to open one.
+    /// Sessions opened since the start, and clients without one that came (or
+    /// came back after `session_idle`); and the last of either.
     pub opened: u64,
     pub last_client: Option<String>,
     pub calls: u64,
@@ -362,6 +380,7 @@ impl Server {
             addr,
             core,
             sessions: Mutex::new(HashMap::new()),
+            alone: Mutex::new(HashMap::new()),
             opened: AtomicU64::new(0),
             last_client: Mutex::new(None),
             calls: AtomicU64::new(0),
@@ -410,6 +429,9 @@ struct Shared<C> {
     key_digest: [u8; 32],
     bucket: Mutex<Bucket>,
     sessions: Mutex<HashMap<String, McpSession>>,
+    /// The clients without a session, by name, and when each was last seen:
+    /// for health alone.
+    alone: Mutex<HashMap<String, Instant>>,
     opened: AtomicU64,
     last_client: Mutex<Option<String>>,
     calls: AtomicU64,
@@ -441,12 +463,15 @@ impl<C: CoreClient> Shared<C> {
             let sessions = lock(&self.sessions);
             sessions.values().map(|s| s.client.name.clone()).collect()
         };
+        let seen = self.seen_alone();
+        let sessions = clients.len() + seen.len();
+        clients.extend(seen);
         clients.sort();
         clients.dedup();
         Stats {
             listening: !self.stopped.is_cancelled(),
             port: self.addr.port(),
-            sessions: lock(&self.sessions).len(),
+            sessions,
             clients,
             opened: self.opened.load(Ordering::Relaxed),
             last_client: lock(&self.last_client).clone(),
@@ -763,6 +788,9 @@ async fn post<C: CoreClient>(
             return initialize(s, id.clone(), params);
         }
     }
+    if alone::is(headers, &incoming) {
+        return alone::answer(s, ends, headers, incoming).await;
+    }
     let Some(session_id) = session else {
         return rpc_refusal(
             StatusCode::BAD_REQUEST,
@@ -795,7 +823,7 @@ async fn post<C: CoreClient>(
     let caller = Caller {
         client_name: client.name,
         client_version: client.version,
-        mcp_session: session_id,
+        mcp_session: Some(session_id),
         ends,
     };
     let answer = match method.as_str() {
@@ -832,7 +860,7 @@ fn initialize<C: CoreClient>(s: &Arc<Shared<C>>, id: Value, params: &Value) -> R
     let version = if crate::supports(asked) {
         asked
     } else {
-        crate::LATEST_PROTOCOL_VERSION
+        crate::LATEST_HANDSHAKE_VERSION
     };
     let client: Implementation = params
         .get("clientInfo")
@@ -855,7 +883,7 @@ fn initialize<C: CoreClient>(s: &Arc<Shared<C>>, id: Value, params: &Value) -> R
     json_answer(jsonrpc::response(id, result), Some(&session))
 }
 
-/// The tools.
+/// The tools, in one order always.
 fn tools() -> Value {
     let session_id =
         json!({ "type": "string", "description": "A session id from conversation_open (ses_…)." });

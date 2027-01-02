@@ -10,6 +10,7 @@ const info = (id: string, title: string, state: string) => ({ id, title, state }
 
 test('a change names the project it replaces, from what the page showed', () => {
   assert.equal(seenOf(conv()), 'none')
+  assert.deepEqual(fileCall(conv(survey), 'tsk_b', ['t1', 't2']), { ...fileCall(conv(survey), 'tsk_b'), turns: ['t1', 't2'] }, 'one talk of it alone')
   assert.deepEqual(fileCall(conv(survey), null), { session: 'ses_a', project: 'none', was: 'tsk_survey' })
   assert.deepEqual(fileCall(conv(), 'tsk_survey'), { session: 'ses_a', project: 'tsk_survey', was: 'none' })
 })

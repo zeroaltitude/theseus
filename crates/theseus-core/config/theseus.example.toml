@@ -729,7 +729,7 @@ judge_wait_ms = 200                     # the most a turn waits for that judgmen
 # runaway_factor = 10.0                 # "let the budget notify be the authority unless 'runaway train' mode is triggered, which is,
 #                                       #  observationally, spend is 10x over the limit": at this many times the hour's or the day's
 #                                       #  line, new AWS actions that reserve are refused until the hour or day turns (default 10, at least 2)
-# durability = true                    # ship the store off the machine (default false; needs owner_role): WAL segments and blobs to the foundation's bucket, index rows to its table, under durability/<deployment>/
+# durability = true                    # keep a copy of the store and the settings off the machine (default false; needs owner_role): to the foundation's bucket, index rows to its table, under durability/<deployment>/ (docs/back-up-and-restore.md)
 # endpoint = "http://127.0.0.1:4566"    # tests and scratch daemons only: a stand-in for AWS on this machine
 # [aws.accounts.111122223333.hands_network]   # an existing VPC for Fargate hands (default none: the hands network stack makes its own VPC)
 # vpc = "vpc-0123456789abcdef0"         # Theseus uses it and never changes it; its subnets route out through its own NAT

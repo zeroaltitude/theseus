@@ -25,6 +25,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use serde_json::json;
 use theseus_core::approval::{Client, Surface};
+use theseus_core::aws::durable;
 use theseus_core::config::{Lookup, NO_CONFIG};
 use theseus_core::config_change::restart;
 use theseus_core::config_copy::{self, Compared};
@@ -176,6 +177,11 @@ enum Cmd {
         /// aside (theseus-15g).
         #[arg(long, conflicts_with = "force")]
         repair: bool,
+        /// From s3:// alone: bring back the settings and not the store, as they were at this time
+        /// ("2026-12-31 19:00", an RFC 3339 time, or "now"). A file that is there is never written
+        /// over: the copy's lies beside it, so the daemon may go on running.
+        #[arg(long, value_name = "WHEN", conflicts_with_all = ["force", "repair"])]
+        settings_at: Option<String>,
     },
     /// Install the daemon as a systemd service: --user (yours), or --separate (as its own
     /// user; needs root). Prints a plan; --apply performs it, --check compares, --remove undoes.
@@ -596,9 +602,17 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         from,
         force,
         repair,
+        settings_at,
     }) = &cli.cmd
     {
         let fetch: Arc<dyn theseus_core::secrets::Fetch> = op.clone();
+        if let Some(when) = settings_at {
+            let (at, aws) = (moment(when)?, restore_account(&cfg, (fetch, origin))?);
+            let url = from.to_string_lossy();
+            let said = durable::restore::settings_from_s3(&aws, &url, &state_dir, at).await?;
+            out(&said)?;
+            return Ok(Exit::Done);
+        }
         restore(
             &cli,
             &cfg,
@@ -1953,31 +1967,47 @@ async fn restore_s3(
     state_dir: &std::path::Path,
     socket: &std::path::Path,
     force: bool,
-    (fetch, origin): (Arc<dyn theseus_core::secrets::Fetch>, Instant),
+    vault: (Arc<dyn theseus_core::secrets::Fetch>, Instant),
 ) -> Result<()> {
+    let aws = restore_account(cfg, vault)?;
+    let r =
+        durable::restore::from_s3(&aws, url, state_dir, socket, force, &Default::default()).await?;
+    let mut text = durable::restore::lines(&r);
+    text.push_str(&restore_lines(&r.restore));
+    text.push_str(&durable::restore::after_lines(&r));
+    text.push_str("start theseusd to serve it; the ledger's last row is store.restored\n");
+    out(&text)
+}
+
+/// The AWS accounts a restore reads in, their keys on the way from the vault.
+fn restore_account(
+    cfg: &Config,
+    (fetch, origin): (Arc<dyn theseus_core::secrets::Fetch>, Instant),
+) -> Result<Arc<theseus_core::aws::Aws>> {
     let secrets = SecretBoard::for_config(&cfg.secrets, origin);
     tokio::spawn(theseus_core::secrets::resolve_into(
         secrets.clone(),
         cfg.secrets.clone(),
         fetch,
     ));
-    let Some(aws) = theseus_core::aws::Aws::from_config(&cfg.aws, secrets) else {
-        anyhow::bail!("the config binds no AWS account, so there is no bucket to restore from");
-    };
-    let r = theseus_core::aws::durable::restore::from_s3(
-        &aws,
-        url,
-        state_dir,
-        socket,
-        force,
-        &Default::default(),
-    )
-    .await?;
-    let mut text = theseus_core::aws::durable::restore::lines(&r);
-    text.push_str(&restore_lines(&r.restore));
-    text.push_str(&theseus_core::aws::durable::restore::after_lines(&r));
-    text.push_str("start theseusd to serve it; the ledger's last row is store.restored\n");
-    out(&text)
+    theseus_core::aws::Aws::from_config(&cfg.aws, secrets)
+        .context("the config binds no AWS account, so there is no bucket to restore from")
+}
+
+/// `--settings-at`'s time, in this machine's zone.
+fn moment(when: &str) -> Result<u64> {
+    let (now, zone) = (
+        theseus_protocol::now_unix_ms(),
+        theseus_kernel::TimeZone::system(),
+    );
+    if when == "now" {
+        return Ok(now);
+    }
+    let day = theseus_kernel::when::parse_calendar(when, now, &zone);
+    let at = day.unwrap_or_else(|| theseus_core::wake::parse_at(when));
+    let at = at.map_err(anyhow::Error::msg)?;
+    anyhow::ensure!(at <= now, "{when:?} is still to come: give the day too");
+    Ok(at)
 }
 
 /// A local restore's lines: what it restored, what it cut, and where.

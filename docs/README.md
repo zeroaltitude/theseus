@@ -39,6 +39,8 @@
   move it, its judge and floor, decay, the owner's acknowledgement and Lock, and where it is shown.
 - **[design/landing.md](design/landing.md)**: how finished work on Theseus goes from a commit to the running program: the steps,
   what stops it, how to call it off, and the settings.
+- **[back-up-and-restore.md](back-up-and-restore.md)**: the copy Theseus keeps in your own AWS account: what is in it, what
+  is not, how to turn it on, and how to bring Theseus back on a new machine.
 - **[root-install.md](root-install.md)**: the administrator's one-time step that lets Theseus install into a directory of root's, and what
   it gives up.
 - **[agent-setup.md](agent-setup.md)**: for the agent a person already has, asked to set Theseus up for them: two commands, what is

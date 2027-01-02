@@ -233,6 +233,20 @@ pub fn choices_in(a: &Action) -> Vec<String> {
         .map_or_else(Vec::new, |p| words::choices_on(&a.tool, &p.args))
 }
 
+/// Every answer on record, each with the id of its question.
+pub fn answers(store: &crate::store::Store) -> Result<Vec<(String, AskAnswer)>> {
+    use theseus_store::Store as _;
+    let found = || (store.inner()).latest_with_prefix(theseus_store::kinds::META, ANSWER_PREFIX);
+    let of = |r: theseus_store::Record| {
+        let id = r.key.as_deref()?.strip_prefix(ANSWER_PREFIX)?.to_string();
+        Some((id, r.decode().ok()?))
+    };
+    Ok(theseus_store::blocking(found)?
+        .into_iter()
+        .filter_map(of)
+        .collect())
+}
+
 /// Which of its choices the question `id` was answered with, from 0.
 pub fn chosen(store: &crate::store::Store, id: &str) -> Result<Option<usize>> {
     let answer = store.get_meta::<AskAnswer>(&format!("{ANSWER_PREFIX}{id}"))?;

@@ -41,6 +41,16 @@ pub(crate) use guarded::{
     Class,
 };
 use guarded::{guarded_paths, own_text_paths, state_dir_in_use};
+
+/// The floor's secrets: what no copy of the state may hold (`aws::durable::settings`).
+pub(crate) fn secret_floor(cfg: &crate::Config) -> Vec<PathBuf> {
+    let floor = guarded::classed(cfg).1.into_iter();
+    floor
+        .filter(|f| f.class == Class::Secret)
+        .map(|f| f.path)
+        .collect()
+}
+
 pub(crate) mod asks_too;
 mod batch;
 pub mod behind;

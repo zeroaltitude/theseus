@@ -197,6 +197,7 @@ impl Shared {
         }
         let p = ProjectAttachParams {
             session: seen.session.clone(),
+            turns: vec![],
             project: (sub == "attach").then(|| get("project").unwrap_or_default()),
             was: Some(seen.seen()),
             author: Some(who.to_string()),

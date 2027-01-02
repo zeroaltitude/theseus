@@ -458,7 +458,8 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   is in Discord (`/tasks`) and the cockpit's task graph (Item 163).
 - **MCP both ways.** MCP servers' tools in turns (`[mcp.servers]`, private places only, their results outside text;
   Item 106), their prompts (`/prompt`, `theseus prompt`, the cockpit's picker; Item
-  115), and Theseus's own MCP server on loopback, off unless configured (Item 110).
+  115), and Theseus's own MCP server on loopback, off unless configured (Item 110). Both speak revision 2026-07-28 and the
+  four before it (build 373).
   **Self-proposed extensions:** `extend.propose` freezes a stdio MCP server, tries it in L1 and asks the owner; an acked
   one loads, restarts with the daemon, and can be revoked (`/extensions`, the cockpit's Extensions card; Items
   118 and 133).
@@ -563,6 +564,7 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
     174).
   - **The S3 backup is on** (since install #6, October 6; the operator's yes of October 5): the durability tender
     ships the store's synced frames and blobs to his bucket and table, each session listing only its own prefix,
+    and the settings beside the store when one changed ([back-up-and-restore.md](back-up-and-restore.md)),
     and health and the cockpit's AWS card say how far it has shipped; a restore drill gave back the same sessions
     and nodes (Item 198).
 - **Budgets and policy, explained.** `theseus budgets` lists every budget with what is spent and reserved, and

@@ -557,3 +557,84 @@ fn every_hard_case_of_the_parts_is_on_the_page_once() {
         3
     );
 }
+
+/// He files a talk while a job of it still runs, and asks something else, which he files elsewhere. The job's result comes: what
+/// Theseus says to it stands in the first talk, here as on the page, and so does its cost; and what goes on from that too.
+#[test]
+fn a_late_result_is_paid_by_the_talk_it_answers() {
+    let mut r = Rig::new();
+    let dm = r.open(
+        theseus_protocol::SessionKind::Conversation,
+        "operator",
+        "DM",
+        None,
+    );
+    let project = |r: &Rig, title: &str| {
+        let p = theseus_protocol::projects::ProjectCreateParams {
+            title: title.into(),
+            objective: Some("the goal".into()),
+            review: Some("none".into()),
+            ..Default::default()
+        };
+        r.core.project_create(&p, "the CLI").unwrap().project.id
+    };
+    let (harbour, quay) = (project(&r, "Harbour"), project(&r, "Quay"));
+    // A turn's start, as it stands before the turn's end.
+    let begins = |r: &Rig, ago: u64| {
+        let turn = format!("trn_{}", r.n + 1);
+        let at = r.now - (ago + 1) * MIN;
+        let sid = Some(dm.session_id.as_str());
+        r.row(at, "turn.started", sid, Some(&turn), json!({}));
+    };
+    let file = |r: &Rig, e: &Execution, turn: &str, to: &str| {
+        let p = theseus_protocol::projects::ProjectAttachParams {
+            session: e.session_id.clone(),
+            turns: vec![turn.into()],
+            project: Some(to.into()),
+            was: Some("none".into()),
+            ..Default::default()
+        };
+        r.core.project_attach(&p, "the CLI")
+    };
+    begins(&r, 60);
+    let first = r.him(&dm, DM, "discord", 60, "Measure the whole harbour.");
+    begins(&r, 50);
+    let second = r.him(&dm, DM, "discord", 50, "And the quay?");
+    file(&r, &dm, &first, &harbour).unwrap();
+    file(&r, &dm, &second, &quay).unwrap();
+    begins(&r, 40);
+    r.late(&dm, 60);
+    let came = r.said(&dm, DM, 40, &WENT_ON);
+    begins(&r, 35);
+    let on = r.said(&dm, DM, 35, &WENT_ON);
+    begins(&r, 30);
+    let other = r.him(&dm, DM, "discord", 30, "Thank you.");
+
+    let of = |p: &str| {
+        let p = LogReadParams {
+            project: Some(p.into()),
+            ..Default::default()
+        };
+        ids_of(&r.core.log_read(&p).unwrap())
+    };
+    assert_eq!(of(&harbour), HashSet::from([first, came.clone(), on]));
+    assert_eq!(of(&quay), HashSet::from([second]));
+    assert!(r.core.beside.said_of(&other).is_none(), "a talk of its own");
+    let said = r.core.beside.said_of(&came).unwrap();
+    assert_eq!(said.micros, 500_000, "with what it cost");
+    // A start reads the same out of the rows.
+    let again = crate::beside::Beside::default();
+    while again.read_on(&r.core).unwrap() == Some(false) {}
+    assert_eq!(again.said_of(&came).unwrap().project, Some(harbour.clone()));
+
+    // A task's own turns are a task's.
+    let task = r.open(
+        theseus_protocol::SessionKind::Task,
+        "operator",
+        "Chart it",
+        None,
+    );
+    let turn = r.him(&task, DM, "discord", 20, "Go on.");
+    let no = file(&r, &task, &turn, &harbour).unwrap_err();
+    assert!(no.message.contains("task's own work"), "{no:?}");
+}

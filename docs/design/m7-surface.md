@@ -275,9 +275,16 @@ auth_secret = "docs_mcp_token"          # sent as a bearer token
   and it isn't in the local registry to vet.
 - Revisit when elicitation, sampling, and OAuth arrive.
 
-**The protocol revision.** The client offers the newest revision it implements (2025-06-18 at least: no
-JSON-RPC batches, and the `MCP-Protocol-Version` header over HTTP). It accepts an older answer from a
-server when that revision is on its supported list.
+**The protocol revision.** 2026-07-28, which has no handshake and no session, with every server that knows it, and
+2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05 with any other (build 373; `theseus-mcp`'s `client/era.rs`).
+- `server/discover` goes first; any answer but that revision's own is an older server's, and `initialize` follows. A server
+  that says nothing for 5 s is sent `initialize` beside it. A process that ends on the question is started again and not asked.
+- An older server is not asked again for a day. Over HTTP an answer that says the revision is another one now has it asked
+  again, and the request goes again.
+- The list of tools is read at the start and when the server says it changed (`subscriptions/listen`), or, for a server that
+  says nothing of changes but how long its list holds, at the first call after that. Read again and the same, nothing changes
+  for the model.
+- HTTP connections are kept (HTTP/2 over TLS), asked for a sign of life while a stream is open, and replaced after 4 hours.
 
 **Filed, not v1:**
 - resources (a `resource.read` tool, and pinning into a binding's context);
@@ -608,6 +615,9 @@ key_secret = "mcp_server_key"           # a [secrets] name: the one static key
   turn returns a status instead (below).
 - A GET answers 405, since v1 has no server stream. `Mcp-Session-Id` is set at `initialize`, and a DELETE
   ends the session.
+- A request of revision 2026-07-28 has neither: it is answered for itself (build 373; `server/alone.rs`). Both kinds are served
+  side by side, over HTTP/1.1, or HTTP/2 for a client that begins with it. No rule hangs on a session: a conversation is the
+  MCP client's own by the principal stored with it.
 
 **Security.**
 - It binds to 127.0.0.1, as the web UI does.

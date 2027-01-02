@@ -264,6 +264,21 @@ fn example_template_uncommented_still_parses() {
     mcp::the_templates_mcp_section(&cfg);
 }
 
+/// No setting of the template, each one set, is taken for a secret's value by the copy of the settings that leaves the
+/// machine: what it would take out is lost to a restore.
+#[test]
+fn nothing_in_the_template_is_taken_for_a_secrets_value() {
+    let scrubber = crate::scrub::Scrubber::default();
+    let text = uncommented(Config::EXAMPLE_TOML);
+    let held = crate::aws::durable::settings::held(&text, &scrubber).unwrap();
+    // The one name of a secret that the template's own `[secrets]` does not have.
+    let only = (
+        "telemetry.headers_secret".to_string(),
+        "otlp_headers".to_string(),
+    );
+    assert_eq!(held, [only]);
+}
+
 /// The template with every commented-out parameter un-commented: each `# `
 /// line that reads as a table header or a `key = value` is kept as TOML.
 pub(super) fn uncommented(template: &str) -> String {
