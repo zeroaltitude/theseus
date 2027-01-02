@@ -4,7 +4,7 @@
 import { useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, FolderMinus, FolderPlus } from 'lucide-react'
-import type { AttachedProject, Filed, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult } from '@protocol'
+import type { AttachedProject, Filed, LogResult, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult } from '@protocol'
 import { call, useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
 import { cn } from '@/lib/format'
@@ -29,11 +29,17 @@ const chosen = new Map<string, AttachedProject | undefined>()
 export function Belongs({ talk, className }: { talk: Talk; className?: string }) {
   const [, again] = useState(0)
   const project = chosen.has(talk.id) ? chosen.get(talk.id) : talk.turns[0].project
+  // It was changed elsewhere since it was read: what it is now, so that he can choose again.
+  const seen = async () => {
+    const { turn_id, at_ms } = talk.turns[0].turn
+    const now = (await call<LogResult>('log.read', { since_ms: at_ms, until_ms: at_ms + 60_000 })).turns.find((t) => t.turn.turn_id === turn_id)
+    if (now) { chosen.set(talk.id, now.project); again((n) => n + 1) }
+  }
   const a: Filed = { session: talk.session, title: talk.said ?? talk.name, place: talk.name, shared: false, project, last_active_ms: talk.at }
-  return <Filing a={a} className={className} label="Belongs to" turns={talk.turns.map((t) => t.turn.turn_id)} onFiled={(p) => { chosen.set(talk.id, p); again((n) => n + 1) }} />
+  return <Filing a={a} className={className} label="Belongs to" turns={talk.turns.map((t) => t.turn.turn_id)} onFiled={(p) => { chosen.set(talk.id, p); again((n) => n + 1) }} onRefused={() => void seen()} />
 }
 
-export function Filing({ a, className, label, turns, onFiled }: { a: Filed; className?: string; /** what the line says in place of “Project” */ label?: string; /** one talk of it alone */ turns?: string[]; onFiled?: (p: AttachedProject | undefined) => void }) {
+export function Filing({ a, className, label, turns, onFiled, onRefused }: { a: Filed; className?: string; /** what the line says in place of “Project” */ label?: string; /** one talk of it alone */ turns?: string[]; onFiled?: (p: AttachedProject | undefined) => void; onRefused?: () => void }) {
   const qc = useQueryClient()
   const past = useAsOf((x) => x.t !== null)
   const { data, error } = useRpc<ProjectListResult>('project.list', ALL, 0)
@@ -55,6 +61,7 @@ export function Filing({ a, className, label, turns, onFiled }: { a: Filed; clas
       setSaid({ ok: true, words: r.said })
     } catch (e) {
       setSaid({ ok: false, words: wordsOf(e) })
+      onRefused?.()
     } finally {
       setOpen(false)
       setBusy(false)

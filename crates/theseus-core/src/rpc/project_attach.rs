@@ -376,13 +376,18 @@ impl Core {
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let id = rec.session_id.as_str();
+        if !crate::beside::talks(&self.store, id) {
+            return Err(refused(
+                "That is a task's own work, and goes with the task.",
+            ));
+        }
         for t in turns {
             let x = crate::exchange::exchange(&self.store, t)?;
             if x.is_none_or(|x| x.session_id != id) {
                 return Err(refused("That talk is not one of this conversation's."));
             }
         }
-        let read = || self.beside.read_on(&self.store);
+        let read = || self.beside.read_on(self);
         if read()? != Some(true) {
             return Err(refused(
                 "What everything cost is being read: try again in a minute.",
