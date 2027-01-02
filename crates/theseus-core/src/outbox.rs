@@ -210,6 +210,10 @@ pub fn conversational(body: &Value) -> bool {
 /// question, and so its key, is the same.
 pub const AGAIN_OF_KEY: &str = "again_of";
 
+/// On a notice that takes the place of an earlier one: that one's post. Its message goes once the new one is there, so that one
+/// question stands, and the newest pings.
+pub const INSTEAD_KEY: &str = "instead_of";
+
 /// How a card's question closed, as its settle says.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Closed {

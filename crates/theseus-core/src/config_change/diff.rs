@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::config::unshown::place;
+
 /// One setting that differs: its path, and its value on each side (`None`:
 /// not set, so its default).
 #[derive(Debug, Clone, PartialEq)]
@@ -35,8 +37,8 @@ pub(super) fn flatten(v: &Value, at: &mut Vec<String>, out: &mut BTreeMap<Vec<St
 }
 
 fn leaves(text: &str) -> Result<BTreeMap<Vec<String>, Value>, String> {
-    let doc: toml::Value =
-        toml::from_str(text).map_err(|e| format!("the settings could not be read back: {e}"))?;
+    let doc: toml::Value = toml::from_str(text)
+        .map_err(|e| format!("the settings could not be read back: {}", place(text, e)))?;
     let v = serde_json::to_value(doc)
         .map_err(|e| format!("the settings could not be read back: {e}"))?;
     let mut out = BTreeMap::new();

@@ -593,3 +593,34 @@ async fn a_questions_reminders_are_one_message_kept_up_to_date() {
         .any(|m| m.content.contains("waited")));
     r.stop();
 }
+
+/// A notice that takes the place of an earlier one is a new message, and the earlier one goes once it is there: one question
+/// whether something shall land stands in his DM, with the newest files. One that names a post that never was takes nothing away.
+#[tokio::test]
+async fn a_question_asked_anew_takes_the_older_ones_place() {
+    let r = rig().await;
+    let asks = |text: &str, old: Option<&str>| {
+        let body = json!({"kind": "notice", "text": text, theseus_core::outbox::INSTEAD_KEY: old});
+        let post = r.core.outbox.to_operator(None, body).unwrap();
+        post.correlation_id
+    };
+    let said = || -> Vec<String> {
+        let all = r.posted(ANA_DM).into_iter().map(|m| m.content);
+        all.filter(|c| c.contains("Shall")).collect()
+    };
+    let first = asks("Shall this land? One file.", None);
+    until(&r, "the first", || said().len() == 1).await;
+    let second = asks("Shall this land? Two files.", Some(&first));
+    until(&r, "the second alone", || {
+        said() == ["Shall this land? Two files."]
+    })
+    .await;
+    asks("Shall that land?", Some("act_none"));
+    until(&r, "another", || said().len() == 2).await;
+    asks("Shall this land? Three files.", Some(&second));
+    until(&r, "the third in the second's place", || {
+        said() == ["Shall that land?", "Shall this land? Three files."]
+    })
+    .await;
+    r.stop();
+}

@@ -102,8 +102,11 @@ Main's own `scripts/keel-guard.py` names the guarded files that a change touches
   It counts for that one commit, and for a file only as that commit has it. The line he gets names each such file.
 - **Where he was asked first, his yes is to what he was told.** A landing stops as a question where something its work read may steer it,
   and where a guarded file in it is not covered by his word. The daemon puts that question to him itself, in its own words and with the
-  files by name, once for a commit: what a model was told counts for nothing. As the work lands, a file is covered if that question
-  named it, it is the same still, and he has answered between the question and the call, with a message or with "Land it" to an
+  files by name: what a model was told counts for nothing. One question stands for a piece of work, by its title or its commit: nothing
+  new is asked while the guarded files are as he was told, a changed one is asked about in the older message's place, and five a day are the
+  most. Past them he is asked only about what he himself called for, where he has said so since the last question about that work, and
+  whoever called reads that he is not. As the work lands, a file is covered if that question
+  named it (the work's own question; another work's with a file of it only where it has none), it is the same still, and he has answered between the question and the call, with a message or with "Land it" to an
   `owner_ask` that names the file (`landing_word` in `pass.rs`). Else he is asked once more. What else came with later commits lands.
   Work he asked for himself, with no such question, is covered by his request as above.
 - **The clone's key must be on main's list of signers** (`scripts/keel-signers`, `signers.rs`). Owning an install does not make

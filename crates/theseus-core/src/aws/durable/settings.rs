@@ -33,8 +33,9 @@ use super::{cursor, retry, rows, s3, Halt, Shipper};
 use crate::arrangement::utc;
 use crate::aws::value_shape::credential_shaped;
 use crate::config::sensitivity::{key_reason, SECRET_REASON};
-use crate::config::{expand, Config};
+use crate::config::{expand, known, Config};
 use crate::import::notes_dir::looks_like_a_secret;
+use crate::personas::Book;
 use crate::scrub::shape::secret_shaped;
 use crate::scrub::Scrubber;
 use crate::secrets::{check_local, is_local, SecretBoard, SecretRef};
@@ -44,7 +45,7 @@ const SETTINGS: &str = "theseus.toml";
 const BINDINGS: &str = "bindings.toml";
 
 /// What goes: the owner's own writing and Theseus's, which nothing else could make again. The pages of `[context] files`
-/// go too, wherever they are. Earlier versions are kept in S3, so a file's own copies (`bindings.toml.bak-…`) stay.
+/// and every persona's soul go too, wherever they are. Earlier versions are kept in S3, so a file's own copies (`bindings.toml.bak-…`) stay.
 pub const GO: &[&str] = &[
     SETTINGS,
     crate::config_copy::FILE, // the daemon's copy of the settings, when they are a note in the vault
@@ -67,6 +68,7 @@ pub const STAY: &[(&str, &str)] = &[
     ("outputs", "tools' whole output, as it was printed"),
     ("extensions", "frozen copies: loaded again from source"),
     ("lsp", "`theseus lsp setup` writes it again"),
+    ("mcp", "what the MCP servers said, line by line"),
     ("self", "build trees, gates and locks"),
     ("theseus.sock", "a socket"),
     // Secrets, and caches of them: filled again from where they came, and one more place to lose them from. What was
@@ -87,6 +89,9 @@ pub const STAY: &[(&str, &str)] = &[
 pub const LEFT_OUT: &str = "left out of the copy: fill this in";
 /// What a restored file is called beside one that was there; it is not copied again.
 const BESIDE: &str = ".from-s3-";
+/// What has its place outside the state folder, in the copy and in the folder a restore writes.
+const ELSEWHERE: &str = "elsewhere";
+const GONE: &str = "it is not there";
 /// A longer file is not one a person wrote.
 const MAX_BYTES: u64 = 4 << 20;
 
@@ -110,9 +115,13 @@ pub struct Set {
     pub not_in: Vec<String>,
 }
 
+/// The personas as they are now; none once the core is gone.
+pub type Personas = Box<dyn Fn() -> Option<Arc<Book>> + Send + Sync>;
+
 /// The files the daemon's settings name, and what may not leave.
 pub struct Settings {
-    roots: Vec<(String, PathBuf)>,
+    cfg: Arc<Config>,
+    personas: Personas,
     secrets: Vec<PathBuf>,
     board: Arc<SecretBoard>,
 }
@@ -121,8 +130,22 @@ type Files = Vec<(String, PathBuf)>;
 type Texts = BTreeMap<String, String>;
 
 impl Settings {
-    pub fn of(cfg: &Config, board: Arc<SecretBoard>) -> Self {
-        let state = cfg.state_dir();
+    pub fn of(cfg: Arc<Config>, personas: Personas, board: Arc<SecretBoard>) -> Self {
+        let mut secrets = crate::toolrun::secret_floor(&cfg);
+        let files = cfg.secrets.values().filter_map(|r| r.strip_prefix("file:"));
+        secrets.extend(files.map(expand));
+        Self {
+            cfg,
+            personas,
+            secrets,
+            board,
+        }
+    }
+
+    /// Where the files are: [`GO`], and what lies outside of it, by its own path. The book of personas changes while
+    /// Theseus works, so it is asked each time, as the floor asks it.
+    fn roots(&self) -> Option<Files> {
+        let (cfg, state) = (&self.cfg, self.cfg.state_dir());
         let mut roots: Files = Vec::new();
         for n in GO {
             let path = match *n {
@@ -133,31 +156,23 @@ impl Settings {
             };
             roots.extend(path.map(|p| (n.to_string(), p)));
         }
-        let pages = cfg.context.files.iter().map(|f| expand(f.path()));
-        for p in pages.filter(|p| !p.is_dir()) {
+        for f in cfg.context_paths(&*(self.personas)()?, None, true) {
+            let p = theseus_tools::paths::normalize(&expand(&f.path));
             if !roots.iter().any(|(_, r)| p.starts_with(r)) {
-                roots.push((format!("elsewhere{}", p.display()), p));
+                roots.push((format!("{ELSEWHERE}{}", p.display()), p));
             }
         }
-        let mut secrets = crate::toolrun::secret_floor(cfg);
-        let files = cfg.secrets.values().filter_map(|r| r.strip_prefix("file:"));
-        secrets.extend(files.map(expand));
-        Self {
-            roots,
-            secrets,
-            board,
-        }
+        Some(roots)
     }
 
-    /// Every file under `path`, in order. Hidden entries and links to folders are not followed.
+    /// Every file under `path`, in order. Hidden entries and links to folders are not followed. What is not there, or a
+    /// folder that cannot be read, stands for itself: [`Self::gather`] says so.
     fn walk(name: &str, path: &Path, out: &mut Files) {
-        if !path.is_dir() {
-            if path.exists() {
-                out.push((name.to_string(), path.to_path_buf()));
-            }
-            return;
-        }
-        let mut entries: Vec<_> = fs::read_dir(path).into_iter().flatten().flatten().collect();
+        let entries = (path.is_dir() && !name.starts_with(ELSEWHERE)).then(|| fs::read_dir(path));
+        let Some(Ok(entries)) = entries else {
+            return out.push((name.to_string(), path.to_path_buf()));
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let (n, p) = (e.file_name().to_string_lossy().into_owned(), e.path());
@@ -170,9 +185,9 @@ impl Settings {
 
     /// The files there are, and what tells that none changed without reading one. A secret that came to be known counts
     /// as a change: it may stand in a file.
-    fn look(&self) -> (Files, u64) {
+    fn look(&self) -> Option<(Files, u64)> {
         let (mut files, mut h) = (Vec::new(), std::hash::DefaultHasher::new());
-        for (name, path) in &self.roots {
+        for (name, path) in &self.roots()? {
             Self::walk(name, path, &mut files);
         }
         self.board.ready_names().hash(&mut h);
@@ -181,11 +196,14 @@ impl Settings {
             let m = m.map(|m| (m.len(), m.mtime(), m.mtime_nsec(), m.ino()));
             (name, m).hash(&mut h);
         }
-        (files, h.finish())
+        Some((files, h.finish()))
     }
 
     /// A file as it goes, or why it does not.
     fn read(&self, name: &str, path: &Path) -> Result<(String, Vec<String>), &'static str> {
+        if path.symlink_metadata().is_err() {
+            return Err(GONE);
+        }
         let real = fs::canonicalize(path).map_err(|_| "it cannot be read")?;
         for p in [path, &real] {
             let named = p.file_name().unwrap_or_default().to_string_lossy();
@@ -220,10 +238,23 @@ impl Settings {
                     texts.insert(sha256, text);
                 }
                 Err(why) => {
-                    let before = last.files.iter().find(|f| f.name == *name);
-                    let stands = before.map_or("", |_| "; the copy before it stands");
+                    // A folder's name stands for all that was in it.
+                    let inside = |n: &str| n.strip_prefix(name).is_some_and(|r| r.starts_with('/'));
+                    let before = last
+                        .files
+                        .iter()
+                        .filter(|f| f.name == *name || inside(&f.name));
+                    let before: Vec<Kept> = before.cloned().collect();
+                    // Nobody has to have a file of [`GO`]; one that the settings or a persona name is missed.
+                    if why == GONE && before.is_empty() && !name.starts_with(ELSEWHERE) {
+                        continue;
+                    }
+                    let stands = match before.is_empty() {
+                        true => "",
+                        false => "; the copy before it stands",
+                    };
                     set.not_in.push(format!("{name} ({why}{stands})"));
-                    set.files.extend(before.cloned());
+                    set.files.extend(before);
                 }
             }
         }
@@ -232,28 +263,35 @@ impl Settings {
 }
 
 /// A text with no secret's value in it, and where one was: by the setting's name, or the line.
-fn fit(
+pub(crate) fn fit(
     mut text: String,
     toml: bool,
     scrubber: &Scrubber,
 ) -> Result<(String, Vec<String>), &'static str> {
-    let mut left = Vec::new();
+    let (mut left, mut taken) = (Vec::new(), Vec::new());
     if toml {
         for (key, value) in held(&text, scrubber)? {
             for q in ['"', '\''] {
                 text = text.replace(&format!("{q}{value}{q}"), &format!("{q}{LEFT_OUT}{q}"));
             }
             left.push(key);
+            taken.push(value);
         }
         if !held(&text, scrubber)?.is_empty() {
             return Err("it holds a secret's value that could not be taken out");
+        }
+        let settings = text.parse::<toml::Table>();
+        text = comments(&text, &taken, scrubber, &mut left);
+        // A `#` in a text of many lines reads as a comment: what it takes along is the text's.
+        if text.parse::<toml::Table>() != settings {
+            return Err("it holds what may be a key, which could not be taken out alone");
         }
     }
     // A comment, or a page in words: only what begins as a known kind of key does.
     let mut keys: Vec<String> = Vec::new();
     for (i, line) in text.split('\n').enumerate() {
-        if line.trim_start().starts_with("-----BEGIN") {
-            return Err("it holds a key");
+        if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
+            return Err("it holds a private key");
         }
         for w in words(line).filter(|w| known_start(w)) {
             keys.push(w.into());
@@ -268,9 +306,86 @@ fn fit(
     Ok((text, left))
 }
 
+/// The settings with every comment judged: one that is a setting commented out as it would be if it stood, under its
+/// table, by its name; any other, and a remark behind a setting, as the words of a command, or for a value that was just
+/// `taken` out. What holds a key goes without its words. The template's own words are public.
+fn comments(text: &str, taken: &[String], scrubber: &Scrubber, left: &mut Vec<String>) -> String {
+    let (names, mut table, mut out) = (named(text), String::new(), Vec::new());
+    let remark = |line| {
+        let (before, said): (&str, &str) = remark(line)?;
+        let said = said.trim_matches([' ', '\t', '#', '\r']);
+        (!said.is_empty() && !Config::EXAMPLE_TOML.contains(said)).then_some((before, said))
+    };
+    // One after the other, as they stand: a command may be commented out over many lines.
+    let all = text.split('\n').map(|l| remark(l).map_or("", |r| r.1));
+    let all: Vec<toml::Value> = all.map(|r| r.into()).collect();
+    let keys = given(&all, true);
+    for (i, line) in text.split('\n').enumerate() {
+        let bare = line.trim_start_matches([' ', '\t', '#']);
+        if bare.starts_with('[') && !bare.contains('=') {
+            table = bare.into();
+        }
+        let Some((before, said)) = remark(line) else {
+            out.push(line.to_string());
+            continue;
+        };
+        let alone = before.trim().is_empty();
+        let set = alone.then(|| commented(&table, said, &names, scrubber));
+        let set = set.flatten();
+        if set.is_none()
+            && !keys.iter().any(|k| k == said)
+            && !taken.iter().any(|v| said.contains(v))
+        {
+            out.push(line.to_string());
+            continue;
+        }
+        // The name may be the key itself.
+        let name = set.filter(|k| !a_key(k) && !known_start(k));
+        let name = name.map_or("a remark".into(), |k| format!("{k} in a comment"));
+        left.push(format!("{name}, line {},", i + 1));
+        out.push(format!("{before}# {LEFT_OUT}"));
+    }
+    out.join("\n")
+}
+
+/// A line in what stands before its comment and the comment: the first `#` in no text.
+fn remark(line: &str) -> Option<(&str, &str)> {
+    let (mut quote, mut escaped) = (None, false);
+    for (i, c) in line.char_indices() {
+        match quote {
+            _ if escaped => escaped = false,
+            Some('"') if c == '\\' => escaped = true,
+            Some(q) if c == q => quote = None,
+            None if c == '#' => return Some(line.split_at(i)),
+            None if c == '"' || c == '\'' => quote = Some(c),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The name of a setting commented out, when it holds a secret's value.
+fn commented(table: &str, said: &str, names: &[String], scrubber: &Scrubber) -> Option<String> {
+    let of_name = |c: char| c.is_alphanumeric() || "_-.\" ".contains(c);
+    let (k, v) = said.split_once('=')?;
+    if k.trim().len() < 2 || !k.chars().all(of_name) {
+        return None;
+    }
+    // As it is written; else its first word, as a text.
+    let word = v.trim().trim_matches(['"', '\'']);
+    let word = word.split(['"', '\'', ' ']).next().unwrap_or_default();
+    let docs = [said.to_string(), format!("{k}= {word:?}")];
+    let found = docs.iter().find_map(|d| {
+        let doc = format!("{table}\n{d}").parse::<toml::Table>();
+        let doc = doc.or_else(|_| d.parse()).ok()?;
+        Some(found(&doc, names, scrubber))
+    });
+    found.filter(|f| !f.is_empty()).map(|_| k.trim().into())
+}
+
 /// The words a token could be: long, and with a digit.
 fn words(line: &str) -> impl Iterator<Item = &str> {
-    let apart = |c: char| c.is_whitespace() || "\"'`=,:;()<>".contains(c);
+    let apart = |c: char| c.is_whitespace() || "\"'`=,:;()<>[]{}*|".contains(c);
     line.split(apart)
         .filter(|w| w.len() >= 20 && w.bytes().any(|b| b.is_ascii_digit()))
 }
@@ -284,35 +399,62 @@ fn known_start(w: &str) -> bool {
 
 /// The settings of a document that hold a secret's value, each with its name. What is a secret is the program's own
 /// knowledge: whatever under `[secrets]` is no reference, a key that names a secret and holds something else, an address
-/// with a sign-in in it, a value the vault gave, and the shapes of keys.
+/// with a sign-in or a key in it, a key given to a command, a value the vault gave, and the shapes of keys.
 pub(crate) fn held(text: &str, scrubber: &Scrubber) -> Result<Vec<(String, String)>, &'static str> {
     let doc: toml::Table = text.parse().map_err(|_| "it does not parse")?;
-    let names = doc.get("secrets").and_then(|s| s.as_table());
+    Ok(found(&doc, &named(text), scrubber))
+}
+
+/// The names under `[secrets]`.
+fn named(text: &str) -> Vec<String> {
+    let doc: toml::Table = text.parse().unwrap_or_default();
+    let secrets = doc.get("secrets").and_then(|s| s.as_table());
+    secrets
+        .into_iter()
+        .flatten()
+        .map(|(k, _)| k.clone())
+        .collect()
+}
+
+fn found(doc: &toml::Table, names: &[String], scrubber: &Scrubber) -> Vec<(String, String)> {
     let mut out = Vec::new();
+    let last = |at: &str| at.rsplit('.').next().unwrap_or_default().to_string();
+    let command = |at: &str| matches!(last(at).as_str(), "command" | "args" | "argv");
     let mut todo = vec![(String::new(), false, toml::Value::Table(doc.clone()))];
     while let Some((at, secret, v)) = todo.pop() {
         match v {
-            toml::Value::Table(t) => todo.extend(t.into_iter().map(|(k, v)| {
-                // `key` is a key's public name too (`[signing] key`, a persona's), and `[broker.secrets]` has postures.
-                let other = k == "key" || k == "secrets" && !at.is_empty();
-                let names_one = !other && key_reason(&k) == Some(SECRET_REASON);
-                let at = if at.is_empty() {
-                    k
-                } else {
-                    format!("{at}.{k}")
-                };
-                (at, secret || names_one, v)
-            })),
-            toml::Value::Array(a) => todo.extend(a.into_iter().map(|v| (at.clone(), secret, v))),
+            toml::Value::Table(t) => {
+                // A name its owner chose (`[mcp.servers.1password]`) says nothing of what is in the table.
+                let path: Vec<String> = at.split('.').map(String::from).collect();
+                let chosen = known::at(&path).is_some_and(|k| k.kind == known::Kind::Names);
+                todo.extend(t.into_iter().map(|(k, v)| {
+                    // `key` is a key's public name too (`[signing] key`, a persona's), and `[broker.secrets]` has postures.
+                    let other =
+                        k == "key" || k == "secrets" && !at.is_empty() || chosen && v.is_table();
+                    let names_one = !other && key_reason(&k) == Some(SECRET_REASON);
+                    let at = if at.is_empty() {
+                        k
+                    } else {
+                        format!("{at}.{k}")
+                    };
+                    (at, secret || names_one, v)
+                }))
+            }
+            toml::Value::Array(a) => {
+                if command(&at) {
+                    out.extend(given(&a, false).into_iter().map(|s| (at.clone(), s)));
+                }
+                todo.extend(a.into_iter().map(|v| (at.clone(), secret, v)));
+            }
+            toml::Value::Integer(n) if secret => out.push((at, n.to_string())),
             toml::Value::String(s) if s != LEFT_OUT && !s.is_empty() => {
-                let local = is_local(&s) && check_local(&s).is_ok();
-                let fine = local || SecretRef::parse(&s).is_ok();
-                let named = names.is_some_and(|n| n.contains_key(&s));
-                let address = crate::config_change::show::credential_like(&s);
+                let address = !s.contains(' ') && address(&s);
+                let line = command(&at) && !given(&[s.clone().into()], false).is_empty();
                 // A host's pinned key is its public one.
-                let shaped = !at.ends_with("host_key") && words(&s).any(credential_shaped);
-                let value = secret || address || shaped;
-                if !fine && (value && !named || scrubber.scrub(&s).1 > 0) {
+                let judged = if s.contains(' ') { &s } else { past_host(&s) };
+                let shaped = !at.ends_with("host_key") && words(judged).any(credential_shaped);
+                let value = secret || address || line || shaped || looks_like_a_secret(&last(&at));
+                if !refers(&s) && (value && !names.contains(&s) || scrubber.scrub(&s).1 > 0) {
                     out.push((at, s));
                 }
             }
@@ -320,7 +462,118 @@ pub(crate) fn held(text: &str, scrubber: &Scrubber) -> Result<Vec<(String, Strin
         }
     }
     out.sort();
-    Ok(out)
+    out.dedup();
+    out
+}
+
+/// Of a command's words, those that hold a key: what follows a flag or a name that says so, in the same word or the next,
+/// and what could be one. Where that is unclear it is taken for one: it is named, and a person can look. In a `remark`
+/// most words are only words: what follows has a digit or is long, and a commit's id is none.
+fn given(command: &[toml::Value], remark: bool) -> Vec<String> {
+    let says = |n: &str| {
+        let flag = n.starts_with('-');
+        let n = n.trim_start_matches('-').to_lowercase().replace('-', "_");
+        // A number of tokens, or what makes them.
+        if n.contains("tokeniz") || n.starts_with("max_") && n.ends_with("_tokens") {
+            return false;
+        }
+        let own = n.contains("authorization") || n == "key" || n.ends_with("_key");
+        let flag = flag && matches!(n.as_str(), "pass" | "pwd" | "pat" | "auth");
+        own || flag || looks_like_a_secret(&n)
+    };
+    // After `--auth` stands a way of signing in more often than a key.
+    let way = |n: &str| n.trim_start_matches('-').eq_ignore_ascii_case("auth");
+    let real = |v: &str, way: bool| {
+        !(remark || way) || v.len() >= 16 || v.bytes().any(|b| b.is_ascii_digit())
+    };
+    let commit = |w: &str| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+        remark && w.len() <= 40 && w.bytes().all(|b| b.is_ascii_hexdigit())
+    };
+    let (mut out, mut next, mut of_way) = (Vec::new(), false, false);
+    let texts = command.iter().filter_map(|v| v.as_str());
+    for s in texts.filter(|s| *s != LEFT_OUT) {
+        let mut key = false;
+        // JSON in a word is words too.
+        let plain = s.replace("${", "$").replace(['"', '\'', '`'], "");
+        let apart = |c: char| c.is_whitespace() || "{}[],".contains(c);
+        for w in plain.split(apart).filter(|w| !w.is_empty()).map(unpinned) {
+            let (name, rest) = w.split_once(['=', ':']).unwrap_or((w, ""));
+            // A reference, or `$NAME`, is where a key is, and no key.
+            let of_name = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_';
+            let variable = |w: &str| w.strip_prefix('$').is_some_and(|n| n.bytes().all(of_name));
+            let place = |w: &str| variable(w) || refers(w);
+            let scheme = matches!(w.to_lowercase().as_str(), "bearer" | "basic");
+            // After a flag for a key, `-x…` is the key and `--x` the next flag.
+            let dash = w.starts_with('-') && !(next && w.len() > 3 && !w.starts_with("--"));
+            let value = !dash && !place(w);
+            key |= next && value && !scheme && real(w, of_way);
+            let shell = !name.bytes().any(|b| b.is_ascii_lowercase());
+            key |=
+                says(name) && !rest.is_empty() && !place(rest) && (shell || real(rest, way(name)));
+            key |= !place(w) && !place(rest) && (address(w) || address(rest));
+            key |= value && !w.contains("://") && !w.contains("@sha256:") && a_key(w) && !commit(w);
+            let flag = w.starts_with('-') && rest.is_empty() && says(name);
+            let header = w.strip_suffix(':').and_then(|w| w.rsplit('=').next());
+            of_way = flag && way(name) || of_way && scheme;
+            next = flag || header.is_some_and(says) || next && scheme;
+        }
+        if key {
+            out.push(s.to_string());
+        }
+    }
+    out
+}
+
+/// Whether `s` says where a secret is.
+fn refers(s: &str) -> bool {
+    is_local(s) && check_local(s).is_ok() || SecretRef::parse(s).is_ok()
+}
+
+/// Whether an address has a sign-in, a query, or a key in what follows its host. A host's name is no secret: it goes in
+/// the open wherever it is asked for.
+fn address(s: &str) -> bool {
+    let key = s.contains("://") && a_key(past_host(unpinned(s)));
+    key || crate::config_change::show::credential_like(s)
+}
+
+/// What follows an address's host; what is no address, whole.
+fn past_host(s: &str) -> &str {
+    let Some((_, rest)) = s.split_once("://") else {
+        return s;
+    };
+    rest.split_once('/').map_or("", |(_, path)| path)
+}
+
+/// A word without the commit a program is pinned to (`git+https://…@<40 hex digits>`).
+fn unpinned(w: &str) -> &str {
+    let commit = |c: &str| c.len() == 40 && c.bytes().all(|b| b.is_ascii_hexdigit());
+    let pinned = w.rsplit_once(['@', '#']);
+    let pinned = pinned.filter(|(program, c)| program.contains('/') && commit(c));
+    pinned.map_or(w, |(program, _)| program)
+}
+
+/// Whether a part of `s` could be a key: 32 hex digits or more, in groups or not; 16 letters and digits in one; or, cut
+/// by `-` and `_` or not, 24 in both cases with a digit, or 32 without. With a plain word between the cuts it is a name.
+fn a_key(s: &str) -> bool {
+    let part = |c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    s.split(part).any(|p| {
+        let bare = p.replace(['-', '_'], "");
+        let has = |r: &str, f: fn(&u8) -> bool| r.bytes().any(|b| f(&b));
+        let digit = has(&bare, u8::is_ascii_digit);
+        let plain = |r: &str| {
+            r.len() >= 4
+                && r.bytes().all(|b| b.is_ascii_alphabetic())
+                && r.bytes().skip(1).all(|b| b.is_ascii_lowercase())
+        };
+        let cases = has(&bare, u8::is_ascii_uppercase) && has(&bare, u8::is_ascii_lowercase);
+        let mixed = |r: &str| has(r, u8::is_ascii_digit) && has(r, u8::is_ascii_alphabetic);
+        bare.len() >= 32 && bare.bytes().all(|b| b.is_ascii_hexdigit())
+            || p.split(['-', '_']).any(|r| r.len() >= 16 && mixed(r))
+            || cases
+                && !p.split(['-', '_']).any(plain)
+                && (bare.len() >= 32 || digit && bare.len() >= 24)
+    })
 }
 
 impl Shipper {
@@ -330,7 +583,9 @@ impl Shipper {
         let Some(settings) = settings.filter(|s| s.board.is_settled()) else {
             return Ok(());
         };
-        let (files, stamp) = blocking(|| settings.look());
+        let Some((files, stamp)) = blocking(|| settings.look()) else {
+            return Ok(());
+        };
         if self.settings_seen == Some(stamp) {
             return Ok(());
         }
@@ -409,11 +664,19 @@ pub async fn restore(reader: &Reader, deployment: &str, state: &Path, at: u64) -
     let (when, n, dir) = (utc(set.at_unix_ms), set.files.len(), state.display());
     let mut said = vec![format!("settings of {when}: {n} file(s), into {dir}")];
     let (mut missing, mut start, now) = (set.not_in, None, now_unix_ms());
+    // Into a place that may be in use: what comes to life there is named, each file.
+    let alone = at != u64::MAX;
     for f in set.files {
         let (name, sha) = (f.name, Digest::Hex(f.sha256.clone()));
-        // A name of S3's never leads out of the state folder.
+        // A name of S3's never leads out of the state folder, nor to what is never in the copy.
         let inside = |c| matches!(c, Component::Normal(_));
-        anyhow::ensure!(Path::new(&name).components().all(inside), "{name:?}?");
+        let first = name.split('/').next().unwrap_or_default();
+        if !Path::new(&name).components().all(inside)
+            || !(GO.contains(&first) || first == ELSEWHERE)
+        {
+            missing.push(format!("{name:?} (no name of the copy's)"));
+            continue;
+        }
         let key = format!("{}settings/files/{}", super::prefix(deployment), f.sha256);
         let bytes = match reader.get(&key, f.bytes, &sha).await {
             Ok(bytes) => bytes,
@@ -423,12 +686,14 @@ pub async fn restore(reader: &Reader, deployment: &str, state: &Path, at: u64) -
             }
         };
         let to = blocking(|| place(state.join(&name), &bytes, now));
-        let to = to.with_context(|| format!("writing {name}"))?;
+        let (to, new) = to.with_context(|| format!("writing {name}"))?;
         let at = to.display();
         if to != state.join(&name) {
             said.push(format!("  {name} was there and stays; the copy's is {at}"));
-        } else if let Some(was) = name.strip_prefix("elsewhere") {
+        } else if let Some(was) = name.strip_prefix(ELSEWHERE) {
             said.push(format!("  {at} was at {was}: yours to bring there"));
+        } else if new && alone {
+            said.push(format!("  {at} was not there, and is now"));
         }
         if name == SETTINGS {
             start = Some(format!("theseusd --config {at} --state-dir {dir}"));
@@ -447,11 +712,11 @@ pub async fn restore(reader: &Reader, deployment: &str, state: &Path, at: u64) -
     Ok(said.join("\n") + "\n")
 }
 
-/// Write `bytes` at `to`, or beside another file that stands there.
-fn place(mut to: PathBuf, bytes: &[u8], now: u64) -> std::io::Result<PathBuf> {
+/// Write `bytes` at `to`, or beside another file that stands there; and whether it wrote.
+fn place(mut to: PathBuf, bytes: &[u8], now: u64) -> std::io::Result<(PathBuf, bool)> {
     if to.symlink_metadata().is_ok() {
         if fs::read(&to).is_ok_and(|b| b == bytes) {
-            return Ok(to);
+            return Ok((to, false));
         }
         to.as_mut_os_string().push(format!("{BESIDE}{now}"));
     }
@@ -459,5 +724,5 @@ fn place(mut to: PathBuf, bytes: &[u8], now: u64) -> std::io::Result<PathBuf> {
     let mut new = fs::OpenOptions::new();
     let new = new.write(true).create_new(true).mode(0o600);
     new.open(&to)?.write_all(bytes)?;
-    Ok(to)
+    Ok((to, true))
 }

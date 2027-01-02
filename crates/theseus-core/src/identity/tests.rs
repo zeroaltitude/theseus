@@ -23,8 +23,15 @@ fn broken(s: Stand) -> String {
     }
 }
 
-fn here() -> Option<String> {
-    Some("here".into())
+fn machine(id: Option<&str>, board: Option<&str>) -> Machine {
+    Machine {
+        id: id.map(str::to_string),
+        board: board.map(str::to_string),
+    }
+}
+
+fn here() -> Machine {
+    machine(Some("here"), None)
 }
 
 fn mode(p: &Path) -> u32 {
@@ -63,8 +70,7 @@ fn a_key_from_another_machine_is_set_aside() {
     let dir = t.path().join("id");
     let first = ready(open(&dir, here()));
     assert!(first.bound && !first.moved);
-    assert_eq!(ready(open(&dir, None)).id(), first.id());
-    let there = ready(open(&dir, Some("there".into())));
+    let there = ready(open(&dir, machine(Some("there"), None)));
     assert!(there.moved && there.id() != first.id());
     let aside: Vec<String> = fs::read_dir(&dir)
         .unwrap()
@@ -73,9 +79,114 @@ fn a_key_from_another_machine_is_set_aside() {
         .collect();
     assert_eq!(aside.len(), 1);
     assert_eq!(mode(&dir.join(&aside[0])), 0o600);
-    let again = ready(open(&dir, Some("there".into())));
+    let again = ready(open(&dir, machine(Some("there"), None)));
     assert!(!again.moved && again.id() == there.id());
-    assert!(!ready(open(&t.path().join("loose"), None)).bound);
+}
+
+/// An id that cannot be read at one start takes no key away: it goes on, and says that it is not sure of the machine. Only an
+/// id that both have and that differs is another machine; and a key put back by hand on its own machine is used again.
+#[test]
+fn an_id_that_cannot_be_read_takes_no_key_away() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("id");
+    let both = machine(Some("here"), Some("i-1"));
+    let first = ready(open(&dir, both.clone()));
+    assert!(first.bound);
+    for (id, board) in [(None, Some("i-1")), (Some("here"), None), (None, None)] {
+        let i = ready(open(&dir, machine(id, board)));
+        assert_eq!((i.id(), i.moved, i.bound), (first.id(), false, false));
+    }
+    assert!(ready(open(&dir, both.clone())).bound);
+    let moved = ready(open(&dir, machine(Some("here"), Some("i-2"))));
+    assert!(moved.moved);
+    let aside = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path());
+    let aside = aside.filter(|p| !p.ends_with(FILE)).collect::<Vec<_>>();
+    fs::rename(&aside[0], dir.join(FILE)).unwrap();
+    let back = ready(open(&dir, both));
+    assert_eq!((back.id(), back.moved), (first.id(), false));
+    assert!(!ready(open(&t.path().join("loose"), machine(None, None))).bound);
+}
+
+/// Every key of the folder is held, also one that is set aside, refused for its rights, or in a file that is cut short. What
+/// prints one is written down without it, by a turn, by the kernel and in a kept text, whatever its form; other words stay;
+/// and the owner is told once, at no later start again.
+#[tokio::test]
+async fn a_key_of_the_folder_is_held_and_in_no_record() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("state-identity");
+    drop(ready(open(&dir, here())));
+    drop(ready(open(&dir, machine(Some("there"), None))));
+    let seeds = seeds_in(&dir);
+    assert_eq!(seeds.len(), 4);
+    let key = fs::read_to_string(dir.join(FILE)).unwrap();
+    let own: serde_json::Value = serde_json::from_str(&key).unwrap();
+    let cut = key.find(own["keys"][0]["seed"].as_str().unwrap()).unwrap() + 30;
+    fs::write(dir.join("half.json"), &key[..cut]).unwrap();
+    chmod(&dir.join(FILE), 0o644);
+    for start in 0..2 {
+        let c = core(t.path());
+        c.take_identity(open(&dir, here()));
+        assert_eq!(c.identity_health().unwrap().state, "broken");
+        let all = seeds.join(" and ");
+        let bare: Vec<&str> = seeds.iter().map(|s| s.trim_end_matches('=')).collect();
+        let raw = |s: &String| hex::encode(B64.decode(s).unwrap());
+        let digits: Vec<String> = seeds.iter().map(raw).collect();
+        let printed = [
+            all.clone(),
+            B64.encode(&all),
+            json!({ "in": json!({ "a string": all }).to_string() }).to_string(),
+            key[..cut].to_string(),
+            // `grep -ow`, `xxd -p`, and one line of digits.
+            bare.join(" "),
+            digits
+                .iter()
+                .map(|d| format!("{}\n{}", &d[..60], &d[60..]))
+                .collect(),
+            digits.join("\n").to_uppercase(),
+        ];
+        let masked = crate::scrub::Scrubber::from_board(c.secrets.clone());
+        for (n, text) in printed.iter().enumerate() {
+            let out = masked.scrub(text).0;
+            assert!(!seeds.iter().any(|s| out.contains(&s[..30])), "{n}: {out}");
+            let low = out.to_lowercase();
+            assert!(!digits.iter().any(|d| low.contains(&d[..40])), "{n}: {out}");
+            let row = json!({ "said": text, "beside": "a word that stays" });
+            let rec = || NewRecord::json(kinds::META, Some(&format!("t.{n}")), &row).unwrap();
+            c.store.append(&[rec()]).unwrap();
+            let read = c.store.get_meta::<serde_json::Value>(&format!("t.{n}"));
+            let read = read.unwrap().unwrap();
+            assert_eq!(read["beside"], "a word that stays");
+            assert!(read["said"]
+                .as_str()
+                .unwrap()
+                .contains("[redacted:identity-key-"));
+            c.store.shared().append(&[rec()]).unwrap();
+        }
+        let upper: Vec<String> = digits.iter().map(|d| d.to_uppercase()).collect();
+        let long = seeds.iter().chain(&digits).chain(&upper);
+        let words: Vec<&[u8]> = long.map(|s| &s.as_bytes()[..30]).collect();
+        let coded = B64.encode(&all);
+        assert_eq!(walk(&t.path().join("state"), &words), 0);
+        assert_eq!(
+            walk(&t.path().join("state"), &[&coded.as_bytes()[20..50]]),
+            0
+        );
+        let alerts = || {
+            let open = c.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+            let of = |a| crate::outbox::body_of(a)["text"].to_string();
+            open.iter()
+                .map(of)
+                .filter(|t| t.contains("printed the private key"))
+                .count()
+        };
+        for _ in 0..200 {
+            if alerts() > 0 && start == 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+        assert_eq!(alerts(), 1, "start {start}");
+    }
 }
 
 /// What others could read, what is a link, and what does not hold the key it names is said and not used, and stays as it is.

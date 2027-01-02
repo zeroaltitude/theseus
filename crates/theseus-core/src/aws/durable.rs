@@ -1103,7 +1103,11 @@ impl crate::Core {
             synced_to: Some(synced_to),
             ledger_head: Some(ledger_head),
             settings: Some(Arc::new(settings::Settings::of(
-                &self.cfg,
+                self.cfg.clone(),
+                Box::new({
+                    let core = weak.clone();
+                    move || core.upgrade().map(|c| c.personas())
+                }),
                 self.secrets.clone(),
             ))),
         };

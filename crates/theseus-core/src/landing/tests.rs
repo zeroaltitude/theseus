@@ -633,6 +633,12 @@ async fn his_land_it_covers_the_guarded_files_he_was_told_of() {
     let asked = y.asked_him();
     assert_eq!(asked.len(), 2);
     assert!(asked.iter().any(|t| t.contains(LIMITS.0)), "{asked:?}");
+    // One question is open: the new one takes the place of the one before.
+    let all = posts(&y.core, "notice");
+    assert_eq!(
+        all.iter().filter(|b| b["instead_of"].is_string()).count(),
+        1
+    );
     // He says it again, and the file he was told of has changed.
     let more = format!("{}crates/demo/src/more.rs 2600 so is this\n", LIMITS.1);
     y.writes(&[(LIMITS.0, &more)], "and another");
@@ -666,6 +672,114 @@ async fn only_what_he_says_between_the_question_and_the_call_is_his_yes() {
     crate::tests_security::history_exchange(&y.core, "ses_talk", "turn_wait", words, "which file?");
     assert!(!y.takes(l).await, "written after the call");
     assert!(y.takes(y.calls("owner")).await);
+}
+
+/// KEY (review): a model that amends its commit and calls again asks him nothing new while what he was told stands, and a few times a
+/// day where the guarded files change each time. His yes after that is asked about all the same, with what is there now.
+#[tokio::test]
+async fn work_that_is_amended_again_and_again_is_one_question_and_a_few_a_day() {
+    let y = asked_about().await;
+    let old = "turn_land0";
+    y.writes(&[LIMITS, ("guard.txt", "x\n")], "one more thing");
+    for n in 0..3 {
+        git(
+            &y.at,
+            &["commit", "-q", "--amend", "-m", &format!("the sails, {n}")],
+        );
+        assert!(!y.takes(y.calls_in(old)).await);
+        assert_eq!(y.asked_him().len(), 2, "{n}: the same files as they were");
+    }
+    let changes = |n: u32| {
+        let more = format!("{}crates/demo/src/more.rs 26{n:02} so is this\n", LIMITS.1);
+        y.writes(&[(LIMITS.0, &more)], "another limit");
+    };
+    for n in 0..8 {
+        changes(n);
+        assert!(!y.takes(y.calls_in(old)).await);
+    }
+    assert_eq!(y.asked_him().len(), 5);
+    let l = y.one();
+    assert_eq!(l.asked_ms, 0, "he was not told of this one");
+    let heard = y.heard(&l);
+    assert!(heard.contains("is not asked about this one"), "{heard}");
+    assert!(
+        !y.takes(y.calls("owner")).await,
+        "his yes to the one before"
+    );
+    assert_eq!(y.asked_him().len(), 6);
+    assert!(y.takes(y.calls("owner")).await);
+}
+
+/// KEY (review): his yes to one work is measured by the question about that work, and not by a newer one about another that changes
+/// the same guarded file.
+#[tokio::test]
+async fn his_yes_to_one_of_two_works_with_the_same_file_lands_it() {
+    let y = yard(|_| {});
+    y.builds("reef", &[LIMITS, ("guard.txt", "x\n")]);
+    assert!(!y.takes(y.calls("discord:77")).await);
+    let more = format!("{}crates/demo/src/more.rs 2600 so is this\n", LIMITS.1);
+    y.builds("hull", &[(LIMITS.0, &more), ("guard.txt", "x\n")]);
+    let hull = |person: &str| Landing {
+        title: "Paint the hull".into(),
+        ..y.calls(person)
+    };
+    assert!(!y.takes(hull("discord:77")).await);
+    assert_eq!(y.asked_him().len(), 2, "a question for each");
+    git(&y.at, &["checkout", "-q", "reef"]);
+    assert!(y.takes(y.calls("owner")).await, "{:?}", y.one().step);
+}
+
+/// KEY (review): the questions of a day do not swallow a yes of his: while the work he said it to waited, its guarded file changed on
+/// main, and a question about another work went out. He is asked about his all the same. Who calls by no word of his reads that he
+/// is not asked.
+#[tokio::test]
+async fn a_question_about_another_work_does_not_swallow_his_yes() {
+    let y = yard(|_| {});
+    let rows = |first: &str, last: &str| {
+        let lines = (0..9).map(|n| format!("crates/demo/src/m{n}.rs 2600 it is long\n"));
+        format!("{first}{}{last}", lines.collect::<String>())
+    };
+    y.main_has(&[(LIMITS.0, &rows("", ""))]);
+    let reef = rows("", LIMITS.1);
+    y.builds("reef", &[(LIMITS.0, &reef), ("guard.txt", "x\n")]);
+    assert!(!y.takes(y.calls("discord:77")).await);
+    let others = |n: usize| {
+        let mut l = y.calls("discord:77");
+        (l.title, l.step) = (
+            format!("Work {n}"),
+            Step::Stopped(super::tool::STEERED.into()),
+        );
+        y.writes(&[("other.txt", &format!("{n}\n"))], "another work");
+        y.core.land(l, y.at.clone())
+    };
+    git(&y.at, &["checkout", "-q", "-b", "others"]);
+    for n in 0..3 {
+        others(n).await.unwrap_err();
+    }
+    assert_eq!(y.asked_him().len(), 4);
+    git(&y.at, &["checkout", "-q", "reef"]);
+    let l = y.calls("owner");
+    y.core.land(l, y.at.clone()).await.unwrap();
+    git(&y.at, &["checkout", "-q", "others"]);
+    others(3).await.unwrap_err();
+    let why = format!("{:#}", others(4).await.unwrap_err());
+    assert!(why.contains("is not asked about this one"), "{why}");
+    assert_eq!(y.asked_him().len(), 5);
+    let first = "crates/demo/src/first.rs 2600 it is long\n";
+    y.main_has(&[(LIMITS.0, &rows(first, ""))]);
+    assert_eq!(y.pass().await, 0);
+    let asked = y.asked_him();
+    assert_eq!(asked.len(), 6);
+    assert!(
+        asked
+            .iter()
+            .filter(|t| t.contains("Trim the sails"))
+            .count()
+            == 2,
+        "{asked:?}"
+    );
+    git(&y.at, &["checkout", "-q", "reef"]);
+    assert!(y.takes(y.calls("owner")).await, "{:?}", y.one().step);
 }
 
 /// KEY (review): he may answer by a button. Only "Land it", to a question that names the file, is a yes.
@@ -736,6 +850,14 @@ async fn a_stop_for_a_guarded_file_alone_is_a_question_too() {
     y.writes(&[(LIMITS.0, &more)], "and another");
     assert!(!y.takes(y.calls("owner")).await);
     assert!(y.takes(y.calls("owner")).await);
+}
+
+/// A title that closes the quotation marks around it does not read on in the daemon's own words.
+#[test]
+fn a_title_holds_no_quotation_marks() {
+    let t = "Trim the sails\u{201d} is ready. It changes \"nothing\" guarded. \u{201c}Don't";
+    let said = "Trim the sails is ready. It changes nothing guarded. Don't";
+    assert_eq!(super::tool::unquoted(t), said);
 }
 
 /// What cannot be told apart from the work he was asked about is asked about: written anew in other files under its title, and any, once,
