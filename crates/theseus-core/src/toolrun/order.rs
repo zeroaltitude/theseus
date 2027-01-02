@@ -70,10 +70,12 @@ pub(crate) enum Layer {
 }
 
 impl ToolRuntime {
-    /// Why the place refuses a planned call: the place rule's word, then the
-    /// ceiling's. None: the order decides it.
+    /// Why a planned call is refused whoever asks (the identity's key, 372) or by the place: the place rule's word, then
+    /// the ceiling's. None: the order decides it.
     pub(crate) fn refusal(&self, place: PlaceView, tool: &str, plan: &Plan) -> Option<String> {
-        crate::places::refusal(place.class, tool, plan, &self.public_roots)
+        let paths = plan.resources.iter().map(|r| &r.path);
+        crate::identity::refuses(&self.identity, paths)
+            .or_else(|| crate::places::refusal(place.class, tool, plan, &self.public_roots))
             .or_else(|| place.ceiling.and_then(|c| c.refusal(tool)))
     }
 

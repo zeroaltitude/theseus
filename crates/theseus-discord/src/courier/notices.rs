@@ -106,6 +106,12 @@ impl Lane {
         if body[theseus_core::outbox::AGAIN_OF_KEY].is_string() {
             (plan.writes.iter()).for_each(|w| self.write_anew(&w.key, id));
         }
+        // Taken away after the write, as planning is once its reply is there.
+        if let Some(old) = body[theseus_core::outbox::INSTEAD_KEY].as_str() {
+            let key = format!("note:{old}");
+            self.find_reminder(&key, Some(old));
+            self.folding.gone.push(key);
+        }
         Ok(plan)
     }
 

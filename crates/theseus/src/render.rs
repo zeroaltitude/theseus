@@ -42,6 +42,7 @@ mod google;
 mod held_tests;
 pub mod history;
 pub mod horizon;
+mod identity;
 mod imported;
 mod index;
 mod judge;
@@ -86,6 +87,7 @@ pub use cancel::{cancels_line, verdict_lines};
 pub use catalog::*;
 pub use flight::Flight;
 pub use google::{google_lines, status_lines as google_status_lines};
+pub use identity::identity_line;
 pub use index::{index_hits_lines, index_line, index_status_lines, tender_words};
 pub use judge::{judge_line, judge_log_footer, judge_log_lines, judge_show_lines};
 pub use judge_runs::{judge_audit_lines, judge_backfill_lines, judge_replay_lines};
@@ -1916,6 +1918,7 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
     ledger_gap::push_health(o, h.ledger_gap.as_ref());
     defcon::push_health(o, h.defcon.as_ref());
     mcp_server::push_health(o, h.mcp_server.as_ref());
+    identity::push_health(o, h.identity.as_ref());
     parked::push_health(o, h.tasks.as_ref());
     web::push_health(o, &h.web);
     if let Some(line) = disk_line(&h.disk) {

@@ -204,6 +204,8 @@ ledger_kinds! {
     GoogleAuthorized = "google.authorized",
     GoogleCalled = "google.called",
     GoogleRevoked = "google.revoked",
+    // This state has an identity, or another one than it had (372): the public half alone.
+    IdentitySet = "identity.set",
     JudgeShed = "judge.shed",
     JudgeSpendSuppressed = "judge.spend.suppressed",
     LedgerChainStarted = "ledger.chain_started",

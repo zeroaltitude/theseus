@@ -304,6 +304,12 @@ pub trait CoreClient: Send + Sync + 'static {
         session_id: Option<String>,
     ) -> impl Future<Output = Result<Value, CoreError>> + Send;
 
+    /// `identity.get`'s answer, or with a nonce `identity.prove`'s, as JSON.
+    fn identity(
+        &self,
+        nonce: Option<String>,
+    ) -> impl Future<Output = Result<Value, CoreError>> + Send;
+
     /// `history.read`'s answer, as JSON, for `params` the tool's mapping made
     /// (`memory_tools::history_params`).
     fn history(
@@ -877,7 +883,7 @@ fn initialize<C: CoreClient>(s: &Arc<Shared<C>>, id: Value, params: &Value) -> R
     json_answer(jsonrpc::response(id, result), Some(&session))
 }
 
-/// The six tools, in one order always.
+/// The tools, in one order always.
 fn tools() -> Value {
     let session_id =
         json!({ "type": "string", "description": "A session id from conversation_open (ses_…)." });
@@ -923,6 +929,24 @@ fn tools() -> Value {
             "title": "Theseus's tasks",
             "description": "Theseus's tasks, the newest first, or only one session's.",
             "inputSchema": { "type": "object", "properties": { "session_id": session_id } },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false }
+        },
+        {
+            "name": "identity_get",
+            "title": "Who this Theseus is",
+            "description": "This Theseus's public keys (Ed25519 and ML-DSA-87, one identity) and their fingerprint. A key alone proves nothing: ask identity_prove.",
+            "inputSchema": { "type": "object", "properties": {} },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false }
+        },
+        {
+            "name": "identity_prove",
+            "title": "Have this Theseus prove who it is",
+            "description": "Both keys' signatures of your own fresh random nonce. It counts only when both hold, and for this nonce only.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "nonce": { "type": "string", "description": "16 to 128 random letters, digits and +/=_-" } },
+                "required": ["nonce"]
+            },
             "annotations": { "readOnlyHint": true, "openWorldHint": false }
         },
         {
@@ -992,6 +1016,11 @@ async fn call<C: CoreClient>(
             let sid = text("session_id");
             (sid.clone(), core.wakes(caller, sid).await)
         }
+        "identity_get" => (None, core.identity(None).await),
+        "identity_prove" => match need("nonce") {
+            Ok(n) => (None, core.identity(Some(n)).await),
+            Err(e) => (None, Err(e)),
+        },
         crate::memory_tools::HISTORY => {
             match crate::memory_tools::history_params(&args, &client_name) {
                 Ok(p) => (text("session_id"), core.history(caller, p).await),
@@ -1214,6 +1243,10 @@ impl CoreClient for FakeCore {
     async fn wakes(&self, caller: Caller, session_id: Option<String>) -> Result<Value, CoreError> {
         self.seen(caller);
         Ok(json!({ "wakes": [], "session_id": session_id }))
+    }
+
+    async fn identity(&self, nonce: Option<String>) -> Result<Value, CoreError> {
+        Ok(json!({ "id": "fake", "nonce": nonce }))
     }
 
     async fn history(&self, caller: Caller, params: Value) -> Result<Value, CoreError> {

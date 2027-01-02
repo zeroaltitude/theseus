@@ -478,6 +478,8 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 # ---------------------------------------------------------------- server
 [server]
 state_dir = "~/.theseus"                # store (redb) and spool; flag: --state-dir / THESEUS_STATE_DIR
+# identity_dir = "~/.theseus-identity"  # this Theseus's own private key, made at the first start; beside state_dir when unset. No copy of his
+#                                       # state holds it, but a snapshot of the whole disk does: name a folder on a disk that is not copied
 socket = "~/.theseus/theseus.sock"      # protocol socket, mode 0600; flag: --socket / THESEUS_SOCKET
 stop_grace_ms = 50                      # a clean stop waits up to this long, from its start, for posts already sent to settle
 # Free space on the filesystem that holds state_dir (theseus-102). Health

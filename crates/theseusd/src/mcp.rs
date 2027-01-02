@@ -370,6 +370,16 @@ impl server::CoreClient for McpCore {
             .await
     }
 
+    async fn identity(&self, nonce: Option<String>) -> Result<Value, CoreError> {
+        match nonce {
+            None => self.call(method::IDENTITY_GET, Value::Null).await,
+            Some(n) => {
+                self.call(method::IDENTITY_PROVE, json!({ "nonce": n }))
+                    .await
+            }
+        }
+    }
+
     async fn history(&self, caller: Caller, params: Value) -> Result<Value, CoreError> {
         // This daemon's own outbound MCP attachment calling its own endpoint: a session would read
         // history outside its view (D6 round 3, B). Refused in fixed words; any other client reads as before.

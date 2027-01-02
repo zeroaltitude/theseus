@@ -28,6 +28,8 @@ pub mod method {
         LEDGER_TAIL = "ledger.tail", LEDGER_WINDOW = "ledger.window",
         /// What the sessions' turns cost in a window, grouped (issue 86): one read for the agent, the CLI and the cockpit.
         LEDGER_SPEND = "ledger.spend", FLEET_LIST = "fleet.list",
+        /// Who this Theseus is to another one: its public keys, and the proof that it holds the private ones (372).
+        IDENTITY_GET = "identity.get", IDENTITY_PROVE = "identity.prove",
         /// What the Ship draws, in one read (344).
         SHIP_DECK = "ship.deck",
         /// Who is at work now, and what a turn was for, by name (348).

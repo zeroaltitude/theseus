@@ -601,18 +601,26 @@ impl Core {
                     Some(none) if none.is_empty() => String::new(),
                     Some(some) => format!("It changes guarded files, which your word lets through too: {some}. "),
                 };
+                let title = tool::unquoted(&c.title);
                 let text = format!(
                     "Shall this land? I mended \u{201c}{}\u{201d}, and something I read for it may be trying to steer me, or could not be judged. Say \u{201c}land it\u{201d} \
                      here if it shall. {files}{}",
-                    c.title,
+                    title,
                     one_line(&said, 400)
                 );
-                (self.outbox).to_operator(None, json!({"kind": "notice", "text": text}))?;
+                let post =
+                    (self.outbox).to_operator(None, json!({"kind": "notice", "text": text}))?;
+                let question = post.correlation_id;
                 // From here on his word is an answer to it (`landing_word`), also where there was nothing to look at yet.
                 let at = self.kernel.now_ms();
                 match &call {
-                    Some(c) => book::of(&self.store, c, |l| l.asked_ms = at)?,
-                    None => book::add(&self.store, asked(&run, &c.title, at))?,
+                    Some(c) => book::of(&self.store, c, |l| {
+                        (l.asked_ms, l.question) = (at, question)
+                    })?,
+                    None => {
+                        let l = asked(&run, &title, at);
+                        book::add(&self.store, book::Landing { question, ..l })?;
+                    }
                 }
                 State::Stopped("the owner was asked".into())
             }

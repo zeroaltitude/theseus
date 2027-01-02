@@ -18,10 +18,12 @@ use super::Core;
 use crate::approval::Refusal;
 use crate::session::SessionRecord;
 
-/// The methods routed here: the list and the fleet, the owner's two acts, a person's
+/// The methods routed here: who this Theseus is (372), the list and the fleet, the owner's two acts, a person's
 /// first keystroke (theseus-tnky), the stop nudge's switch (theseus-fh0u),
 /// a fork (theseus-2qzx), a rewind's two (theseus-23rk), and a conversation's mode (theseus-lyxy).
-pub(super) const OWN: [&str; 12] = [
+pub(super) const OWN: [&str; 14] = [
+    method::IDENTITY_GET,
+    method::IDENTITY_PROVE,
     method::SESSION_LIST,
     method::FLEET_LIST,
     method::SESSION_RETIRE,
@@ -46,6 +48,11 @@ impl Core {
         match m {
             // Its filter is optional: no params lists every session.
             method::SESSION_LIST => route(or_empty(params), |p| self.session_list_of(p)),
+            method::IDENTITY_GET => route(or_empty(params), |_: Value| Ok(self.identity_get())),
+            method::IDENTITY_PROVE => route(params, |p| {
+                self.identity_prove(p)
+                    .map_err(|e| RpcFailure::invalid(anyhow::anyhow!("{e:#}")))
+            }),
             method::FLEET_LIST => route(or_empty(params), |p| self.fleet_list(p)),
             method::SESSION_RETIRE => route(params, |p| self.rpc_session_retire(p, conn)),
             method::SESSION_TYPING => route(params, |p| Ok(self.session_typing(p, conn))),

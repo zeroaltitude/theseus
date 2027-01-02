@@ -45,6 +45,7 @@ mod herdr_sync;
 mod herdr_up;
 mod history_search;
 mod hosts_cmd;
+mod identity_cmd;
 mod import;
 mod import_sync;
 mod inspect_cmd;
@@ -590,6 +591,14 @@ enum Cmd {
     /// Server health: version, live profile, providers, conversations and tasks, turns, provider errors, token totals.
     #[command(display_order = 19)]
     Health,
+    /// Who this Theseus is to another one: its two public keys, and their fingerprint, to read to
+    /// somebody. The private keys leave their file for nobody.
+    #[command(hide = true)]
+    Identity {
+        /// Show that it holds the private keys: it signs NONCE, your own 16 to 128 random letters.
+        #[arg(long, value_name = "NONCE")]
+        prove: Option<String>,
+    },
     /// Conversations and tasks: list them with their token totals (`--state`: each one's execution, with its
     /// state, turns, outstanding actions and budget), or open one to continue across turns.
     #[command(hide = true)]
@@ -1622,6 +1631,14 @@ async fn long_cmd(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
     }
 }
 
+/// `theseus health` and `theseus identity`: how the daemon is, and who.
+async fn itself_cmd(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
+    match cmd {
+        Cmd::Identity { prove } => identity_cmd::run(c, json, prove).await,
+        _ => cmd::health(c, json).await,
+    }
+}
+
 /// `theseus routine` and `theseus project`: recurring work and long-term work.
 async fn plans_cmd(c: &mut Conn, json: bool, cmd: Cmd) -> Result<()> {
     match cmd {
@@ -1744,7 +1761,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Google { cmd } => google_cmd::run(c, json, cmd).await,
         Cmd::Hosts { cmd } => hosts_cmd::run(c, json, cmd).await,
         Cmd::Ontology { cmd } => ontology::ontology(c, json, cmd.unwrap_or_default()).await,
-        Cmd::Health => cmd::health(c, json).await,
+        cmd @ (Cmd::Health | Cmd::Identity { .. }) => itself_cmd(c, json, cmd).await,
         Cmd::Sessions { page, cmd } => cmd::sessions(c, json, page, cmd).await,
         Cmd::Content(a) => content_cmd::run(c, json, a).await,
         Cmd::Budgets { cmd, spend } => money_cmd::run(c, json, cmd, spend).await,

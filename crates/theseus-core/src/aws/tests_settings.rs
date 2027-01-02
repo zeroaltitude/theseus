@@ -75,9 +75,19 @@ impl Lab {
         cfg
     }
 
-    /// The tender as a start opens it.
+    /// The tender as a start opens it, with the personas the settings have.
     fn shipper(&self) -> Shipper {
-        let settings = Some(Arc::new(Settings::of(&self.cfg(), self.board.clone())));
+        self.shipper_of(self.cfg())
+    }
+
+    fn shipper_of(&self, cfg: Config) -> Shipper {
+        let book = Arc::new(crate::personas::Book::of_config(&cfg));
+        let personas = Box::new(move || Some(book.clone()));
+        let settings = Some(Arc::new(Settings::of(
+            Arc::new(cfg),
+            personas,
+            self.board.clone(),
+        )));
         let hooks = Hooks {
             settings,
             ..Hooks::default()
@@ -195,6 +205,13 @@ async fn no_secrets_value_goes_and_the_setting_is_named() {
         lab.path("state/personas/tern/way.md"),
     )
     .unwrap();
+    // Nor through a link the identity's key, which lies beside the state (372).
+    lab.write("state-identity/key.json", kept);
+    std::os::unix::fs::symlink(
+        lab.path("state-identity/key.json"),
+        lab.path("state/personas/tern/who.md"),
+    )
+    .unwrap();
     let mut s = lab.shipper();
     s.pass().await.unwrap();
     let out = s.status().settings_left_out.join("\n");
@@ -202,7 +219,7 @@ async fn no_secrets_value_goes_and_the_setting_is_named() {
         "secrets.brave_api_key in theseus.toml",
         "mcp.servers.notes.url in theseus.toml",
         "mcp.servers.forge.command in theseus.toml",
-        "line 1 in theseus.toml",
+        "a remark, line 1, in theseus.toml",
         "1 value(s) Theseus knows as secrets in AGENTS.md",
         "personas/tern/api_key.txt (",
         "personas/tern/way.md (",
@@ -228,6 +245,271 @@ async fn no_secrets_value_goes_and_the_setting_is_named() {
     assert!(all.iter().any(|t| t.contains("task-forum-number-2026-1")));
 }
 
+/// Where a key may stand besides: in a server's command, in its address, commented out, and in a file of a persona's. Each
+/// is taken out and named, and what is none goes.
+#[tokio::test]
+async fn a_key_in_a_command_an_address_a_comment_or_a_block_does_not_go() {
+    let lab = Lab::new();
+    let keys = [
+        "0123456789abcdef0123456789abcdef",
+        "Ab12Cd34Ef56Gh78",
+        "pq7rs8tu9vw0xy1za2b",
+        "BSAexampleonly",
+        "c4rillon-bell",
+        "MIIEinventedblock",
+        "77ab-short",
+        "my-token-9",
+        "q7-in-a-flag",
+    ];
+    lab.write(
+        "etc/own.toml",
+        &format!(
+            "{REFERENCES}# brave_api_key = \"{}\"  # the old one\n#jev_api_key={}\n\
+             [mcp.servers.a]\ncommand = [\"notes-mcp\", \"--api-key={}\", \"--port=8080\"]\n\
+             [mcp.servers.b]\ncommand = [\"b-mcp\", \"--token\", \"{}\", \"--header\", \"Authorization: Bearer {}\"]\n\
+             [mcp.servers.c]\nurl = \"https://c.example/s/{}/mcp\"\n\
+             [mcp.servers.d]\ncommand = [\"npx\", \"-y\", \"@harbour/server@2026.7.28\", \"-e\", \"D_TOKEN\", \"--header\", \
+             \"Authorization: Bearer $D_TOKEN\", \"--api-key=op://harbour/d/key\", \"--secret\", \"env:D_SECRET\"]\nurl = \"https://d.example/v1/mcp\"\n\
+             [mcp.servers.e]\ncommand = [\"sh\", \"-c\", \"e-mcp --token {} --url=https://e.example/?k={}\"]\n",
+            keys[3], keys[4], keys[0], keys[1], keys[6], keys[2], keys[7], keys[8],
+        ),
+    );
+    lab.write(
+        "state/personas/tern/account.json",
+        &format!(
+            "{{\"private_key\": \"-----BEGIN PRIVATE KEY-----\\n{}\\n\"}}",
+            keys[5]
+        ),
+    );
+    lab.write(
+        "state/personas/tern/soul.md",
+        "Use **ghp_0Example1Example2Example3**.\n",
+    );
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    let out = s.status().settings_left_out.join("\n");
+    for named in [
+        "brave_api_key in a comment, line 4, in theseus.toml",
+        "jev_api_key in a comment, line 5, in theseus.toml",
+        "mcp.servers.a.command in theseus.toml",
+        "mcp.servers.b.command in theseus.toml",
+        "mcp.servers.c.url in theseus.toml",
+        "mcp.servers.e.command in theseus.toml",
+        "personas/tern/account.json (it holds a private key)",
+        "line 1 in personas/tern/soul.md",
+    ] {
+        assert!(out.contains(named), "{named} in {out}");
+    }
+    assert!(!out.contains("servers.d"), "{out}");
+    let state = lab.fake.state.lock().unwrap();
+    let all: Vec<_> = state
+        .objects
+        .values()
+        .map(|(b, _)| String::from_utf8_lossy(b))
+        .collect();
+    for v in keys.iter().chain([&"ghp_0Example"]) {
+        assert!(!all.iter().any(|t| t.contains(v)), "{v} left");
+        assert!(!out.contains(v), "{v} in health: {out}");
+    }
+    let config = all.iter().find(|t| t.contains("mcp.servers.d")).unwrap();
+    assert!(
+        config.contains("--port=8080") && config.contains("Bearer $D_TOKEN"),
+        "{config}"
+    );
+}
+
+/// Comments of every shape, and what a command and an address hide better: each goes without its key, and is named.
+#[tokio::test]
+async fn a_key_in_a_remark_or_well_hidden_in_a_command_does_not_go() {
+    let lab = Lab::new();
+    // (a line, its key, what health says of it)
+    let lines = [
+        (
+            "# export BRAVE_API_KEY=BSAone1",
+            "BSAone1",
+            "a remark, line 4,",
+        ),
+        ("# brave_api_key: BSAtwo2", "BSAtwo2", "a remark, line 5,"),
+        (
+            "# the old one was Q1w2E3r4T5y6U7i8",
+            "Q1w2E3r4T5y6U7i8",
+            "a remark, line 6,",
+        ),
+        (
+            "# Zx9Yw8Vu7Ts6Rq5Po4 = the old brave key",
+            "Zx9Yw8Vu7Ts6Rq5Po4",
+            "a remark, line 7,",
+        ),
+        (
+            "jev_api_key = \"Thr33plain\" # Thr33plain, until May",
+            "Thr33plain",
+            "a remark, line 8,",
+        ),
+        ("[mcp.servers.a]", "", ""),
+        (
+            "command = [\"a-mcp\", # with --token F0urth4",
+            "F0urth4",
+            "a remark, line 10,",
+        ),
+        ("  # \"--api-key=F1fth5\",", "F1fth5", "a remark, line 11,"),
+        ("  \"--port=8080\"]", "", ""),
+        ("# command = [\"b-mcp\", \"--token\",", "", ""),
+        ("#   \"S1xth6\"]", "S1xth6", "a remark, line 14,"),
+        ("[mcp.servers.c]", "", ""),
+        (
+            "command = [\"c-mcp\", \"--password=$ecret77\"]",
+            "ecret77",
+            "mcp.servers.c.command",
+        ),
+        ("[mcp.servers.d]", "", ""),
+        (
+            "command = [\"d-mcp\", \"--token\", \"-E1ghth8\"]",
+            "E1ghth8",
+            "mcp.servers.d.command",
+        ),
+        ("[mcp.servers.e]", "", ""),
+        (
+            "command = [\"e-mcp\", \"--pat\", \"N1nth9\"]",
+            "N1nth9",
+            "mcp.servers.e.command",
+        ),
+        ("[mcp.servers.f]", "", ""),
+        (
+            "command = [\"f-mcp\", '{\"a\": {\"api_key\": \"T3nth\"}}']",
+            "T3nth",
+            "mcp.servers.f.command",
+        ),
+        ("[mcp.servers.g]", "", ""),
+        (
+            "command = [\"g-mcp\", \"--auth\", \"El3venth\"]",
+            "El3venth",
+            "mcp.servers.g.command",
+        ),
+        ("[mcp.servers.h]", "", ""),
+        (
+            "url = \"https://h.example/aBc1-dEf2_gHi3-jKl4_mNo5-pQr6/mcp\"",
+            "dEf2_gHi3",
+            "mcp.servers.h.url",
+        ),
+        ("[mcp.servers.i]", "", ""),
+        (
+            "url = \"https://i.example/aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeF/mcp\"",
+            "aBcDeFgHiJ",
+            "mcp.servers.i.url",
+        ),
+    ];
+    let text: Vec<&str> = lines.iter().map(|l| l.0).collect();
+    lab.write(
+        "etc/own.toml",
+        &format!("{REFERENCES}{}\n", text.join("\n")),
+    );
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    let out = s.status().settings_left_out.join("\n");
+    let sent = lab
+        .texts()
+        .into_iter()
+        .find(|t| t.contains("[mcp.servers.a]"));
+    let sent = sent.unwrap_or_else(|| panic!("not sent: {out}"));
+    for (line, key, says) in lines.iter().filter(|l| !l.1.is_empty()) {
+        assert!(!sent.contains(key), "{line} in {sent}");
+        assert!(
+            out.contains(says) && !out.contains(key),
+            "{line}: {says} in {out}"
+        );
+    }
+    assert!(sent.contains("\"--port=8080\"]"), "{sent}");
+    sent.parse::<toml::Table>().unwrap();
+}
+
+/// A `#` in a text of many lines is no comment: where taking out what stands behind it would change the settings, they are
+/// not sent, and that is said.
+#[tokio::test]
+async fn settings_that_would_change_by_a_comment_are_not_sent() {
+    let lab = Lab::new();
+    let text = format!(
+        "{REFERENCES}[profiles.tern]\nprovider = \"anthropic\"\nmodel = \"m\"\n\
+         system = \"\"\"\nStart it so:\n  tern # with --token F0urth4\"\"\"\n"
+    );
+    lab.write("etc/own.toml", &text);
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    let out = s.status().settings_left_out.join("\n");
+    let why = "theseus.toml (it holds what may be a key, which could not be taken out alone)";
+    assert_eq!(out, why);
+    assert!(!lab.texts().iter().any(|t| t.contains("F0urth4")));
+    assert_eq!(s.status().settings_files, 4);
+}
+
+/// What is no key goes whole, or a restore is not: a table whose own name says `password`, words about keys in a comment,
+/// a commit, and a variable's name.
+#[tokio::test]
+async fn names_and_words_about_keys_go_whole() {
+    let lab = Lab::new();
+    let text = format!(
+        "{REFERENCES}sudo_password = \"op://harbour/sudo/password\"  # the token: see the vault, key by key\n\
+         # Keys are in the vault, each password: in its own item. Since 0123456789abcdef01234567.\n\
+         # don't ask: the api key is rotated by hand\n\
+         [mcp.servers.1password]\ncommand = [\"op-mcp\", \"--account\", \"harbour\", \"--token\", \"${{OP_TOKEN}}\"]\n\
+         [mcp.servers.token-desk]\nurl = \"https://desk.example/v1/getting-started-with-notes-2026/mcp\"\n\
+         [mcp.servers.names]\nurl = \"https://harbourworkstation20267desk.example.ts.net:8443/Getting-Started-With-The-Model-Context-Protocol\"\n\
+         [mcp.servers.run]\ncommand = [\"uvx\", \"--from\", \"git+https://forge.example/o/r@0123456789abcdef0123456789abcdef01234567\", \
+         \"--model\", \"DeepSeek-R1-Distill-Qwen-32B-AWQ\", \"--max-tokens\", \"4096\", \"--tokenizer=plain\", \"--auth\", \"none\", \"--auth=oauth\"]\n\
+         [broker.secrets.sudo_password]\nposture = \"approve\"\n"
+    );
+    Config::parse(&text).unwrap();
+    lab.write("etc/own.toml", &text);
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    assert!(s.status().settings_left_out.is_empty(), "{:?}", s.status());
+    assert!(lab.texts().contains(&text), "{:?}", lab.texts());
+}
+
+/// A persona's soul goes wherever it lies, and a restore says where it was. One that is not there just then, and a folder
+/// that went, keep their last copy and are named; what never was there is no matter.
+#[tokio::test]
+async fn a_soul_elsewhere_goes_and_what_is_missing_keeps_its_last_copy() {
+    let lab = Lab::new();
+    lab.write("far/soul.md", "A voice from elsewhere.\n");
+    let far = lab.path("far/soul.md").display().to_string();
+    let mut cfg = lab.cfg();
+    let soul = format!("[personas.heron]\nname = \"Heron\"\nfiles = [\"{far}\"]\n");
+    cfg.personas = Config::parse(&format!("{REFERENCES}{soul}"))
+        .unwrap()
+        .0
+        .personas;
+    let mut s = lab.shipper_of(cfg);
+    s.pass().await.unwrap();
+    assert_eq!(s.status().settings_files, 6, "{:?}", s.status());
+    assert!(s.status().settings_left_out.is_empty(), "{:?}", s.status());
+    std::fs::remove_dir_all(lab.path("far")).unwrap();
+    std::fs::remove_dir_all(lab.path("state/personas")).unwrap();
+    s.pass().await.unwrap();
+    assert_eq!(s.status().settings_files, 6, "{:?}", s.status());
+    let stands = "(it is not there; the copy before it stands)";
+    let want = [
+        format!("personas {stands}"),
+        format!("elsewhere{far} {stands}"),
+    ];
+    assert_eq!(s.status().settings_left_out, want);
+
+    let into = lab.path("new");
+    let said = lab.back(&into, u64::MAX - 1).await;
+    let at = format!("{}/elsewhere{far}", into.display());
+    assert_eq!(
+        std::fs::read_to_string(&at).unwrap(),
+        "A voice from elsewhere.\n"
+    );
+    assert!(said.contains(&format!("{at} was at {far}")), "{said}");
+    assert!(
+        said.contains(&format!(
+            "{}/AGENTS.md was not there, and is now",
+            into.display()
+        )),
+        "{said}"
+    );
+}
+
 /// A lost machine: its settings come back into an empty folder and load, yesterday's too. What is there already is never
 /// written over, and what the copy does not have is said.
 #[tokio::test]
@@ -241,7 +523,7 @@ async fn the_settings_come_back_beside_the_store_and_over_nothing() {
     s.pass().await.unwrap();
     let first = s.status().settings_unix_ms.unwrap();
     std::thread::sleep(std::time::Duration::from_millis(5));
-    lab.write("etc/own.toml", &format!("{REFERENCES}narrative = 3\n"));
+    lab.write("etc/own.toml", &format!("narrative = true\n{REFERENCES}"));
     lab.write("state/AGENTS.md", "Say less.\n");
     s.pass().await.unwrap();
 
@@ -357,6 +639,8 @@ fn every_name_in_the_state_folder_is_decided() {
         "lsp",
         "personas",
         "mcp-server-key",
+        "mcp",
+        "spool",
     ] {
         assert!(
             found.contains(known),
@@ -432,6 +716,12 @@ fn names(texts: &[(PathBuf, String)]) -> BTreeSet<String> {
                     found.insert(name);
                 }
             }
+        }
+    }
+    for (_, text) in texts {
+        for (at, hit) in text.match_indices(".replacen(\"store\",\"") {
+            let name = text[at + hit.len()..].split('"').next();
+            found.insert(name.unwrap().to_string());
         }
     }
     found

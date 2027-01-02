@@ -16,6 +16,7 @@ import { stateTone } from '@/lib/taxonomy'
 import { useKindRows } from '@/lib/history'
 import { Startup } from '@/components/instruments'
 import { AwsCard, PhasesCard, PushFields, RecentRows, StoreCard } from '@/components/SystemsCards'
+import { IdentityField } from '@/components/Identity'
 import { HandsGrid } from '@/components/HandsGrid'
 import { DiskSpoolCard } from '@/components/DiskSpool'
 import { BinaryField, BinaryFault } from '@/components/BinaryCard'
@@ -65,6 +66,7 @@ export default function Systems() {
         <Field label="narrative" mono>{h.narrative ? 'on' : 'off'}</Field>
         <Field label="turns held · ceiling" mono>{h.kernel.turns_held} / {h.kernel.admission_ceiling}</Field>
         <BinaryField binary={h.binary} />
+        <IdentityField identity={h.identity} />
         <Field label="tokens in · out" mono>{tokens(h.usage_total.input_tokens + h.usage_total.cache_read_input_tokens + h.usage_total.cache_creation_input_tokens)} · {tokens(h.usage_total.output_tokens)}</Field>
         <Field label="cache read · written" mono>{tokens(h.usage_total.cache_read_input_tokens)} · {tokens(h.usage_total.cache_creation_input_tokens)}</Field>
       </Card>

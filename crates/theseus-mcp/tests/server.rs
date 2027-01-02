@@ -265,6 +265,8 @@ async fn tools_list() {
             "conversation_send",
             "conversation_status",
             "task_list",
+            "identity_get",
+            "identity_prove",
             "wake_list",
             "context_history"
         ]

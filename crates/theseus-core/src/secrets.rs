@@ -94,7 +94,7 @@ impl SecretRef {
         };
         let rest = op_ref
             .strip_prefix("op://")
-            .with_context(|| format!("not an op:// reference: {s:?}"))?;
+            .context("not an op:// reference (op://<vault>/<item>/<field>)")?;
         let mut parts = rest.splitn(3, '/');
         let vault = parts.next().unwrap_or_default().to_string();
         let item = parts.next().unwrap_or_default().to_string();

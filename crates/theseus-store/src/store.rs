@@ -338,6 +338,9 @@ pub struct WalStore {
     writer: Option<std::thread::JoinHandle<()>>,
 }
 
+/// A payload without what no record may hold; none where it is not there.
+pub type KeepOut = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// What the store's handle and its writer share.
 struct Inner {
     wal: Wal,
@@ -377,6 +380,8 @@ struct Inner {
     moved_aside: Option<MovedAside>,
     /// The terms the index keeps with every append (theseus-lv2).
     projection: Option<&'static Projection>,
+    /// What takes out of a record what none may hold ([`WalStore::keep_out`]).
+    keep_out: std::sync::OnceLock<KeepOut>,
     /// Whether the index's terms are whole: readers by term may use them,
     /// and a checkpoint marks them. False from an open that found them not
     /// whole until `build_terms` has walked every key.
@@ -1077,6 +1082,26 @@ impl WalStore {
         self
     }
 
+    /// From now on no record is written with what `f` takes out of it. This is where every frame passes, whoever writes it:
+    /// a turn, the kernel, a ledger row. The first `f` stays.
+    pub fn keep_out(&self, f: KeepOut) {
+        let _ = self.inner.keep_out.set(f);
+    }
+
+    /// `batch` as it is written.
+    pub fn without<'a>(&self, batch: &'a [NewRecord]) -> std::borrow::Cow<'a, [NewRecord]> {
+        let mut out = std::borrow::Cow::Borrowed(batch);
+        let Some(f) = self.inner.keep_out.get() else {
+            return out;
+        };
+        for (i, r) in batch.iter().enumerate() {
+            if let Some(clean) = std::str::from_utf8(&r.payload).ok().and_then(f) {
+                out.to_mut()[i].payload = clean.into_bytes();
+            }
+        }
+        out
+    }
+
     /// Where the log's frames outrun the index: the position at which an index
     /// write failed past its bound, until a reopen replays them.
     pub fn index_gap(&self) -> Option<u64> {
@@ -1575,6 +1600,7 @@ impl Inner {
             lock_wait_us: 0,
             moved_aside,
             projection,
+            keep_out: std::sync::OnceLock::new(),
             terms_whole: std::sync::atomic::AtomicBool::new(terms_whole),
             verified: None,
             pending_verified: VerifiedSlot::default(),
@@ -1964,6 +1990,7 @@ impl Store for WalStore {
         if batch.is_empty() {
             return Ok(Vec::new());
         }
+        let batch = &*self.without(batch);
         blocking(|| {
             let s = &self.inner;
             let projected = batch

@@ -504,6 +504,8 @@ impl TurnState {
                 said.unwrap_or_else(|| "an injected fault: this frame was not written".into())
             );
         }
+        // What the turn, the cache and the watchers keep of it is what is written, of the kernel's frames too.
+        let records = &*inner.without(records);
         let parked = pending.take();
         let rows = std::mem::take(&mut *self.waiting.lock().unwrap());
         if parked.is_empty() && rows.is_empty() && records.is_empty() {
@@ -1080,6 +1082,7 @@ impl Store {
                 if self.retained_faults.hit(records) {
                     self.inner.fail_next_index_writes(3);
                 }
+                let records = &*self.inner.without(records);
                 // The rows waiting for a frame ride this one (theseus-ht8b).
                 let parked = self.pending.take();
                 if parked.is_empty() {

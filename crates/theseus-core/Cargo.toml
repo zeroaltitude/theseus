@@ -47,6 +47,8 @@ futures-util.workspace = true
 reqwest.workspace = true
 tracing.workspace = true
 zeroize.workspace = true
+# The identity's two keys (`identity.rs`, 372): Ed25519 and ML-DSA-87, which ring has not. It builds AWS-LC's C with cmake.
+aws-lc-rs = { version = "=1.20.0", default-features = false, features = ["aws-lc-sys", "alloc"] }
 uuid = { workspace = true, features = ["v4"] }
 sha2 = "0.10"
 hmac = "0.12"
@@ -61,6 +63,8 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+# That rustls signs with the identity's key (372); in the lock already, with these features.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 # The sealed scorer's test reads what it logs (theseus-pw1q.5); in the lock already.
 tracing-subscriber.workspace = true
 # The fake Jev, for the judge's tests.

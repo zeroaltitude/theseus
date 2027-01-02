@@ -100,6 +100,53 @@ async fn a_task_of_his_has_his_tools() {
     assert!(text.contains("own request did not lead to"), "{text}");
 }
 
+/// The identity's key (372) is a file his own command can read, as it can read `~/.ssh`. What it prints of it is in no file of
+/// the state afterwards, not in the record and not in the kept output of a long one, and so in no copy; the rest is there.
+#[tokio::test]
+async fn his_command_that_prints_the_identity_key_leaves_it_in_no_record() {
+    let o = rig_once();
+    let r = &o.r;
+    let parent = work::conversation(r).await;
+    let apart = tempfile::tempdir().unwrap();
+    let mut cfg = (*r.core.cfg).clone();
+    cfg.server.identity_dir = Some(apart.path().join("who").to_string_lossy().into_owned());
+    r.core.take_identity(crate::identity::start(&cfg));
+    let file = apart.path().join("who/key.json");
+    let kept: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let seeds = [0, 1].map(|n| kept["keys"][n]["seed"].as_str().unwrap().to_string());
+    let line = format!(
+        "readlink /proc/self/ns/user; cat {0}; base64 {0}; seq 1 40000; cat {0}; echo the tide is in",
+        file.display()
+    );
+    r.steps(
+        &parent,
+        vec![("proc_run", json!({"argv": ["sh", "-c", line]}))],
+    )
+    .await;
+    let text = said(r, &parent);
+    let ends = || text.lines().take(12).collect::<Vec<_>>().join("\n");
+    assert!(open(&text), "it ran under a mask: {}", ends());
+    assert!(
+        text.contains("[redacted:identity-key-ed25519]"),
+        "{}",
+        ends()
+    );
+    assert!(text.contains("the tide is in"), "{}", ends());
+    let holding = |w: &str| {
+        let mut hits = Vec::new();
+        crate::tests_sudo::files_holding(&r.state, w.as_bytes(), &mut hits);
+        hits
+    };
+    for s in &seeds {
+        assert!(!text.contains(s.as_str()));
+        assert!(holding(s).is_empty(), "{:?}", holding(s));
+    }
+    // The long output is kept, without it.
+    assert!(holding("\n39999\n")
+        .iter()
+        .any(|p| p.to_string_lossy().contains("outputs")));
+}
+
 /// A message that his own conversation sends a task of his leaves the task his; one from a guest's turn does not.
 #[tokio::test]
 async fn a_message_to_a_task_of_his_counts_as_who_sent_it() {
