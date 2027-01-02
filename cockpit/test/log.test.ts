@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { LogBoat, LogTurn } from '@protocol'
-import { blockOf, closedHow, daysOf, hoursOf, joined, moreWords, railsOf, readBy, shutWhy, talksOf, took, wordsGo, type Line } from '../src/lib/log.ts'
+import { blockOf, closedHow, daysOf, hoursOf, joined, moreWords, railsOf, readBy, readersOf, shutWhy, talksOf, took, wordsGo, type Line } from '../src/lib/log.ts'
 import { NO_PENNANT, pennants } from '../src/lib/pennants.ts'
 
 const MIN = 60_000
@@ -160,8 +160,14 @@ test('who reads what he writes is promised only where it is known', () => {
   const at = (place: string, more: object = {}) => readBy({ place, name: 'x', class: 'private', ...more } as never)
   for (const p of [at('discord:dm:1'), at('discord:channel:7', { others: [] }), readBy(undefined)]) assert.deepEqual(p, { others: false, words: 'only you two read it' })
   for (const [more, words] of [
-    [{}, /not read yet/], [{ unchecked: 'the intent is off' }, /could not be read/], [{ trusted_guild: true }, /trust its whole server/], [{ others: ['cy'] }, /^cy can see/], [{ class: 'shared' }, /^others there see/],
+    [{}, /^your words are posted there: .*not read yet/], [{ unchecked: 'the intent is off' }, /could not be read/], [{ trusted_guild: true }, /trust its whole server/], [{ others: ['cy'] }, /^cy can see/], [{ class: 'shared' }, /^others there see/],
   ] as const) { const r = at('discord:channel:7', more); assert.ok(r.others); assert.match(r.words, words) }
+})
+
+test('a conversation is read by those of the place that runs on it now, and by nobody else where none does', () => {
+  const places = [{ place: 'discord:channel:7', name: '#harbour', class: 'shared' }] as never
+  const of = (place?: string) => readersOf({ session_id: 's', place } as never, places).others
+  assert.deepEqual([of('discord:channel:7'), of('discord:channel:8'), of(), readersOf(undefined, places).others], [true, false, false, false])
 })
 
 test('only an answered question says so', () => {

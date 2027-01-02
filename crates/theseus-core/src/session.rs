@@ -433,6 +433,7 @@ impl SessionRecord {
             title_was: Some(self.title_was.clone()).filter(|t| !t.is_empty()),
             dir: self.dir.clone(),
             started_on: None,
+            place: None,
             started: None,
             shelf: None,
             first_text: None,

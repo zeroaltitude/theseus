@@ -18,10 +18,11 @@ import { MODES, modeAsk } from './menus'
 import { useOpsAct } from './act'
 import { useOpsUi } from './ui'
 
-export function Composer({ sid, session, running, focus = false, to, onSent }: {
+export function Composer({ sid, session, running, focus = false, to, told = false, onSent }: {
   sid?: string; session?: SessionInfo; /** a turn of it goes on */ running: boolean; focus?: boolean
   /** The place the words go to, by name, where the button says it. */
-  to?: string; /** he pressed send, and this is what shows it until it is taken in */ onSent?: (draft: number) => void
+  to?: string; /** the line over the box says that others there read his words: only then are they posted there */ told?: boolean
+  /** he pressed send, and this is what shows it until it is taken in */ onSent?: (draft: number) => void
 }) {
   const { act, post, on } = useOpsAct()
   const { data: mode } = useRpc<SessionModeResult>('session.mode', { session_id: sid }, 0, { enabled: !!sid })
@@ -58,7 +59,7 @@ export function Composer({ sid, session, running, focus = false, to, onSent }: {
     const draft = sid ? addDraft(sid, input) : null
     if (draft != null && pressed) onSent?.(draft)
     const sent = files
-    const { params, clearOnOk } = submitOf({ sid, input, turnProfile, steer, attachments: sent })
+    const { params, clearOnOk } = submitOf({ sid, input, turnProfile, steer, attachments: sent, told })
     post('join', 'turn.submit', params)
       .then((r) => { if (sid && (r as TurnSubmitResult | null)?.words_unseen) put(sid, { unseen: true }) })
       .then(() => { setFiles((was) => withoutSent(was, sent)); if (draft != null) dropDraft(draft); if (clearOnOk && sid) setTurnProfile(sid, null) })

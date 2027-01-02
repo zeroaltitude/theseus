@@ -219,7 +219,7 @@ function SessionDeck({ id }: { id: string }) {
                 </div>
               )}
               {asOf === null && <Told session={id} since={nodes.findLast((n) => n.kind === 'user_message')?.at_unix_ms ?? Infinity} />}
-              {asOf === null && <Composer sessionId={id} task={task} busy={!!live || exec?.state === 'running' || exec?.state === 'queued'} />}
+              {asOf === null && <Composer sessionId={id} session={hist?.session} task={task} busy={!!live || exec?.state === 'running' || exec?.state === 'queued'} />}
             </div>
           </Panel>
         </Col>

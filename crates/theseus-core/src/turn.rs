@@ -1885,9 +1885,6 @@ impl TurnRunner {
             let names = files.iter().map(|a| a.name.clone()).collect();
             let node = t.user_node(&author, text, files);
             let (slot, mark) = (t.tc.sink.at_once.clone(), t.tc.sink.arrival.clone());
-            let (shown, his_words) =
-                (self.his_words(sid, (mark.as_deref(), &slot), text, names)?)
-                    .map_or((None, vec![]), |(a, records)| (Some(a), records));
             self.title_input(session, text, first_file.as_deref());
             // The turn's admission rides in the input's frame (theseus-2uby),
             // and so does a new target, under the record's lock; the same one
@@ -1901,6 +1898,10 @@ impl TurnRunner {
             // So do the marks of every message the input is made of: none is
             // taken in twice (`crate::taken`).
             let (beside, note) = Self::opened_beside(t, text)?;
+            // Asked once the slot is taken: the answer beside the turn before may have posted them.
+            let (shown, his_words) =
+                (self.his_words(sid, (mark.as_deref(), &slot), text, names)?)
+                    .map_or((None, vec![]), |(a, records)| (Some(a), records));
             let kept: Vec<NewRecord> = origin
                 .into_iter()
                 .chain(crate::taken::records(&t.tc.sink.messages, &node.id))

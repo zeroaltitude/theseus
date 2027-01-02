@@ -200,17 +200,15 @@ impl TurnRunner {
         };
         let said = self.on_record(req, node.clone(), more)?;
         // Posted, booked, on record and handed to the turn in one step, or none of it.
-        let (mut post, mut shown) = (None, None);
+        let mut post = None;
         let held = req.sink.at_once.say(|| {
             let mut records = vec![row, said.record()?];
             // What others there are answered to stands before the answer.
             let who = (req.sink.arrival.as_deref(), &*req.sink.at_once);
             let names = req.attachments.iter().map(|a| a.name.clone()).collect();
             let typed = req.input.as_deref().unwrap_or_default();
-            if let Some((a, his)) = self.his_words(sid, who, typed, names)? {
-                records.extend(his);
-                shown = Some(a);
-            }
+            let (shown, his) = self.his_words(sid, who, typed, names)?.unzip();
+            records.extend(his.into_iter().flatten());
             if let Some(target) = self.outbox.target(sid) {
                 let body = json!({"kind": "answer", "text": text, "turn_id": prefix.turn_id, "node": node.id,
                     "reply_to": req.reply_to, "footer": self.beside_footer(sid, &prefix, steer, &made)});
@@ -226,6 +224,8 @@ impl TurnRunner {
             }
             let wrote = made.settle(Some(&node.id), records)?;
             anyhow::ensure!(wrote, "the call was cancelled");
+            // Under the slot's lock: the turn that waits for it finds them posted.
+            self.his_words_posted(&req.sink.at_once, shown.as_ref());
             steer.told(&node.id, req.input.as_deref().unwrap_or_default(), &text);
             anyhow::Ok(Outcome::Said {
                 node: Box::new(node.clone()),
@@ -236,7 +236,6 @@ impl TurnRunner {
             // The turn took the message while this was written: it answers, and the call is only paid for.
             return made.settle(None, Vec::new()).map(|_| ());
         }
-        self.his_words_posted(&req.sink.at_once, shown.as_ref());
         if let Some(a) = &post {
             self.outbox.posted(a);
         }

@@ -88,7 +88,9 @@ in_reply_to?: string,
  * of the message (theseus-slvl.3): `ask`, `tui`, or `voice`. A label for
  * the model's register, never an authority: the connection's own
  * surface decides the rest, and a word this build does not know is
- * read as none.
+ * read as none. From the web UI, [`OTHERS_TOLD`]: its box said, as he
+ * wrote, that others in the channel read these words. They are posted
+ * there only then (issue 361).
  */
 via?: string, 
 /**

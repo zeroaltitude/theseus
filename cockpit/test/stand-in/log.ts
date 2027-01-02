@@ -90,9 +90,15 @@ export function nodesOf(log: LogResult, session: string): NodeInfo[] {
   })
 }
 
+/** Which place runs on which conversation now: none on one it moved on from. */
+const RUNS: Record<string, string> = { ses_talk1: 'discord:dm:1', ses_talk3: 'discord:channel:7' }
+
 /** The day's world where its places are bound, one for him alone and one that others read, and a question waits in a task. */
-export const logWorld = (world: Answers, now: number): Answers => (m, p) => {
+export const logWorld = (world: Answers, now: number, runs = RUNS): Answers => (m, p) => {
   const was = world(m, p) as Record<string, unknown>
+  const placed = (s: { session_id: string }) => ({ ...s, place: runs[s.session_id] })
+  if (m === 'session.list') return { ...was, sessions: (was.sessions as { session_id: string }[]).map(placed) }
+  if (m === 'session.history') return { ...was, session: placed(was.session as { session_id: string }) }
   if (m === 'health') return { ...was, places: { places: [{ place: 'discord:dm:1', name: 'DM @ana', class: 'private' }, { place: 'discord:channel:7', name: '#harbour', class: 'shared' }], owners: [] } }
   if (m !== 'confirm.list') return was
   const options = [{ id: 'choice:1', label: 'The pilot’s yard' }, { id: 'choice:2', label: 'ben' }]

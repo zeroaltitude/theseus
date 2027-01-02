@@ -805,6 +805,7 @@ impl Core {
             .and_then(|id| self.kernel.execution(id).ok().flatten());
         i.execution_state = e.as_ref().map(|e| e.state.as_str().to_string());
         i.started_on = self.started_on(r);
+        i.place = self.outbox.own_place(&r.session_id);
         i.started = (e.as_ref()).and_then(|e| crate::started::of(self, e));
         let asks = r
             .execution_id
@@ -1328,6 +1329,7 @@ impl Core {
             target.provider.clone(),
             target.model.clone(),
         );
+        let told = p.via.as_deref() == Some(theseus_protocol::OTHERS_TOLD);
         let sink = EventSink::new(
             self.bus.clone(),
             &session.session_id,
@@ -1370,6 +1372,7 @@ impl Core {
             arrived: conn.arrived,
         };
         let slot = sink.at_once.clone();
+        slot.others_told.store(told, Ordering::Relaxed);
         let result = self
             .runner
             .run(TurnRequest {

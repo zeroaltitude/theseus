@@ -221,13 +221,24 @@ export function shutWhy(t: Talk, s: SessionInfo | undefined, bound: boolean, pas
   return undefined
 }
 
-/** Who reads what he writes in a place, as far as it is known; `others`: somebody else may. */
+/** Who reads what he writes in a place, as far as it is known; `others`: somebody else may, and his words are posted there
+ *  (the daemon posts them only when the box that says so sends them, `OTHERS_TOLD`). */
 export function readBy(p: PlaceInfo | undefined): { others: boolean; words: string } {
   if (p?.class === 'shared') return { others: true, words: 'others there see your words and his answer' }
   if (p?.others?.length) return { others: true, words: `${p.others.join(', ')} can see your words and his answer` }
   // Of a channel he bound private, who can view it is read from Discord; until it is, nobody knows.
   if (!p?.place.startsWith('discord:channel:') || p.others) return { others: false, words: 'only you two read it' }
-  return { others: true, words: p.trusted_guild ? 'you trust its whole server, so who can see it is not read' : p.unchecked ? 'who can see it could not be read' : 'who can see it is not read yet' }
+  return { others: true, words: `your words are posted there: ${p.trusted_guild ? 'you trust its whole server, so who can see it is not read' : p.unchecked ? 'who can see it could not be read' : 'who can see it is not read yet'}` }
+}
+
+/** `turn.submit`'s `via` of a box that showed him that others read it (protocol's `OTHERS_TOLD`). */
+export const OTHERS_TOLD = 'others-told'
+
+/** Who reads what he writes into a conversation: of the place that runs on it now. Nobody else, where none does: a task, or
+ *  a conversation its place moved on from. */
+export function readersOf(s: SessionInfo | undefined, places: readonly PlaceInfo[] = []): { others: boolean; words: string; place?: PlaceInfo } {
+  const place = s?.place ? places.find((p) => p.place === s.place) : undefined
+  return place ? { ...readBy(place), place } : { others: false, words: '' }
 }
 
 /** How a question was closed, in the words of its line. */
