@@ -595,7 +595,7 @@ fn no_other_file_writes_a_tasks_record() {
                 };
                 let calls = code.split("::written(").collect::<Vec<_>>();
                 let made = calls[..calls.len() - 1].iter().filter(|w| named(w)).count();
-                let own = [" written(", "[written(", "as_it_is("];
+                let own = [" written(", "[written(", "super::written(", "as_it_is("];
                 let own = own.iter().map(|w| code.matches(w).count()).sum::<usize>();
                 let raw = code.matches("NewRecord::json(kinds::TASK").count();
                 let n = made + raw + if here { own } else { 0 };

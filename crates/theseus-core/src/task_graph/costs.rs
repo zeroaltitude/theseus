@@ -110,11 +110,8 @@ impl Core {
         let by: HashMap<&str, &TaskRecord> = all.iter().map(|t| (t.id.as_str(), t)).collect();
         // Who a run works for: the run that launched it, else what its record hangs under. A project's weekly review is the
         // project's.
-        let execs: HashMap<String, _> = (self.kernel.tasks(None)?.into_iter())
-            .map(|e| (e.id.clone(), e))
-            .collect();
-        let launched: HashMap<&str, &String> = (execs.values())
-            .filter_map(|e| Some((e.session_id.as_str(), e.parent.as_ref()?)))
+        let launched: HashMap<String, String> = (self.kernel.tasks(None)?.into_iter())
+            .filter_map(|e| Some((e.session_id, e.parent?)))
             .collect();
         let run_of = |s: &str| {
             self.store
@@ -137,14 +134,15 @@ impl Core {
             if let Some(micros) = session.and_then(of) {
                 sums.own.insert(&t.id, micros);
             }
-            let up = (t.session.as_deref())
-                .and_then(|s| launched.get(s).copied())
-                .and_then(|id| match execs.get(id) {
-                    Some(e) if e.kind == SessionKind::Task => {
-                        by.get(super::of_session(&e.session_id).as_str()).copied()
-                    }
-                    _ => reviews.get(id).copied(),
-                })
+            let by_whom = t.session.as_deref().and_then(|s| launched.get(s));
+            let up = match by_whom.map(|id| (id, self.kernel.execution(id))) {
+                Some((_, Ok(Some(e)))) if e.kind == SessionKind::Task => {
+                    by.get(super::of_session(&e.session_id).as_str()).copied()
+                }
+                Some((id, _)) => reviews.get(id).copied(),
+                None => None,
+            };
+            let up = (up)
                 .or_else(|| by.get(t.parent.as_deref()?).copied())
                 // Started for it, from a conversation that is attached to it.
                 .or_else(|| by.get(t.origin.project.as_deref()?).copied());

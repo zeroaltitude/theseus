@@ -160,7 +160,7 @@ struct Kept {
     /// The turns that were said for a project, by turn, and of each session its newest, where that is one.
     said: BTreeMap<String, Said>,
     newest: BTreeMap<String, String>,
-    /// What each conversation is attached to, as its changes say: for the turns from before a turn's start said it.
+    /// What each conversation is attached to, as its changes say: for the turns whose start did not say it yet.
     attached: BTreeMap<String, String>,
     /// Rows read since it was written.
     #[serde(skip)]
@@ -189,10 +189,8 @@ impl Kept {
             }
             ("turn.started", Some(turn)) => {
                 let Some(s) = &row.session_id else { return };
-                let project = match row.data.get("project") {
-                    Some(p) => p.as_str(),
-                    None => self.attached.get(s).map(String::as_str),
-                };
+                let project = row.data["project"].as_str();
+                let project = project.or(self.attached.get(s).map(String::as_str));
                 let Some(project) = project.map(str::to_string) else {
                     self.newest.remove(s);
                     return;

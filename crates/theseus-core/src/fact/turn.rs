@@ -56,9 +56,12 @@ impl Fact for TurnStarted<'_> {
 
     fn row(&self) -> Value {
         let t = self.target;
-        let mut row = json!({"input_chars": self.input_chars, "profile": t.profile, "provider": t.provider, "model": t.model, "execution_id": self.execution_id, "kernel_turn": self.kernel_turn, "continuation": self.continuation, "author": self.author, "project": self.project});
+        let mut row = json!({"input_chars": self.input_chars, "profile": t.profile, "provider": t.provider, "model": t.model, "execution_id": self.execution_id, "kernel_turn": self.kernel_turn, "continuation": self.continuation, "author": self.author});
         if self.attachments > 0 {
             row["attachments"] = json!(self.attachments);
+        }
+        if let Some(p) = &self.project {
+            row["project"] = json!(p);
         }
         row
     }

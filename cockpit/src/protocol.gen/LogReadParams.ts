@@ -16,4 +16,8 @@ to?: number,
 /**
  * Only the turns whose row comes after this one: what is new since the last read (`LogResult::last`).
  */
-after?: number, project?: string, };
+after?: number, 
+/**
+ * Only what was said for this project, whenever it was: the newest turns, each with all it cost (366).
+ */
+project?: string, };

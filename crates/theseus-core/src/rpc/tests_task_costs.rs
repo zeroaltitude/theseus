@@ -83,6 +83,13 @@ fn world() -> World {
     let mut w = World { r, by };
     let routine = (w.r).open(SessionKind::Conversation, "operator", "routine", None);
     let store = w.r.core.store.clone();
+    let spec = theseus_protocol::routines::RoutineSpec {
+        session_id: routine.session_id.clone(),
+        title: "Weekly review".into(),
+        ..Default::default()
+    };
+    let spec = crate::routine::spec_record(&spec).unwrap();
+    store.append(&[spec]).unwrap();
     let project = TaskRecord {
         kind: TaskKind::Project,
         review: Some(routine.session_id.clone()),
@@ -259,7 +266,8 @@ fn what_is_said_for_a_project_is_its_discussions_and_stays_with_it() {
         json!({"cost_usd": 2.0}),
     );
     w.row("", "server.started", None, json!({}));
-    began(&w, "talk", "trn_none", json!({"project": null}));
+    w.row("talk", "session.project", None, json!({"project": null}));
+    began(&w, "talk", "trn_none", json!({}));
     ended(&w, "talk", "trn_none", 512.0);
     w.row("talk", "profile.asked", None, json!({"cost_usd": 1_024.0}));
     w.keep();
@@ -273,13 +281,11 @@ fn what_is_said_for_a_project_is_its_discussions_and_stays_with_it() {
         ..Default::default()
     };
     let read = w.r.core.log_read(&p).unwrap();
-    let turns: Vec<_> = (read.turns.iter())
+    let turns: BTreeMap<_, _> = (read.turns.iter())
         .map(|t| (t.turn.turn_id.as_str(), t.turn.usd))
         .collect();
-    assert_eq!(
-        turns,
-        [("trn_old", 0.5), ("trn_new", 1.03), ("trn_cut", 2.0)]
-    );
+    let said = [("trn_old", 0.5), ("trn_new", 1.03), ("trn_cut", 2.0)];
+    assert_eq!(turns, BTreeMap::from(said));
 }
 
 /// The end itself writes the number: no reader sees an ended task without it, where its turns have booked any.
@@ -332,9 +338,11 @@ const NOT_SUMMED: &str = "
 ";
 
 /// The places outside the facts that write a cost into a row, and how many there are in each.
-const KERNELS: [(&str, usize); 4] = [
+const KERNELS: [(&str, usize); 5] = [
     // A call's own end: its turn books it, or `beside.rs` reads the row.
     ("kernel/completion.rs", 2),
+    // One whose end nobody knows, at its reservation: `beside.rs`.
+    ("earlier.rs", 1),
     // A hand's, which aws.hands.settled says.
     ("cancels.rs", 1),
     // `book_spend`: one of the day's counted kinds.
