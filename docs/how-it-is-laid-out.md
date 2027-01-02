@@ -1,0 +1,70 @@
+# How it is laid out, and what happens as it grows
+
+The [README's tables](../README.md#dependencies) say what each part of Theseus is for. This page says how each one is laid out, and
+what happens when there is ten or a thousand times as much. Sizes are given against the log's, as seen on one server after some
+months of daily use. **Measured** means that a test was run; **expected** means that we worked it out and have not tried it.
+
+## How it remembers
+
+**Write-ahead log.** There is one log for everything: every channel, the terminal, the page, every task and every persona. There
+are no separate sessions on the disk; which conversation an entry belongs to is a label on it. That is why what was said in one
+place can be found in another.
+
+- *Layout.* Files of 64 MB, numbered in order. A full one is never written again, and none is removed. A batch of entries is one
+  frame: a mark, a length, a checksum, and then the entries. An entry is packed field by field, smallest byte first: its position,
+  kind, version and time, the lengths of what follows, its key, its conversation, and its content as JSON. It is not a copy of a
+  structure in memory, so another program can read it. The log has no index of its own: redb holds the file, the offset and the
+  length of every entry. The exact bytes are at the top of `crates/theseus-store/src/wal.rs`.
+- *As it grows.* A start reads only the newest end, so it takes the same time however long the log is; the older part is checked
+  again behind it. 1 TB is about 15,000 files, and nothing in the layout stops there (expected). 1 PB does not fit one machine: old
+  files would have to live in S3 alone, which is not built.
+
+**Exact lookup (redb).**
+
+- *Layout.* One file with about twenty tables: by number, by key, by conversation, by kind, and by time, to the minute. So "last
+  Tuesday" goes straight to its place in the log.
+- *As it grows.* About half the size of the log. A lookup takes a few more steps down a tree and hardly slows. Lost, it is built
+  again from the log, and that time grows with the log.
+
+**Search by words (tantivy).**
+
+- *Layout.* An index in pieces; small ones are merged into larger ones by themselves. It is read from the disk as needed.
+- *As it grows.* About a seventh of the size of the log. It looks words up and does not read through, so it should stay quick at
+  1 TB (expected).
+
+**Search by meaning (nomic-embed), and running that model (candle).**
+
+- *Layout.* Each text is turned into numbers once; the same text said twice is done once. A short form finds and a long form
+  decides, together about 2 KB a text. The model runs in a process of its own, outside the one that answers you, and leaves
+  memory after ten minutes without use.
+- *As it grows.* A question takes the model the same time whatever is stored. Another model means doing every text again.
+
+**Finding the nearest meanings.**
+
+- *Layout.* One long list of numbers on disk. The part that is recent, often used or important is kept at hand; the rest is in
+  groups of near ones.
+- *As it grows.* **This is what will need work first.** Before an answer it reads the part at hand and an eighth of the rest, and a
+  search on purpose reads it all, so both slow as the list grows. At 1 TB a search on purpose would take many seconds
+  (expected). Long before that an index such as HNSW is worth its trouble; [the design](design/m6-memory.md) leaves room for one.
+
+## How it thinks and works
+
+| Role | Layout | As it grows |
+|---|---|---|
+| Thinking | Claude never sees the log. A message goes out with the conversation so far and the few memories that matter | The past costs nothing. A conversation does: it is summed up as it goes, and a very long one was slow to take up again after a start ([21.8 seconds at 10,000 steps](benchmarks/2026-10-12-scale.md), measured in October 2026 and not since) |
+| Quick judgment | One short question for a message or an action | With what Theseus does, not with what it knows |
+| A safe room for commands | A new room for each command, gone afterwards | 200 commands at once had all started [within 30 seconds](benchmarks/2026-10-12-scale.md) (measured) |
+| Doing many things at once | One process | [3,000 open connections](benchmarks/2026-10-12-scale.md); and with 200,000 conversations at rest, health answered in 9 ms (both measured) |
+| Knowing code | One server for a project and language, shared by its checkouts. One that nobody asks is stopped after a while | Memory: several GB for a large project ([measured](design/language-servers.md)) |
+| Web page, terminal | Both talk to the same process and ask for one page of a list at a time | A long list does not slow them |
+
+## How it reaches the world
+
+| Role | Layout | As it grows |
+|---|---|---|
+| Reaching your phone | A channel is a door to the same memory. That holds for a shared one too, so [connect only places whose people you trust with it](features/memory-across-sessions.md) | Discord limits how fast one may post; messages wait their turn |
+| Web search | One request for a search | The price of a search |
+| Ears and voice | Sound goes out and comes back while it is spoken | The price of a minute |
+| Keeping keys | A key is fetched when it is needed and is only kept in memory | With the number of keys |
+| A copy elsewhere | The log's files, and the newest one's end every few seconds | With the log: 1 TB costs about $23 a month at S3's list price |
+| Being known to another Theseus | One small file beside the state folder, in no copy that Theseus makes | It does not |
