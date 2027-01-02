@@ -47,6 +47,12 @@ pub(crate) const NOT_HIS: &str = "[Theseus told the owner what stands behind the
 /// The most of these notes that a turn here is sent, the newest: some weeks of them may stand before his first word.
 pub(crate) const TOLD_SENT: usize = 30;
 
+/// The most bytes of them together, as the model reads them: about 8,000 tokens. The newest is always sent.
+pub(crate) const TOLD_ROOM: usize = 32_000;
+
+/// The most characters of one; the rest is named, with the command that shows the note whole.
+pub(crate) const TOLD_NOTE: usize = 8_000;
+
 /// Whether `n` is a note that was told here. It is nobody's request and never the owner's word, whoever asks.
 pub(crate) fn is_told(n: &Node) -> bool {
     n.origin == Origin::Harness
@@ -55,8 +61,19 @@ pub(crate) fn is_told(n: &Node) -> bool {
 }
 
 /// Its text as the model reads it: under [`NOT_HIS`], each line behind a margin, so that no line of it can pass for the next message.
-pub(crate) fn told_as_read(text: &str) -> String {
-    format!("{NOT_HIS}\n{}", crate::history_tool::open::margin1(text))
+/// A long one is cut, and the line that says so stands outside the margin.
+pub(crate) fn told_as_read(n: &Node) -> String {
+    let text = crate::recall::text_of(n);
+    let (shown, cut) = crate::scrub::safe::head(&text, TOLD_NOTE);
+    let mut read = format!("{NOT_HIS}\n{}", crate::history_tool::open::margin1(shown));
+    if cut {
+        let more = text[shown.len()..].chars().count();
+        read += &format!(
+            "\n[Cut here: {more} more characters. `theseus history m:{}` shows the note whole.]",
+            n.id
+        );
+    }
+    read
 }
 
 /// One Home at a time: two reminders set at once on a daemon with no
