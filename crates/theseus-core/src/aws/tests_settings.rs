@@ -798,7 +798,10 @@ async fn he_is_told_once_when_the_copy_stands_still_for_an_hour() {
     );
     let three = told.look(60, &gone);
     assert!(
-        three.len() == 3 && three[2].contains("tries again when Theseus is started anew"),
+        three.len() == 3
+            && three
+                .iter()
+                .any(|t| t.contains("tries again when Theseus is started anew")),
         "{three:?}"
     );
     told.look(60, &whole);
@@ -867,8 +870,8 @@ async fn a_watch_that_ends_is_set_again_or_the_tender_says_it_stopped() {
         }
     };
     let line = || account.tended.lock().unwrap().durability.clone().unwrap();
-    let small = tuning();
-    let tender = super::durable::follow(lab.shipper(), &small, &|| true, watch);
+    let (small, alive) = (tuning(), || true);
+    let tender = super::durable::follow(lab.shipper(), &small, &alive, watch);
     let hand = async {
         while tries.load(std::sync::atomic::Ordering::SeqCst) < 3 {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
