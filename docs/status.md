@@ -101,7 +101,7 @@ Open work is the [GitHub issues](https://github.com/zeroaltitude/theseus/issues)
 
 | Version | Date | Its subject |
 |---|---|---|
-| 2.0.0 | not tagged yet | Say it once, and it sees the work through |
+| 2.0.0 | this one | Say it once, and it sees the work through |
 | 1.0.6 | 2026-11-14 | It asks before it does the one thing it cannot undo |
 | 1.0.5 | 2026-11-12 | It builds, gates and lands its own change |
 | 1.0.4 | 2026-11-06 | Jev chooses the model, and the approve lists go |
