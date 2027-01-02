@@ -402,7 +402,7 @@ async fn a_conversation_round_trip() {
     // The core saw who called, and the connection's two ends.
     for c in core.callers() {
         assert_eq!(c.client_name, "theseus");
-        assert_eq!(c.mcp_session, client.session_id().unwrap());
+        assert_eq!(c.mcp_session, client.session_id());
         assert_eq!(c.ends.server, Some(server.addr()));
         assert!(c.ends.client.ip().is_loopback());
     }
