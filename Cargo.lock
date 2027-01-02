@@ -3283,7 +3283,7 @@ dependencies = [
  "http",
  "hyper",
  "hyper-util",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "tokio",
  "tokio-rustls 0.26.5",
  "tower-service",
@@ -5032,7 +5032,7 @@ dependencies = [
  "quinn-proto",
  "quinn-udp",
  "rustc-hash",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "socket2 0.6.5",
  "thiserror 2.0.21",
  "tokio",
@@ -5053,7 +5053,7 @@ dependencies = [
  "rand_pcg",
  "ring",
  "rustc-hash",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "rustls-pki-types",
  "slab",
  "thiserror 2.0.21",
@@ -5418,7 +5418,7 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "quinn",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "rustls-pki-types",
  "serde",
  "serde_json",
@@ -5579,10 +5579,11 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
+ "aws-lc-rs",
  "once_cell",
  "ring",
  "rustls-pki-types",
@@ -5630,6 +5631,7 @@ version = "0.103.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4443b1b6d39d7c663139942cc4558262562d2c84123bb6282ef177009ca8b281"
 dependencies = [
+ "aws-lc-rs",
  "ring",
  "rustls-pki-types",
  "untrusted",
@@ -6598,7 +6600,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6698,13 +6700,15 @@ dependencies = [
  "proc-macro2",
  "proptest",
  "psl",
+ "rand 0.9.5",
  "reqwest",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "serde",
  "serde_json",
  "sha1",
  "sha2 0.10.9",
  "similar",
+ "socket2 0.6.5",
  "tempfile",
  "theseus",
  "theseus-aws",
@@ -6724,9 +6728,11 @@ dependencies = [
  "theseus-tools",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "toml",
  "tracing",
  "tracing-subscriber",
+ "unicode-normalization",
  "uuid",
  "zeroize",
 ]
@@ -6740,7 +6746,7 @@ dependencies = [
  "jiff",
  "proptest",
  "reqwest",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6939,12 +6945,17 @@ dependencies = [
 name = "theseus-mcp"
 version = "2.0.0"
 dependencies = [
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "libc",
  "rand 0.9.5",
  "reqwest",
+ "rustls 0.23.49",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -6952,6 +6963,7 @@ dependencies = [
  "theseus-protocol",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls 0.26.5",
  "tokio-util",
  "tracing",
  "zeroize",
@@ -7099,7 +7111,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "reqwest",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "serde",
  "serde_json",
  "songbird",
@@ -7346,7 +7358,7 @@ version = "0.26.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b0c85f2c3ef0b1cd58b36682f4b17aaa995f0e5db534d85692b4903abce21f67"
 dependencies = [
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "tokio",
 ]
 
@@ -7374,7 +7386,7 @@ checksum = "7a9daff607c6d2bf6c16fd681ccb7eecc83e4e2cdc1ca067ffaadfca5de7f084"
 dependencies = [
  "futures-util",
  "log",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "rustls-pki-types",
  "tokio",
  "tokio-rustls 0.26.5",
@@ -7403,6 +7415,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "slab",
@@ -7683,7 +7696,7 @@ dependencies = [
  "httparse",
  "log",
  "rand 0.9.5",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "rustls-pki-types",
  "sha1",
  "thiserror 2.0.21",
@@ -7750,7 +7763,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "percent-encoding",
- "rustls 0.23.46",
+ "rustls 0.23.49",
  "serde",
  "serde_json",
  "tokio",

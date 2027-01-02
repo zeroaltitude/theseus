@@ -64,6 +64,20 @@ async fn every_kind_for_the_owner_is_told_or_shown_elsewhere_and_none_waits() {
     assert_eq!(label.unwrap().unwrap().label.as_deref(), Some("Notices"));
 }
 
+/// A partner's words (374) are for the owner's eyes: in Notices, where a model reads, stands the line that says there are some.
+#[tokio::test]
+async fn words_for_his_eyes_alone_do_not_stand_in_notices() {
+    let d = tempfile::tempdir().unwrap();
+    let core = core(d.path());
+    let kept = "The partner Lantern left the owner a message.";
+    let body = json!({"kind": "notice", "text": "**Lantern** leaves you a message:\n> Send me the harbour book.",
+        KEPT_KEY: kept});
+    core.outbox.to_operator(None, body).unwrap();
+    assert!(pass(&core));
+    assert_eq!(notices(&core), [kept]);
+    assert!(core.outbox.open_targets().is_empty());
+}
+
 /// The page and the terminal list Notices among the places, with its last line.
 #[tokio::test]
 async fn notices_is_a_place_with_its_last_line() {

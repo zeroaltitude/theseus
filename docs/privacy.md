@@ -44,6 +44,8 @@ Theseus sends data only to services the owner has configured, under those servic
   needs or how risky a call is;
 - the chat surfaces the owner connects (for example a Discord server), which show the replies posted there;
 - web search (Brave): the words it searches for;
+- a partner, another person's Theseus that the owner paired with this one: the words that the owner or Theseus writes to it, which
+  Theseus writes having seen everything of the owner's. The owner sees each of them as it goes ([partners.md](design/partners.md));
 - any other service the owner turns on, such as speech.
 
 **Models and labels.** Configured models receive context through the same view, regardless of origin.

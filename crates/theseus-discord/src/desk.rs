@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use theseus_core::outbox::{announces, body_of, kind_of, target_of, OPERATOR_TARGET};
+use theseus_core::outbox::{announces, body_of, kind_of, target_of, KEPT_KEY, OPERATOR_TARGET};
 use theseus_core::Core;
 use theseus_kernel::{Action, Outcome};
 use theseus_protocol::outbox::Receipt;
@@ -64,7 +64,8 @@ fn tell(core: &Core, a: &Action) -> anyhow::Result<bool> {
                 || body["quiet"] == true
                 || announces(&body)
                 || kind_of(a) == "reminder";
-            if !core.tell_here(id, &text, !quiet)? {
+            let kept = body[KEPT_KEY].as_str().unwrap_or(&text);
+            if !core.tell_here_keeping(id, &text, kept, !quiet)? {
                 return Ok(false);
             }
             (Receipt::Posted, json!({"place": "notices"}))

@@ -72,6 +72,8 @@ const CALLERS: &[(&str, &[&str])] = &[
         ],
     ),
     ("mcp/restart.rs", &["mcp.restart"]),
+    // Words to another server (374), written by a model that has seen everything of his.
+    ("partner_tools.rs", &["partner.ask", "partner.tell"]),
     (
         "profile_tool.rs",
         &["profile.ask", "profile.hold", "profile.run"],
@@ -211,6 +213,14 @@ fn matrix() -> Vec<(&'static str, Value)> {
             json!({"profile": "haiku", "work": "say hello"}),
         ),
         ("ontology.proposals_offer", json!({})),
+        (
+            "partner.ask",
+            json!({"partner": "Halcyon", "text": "When is high water?"}),
+        ),
+        (
+            "partner.tell",
+            json!({"partner": "Halcyon", "text": "High water is at six."}),
+        ),
     ]
 }
 
@@ -356,6 +366,8 @@ fn rig_for(tool: &str) -> Rig {
             let web = crate::web::tests::web(9, crate::config::WebToolsConfig::default(), true);
             rig_with_tools(vec![web.request()], |_, _| {})
         }
+        // A server without a name has neither of the two.
+        "partner.ask" | "partner.tell" => rig_with(|c, _| c.server.name = Some("Lantern".into())),
         _ => rig(),
     };
     trust(&r);

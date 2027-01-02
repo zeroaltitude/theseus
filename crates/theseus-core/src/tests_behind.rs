@@ -670,8 +670,8 @@ const WAITS: &[(&str, &str, usize, &str)] = &[
     (
         "toolrun/behind.rs",
         "waited",
-        8,
-        "the call's own task: `outlast` waits for it",
+        9,
+        "the call's own task: `outlast` waits for it; a partner's answer, ten minutes and a half (`rpc/partners.rs`)",
     ),
     (
         "toolrun/behind.rs",

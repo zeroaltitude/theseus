@@ -77,7 +77,7 @@ impl Core {
     /// sections when it has a readable one, else the built-in default.
     pub(crate) fn persona_system(&self, persona: &PersonaView) -> String {
         let Some(key) = persona.key.as_deref() else {
-            return crate::turn::PERSONA.to_string();
+            return self.cfg.built_in_persona().into_owned();
         };
         let paths: Vec<ContextPath> = persona
             .files
@@ -90,7 +90,7 @@ impl Core {
             .collect();
         let files = self.runner.context_peek(&paths);
         if !crate::persona::owned(&files) {
-            return crate::turn::PERSONA.to_string();
+            return self.cfg.built_in_persona().into_owned();
         }
         files
             .iter()

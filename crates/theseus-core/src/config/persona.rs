@@ -53,6 +53,23 @@ pub struct PersonaConfig {
 /// files cannot be read. Static, so it sits in the cached prefix.
 pub const DEFAULT_TEXT: &str = include_str!("../../persona/default.md");
 
+/// What of [`DEFAULT_TEXT`] says who it is.
+const WHO: &str = "You are Theseus, a durable agent:";
+
+impl crate::config::Config {
+    /// [`DEFAULT_TEXT`] for this server: to the byte, unless it has a name of its own that is not Theseus (375). Then it is told that
+    /// one, and that Theseus is what it is: its commands and its files are called so. It changes with the settings alone.
+    pub fn built_in_persona(&self) -> std::borrow::Cow<'static, str> {
+        match self.server.name.as_deref() {
+            Some(n) if !crate::server_name::same(n, DEFAULT_NAME) => {
+                let who = format!("You are {n}, a durable agent of the kind called Theseus:");
+                DEFAULT_TEXT.replacen(WHO, &who, 1).into()
+            }
+            _ => DEFAULT_TEXT.into(),
+        }
+    }
+}
+
 /// The name the built-in persona shows.
 pub const DEFAULT_NAME: &str = "Theseus";
 
@@ -174,5 +191,28 @@ impl crate::config::Config {
             }
         }
         vec![text]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With no name, or with Theseus by whatever spelling, not one byte of the cached text is another (375).
+    #[test]
+    fn only_another_name_changes_what_it_is_told_of_itself() {
+        let mut cfg = crate::Config::example();
+        for name in [None, Some("Theseus"), Some("THESEUS")] {
+            cfg.server.name = name.map(String::from);
+            assert_eq!(cfg.built_in_persona(), DEFAULT_TEXT);
+        }
+        cfg.server.name = Some("Halcyon".into());
+        let said = cfg.built_in_persona();
+        let (_, rest) = DEFAULT_TEXT.split_once(WHO).expect("the file begins so");
+        let (who, same) = said.split_once("called Theseus:").unwrap();
+        assert_eq!(
+            (who, same),
+            ("You are Halcyon, a durable agent of the kind ", rest)
+        );
     }
 }

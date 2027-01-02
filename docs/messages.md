@@ -61,6 +61,10 @@ Core paths are under `crates/theseus-core/src/`, Discord's under `crates/theseus
 | Day ceiling / runaway line | `day_ceiling.rs` `notice_text`, `runaway_text` | a model call refused at the day's line | DM, `spend_ceiling` | Alert |
 | Day warning | `day_ceiling.rs` `warning_text` | today's spend passed the ceiling under notify | DM, `spend_ceiling` | Alert |
 | Signing key locked | `signing/held.rs` `Why::words` | a signature failed and the daemon could not unlock the key for it; once until it is unlocked, and once more only when it comes to need somebody | DM, `notice` | FYI while it passes by itself, Action when somebody is needed |
+| Words to a partner | `rpc/partners.rs` `partner_says` | Theseus asks another server that this one is paired with, or leaves its owner a message; before it goes, each time | the notices place, else the DM, `notice` | its first line says who and what; the words stand behind `>` |
+| A partner's message | `rpc/partners.rs` `partner_told` | a partner leaves the owner a message: ten a day at most; without Discord, Notices keeps only that there is one | DM, `notice` | the same |
+| A partner's new name | `partners/line.rs` `partner_named` | a partner calls itself something else, once a day at most | DM, `notice` | FYI |
+| Two servers with one key | `partners/line.rs` `two_of` | a second server shows a partner's key; once an hour at most | DM, `notice` | FYI |
 | AWS month warning | `aws/month_warn.rs` `warning_text` | the month's AWS spend passed `monthly_warn_usd` | DM, `spend_ceiling` | Alert |
 | The backup stands still | `aws/durable/told.rs` `behind_text`, `again_text` | the copy in S3 has stood behind for an hour in which Theseus ran and the machine was awake; at once where the tender has stopped for good; once, and once when it runs again, or neither where the first was not sent yet | DM, `notice` | Alert, then FYI |
 | Settings not in the backup | `aws/durable/told.rs` `stay_text` | the settings file as it is now could not go into the copy in S3, at two looks a minute apart; once until it is in again | DM, `notice` | Action |

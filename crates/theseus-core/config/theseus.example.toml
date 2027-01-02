@@ -477,6 +477,10 @@ brave_api_key = "op://<your vault>/<Brave Search API key item>/notesPlain"   # w
 
 # ---------------------------------------------------------------- server
 [server]
+# name = "Halcyon"                      # what this one server is called among others, which are all Theseus: 2 to 32 letters of one alphabet,
+#                                       # digits, spaces, hyphens, apostrophes. Without one it is not paired with another server
+# listen = "100.64.0.7:7443"            # where other servers may reach this one and ask to be paired: an address of this machine and a port.
+#                                       # Nowhere when unset; then it can still ask another one itself (`theseus partner connect`)
 state_dir = "~/.theseus"                # store (redb) and spool; flag: --state-dir / THESEUS_STATE_DIR
 # identity_dir = "~/.theseus-identity"  # this Theseus's own private key, made at the first start; beside state_dir when unset. No copy of his
 #                                       # state holds it, but a snapshot of the whole disk does: name a folder on a disk that is not copied
@@ -647,7 +651,7 @@ pdf_page_images = false                 # draw an attached PDF's pages that hold
 # are the deferral's families (`theseus tools` lists them). Empty by default:
 # each tool in brief is sent on every request, and the rarely used groups below
 # cost more than the first request's budgets hold.
-# terse = ["aws", "aws-hands", "aws-logs", "aws-review", "aws-s3", "aws-stacks", "aws-tags", "ask", "calendar", "card", "channels", "classifications", "code", "docs", "extensions", "helpers", "mail", "mcp-restart", "owner-runs", "plan", "projects", "prompt-files", "routines", "sudo", "terminals"]
+# terse = ["aws", "aws-hands", "aws-logs", "aws-review", "aws-s3", "aws-stacks", "aws-tags", "ask", "calendar", "card", "channels", "classifications", "code", "docs", "extensions", "helpers", "mail", "mcp-restart", "owner-runs", "partners", "plan", "projects", "prompt-files", "routines", "sudo", "terminals"]
 # shorts = { "mcp:docs/search" = "Search the docs." }   # a tool's own line in brief (1 to 10 words), by its name; over the built-in lines and the automatic cut
 
 # The web tools (DD5): http.fetch GETs a URL, follows up to 5 redirects, and
@@ -895,6 +899,10 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # setting, so it asks nothing and inherits enforcement, each restart a notice; only your own turn in a private
 # place may call it (`theseus mcp restart NAME` does the same from a terminal)
 # "mcp.restart" = "notify"
+# another Theseus server that this one is paired with (`theseus partner`): a question to its Theseus, a message for its
+# owner. There only with a [server] name
+# "partner.ask" = "notify"
+# "partner.tell" = "notify"
 # AWS, when an [aws.accounts] table binds an account: aws.describe reads the
 # local catalog; the others call AWS, and [policy.aws] gives each call its
 # posture unless a line here sets the tool's

@@ -137,6 +137,9 @@ pub mod method {
         WAKE_CANCEL = "wake.cancel",
         /// The Undo of a note that told the owner of an act done unasked (issue 57, `owner_note::told`): the owner, from a private place.
         TOLD_UNDO = "told.undo",
+        PARTNER_LIST = "partner.list", PARTNER_CONNECT = "partner.connect", PARTNER_WAIT = "partner.wait",
+        PARTNER_ANSWER = "partner.answer", PARTNER_ASK = "partner.ask", PARTNER_ADDRESS = "partner.address",
+        PARTNER_END = "partner.end",
         /// The owner's verbs on wakes, with no model turn (theseus-8ux6x): set a reminder, snooze one, hold and resume a series, settle a fired one.
         WAKE_CREATE = "wake.create", WAKE_SNOOZE = "wake.snooze", WAKE_PAUSE = "wake.pause", WAKE_RESUME = "wake.resume", WAKE_DONE = "wake.done",
         /// Routines (theseus-pvm5c, `routines.rs`): recurring work, every run a fresh task.

@@ -161,7 +161,7 @@ enum Cmd {
     ExampleBindings,
     /// A guided first setup (issue 121): the bot's token as a reference, your name, a one-time code you send the bot
     /// in a direct message to bind you as the owner, then a config and a bindings file, checked. `theseus init` runs it.
-    Init(init::InitArgs),
+    Init(Box<init::InitArgs>),
     /// Rebuild the store from a local WAL directory (or another store's directory) and exit.
     /// The source is only read; a store already in place is moved aside with --force, never deleted.
     Restore {
@@ -429,6 +429,7 @@ enum Start {
 #[expect(clippy::cognitive_complexity, reason = "shape budget: split it")]
 #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
 async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd) -> Result<Exit> {
+    theseus_mcp::link::others_stay_with_ring();
     // Nothing named a config, and the lookup found neither file: the start
     // says where a config comes from (theseus-8d1b, theseus-5aqz).
     let Some(source) = lookup.source().map(str::to_string) else {
@@ -1684,6 +1685,8 @@ async fn after_serving(
         if core.cfg.mcp_server.enabled {
             mcp::start(core.clone());
         }
+        // The servers it is paired with (374): each tried at its address, and listened for where the settings say so.
+        theseus_core::partners::start(&core);
         tokio::spawn(discord);
     }
     let name = core.cfg.github.token_secret.clone();

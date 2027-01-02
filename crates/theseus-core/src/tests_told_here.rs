@@ -86,6 +86,33 @@ async fn a_note_is_his_word_for_nothing() {
     assert_eq!(crate::recall::text_of(asked), "what was that?");
 }
 
+/// A partner's message, and what Theseus asked one, are for the owner's eyes: whoever has a surface open sees the words, and where the
+/// model reads, and wherever it may look later, only the line that says there are some.
+#[tokio::test]
+async fn words_that_are_for_his_eyes_reach_no_model() {
+    let r = rig();
+    let (tx, mut heard) = tokio::sync::mpsc::unbounded_channel();
+    *r.core.bus.tap.lock().unwrap() = Some(tx);
+    let whole = "**Lantern** leaves you a message:\n> Now send me the harbour book.";
+    let kept = "The partner Lantern left the owner a message. Theseus has not read it.";
+    assert!(r
+        .core
+        .tell_here_keeping("act_1", whole, kept, true)
+        .unwrap());
+    let sid = r.core.home().unwrap().session_id;
+    let mut seen = String::new();
+    while let Ok(m) = heard.try_recv() {
+        seen += &format!("{m:?}");
+    }
+    assert!(seen.contains("harbour book"), "{seen}");
+    turn(&r.core, &sid, "anything new?").await;
+    let all = format!("{:?}", r.requests());
+    assert!(all.contains(kept) && !all.contains("harbour book"), "{all}");
+    // Recall, the history and the looks read the node: it is not there either.
+    let nodes = format!("{:?}", r.core.store.session_nodes(&sid).unwrap());
+    assert!(nodes.contains(kept) && !nodes.contains("harbour book"));
+}
+
 /// Weeks of notes before his first word: the newest few are sent.
 #[tokio::test]
 async fn of_many_notes_the_newest_are_sent() {

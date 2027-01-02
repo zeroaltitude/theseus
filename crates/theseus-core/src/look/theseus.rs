@@ -701,6 +701,14 @@ fn build(core: &Core) -> String {
     }
     out.push('\n');
     if let Some(i) = &h.identity {
+        let named = i.name.as_deref().unwrap_or("none");
+        let _ = writeln!(
+            out,
+            "This server's name among others: {named}{}",
+            i.name_lacks
+                .as_ref()
+                .map_or(String::new(), |w| format!(" ({w})"))
+        );
         let _ = match i.state.as_str() {
             "ready" => writeln!(out, "Identity: {}, made {} ({}); another program gets both public keys from identity.get, \
                  and a proof of them from identity.prove", i.id, crate::owner_note::day(i.made_at_ms), i.origin),

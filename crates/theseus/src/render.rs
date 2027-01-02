@@ -1918,7 +1918,7 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
     ledger_gap::push_health(o, h.ledger_gap.as_ref());
     defcon::push_health(o, h.defcon.as_ref());
     mcp_server::push_health(o, h.mcp_server.as_ref());
-    identity::push_health(o, h.identity.as_ref());
+    identity::push_health(o, h);
     parked::push_health(o, h.tasks.as_ref());
     web::push_health(o, &h.web);
     if let Some(line) = disk_line(&h.disk) {

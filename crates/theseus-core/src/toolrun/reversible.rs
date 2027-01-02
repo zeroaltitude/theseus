@@ -231,7 +231,14 @@ impl ToolRuntime {
                 let d = crate::rex::tools::asks(tool.name(), d, &plan.summary);
                 // Unless the owner's own `notify` line for the act tells it, and the floor is clear (issue 138).
                 let d = self.rex_posture(tc, tool.name(), input, &plan.summary, d);
-                Decided::Runs(d, class)
+                match crate::partners::refuses(tc, &d) {
+                    Some(why) => Decided::Stopped {
+                        why: why.into(),
+                        refused: true,
+                        held: None,
+                    },
+                    None => Decided::Runs(d, class),
+                }
             }
             stopped => stopped,
         }

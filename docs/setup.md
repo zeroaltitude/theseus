@@ -68,7 +68,8 @@ A copy that outlives the machine needs an AWS account: [back-up-and-restore.md](
 ## The settings: `theseus init`
 
 `theseus init` (issues 121 and 177; it runs `theseusd init`) takes you through the two, offers web search and Discord, asks whether a task may
-start by itself, and then starts Theseus as your service, on a yes.
+start by itself and what this server is called among others (you need that only to pair it with another one), and then starts Theseus as your
+service, on a yes.
 
 1. **Each key** is pasted with nothing shown and tried at once: one short answer from Claude, one question to
    Jev, one search where you add that, all together about a cent. A key that is refused is asked for again, and a word says why. One that works goes into

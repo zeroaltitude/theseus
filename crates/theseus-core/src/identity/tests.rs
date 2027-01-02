@@ -287,7 +287,12 @@ fn rustls_signs_with_the_first_key() {
 }
 
 fn core(dir: &Path) -> Arc<Core> {
+    called(dir, None)
+}
+
+fn called(dir: &Path, name: Option<&str>) -> Arc<Core> {
     let mut cfg = crate::Config::example();
+    cfg.server.name = name.map(String::from);
     cfg.server.state_dir = dir.join("state").to_string_lossy().into_owned();
     fs::create_dir_all(dir.join("state")).unwrap();
     let store = crate::store::Store::open(&dir.join("state/store")).unwrap();
@@ -440,4 +445,27 @@ async fn the_folder_is_closed_to_every_tool() {
     let mut cfg = (*c.cfg).clone();
     cfg.server.identity_dir = Some("/srv/who".into());
     assert_eq!(super::dir(&cfg), PathBuf::from("/srv/who"));
+}
+
+/// Health and `identity.get` say what the server is called, and why it can't be paired by that name (375).
+#[tokio::test]
+async fn the_name_is_said_with_the_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, lacks) in [
+        (None, Some("no name of its own")),
+        (Some("Halcyon"), None),
+        (Some("Theseus"), Some("kept for one server")),
+    ] {
+        let at = dir.path().join(name.unwrap_or("none"));
+        fs::create_dir_all(&at).unwrap();
+        let core = called(&at, name);
+        core.take_identity(open(&at.join("who"), here()));
+        let said = core.identity_get().identity;
+        assert_eq!(said.name.as_deref(), name);
+        match (lacks, &said.name_lacks) {
+            (None, None) => {}
+            (Some(want), Some(why)) => assert!(why.contains(want), "{why}"),
+            other => panic!("{other:?}"),
+        }
+    }
 }

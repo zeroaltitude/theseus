@@ -79,6 +79,7 @@ pub mod ops;
 pub mod own_bench;
 pub mod own_file;
 pub mod owner_proof;
+pub mod partners;
 pub mod people;
 pub mod persona;
 pub mod persona_import;
@@ -453,6 +454,10 @@ facts![
     disk::DiskOk<'static>,
     disk::DiskCleared<'static>,
     identity::IdentitySet<'static>,
+    partners::PartnerPaired<'static>,
+    partners::PartnerEnded<'static>,
+    partners::PartnerCall<'static>,
+    partners::PartnerRefused<'static>,
     hosts::HostReached<'static>,
     hosts::HostUnreachable<'static>,
     hosts::HostKeyMismatch<'static>,

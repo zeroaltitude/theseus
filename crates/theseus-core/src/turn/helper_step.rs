@@ -36,10 +36,11 @@ pub(super) fn is_helper_exec(kernel: &theseus_kernel::Kernel, execution_id: &str
         .is_some_and(|e| e.helper_of().is_some())
 }
 
-/// A helper's call did not fit its carve: the turn ends here with the stop reason
-/// `budget`. False for every other execution, which asks its question.
+/// A helper's call did not fit its carve, or a partner's question (374) the money it may cost: the turn ends here with the stop
+/// reason `budget`. False for every other execution, which asks its question.
 pub(super) fn at_carve(t: &mut Turn<'_>) -> bool {
-    let helper = is_helper_exec(t.tc.kernel, t.tc.execution_id);
+    let helper = is_helper_exec(t.tc.kernel, t.tc.execution_id)
+        || crate::partners::is_partners(t.tc.kernel, t.tc.execution_id);
     if helper {
         t.stop_reason = "budget".into();
     }

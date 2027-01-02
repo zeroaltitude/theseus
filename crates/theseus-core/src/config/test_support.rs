@@ -41,6 +41,13 @@ impl Config {
         }
     }
 
+    /// Every profile with these words of its own in the header.
+    pub(crate) fn every_profile_says(&mut self, words: &str) {
+        for p in self.resolved.profiles.values_mut() {
+            p.system = Some(words.into());
+        }
+    }
+
     /// A test's profile `name`, a copy of `like` (theseus-a1wvq.8's
     /// `dsflash`, GLM's model on the `zai` fake).
     pub(crate) fn copy_profile(&mut self, name: &str, like: &str) {

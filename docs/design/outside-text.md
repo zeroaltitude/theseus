@@ -10,7 +10,7 @@ tool or family of tools, and one of four answers to "whose words are these?"
 
 | Source | Marked | For example |
 |---|---|---|
-| `Outside`: anyone's | always (`external::settled`) | `http.fetch`, `http.request`, `web.search` |
+| `Outside`: anyone's | always (`external::settled`) | `http.fetch`, `http.request`, `web.search`, `partner.ask`, `partner.tell` |
 | `People`: other people's may be in it | the tool decides for each result: by who wrote it where it can tell (mail, a file, an event), else by what was read (an issue, a log line, a queue's message) | `gmail.read`, `drive.read`, `calendar.events`, `github.*`, `aws.logs.*`, `rex.read`, `file.read`, an MCP server's tools |
 | `Owner`: his machine, files, programs and accounts, and the receipt of what was done there | no | `fs.*`, `proc.run`, `term.*`, `aws.*`, `gmail.send`, `drive.write` |
 | `Theseus`: its own words and records | no, but a record that shows marked text carries the mark on | `context.history`, `look.*`, `task.*` |

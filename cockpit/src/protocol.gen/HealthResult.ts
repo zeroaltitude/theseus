@@ -64,6 +64,10 @@ own_file?: string,
  */
 identity?: IdentityHealth, 
 /**
+ * The servers it is paired with, and one that asks to be (374), in a line; none where there is nothing to say.
+ */
+partners?: string, 
+/**
  * The context files the settings name, one line each while what is on disk is not the version
  * accepted (or none is accepted), naming `theseus own-file accept --file PATH`. Empty otherwise.
  */

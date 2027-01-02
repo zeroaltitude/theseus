@@ -34,6 +34,8 @@ use Source as S;
 pub const PLACED: &[(&str, Source)] = &[
     ("http.*", S::Outside),
     ("web.search", S::Outside),
+    // Another server's words, and its refusals.
+    ("partner.*", S::Outside),
     // A server answers for itself: marked, unless its `[mcp.servers]` entry says `external = false`; an extension of
     // Theseus's own, when it may reach the network.
     ("mcp:*", S::People),

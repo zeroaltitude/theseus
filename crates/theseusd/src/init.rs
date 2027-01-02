@@ -74,6 +74,9 @@ pub struct InitArgs {
     /// What Theseus calls you. Asked when absent.
     #[arg(long)]
     pub name: Option<String>,
+    /// What this one server is called among others, if you have more than one or mean to pair it with a friend's. Asked when absent.
+    #[arg(long)]
+    pub server_name: Option<String>,
     /// Only your own part: the two things Theseus needs, and what you want to add. The agent that sets Theseus up does
     /// the rest. Run again, it goes on where you left, and changes what you answer and nothing else.
     #[arg(long, conflicts_with_all = ["install", "plan", "apply"])]

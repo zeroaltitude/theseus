@@ -175,6 +175,10 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "mcp-restart",
         "start an MCP server again that failed or is stuck, on the owner's word, and see whether it came up; it changes no setting",
     ),
+    (
+        "partners",
+        "ask the Theseus of another server that this one is paired with (a partner), or leave a message for that server's owner",
+    ),
     // Issue 102: deferred everywhere; the owner asks for it in his own words.
     (
         "defcon",
@@ -240,6 +244,7 @@ pub fn of_wire(wire: &str) -> String {
         // An MCP server started again (issue 70): its own family, since the settings' is held to a
         // token bound and this tool is the owner's one line, not a setting.
         "mcp_restart" => "mcp-restart",
+        "partner_ask" | "partner_tell" => "partners",
         // Jev's classifications (issue 118): a look by its wall, a family of its own by its size.
         "look_classifications" => "classifications",
         "ontology_proposals_offer" => "sign-in",

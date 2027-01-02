@@ -97,7 +97,7 @@ pub(super) struct Link {
 
 impl Link {
     /// `agents` is `[policy] agent_processes`, which says who is an agent.
-    fn new(client: Client, agents: &[String]) -> Self {
+    pub(super) fn new(client: Client, agents: &[String]) -> Self {
         let pid = match &client.peer {
             crate::peer_proc::Source::Pid(pid) => Some(*pid),
             _ => None,
@@ -115,7 +115,7 @@ impl Link {
 }
 
 impl Link {
-    fn conn<'a>(
+    pub(super) fn conn<'a>(
         &'a self,
         tx: &'a Outbound,
         closed: &'a watch::Receiver<()>,
@@ -450,7 +450,7 @@ impl Core {
             method::EXECUTIONS_UNWATCH => reply(self.executions_unwatch(conn)),
             // A wait parks on the board's feed, never holding a worker.
             method::SESSION_WAIT => reply(self.session_wait(parse(params)?, conn).await?),
-            m if super::index_rebuild::OWN.contains(&m) => self.rpc_index(m, params, conn).await,
+            m if super::partners::has(m) => self.rpc_partners_or_index(m, params, conn).await,
             m @ (method::MEMORY_SEARCH | method::HISTORY_READ) => self.mem(m, params, conn).await,
             m @ (method::MEMORY_RECALLS | method::MEMORY_CITES) => self.mem_reads(m, params),
             method::MEMORY_LABEL | method::FACT_RETRACT => self.rpc_acts(&req.method, params, conn),

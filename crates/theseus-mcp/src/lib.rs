@@ -26,6 +26,8 @@
 pub mod client;
 pub mod fake;
 pub mod jsonrpc;
+#[cfg(feature = "link")]
+pub mod link;
 #[cfg(feature = "server")]
 mod memory_tools;
 pub mod names;

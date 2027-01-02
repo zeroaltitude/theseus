@@ -130,9 +130,21 @@ impl Core {
     /// `wake.noticed` to every surface, which pings when it is `loud`. False
     /// while a turn holds Home: tried again.
     pub fn tell_here(&self, post: &str, text: &str, loud: bool) -> Result<bool> {
+        self.tell_here_keeping(post, text, text, loud)
+    }
+
+    /// [`Core::tell_here`], and of `text` only `kept` stays in the conversation (`outbox::KEPT_KEY`). Who has a surface open sees
+    /// `text`; no model does, neither in a turn here nor by recall or the history.
+    pub fn tell_here_keeping(
+        &self,
+        post: &str,
+        text: &str,
+        kept: &str,
+        loud: bool,
+    ) -> Result<bool> {
         use theseus_protocol::{notices, Event, Message, WakeNoticed};
         let home = self.home()?;
-        let node = Node::relayed(&home.session_id, None, Origin::Harness, TELLS, text);
+        let node = Node::relayed(&home.session_id, None, Origin::Harness, TELLS, kept);
         if !crate::mcp::attached::write_note(self, &home.session_id, &node)? {
             return Ok(false);
         }

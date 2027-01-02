@@ -76,13 +76,20 @@ impl Core {
             node: String::new(),
             in_person,
             owner_handle,
-            peer: Peer::of(conn.surface, conn.peer.behind()),
+            // A partner (374) is somebody else who names himself, as a stranger on a chat is.
+            peer: match conn.partner() {
+                Some(_) => Peer::Transport,
+                None => Peer::of(conn.surface, conn.peer.behind()),
+            },
             agent: who.agent,
             surface: surface.into(),
             place,
             arrived_session: home.into(),
             ran_session: runs_in.into(),
-            author: discord.map(|d| format!("discord:{}", d.user_id)),
+            author: match conn.partner() {
+                Some(id) => Some(crate::partners::target(id)),
+                None => discord.map(|d| format!("discord:{}", d.user_id)),
+            },
             at_ms: 0,
         })
     }

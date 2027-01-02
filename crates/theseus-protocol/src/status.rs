@@ -32,6 +32,10 @@ pub struct HealthResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub identity: Option<crate::identity::IdentityHealth>,
+    /// The servers it is paired with, and one that asks to be (374), in a line; none where there is nothing to say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub partners: Option<String>,
     /// The context files the settings name, one line each while what is on disk is not the version
     /// accepted (or none is accepted), naming `theseus own-file accept --file PATH`. Empty otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

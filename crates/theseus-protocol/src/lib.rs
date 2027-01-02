@@ -99,6 +99,7 @@ pub mod outbox;
 pub mod own_bench;
 pub mod owner_proof;
 pub mod packs;
+pub mod partners;
 pub mod persona;
 pub mod persona_import;
 pub mod persona_write;

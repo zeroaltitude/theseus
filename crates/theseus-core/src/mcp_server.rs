@@ -96,9 +96,9 @@ pub fn authority(cfg: &McpServerConfig) -> Authority {
     }
 }
 
-/// The floor an execution's authority carries: none for the operator's own.
+/// The floor an execution's authority carries: none for the operator's own. A partner's (374) has one as an MCP client's has.
 pub fn floor_of(a: &Authority) -> Option<Posture> {
-    if a.principal != PRINCIPAL {
+    if a.principal != PRINCIPAL && !a.principal.starts_with(crate::partners::PREFIX) {
         return None;
     }
     // A floor that does not read is the strictest: the authority says one
@@ -226,6 +226,14 @@ mod tests {
     /// `docs/design/imported-surface.md` first.
     const NOT_FOR_MCP: &[&str] = &[
         method::TOLD_UNDO,
+        // The partners (374): his own word in person, never an MCP client's, and no partner comes by this road.
+        method::PARTNER_LIST,
+        method::PARTNER_CONNECT,
+        method::PARTNER_WAIT,
+        method::PARTNER_ANSWER,
+        method::PARTNER_ASK,
+        method::PARTNER_ADDRESS,
+        method::PARTNER_END,
         // The standing groups and GitHub grants (issue 98): the owner's list and his ending of one, never an MCP
         // client's.
         method::GRANTS_LIST,

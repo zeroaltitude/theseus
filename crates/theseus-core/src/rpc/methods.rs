@@ -79,6 +79,7 @@ impl Core {
             build: crate::build(),
             own_file: self.own_file_health(),
             identity: self.identity_health(),
+            partners: self.partners_health(),
             held_files: self.held_health(),
             improves: self.improves_health(),
             uptime_secs: self.started.elapsed().as_secs(),

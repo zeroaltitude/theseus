@@ -2,7 +2,7 @@
 
 Step one of two Theseus servers that trust each other over the internet: every daemon has an identity of its own. It makes a
 pair of keys at its first start, by itself, keeps the private half, and gives the public half to whoever asks. Pairing, step two,
-is not built: nothing listens, nothing knows a peer. Code: `crates/theseus-core/src/identity.rs`.
+is [partners.md](partners.md). Code: `crates/theseus-core/src/identity.rs`.
 
 ## The key
 
@@ -18,6 +18,30 @@ A third algorithm is a third entry and a new version: old pairs go on.
 **The fingerprint** is SHA-256 over a fixed word, then each algorithm's name and public key in order, each with its length before it.
 Programs compare all 256 bits (`sha256`). People compare the first 128, in eight groups of four (`3f2a 11bb …`): enough that nobody
 makes a second key with the same one, and short enough to read out on the phone.
+
+## What it is called
+
+The product is Theseus, and every server is one. `[server] name` is what *this* one is called among others (375): asked for last in
+`theseus init`, shown beside the fingerprint (health, `theseus identity`, *Systems*, `identity.get`), and told to the servers it is
+paired with. Without one, health says so, and the server cannot be paired; nothing else changes. Every rule about it is in
+`crates/theseus-core/src/server_name.rs`.
+
+- **What a name may be:** 2 to 32 characters: letters of one alphabet, digits, and a space, a hyphen or an apostrophe alone between two others.
+- **Two names are the same** when a reader takes them for one: no case, no accents, no separators, and one letter for all that look
+  alike (`Th3seus`, `THE-SEUS`, and the same shape in Greek or Cyrillic letters). `Theseus 2` is another name.
+- **A name is never what a server is known by.** That is its key. Two partners may have the same name; their owner then calls one
+  of them something else, for himself.
+- **The model** reads its name only in the built-in persona, and only where the name is not Theseus: then "You are Halcyon, a durable agent
+  of the kind called Theseus" stands where "You are Theseus, a durable agent" does. That is about seven tokens more, and the cached start of every
+  conversation is written once again when the name changes. A persona file of the owner's own says its own name.
+
+**One name is kept in the program.** `RESERVED` lists names with the whole fingerprint of the one key that may have each. `Theseus`
+is the only one. Whoever else takes it keeps it at home, is told why in health, and is neither paired under it nor are partners told it; and a
+partner that calls itself so with another key is refused.
+
+**After a restore the list is out of date.** The restored server has a new key, so to others it may not be called Theseus until the
+new fingerprint (`sha256` in `theseus --json identity`) is in the list, in a new build, here **and at its partners**, who
+judge by their own copy of it. At home it keeps its name all the while, with the line that says so.
 
 ## Where it is, and what does not copy it
 

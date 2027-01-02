@@ -60,7 +60,10 @@ The release's notes have the whole list.
 - **What cannot be undone** is asked first, and the only copy of a file is not overwritten.
 - **Money:** each call reserves its worst case; jobs have limits, the day has brakes, and each task and project says what it cost.
 - **A copy off the machine,** in your own AWS account, settings included ([back-up-and-restore.md](back-up-and-restore.md)).
-- **An identity:** every daemon has a key pair of its own, which no copy holds ([identity.md](design/identity.md)). Nothing uses it yet.
+- **An identity:** every daemon has a key pair of its own, which no copy holds ([identity.md](design/identity.md)).
+- **Another Theseus:** two servers are paired by both their owners, who compare one code. Then each may ask the other things and leave its owner a
+  message, over a line on which both prove who they are. A partner is told nothing of yours ([partners.md](design/partners.md)). Nothing from outside
+  reaches the daemon until `[server] listen` names an address for other servers.
 - **Setup:** `scripts/setup.sh` and `theseus init`, or the agent you already have ([setup.md](setup.md)).
 - **Speed:** start, restart, upgrade, a job's start and a plain turn are held to written budgets by the gate
   ([the budgets](development.md#budgets-the-code-is-held-to)).
@@ -81,6 +84,7 @@ The release's notes have the whole list.
 - **Erasing imported history hides it.** Its text stays in the log and in backups until erasing in place is built.
 - **A sandboxed command** holds a granted secret for its whole run, and a daemon run as root refuses sandboxed commands.
 - **Who can see a Discord channel you bound private** is checked when the binding starts, so somebody added later is seen at the next start.
+- **Partners are new.** What one of them may cost a day is five dollars and cannot be changed yet, and they have a command and no page.
 - **The terminal UI** loads a conversation's newest 200 messages.
 - **Under WSL,** health watches the virtual disk and not the Windows drive that holds it, which fills first.
 - **Voice's** speech prices are Deepgram's published rates, not read from a bill.

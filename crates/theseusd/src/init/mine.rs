@@ -18,7 +18,7 @@ use theseus_core::config_change::edit::{self, Change};
 use theseus_core::config_change::write;
 use theseus_core::provider::key::{self, takes, At, Takes};
 use theseus_core::secrets::{check_local, local_value, Secret, SecretRef};
-use theseus_core::Config;
+use theseus_core::{server_name, Config};
 use theseus_protocol::setup::{Maker, Need, ADDITIONS, NEEDS};
 
 use super::{
@@ -572,5 +572,32 @@ pub(super) fn asks(
             s.change(&[set(["tasks", "start"], json!(start))], ask)?;
         }
     }
+    if left.is_empty() {
+        named(args, &mut s, ask)?;
+    }
     Ok(left)
+}
+
+/// What this one server is called among others (375), where it has no name yet: asked last, and Enter leaves it for later.
+fn named(args: &InitArgs, s: &mut Settings<'_>, ask: &mut dyn Ask) -> Result<()> {
+    if s.cfg.server.name.is_some() && args.server_name.is_none() {
+        return Ok(());
+    }
+    let mut flagged = args.server_name.clone();
+    for _ in 0..TRIES {
+        let q = "\nEvery server like this one is a Theseus. What is this one called, so that others can tell it apart? You need it only \
+                 to pair it with another server: Enter leaves it for later.";
+        let by_flag = flagged.is_some();
+        let name = match flagged.take() {
+            Some(n) => n,
+            None => ask.line(q)?.unwrap_or_default(),
+        };
+        match server_name::check(name.trim()) {
+            _ if name.trim().is_empty() => return Ok(()),
+            Ok(()) => return s.change(&[set(["server", "name"], json!(name.trim()))], ask),
+            Err(why) if by_flag => bail!("--server-name: {why}"),
+            Err(why) => ask.say(&format!("  {name:?} can't be it: {why}.")),
+        }
+    }
+    Ok(())
 }
