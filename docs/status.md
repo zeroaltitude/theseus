@@ -14,8 +14,8 @@ memory, personality, speed, scale and long tasks ([PDF](design/north-star-plan.p
 ## 2.0.0: say it once, and it sees the work through
 
 **Version 2.0.0** is what seven weeks of daily use made of version 1. Its subject is work that is carried to its end. What you say
-once is written down, done, checked by somebody who did not do it, and told to you, with an Undo where one is possible. It
-answers you while it works.
+once is written down, done, checked by a second mind where the work deserves it, and told to you, with an Undo where one is
+possible. It answers you while it works.
 
 What changed most since 1.0.6:
 
