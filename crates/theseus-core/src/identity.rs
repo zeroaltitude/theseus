@@ -578,8 +578,9 @@ impl Core {
                 dir(&self.cfg).display()
             ),
         );
-        let body = serde_json::json!({"kind": "notice", "text": text});
-        let (post, mut frame) = self.outbox.stage_to_operator(None, body)?;
+        let (post, mut frame) = self
+            .outbox
+            .stage_to_operator(None, serde_json::json!({"kind": "notice", "text": text}))?;
         frame.push(NewRecord::json(kinds::META, Some(PRINTED), &id)?);
         self.store.append(&frame)?;
         self.outbox.posted(&post);
