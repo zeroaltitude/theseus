@@ -127,7 +127,9 @@ impl App {
             } else {
                 ("resuming", "running")
             };
-            let text = if r.changed {
+            let text = if let Some(said) = &r.said {
+                said.clone()
+            } else if r.changed {
                 format!(
                     "{verb} task {}",
                     theseus_client::render::task_tree::short_id(&r.task_id)
