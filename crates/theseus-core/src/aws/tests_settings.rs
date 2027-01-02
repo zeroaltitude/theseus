@@ -295,7 +295,7 @@ async fn a_key_in_a_command_an_address_a_comment_or_a_block_does_not_go() {
         "mcp.servers.b.command in theseus.toml",
         "mcp.servers.c.url in theseus.toml",
         "mcp.servers.e.command in theseus.toml",
-        "personas/tern/account.json (it holds a private key)",
+        "personas/tern/account.json (it holds a private key, line 1)",
         "line 1 in personas/tern/soul.md",
     ] {
         assert!(out.contains(named), "{named} in {out}");
@@ -435,7 +435,8 @@ async fn settings_that_would_change_by_a_comment_are_not_sent() {
     let mut s = lab.shipper();
     s.pass().await.unwrap();
     let out = s.status().settings_left_out.join("\n");
-    let why = "theseus.toml (it holds what may be a key, which could not be taken out alone)";
+    let why = "theseus.toml (it holds what may be a key and could not be taken out alone: a remark, line 9)";
+    assert_eq!(s.status().error.as_deref(), Some(why), "not without a word");
     assert_eq!(out, why);
     assert!(!lab.texts().iter().any(|t| t.contains("F0urth4")));
     assert_eq!(s.status().settings_files, 4);
@@ -580,9 +581,15 @@ async fn a_broken_file_keeps_the_copy_before_it_and_a_refusal_is_told() {
     s.pass().await.unwrap();
     lab.write("etc/own.toml", "[secrets\nbrave_api_key = \"hunter2\"");
     s.pass().await.unwrap();
+    let out = s.status().settings_left_out.join("\n");
+    assert!(
+        out.starts_with("theseus.toml (it does not parse: line 1, column "),
+        "{out}"
+    );
+    assert!(out.ends_with("; the copy before it stands)"), "{out}");
     assert_eq!(
-        s.status().settings_left_out,
-        ["theseus.toml (it does not parse; the copy before it stands)"]
+        (s.status().state.as_str(), s.status().error.as_ref()),
+        ("caught_up", Some(&out))
     );
     lab.back(&lab.path("new"), u64::MAX).await;
     assert_eq!(
@@ -603,6 +610,296 @@ async fn a_broken_file_keeps_the_copy_before_it_and_a_refusal_is_told() {
     lab.fake.state.lock().unwrap().refuse = None;
     s.pass().await.unwrap();
     assert!(s.status().error.is_none() && s.status().settings_left_out.is_empty());
+}
+
+/// A core with the account of the lab, and what its heartbeat's looks told him.
+struct Told {
+    core: Arc<crate::Core>,
+    at: std::time::Instant,
+    _dir: tempfile::TempDir,
+}
+
+impl Told {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+        let mut cfg = Config::example();
+        let account = "owner_role = \"theseus-owner\"\ndurability = true\nregion = \"us-west-2\"";
+        cfg.aws.accounts.insert(
+            super::tests::ACCOUNT.into(),
+            toml::from_str(account).unwrap(),
+        );
+        let fake = Arc::new(crate::provider::FakeProvider::scripted(vec![]));
+        let core = crate::Core::build(crate::rpc::Parts::for_tests(cfg, fake, store)).unwrap();
+        let at = std::time::Instant::now();
+        Told {
+            core,
+            at,
+            _dir: dir,
+        }
+    }
+
+    fn account(&self) -> Arc<super::Account> {
+        let aws = self.core.tools.aws.clone().unwrap();
+        let account = aws.accounts().next().unwrap().clone();
+        account
+    }
+
+    /// A look `secs` after the last one, at the tender's line `s` after one more pass; what he was told or will be.
+    fn look(&mut self, secs: u64, s: &theseus_protocol::AwsDurabilityStatus) -> Vec<String> {
+        let passes = self.account().tended.lock().unwrap().passes + 1;
+        self.look_at(secs, s, passes)
+    }
+
+    fn look_at(
+        &mut self,
+        secs: u64,
+        s: &theseus_protocol::AwsDurabilityStatus,
+        passes: u64,
+    ) -> Vec<String> {
+        self.at += std::time::Duration::from_secs(secs);
+        {
+            let account = self.account();
+            let mut t = account.tended.lock().unwrap();
+            (t.durability, t.passes) = (Some(s.clone()), passes);
+        }
+        self.core
+            .watch_backup(self.at, theseus_protocol::now_unix_ms());
+        let all = crate::tests_tasks::posts(&self.core, "notice");
+        let body = |a: &theseus_kernel::Action| {
+            crate::outbox::body_of(a)["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let back = |a: &&theseus_kernel::Action| {
+            a.detail
+                .as_ref()
+                .is_some_and(|d| d["receipt"] == "never_posted")
+        };
+        all.iter().filter(|a| !back(a)).map(body).collect()
+    }
+
+    /// Discord took what waits.
+    fn sent(&self) {
+        use theseus_protocol::outbox::Receipt;
+        for a in crate::tests_tasks::posts(&self.core, "notice") {
+            let (id, ok) = (&a.correlation_id, theseus_kernel::Outcome::Succeeded);
+            self.core.outbox.dispatch(id).unwrap();
+            let none = serde_json::json!({});
+            self.core
+                .outbox
+                .settle(id, ok, Receipt::Posted, None, none, "test")
+                .unwrap();
+        }
+    }
+
+    /// As a start leaves it: what the looks found is gone.
+    fn restart(&self) {
+        self.account().tended.lock().unwrap().looks = Default::default();
+    }
+}
+
+/// He is told at the second look that his settings cannot go as they are, once, with what to do and no value; a file that
+/// is right again a minute later is none; after a restart not again; what was not sent yet is taken back once they are in;
+/// and then afresh.
+#[tokio::test]
+async fn he_is_told_once_while_his_settings_cannot_go() {
+    let (lab, mut told) = (Lab::new(), Told::new());
+    let mut s = lab.shipper();
+    for (text, looks) in [
+        (REFERENCES, [0, 0]),
+        ("[secrets\nbrave_api_key = \"hunter2\"", [0, 1]),
+        ("[secrets\nbrave_api_key = \"hunter22\"", [1, 1]),
+        (REFERENCES, [0, 0]),
+        ("[secrets\n", [0, 1]),
+    ] {
+        lab.write("etc/own.toml", text);
+        s.pass().await.unwrap();
+        let now = [
+            told.look(60, s.status()).len(),
+            told.look(60, s.status()).len(),
+        ];
+        assert_eq!(now, looks, "{text}");
+        told.restart();
+    }
+    let once = told.look(60, s.status());
+    assert!(
+        once[0].contains("theseus.toml (it does not parse: line 1,"),
+        "{once:?}"
+    );
+    assert!(!once[0].contains("hunter2"), "{once:?}");
+    // One pass, seen twice, is one look.
+    let mut told = Told::new();
+    assert!(
+        told.look_at(60, s.status(), 7).is_empty() && told.look_at(60, s.status(), 7).is_empty()
+    );
+    assert_eq!(told.look_at(60, s.status(), 8).len(), 1);
+    // Broken at one look, right at the next.
+    let mut told = Told::new();
+    told.look(60, s.status());
+    lab.write("etc/own.toml", REFERENCES);
+    s.pass().await.unwrap();
+    assert!(told.look(60, s.status()).is_empty());
+}
+
+/// The whole copy stands still: he is told once after an hour, why and since when, and once when it runs again. A night
+/// asleep is no hour, nor is what was before a start, nor a long copy that is on its way.
+#[tokio::test]
+async fn he_is_told_once_when_the_copy_stands_still_for_an_hour() {
+    let line =
+        |state: &str, error: Option<&str>, shipped: u64| theseus_protocol::AwsDurabilityStatus {
+            state: state.into(),
+            error: error.map(String::from),
+            last_shipped_unix_ms: Some(shipped),
+            ..Default::default()
+        };
+    let refused = line("failing", Some("s3 PutObject: AccessDenied (HTTP 403)"), 1);
+    let mut told = Told::new();
+    for _ in 0..59 {
+        assert!(told.look(60, &refused).is_empty());
+    }
+    told.restart();
+    for _ in 0..30 {
+        assert!(
+            told.look(60, &refused).is_empty(),
+            "a start begins the hour anew"
+        );
+    }
+    assert!(told.look(8 * 3600, &refused).is_empty(), "asleep");
+    for _ in 0..40 {
+        told.look(60, &refused);
+    }
+    let one = told.look(60, &refused);
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert!(
+        one[0].contains("The backup has stood still since 20"),
+        "{one:?}"
+    );
+    assert!(
+        one[0].contains("AWS refuses it: ") && one[0].contains("HTTP 403"),
+        "{one:?}"
+    );
+    told.sent();
+    told.restart();
+    for _ in 0..70 {
+        assert_eq!(told.look(60, &refused).len(), 1, "once, over a restart too");
+    }
+    let two = told.look(60, &line("caught_up", None, 2));
+    assert_eq!(two.len(), 2, "{two:?}");
+    assert!(two[1].contains("The backup runs again"), "{two:?}");
+    // Passes that end soon, each refused at some point, are no long copy, though something ships in each.
+    let end = (0..65).map(|i| told.look(60, &line("shipping", None, 3 + i)).len());
+    assert_eq!(end.last(), Some(3));
+    let whole = line("caught_up", None, 99);
+    assert_eq!(
+        told.look(60, &whole).len(),
+        2,
+        "not sent yet: taken back, and no word that it is over"
+    );
+    // One that has stopped for good is told at once.
+    let gone = line(
+        "stopped",
+        Some("the log's folder cannot be watched: too many open files"),
+        99,
+    );
+    let three = told.look(60, &gone);
+    assert!(
+        three.len() == 3
+            && three
+                .iter()
+                .any(|t| t.contains("tries again when Theseus is started anew")),
+        "{three:?}"
+    );
+    told.look(60, &whole);
+    // One that never comes to begin is seen too.
+    let waits = line("waiting", Some("for the account's check"), 0);
+    let end = (0..65).map(|_| told.look(60, &waits).len()).last();
+    assert_eq!(end, Some(3));
+}
+
+/// A first copy of many pictures takes hours in one pass, and one of them is refused in the middle: every one that went is a
+/// sign of life, so he is told nothing. The tender is the real one, and the look is taken after each object.
+#[tokio::test]
+async fn a_long_copy_that_goes_well_is_no_standstill() {
+    let lab = Lab::new();
+    for i in 0..80u32 {
+        let bytes = format!("picture {i}");
+        let name = hex::encode(super::durable::s3::sha256(bytes.as_bytes()));
+        lab.write(&format!("state/store/blobs/{name}"), &bytes);
+    }
+    let account = lab.aws.accounts().next().unwrap().clone();
+    let told = Arc::new(std::sync::Mutex::new((Told::new(), 0)));
+    let (looks, tended, state) = (told.clone(), account.clone(), lab.fake.state.clone());
+    let measure = move |_| {
+        let (line, passes) = {
+            let t = tended.tended.lock().unwrap();
+            (t.durability.clone().unwrap(), t.passes)
+        };
+        let mut told = looks.lock().unwrap();
+        assert_eq!(told.0.look_at(120, &line, passes), Vec::<String>::new());
+        told.1 += 1;
+        if told.1 == 40 {
+            state.lock().unwrap().refuse = Some("PutObject".into());
+        }
+    };
+    let hooks = Hooks {
+        measure: Some(Arc::new(measure)),
+        ..Hooks::default()
+    };
+    let paths = Paths::for_store(&lab.path("state/store"));
+    let mut s = Shipper::open(account, paths, tuning(), hooks).unwrap();
+    s.pass().await.unwrap_err();
+    assert_eq!(s.status().state, "failing");
+    told.lock().unwrap().0.look(120, s.status());
+    lab.fake.state.lock().unwrap().refuse = None;
+    s.pass().await.unwrap();
+    let mut told = told.lock().unwrap();
+    assert!(told.1 > 80 && told.0.look(120, s.status()).is_empty());
+}
+
+/// The watch on the log's folder ends: a new one is set and the log still ships; where none can be set, health says that the
+/// tender has stopped, and why.
+#[tokio::test]
+async fn a_watch_that_ends_is_set_again_or_the_tender_says_it_stopped() {
+    let lab = Lab::new();
+    let account = lab.aws.accounts().next().unwrap().clone();
+    let tries = std::sync::atomic::AtomicUsize::new(0);
+    let (kept, held) = tokio::sync::mpsc::channel(1);
+    let held = std::sync::Mutex::new(Some(held));
+    // Ended; refused once; a good one, which ends when `kept` goes; then refused for good.
+    let watch = || {
+        let n = tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        match n {
+            0 => Ok(tokio::sync::mpsc::channel(1).1),
+            2 => Ok(held.lock().unwrap().take().unwrap()),
+            _ => Err(std::io::Error::other("too many open files")),
+        }
+    };
+    let line = || account.tended.lock().unwrap().durability.clone().unwrap();
+    let (small, alive) = (tuning(), || true);
+    let tender = super::durable::follow(lab.shipper(), &small, &alive, watch);
+    let hand = async {
+        while tries.load(std::sync::atomic::Ordering::SeqCst) < 3 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let before = line().shipped_to_position;
+        lab.log("after the new watch");
+        kept.send(()).await.unwrap();
+        while line().shipped_to_position == before {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        drop(kept);
+    };
+    let both = async { tokio::join!(tender, hand) };
+    tokio::time::timeout(std::time::Duration::from_secs(20), both)
+        .await
+        .unwrap();
+    assert_eq!(line().state, "stopped");
+    assert_eq!(
+        line().error.as_deref(),
+        Some("the log's folder cannot be watched: too many open files")
+    );
 }
 
 /// Every name the program makes in the state folder is decided: it goes, or it stays with a reason. The names are read

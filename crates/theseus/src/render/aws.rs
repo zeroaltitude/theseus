@@ -135,6 +135,9 @@ fn durability_lines(
              off the machine)",
             e.unwrap_or("no message")
         ),
+        ("caught_up", Some(e)) => {
+            format!("WARNING: durability caught up, but not with the settings as they are: {e}")
+        }
         // A waiting tender's reason reads on: `waiting for the start to settle`.
         ("waiting", Some(e)) => format!("durability waiting {e}"),
         (s, Some(e)) => format!("durability {s}: {e}"),
@@ -516,6 +519,11 @@ mod tests {
             ),
             "{lines:?}"
         );
+        let e = "theseus.toml (it does not parse: line 3; the copy before it stands)";
+        let lines = durability(&tended("caught_up", Some(e)));
+        let want =
+            format!("WARNING: durability caught up, but not with the settings as they are: {e}");
+        assert!(lines[0].contains(&want), "{lines:?}");
         for s in ["caught_up", "shipping", "waiting"] {
             assert!(
                 !durability(&tended(s, None))[0].contains("WARNING"),

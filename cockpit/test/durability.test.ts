@@ -47,6 +47,11 @@ test('waiting and shipping are neutral; a waiting tender says why, and its lag',
   assert.equal(durabilityView(fresh, NOW).shipped, 'nothing shipped yet')
 })
 
+test('caught up, but without the settings as they are: a warning, and why', () => {
+  const v = durabilityView(d('caught_up', 'theseus.toml (it does not parse: line 3)'), NOW)
+  assert.deepEqual([v.tone, v.label, v.error], ['wait', 'caught up, but not the settings', 'theseus.toml (it does not parse: line 3)'])
+})
+
 test('failing is a warning and stopped is bad, each with its error', () => {
   const f = durabilityView(d('failing', 's3 PutObject: AccessDenied'), NOW)
   assert.equal(f.tone, 'wait')
