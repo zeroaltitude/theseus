@@ -538,6 +538,7 @@ fn as_its_words(text: &str) -> String {
         )
     };
     let all = text.chars().count();
+    // plain cut: what leaves was masked before, and the other server's words hold no key of this one's.
     let mut shown: String = text.chars().take(WORDS_SHOWN).collect();
     if all > WORDS_SHOWN {
         shown += &format!("\n({} characters more)", all - WORDS_SHOWN);
