@@ -282,19 +282,24 @@ fn tend(core: &Arc<Core>, r: &Record) {
     });
 }
 
+/// Until `link` has ended or there is other news: whether it still stands, or stood long enough to have been a real one.
+async fn stood(core: &Core, id: &str, link: &Link, news: &mut watch::Receiver<u64>) -> bool {
+    tokio::select! {
+        () = link.ended() => core.partners.lock().seen.entry(id.into()).or_default().reached_ms = Some(now_unix_ms()),
+        () = sleep(RENEW), if link.opened => if link.busy() == 0 { link.close() },
+        _ = news.changed() => {}
+    }
+    let since = (core.partners.lock().up.get(id)).map_or(0, |u| u.since_ms);
+    link.is_up() || since + STOOD_MS < now_unix_ms()
+}
+
 async fn tending(core: &Arc<Core>, id: &str) {
     let mut news = core.partners.changes();
     let mut wait = FIRST;
     while let Some(r) = core.partner(id) {
         news.borrow_and_update();
         if let Some(link) = core.partners.link_of(id) {
-            tokio::select! {
-                () = link.ended() => core.partners.lock().seen.entry(id.into()).or_default().reached_ms = Some(now_unix_ms()),
-                () = sleep(RENEW), if link.opened => if link.busy() == 0 { link.close() },
-                _ = news.changed() => {}
-            }
-            let since = core.partners.lock().up.get(id).map_or(0, |u| u.since_ms);
-            if link.is_up() || since + STOOD_MS < now_unix_ms() {
+            if stood(core, id, &link, &mut news).await {
                 wait = FIRST;
                 continue;
             }
