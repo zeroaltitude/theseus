@@ -33,7 +33,7 @@ use super::{cursor, retry, rows, s3, Halt, Shipper};
 use crate::arrangement::utc;
 use crate::aws::value_shape::credential_shaped;
 use crate::config::sensitivity::{key_reason, SECRET_REASON};
-use crate::config::{expand, Config};
+use crate::config::{expand, known, Config};
 use crate::import::notes_dir::looks_like_a_secret;
 use crate::personas::Book;
 use crate::scrub::shape::secret_shaped;
@@ -268,18 +268,19 @@ pub(crate) fn fit(
     toml: bool,
     scrubber: &Scrubber,
 ) -> Result<(String, Vec<String>), &'static str> {
-    let mut left = Vec::new();
+    let (mut left, mut taken) = (Vec::new(), Vec::new());
     if toml {
         for (key, value) in held(&text, scrubber)? {
             for q in ['"', '\''] {
                 text = text.replace(&format!("{q}{value}{q}"), &format!("{q}{LEFT_OUT}{q}"));
             }
             left.push(key);
+            taken.push(value);
         }
         if !held(&text, scrubber)?.is_empty() {
             return Err("it holds a secret's value that could not be taken out");
         }
-        text = comments(&text, scrubber, &mut left);
+        text = comments(&text, &taken, scrubber, &mut left);
     }
     // A comment, or a page in words: only what begins as a known kind of key does.
     let mut keys: Vec<String> = Vec::new();
@@ -300,41 +301,81 @@ pub(crate) fn fit(
     Ok((text, left))
 }
 
-/// The settings with each commented-out one judged as it would be if it stood: under its table, by its name. One that
-/// holds a secret's value goes as its name alone. The template's own lines are public.
-fn comments(text: &str, scrubber: &Scrubber, left: &mut Vec<String>) -> String {
+/// The settings with every comment judged: one that is a setting commented out as it would be if it stood, under its
+/// table, by its name; any other, and a remark behind a setting, as the words of a command, or for a value that was just
+/// `taken` out. What holds a key goes without its words. The template's own words are public.
+fn comments(text: &str, taken: &[String], scrubber: &Scrubber, left: &mut Vec<String>) -> String {
     let (names, mut table, mut out) = (named(text), String::new(), Vec::new());
+    let remark = |line| {
+        let (before, said): (&str, &str) = remark(line)?;
+        let said = said.trim_matches([' ', '\t', '#', '\r']);
+        (!said.is_empty() && !Config::EXAMPLE_TOML.contains(said)).then_some((before, said))
+    };
+    // One after the other, as they stand: a command may be commented out over many lines.
+    let all = text.split('\n').map(|l| remark(l).map_or("", |r| r.1));
+    let all: Vec<toml::Value> = all.map(|r| r.into()).collect();
+    let keys = given(&all, true);
     for (i, line) in text.split('\n').enumerate() {
         let bare = line.trim_start_matches([' ', '\t', '#']);
         if bare.starts_with('[') && !bare.contains('=') {
             table = bare.into();
         }
-        let set = bare.split_once('=').filter(|(k, _)| {
-            let of_name = |c: char| c.is_alphanumeric() || "_-.\" ".contains(c);
-            bare != line.trim_start() && k.trim().len() > 1 && k.chars().all(of_name)
-        });
-        let Some((k, v)) = set.filter(|_| !Config::EXAMPLE_TOML.contains(line)) else {
+        let Some((before, said)) = remark(line) else {
             out.push(line.to_string());
             continue;
         };
-        // As it is written; else its first word, as a text.
-        let word = v.trim().trim_matches(['"', '\'']);
-        let word = word.split(['"', '\'', ' ']).next().unwrap_or_default();
-        let docs = [bare.to_string(), format!("{k}= {word:?}")];
-        let found = docs.iter().find_map(|d| {
-            let doc = format!("{table}\n{d}").parse::<toml::Table>();
-            doc.or_else(|_| d.parse())
-                .ok()
-                .map(|d| found(&d, &names, scrubber))
-        });
-        if found.is_some_and(|f| !f.is_empty()) {
-            left.push(format!("{} in a comment, line {},", k.trim(), i + 1));
-            out.push(format!("# {}: {LEFT_OUT}", k.trim()));
-        } else {
+        let alone = before.trim().is_empty();
+        let set = alone.then(|| commented(&table, said, &names, scrubber));
+        let set = set.flatten();
+        if set.is_none()
+            && !keys.iter().any(|k| k == said)
+            && !taken.iter().any(|v| said.contains(v))
+        {
             out.push(line.to_string());
+            continue;
         }
+        // The name may be the key itself.
+        let name = set.filter(|k| !a_key(k) && !known_start(k));
+        let name = name.map_or("a remark".into(), |k| format!("{k} in a comment"));
+        left.push(format!("{name}, line {},", i + 1));
+        out.push(format!("{before}# {LEFT_OUT}"));
     }
     out.join("\n")
+}
+
+/// A line in what stands before its comment and the comment: the first `#` in no text.
+fn remark(line: &str) -> Option<(&str, &str)> {
+    let (mut quote, mut escaped) = (None, false);
+    for (i, c) in line.char_indices() {
+        match quote {
+            _ if escaped => escaped = false,
+            Some('"') if c == '\\' => escaped = true,
+            Some(q) if c == q => quote = None,
+            None if c == '#' => return Some(line.split_at(i)),
+            None if c == '"' || c == '\'' => quote = Some(c),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The name of a setting commented out, when it holds a secret's value.
+fn commented(table: &str, said: &str, names: &[String], scrubber: &Scrubber) -> Option<String> {
+    let of_name = |c: char| c.is_alphanumeric() || "_-.\" ".contains(c);
+    let (k, v) = said.split_once('=')?;
+    if k.trim().len() < 2 || !k.chars().all(of_name) {
+        return None;
+    }
+    // As it is written; else its first word, as a text.
+    let word = v.trim().trim_matches(['"', '\'']);
+    let word = word.split(['"', '\'', ' ']).next().unwrap_or_default();
+    let docs = [said.to_string(), format!("{k}= {word:?}")];
+    let found = docs.iter().find_map(|d| {
+        let doc = format!("{table}\n{d}").parse::<toml::Table>();
+        let doc = doc.or_else(|_| d.parse()).ok()?;
+        Some(found(&doc, names, scrubber))
+    });
+    found.filter(|f| !f.is_empty()).map(|_| k.trim().into())
 }
 
 /// The words a token could be: long, and with a digit.
@@ -377,27 +418,33 @@ fn found(doc: &toml::Table, names: &[String], scrubber: &Scrubber) -> Vec<(Strin
     let mut todo = vec![(String::new(), false, toml::Value::Table(doc.clone()))];
     while let Some((at, secret, v)) = todo.pop() {
         match v {
-            toml::Value::Table(t) => todo.extend(t.into_iter().map(|(k, v)| {
-                // `key` is a key's public name too (`[signing] key`, a persona's), and `[broker.secrets]` has postures.
-                let other = k == "key" || k == "secrets" && !at.is_empty();
-                let names_one = !other && key_reason(&k) == Some(SECRET_REASON);
-                let at = if at.is_empty() {
-                    k
-                } else {
-                    format!("{at}.{k}")
-                };
-                (at, secret || names_one, v)
-            })),
+            toml::Value::Table(t) => {
+                // A name its owner chose (`[mcp.servers.1password]`) says nothing of what is in the table.
+                let path: Vec<String> = at.split('.').map(String::from).collect();
+                let chosen = known::at(&path).is_some_and(|k| k.kind == known::Kind::Names);
+                todo.extend(t.into_iter().map(|(k, v)| {
+                    // `key` is a key's public name too (`[signing] key`, a persona's), and `[broker.secrets]` has postures.
+                    let other =
+                        k == "key" || k == "secrets" && !at.is_empty() || chosen && v.is_table();
+                    let names_one = !other && key_reason(&k) == Some(SECRET_REASON);
+                    let at = if at.is_empty() {
+                        k
+                    } else {
+                        format!("{at}.{k}")
+                    };
+                    (at, secret || names_one, v)
+                }))
+            }
             toml::Value::Array(a) => {
                 if command(&at) {
-                    out.extend(given(&a).into_iter().map(|s| (at.clone(), s)));
+                    out.extend(given(&a, false).into_iter().map(|s| (at.clone(), s)));
                 }
                 todo.extend(a.into_iter().map(|v| (at.clone(), secret, v)));
             }
             toml::Value::Integer(n) if secret => out.push((at, n.to_string())),
             toml::Value::String(s) if s != LEFT_OUT && !s.is_empty() => {
                 let address = !s.contains(' ') && address(&s);
-                let line = command(&at) && !given(&[toml::Value::String(s.clone())]).is_empty();
+                let line = command(&at) && !given(&[s.clone().into()], false).is_empty();
                 // A host's pinned key is its public one.
                 let shaped = !at.ends_with("host_key") && words(&s).any(credential_shaped);
                 let value = secret || address || line || shaped || looks_like_a_secret(&last(&at));
@@ -414,27 +461,43 @@ fn found(doc: &toml::Table, names: &[String], scrubber: &Scrubber) -> Vec<(Strin
 }
 
 /// Of a command's words, those that hold a key: what follows a flag or a name that says so, in the same word or the next,
-/// and what could be one. Where that is unclear it is taken for one: it is named, and a person can look.
-fn given(command: &[toml::Value]) -> Vec<String> {
+/// and what could be one. Where that is unclear it is taken for one: it is named, and a person can look. In a `remark`
+/// most words are only words: what follows has a digit or is long, and a commit's id is none.
+fn given(command: &[toml::Value], remark: bool) -> Vec<String> {
     let says = |n: &str| {
+        let flag = n.starts_with('-');
         let n = n.trim_start_matches('-').to_lowercase().replace('-', "_");
         let auth = n.contains("authorization") || n == "key" || n.ends_with("_key");
         auth || looks_like_a_secret(&n)
+            || flag && matches!(n.as_str(), "pass" | "pwd" | "pat" | "auth")
+    };
+    let real = |v: &str| !remark || v.len() >= 16 || v.bytes().any(|b| b.is_ascii_digit());
+    let commit = |w: &str| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+        remark && w.len() <= 40 && w.bytes().all(|b| b.is_ascii_hexdigit())
     };
     let (mut out, mut next) = (Vec::new(), false);
     let texts = command.iter().filter_map(|v| v.as_str());
     for s in texts.filter(|s| *s != LEFT_OUT) {
         let mut key = false;
-        for w in s.split_whitespace() {
+        // JSON in a word is words too.
+        let plain = s.replace("${", "$").replace(['"', '\'', '`'], "");
+        let apart = |c: char| c.is_whitespace() || "{}[],".contains(c);
+        for w in plain.split(apart).filter(|w| !w.is_empty()) {
             let (name, rest) = w.split_once(['=', ':']).unwrap_or((w, ""));
             // A reference, or `$NAME`, is where a key is, and no key.
-            let place = |w: &str| w.starts_with('$') || refers(w);
+            let of_name = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_';
+            let variable = |w: &str| w.strip_prefix('$').is_some_and(|n| n.bytes().all(of_name));
+            let place = |w: &str| variable(w) || refers(w);
             let scheme = matches!(w.to_lowercase().as_str(), "bearer" | "basic");
-            let value = !w.starts_with('-') && !place(w);
-            key |= next && value && !scheme;
-            key |= says(name) && !rest.is_empty() && !place(rest);
+            // After a flag for a key, `-x…` is the key and `--x` the next flag.
+            let dash = w.starts_with('-') && !(next && w.len() > 3 && !w.starts_with("--"));
+            let value = !dash && !place(w);
+            key |= next && value && !scheme && real(w);
+            let shell = !name.bytes().any(|b| b.is_ascii_lowercase());
+            key |= says(name) && !rest.is_empty() && !place(rest) && (shell || real(rest));
             key |= !place(w) && !place(rest) && (address(w) || address(rest));
-            key |= value && !w.contains("://") && !w.contains("@sha256:") && a_key(w);
+            key |= value && !w.contains("://") && !w.contains("@sha256:") && a_key(w) && !commit(w);
             let flag = w.starts_with('-') && rest.is_empty() && says(name);
             let header = w.strip_suffix(':').and_then(|w| w.rsplit('=').next());
             next = flag || header.is_some_and(says) || next && scheme;
@@ -451,22 +514,25 @@ fn refers(s: &str) -> bool {
     is_local(s) && check_local(s).is_ok() || SecretRef::parse(s).is_ok()
 }
 
-/// Whether an address has a sign-in, a query, or a key in what follows its host.
+/// Whether an address has a sign-in, a query, or a key in its host or path.
 fn address(s: &str) -> bool {
-    let path = s.splitn(4, '/').nth(3).filter(|_| s.contains("://"));
-    crate::config_change::show::credential_like(s) || path.is_some_and(a_key)
+    let rest = s.split_once("://").map(|(_, rest)| rest);
+    crate::config_change::show::credential_like(s) || rest.is_some_and(a_key)
 }
 
-/// Whether a part of `s` could be a key: 32 hex digits or more, in groups or not, or 16 letters and digits in one.
+/// Whether a part of `s` could be a key: 32 hex digits or more, in groups or not; 16 letters and digits in one; or, cut
+/// by `-` and `_` or not, 24 in both cases with a digit, or 32 without.
 fn a_key(s: &str) -> bool {
     let part = |c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_');
     s.split(part).any(|p| {
-        let bare = p.replace('-', "");
-        let mixed = |r: &str| {
-            r.bytes().any(|b| b.is_ascii_digit()) && r.bytes().any(|b| b.is_ascii_alphabetic())
-        };
+        let bare = p.replace(['-', '_'], "");
+        let has = |r: &str, f: fn(&u8) -> bool| r.bytes().any(|b| f(&b));
+        let digit = has(&bare, u8::is_ascii_digit);
+        let cases = has(&bare, u8::is_ascii_uppercase) && has(&bare, u8::is_ascii_lowercase);
+        let mixed = |r: &str| has(r, u8::is_ascii_digit) && has(r, u8::is_ascii_alphabetic);
         bare.len() >= 32 && bare.bytes().all(|b| b.is_ascii_hexdigit())
             || p.split(['-', '_']).any(|r| r.len() >= 16 && mixed(r))
+            || cases && (bare.len() >= 32 || digit && bare.len() >= 24)
     })
 }
 

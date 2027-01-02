@@ -311,6 +311,131 @@ async fn a_key_in_a_command_an_address_a_comment_or_a_block_does_not_go() {
     );
 }
 
+/// Comments of every shape, and what a command and an address hide better: each goes without its key, and is named.
+#[tokio::test]
+async fn a_key_in_a_remark_or_well_hidden_in_a_command_does_not_go() {
+    let lab = Lab::new();
+    // (a line, its key, what health says of it)
+    let lines = [
+        (
+            "# export BRAVE_API_KEY=BSAone1",
+            "BSAone1",
+            "a remark, line 4,",
+        ),
+        ("# brave_api_key: BSAtwo2", "BSAtwo2", "a remark, line 5,"),
+        (
+            "# the old one was Q1w2E3r4T5y6U7i8",
+            "Q1w2E3r4T5y6U7i8",
+            "a remark, line 6,",
+        ),
+        (
+            "# Zx9Yw8Vu7Ts6Rq5Po4 = the old brave key",
+            "Zx9Yw8Vu7Ts6Rq5Po4",
+            "a remark, line 7,",
+        ),
+        (
+            "jev_api_key = \"Thr33plain\" # Thr33plain, until May",
+            "Thr33plain",
+            "a remark, line 8,",
+        ),
+        ("[mcp.servers.a]", "", ""),
+        (
+            "command = [\"a-mcp\", # with --token F0urth4",
+            "F0urth4",
+            "a remark, line 10,",
+        ),
+        ("  # \"--api-key=F1fth5\",", "F1fth5", "a remark, line 11,"),
+        ("  \"--port=8080\"]", "", ""),
+        ("# command = [\"b-mcp\", \"--token\",", "", ""),
+        ("#   \"S1xth6\"]", "S1xth6", "a remark, line 14,"),
+        ("[mcp.servers.c]", "", ""),
+        (
+            "command = [\"c-mcp\", \"--password=$ecret77\"]",
+            "ecret77",
+            "mcp.servers.c.command",
+        ),
+        ("[mcp.servers.d]", "", ""),
+        (
+            "command = [\"d-mcp\", \"--token\", \"-E1ghth8\"]",
+            "E1ghth8",
+            "mcp.servers.d.command",
+        ),
+        ("[mcp.servers.e]", "", ""),
+        (
+            "command = [\"e-mcp\", \"--pat\", \"N1nth9\"]",
+            "N1nth9",
+            "mcp.servers.e.command",
+        ),
+        ("[mcp.servers.f]", "", ""),
+        (
+            "command = [\"f-mcp\", '{\"a\": {\"api_key\": \"T3nth\"}}']",
+            "T3nth",
+            "mcp.servers.f.command",
+        ),
+        ("[mcp.servers.g]", "", ""),
+        (
+            "url = \"https://k3y1n2the3host4x5.example/mcp\"",
+            "k3y1n2the",
+            "mcp.servers.g.url",
+        ),
+        ("[mcp.servers.h]", "", ""),
+        (
+            "url = \"https://h.example/aBc1-dEf2_gHi3-jKl4_mNo5-pQr6/mcp\"",
+            "dEf2_gHi3",
+            "mcp.servers.h.url",
+        ),
+        ("[mcp.servers.i]", "", ""),
+        (
+            "url = \"https://i.example/aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeF/mcp\"",
+            "aBcDeFgHiJ",
+            "mcp.servers.i.url",
+        ),
+    ];
+    let text: Vec<&str> = lines.iter().map(|l| l.0).collect();
+    lab.write(
+        "etc/own.toml",
+        &format!("{REFERENCES}{}\n", text.join("\n")),
+    );
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    let out = s.status().settings_left_out.join("\n");
+    let sent = lab
+        .texts()
+        .into_iter()
+        .find(|t| t.contains("[mcp.servers.a]"));
+    let sent = sent.unwrap_or_else(|| panic!("not sent: {out}"));
+    for (line, key, says) in lines.iter().filter(|l| !l.1.is_empty()) {
+        assert!(!sent.contains(key), "{line} in {sent}");
+        assert!(
+            out.contains(says) && !out.contains(key),
+            "{line}: {says} in {out}"
+        );
+    }
+    assert!(sent.contains("\"--port=8080\"]"), "{sent}");
+    sent.parse::<toml::Table>().unwrap();
+}
+
+/// What is no key goes whole, or a restore is not: a table whose own name says `password`, words about keys in a comment,
+/// a commit, and a variable's name.
+#[tokio::test]
+async fn names_and_words_about_keys_go_whole() {
+    let lab = Lab::new();
+    let text = format!(
+        "{REFERENCES}sudo_password = \"op://harbour/sudo/password\"  # the token: see the vault, key by key\n\
+         # Keys are in the vault, each password: in its own item. Since 0123456789abcdef01234567.\n\
+         # don't ask: the api key is rotated by hand\n\
+         [mcp.servers.1password]\ncommand = [\"op-mcp\", \"--account\", \"harbour\", \"--token\", \"${{OP_TOKEN}}\"]\n\
+         [mcp.servers.token-desk]\nurl = \"https://desk.example/v1/getting-started-with-notes-2026/mcp\"\n\
+         [broker.secrets.sudo_password]\nposture = \"approve\"\n"
+    );
+    Config::parse(&text).unwrap();
+    lab.write("etc/own.toml", &text);
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    assert!(s.status().settings_left_out.is_empty(), "{:?}", s.status());
+    assert!(lab.texts().contains(&text), "{:?}", lab.texts());
+}
+
 /// A persona's soul goes wherever it lies, and a restore says where it was. One that is not there just then, and a folder
 /// that went, keep their last copy and are named; what never was there is no matter.
 #[tokio::test]
