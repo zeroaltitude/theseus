@@ -278,7 +278,7 @@ pub(super) fn bind_notice(mention_only: bool) -> String {
         "Talk to me in this place"
     };
     format!(
-        "🔗 Theseus is bound here; a fresh session starts with your next message. {how}. `/stop` \
+        "🔗 Theseus is bound here; a fresh conversation starts with your next message. {how}. `/stop` \
          halts what I am doing and keeps the conversation, `/new` starts a fresh one, `/trust` \
          trusts the conversation again after it reads web text, and `/status`, `/tasks` and \
          `/wakes` show this place's; everything shows in the web UI."

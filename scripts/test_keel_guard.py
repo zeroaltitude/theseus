@@ -1719,7 +1719,7 @@ class HeldWatch(Case):
         self.repo.git("checkout", "-q", "-B", "lane")
 
     def test_the_git_of_a_landing_and_the_floor_s_paths_are_watched(self):
-        for want in ("landing/tree_git.rs", "toolrun/guarded.rs"):
+        for want in ("landing/tree_git.rs", "toolrun/guarded.rs", "exchange/cause.rs"):
             self.assertIn(self.CORE + want, self.mod.KEEL_FILES)
         self.assertEqual(self.mod.KEEL_PREFIXES, ("crates/theseus-exam/exam/", "scripts/ci/",
                                                   "crates/theseus-core/src/owner_proof/"))
