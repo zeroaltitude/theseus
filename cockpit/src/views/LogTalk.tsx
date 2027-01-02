@@ -13,6 +13,7 @@ import { callSummary } from '@/lib/toolwords'
 import { hm } from '@/ops/calendar'
 import { liveOf } from '@/ops/live'
 import { useWatchedSession } from '@/ops/watch'
+import { Belongs } from '@/components/Filing'
 import { LogBox, type BoxProps } from './LogBox'
 
 const PAGE = 200
@@ -79,6 +80,7 @@ export function LogTalk({ talk, bench, ...box }: { talk: Talk; /** its newest tu
       {!data ? !error && <p className="lg-note">Reading…</p>
         : talk.turns.map((t) => <TurnOf key={t.turn.turn_id} t={t} nodes={nodes} known={t === first ? talk.said : undefined} talk={talk} data={data} tightened={tightened} live={t.runs ? live : null} />)}
       {data?.next && ours && <button type="button" className="lg-did text-live" onClick={() => more(n + PAGE)}>This talk is longer: read on</button>}
+      {!talk.runs && <Belongs talk={talk} className="lg-belongs" />}
       <div className="lg-doors">
         <Link to={`/session/${talk.session}/turn/${first.turn.turn_id}`}><Search size={13} /> Inspect</Link>
         {bench && <Link to={`/ship?b=${encodeURIComponent(bench)}`}><Sailboat size={13} /> On the Ship</Link>}

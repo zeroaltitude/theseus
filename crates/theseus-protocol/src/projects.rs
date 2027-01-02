@@ -307,6 +307,11 @@ pub struct ProjectShowResult {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ProjectAttachParams {
     pub session: String,
+    /// One talk of it alone, by its turns, its first first (367): these are filed under `project` and the conversation stays
+    /// where it is. What goes on from them is filed with them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub turns: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub project: Option<String>,

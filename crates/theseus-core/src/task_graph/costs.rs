@@ -146,7 +146,9 @@ impl Core {
         }
         let mut said: HashMap<String, u64> = HashMap::new();
         for (_, s) in self.beside.said() {
-            *said.entry(s.project).or_default() += s.micros;
+            if let Some(p) = s.project {
+                *said.entry(p).or_default() += s.micros;
+            }
         }
         let mut kept = 0;
         for t in &all {
@@ -155,7 +157,9 @@ impl Core {
                 continue;
             }
             let parts = sums.whole(&t.id, 64);
-            let now = match (project, said.get(&t.id).copied()) {
+            // One whose last talk he took out of it says zero.
+            let none_left = t.cost_discussions_usd.map(|_| 0);
+            let now = match (project, said.get(&t.id).copied().or(none_left)) {
                 (false, _) => [sums.itself(&t.id), parts, None, None],
                 (true, said) => [
                     parts.into_iter().chain(said).reduce(u64::saturating_add),
