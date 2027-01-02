@@ -13,6 +13,7 @@ use theseus_tools::{
 };
 
 use super::book::{self, Landing, Step};
+use super::pass::NOT_ASKED;
 use super::{blocking, git, public, short, Place};
 use crate::exchange::cause::{self, Cause};
 use crate::owner_proof::door::{self, Guarded};
@@ -283,17 +284,18 @@ impl Core {
                 Guarded::Files(all) | Guarded::Signature(all) => all,
             };
             l.ended_ms = self.kernel.now_ms();
-            let named = match l.guarded.is_empty() {
-                true => String::new(),
-                false => format!(
-                    ". It changes guarded files: {}. He is asked with their names, by itself, a few times a day at most",
-                    l.guarded.join(", ")
-                ),
-            };
-            let call = l.call.clone();
+            let (call, step, files) = (l.call.clone(), l.step.clone(), l.guarded.join(", "));
             book::add(&self.store, l)?;
-            self.landing_asks_him(&call)?;
-            bail!("{STEERED}{named}");
+            let asked = match self.landing_asks_him(&call, &step)? {
+                false => format!(". {NOT_ASKED}"),
+                true if files.is_empty() => String::new(),
+                true => ". He is asked with their names, by itself".into(),
+            };
+            let named = match files.is_empty() {
+                true => String::new(),
+                false => format!(". It changes guarded files: {files}"),
+            };
+            bail!("{STEERED}{named}{asked}");
         }
         // A yes of his is for the commit that his question named.
         if l.cleared.as_ref().is_some_and(|c| *c != short(&l.commit)) {

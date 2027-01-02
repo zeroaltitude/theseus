@@ -698,13 +698,88 @@ async fn work_that_is_amended_again_and_again_is_one_question_and_a_few_a_day() 
         assert!(!y.takes(y.calls_in(old)).await);
     }
     assert_eq!(y.asked_him().len(), 5);
-    assert_eq!(y.one().asked_ms, 0, "he was not told of this one");
+    let l = y.one();
+    assert_eq!(l.asked_ms, 0, "he was not told of this one");
+    let heard = y.heard(&l);
+    assert!(heard.contains("is not asked about this one"), "{heard}");
     assert!(
         !y.takes(y.calls("owner")).await,
         "his yes to the one before"
     );
     assert_eq!(y.asked_him().len(), 6);
     assert!(y.takes(y.calls("owner")).await);
+}
+
+/// KEY (review): his yes to one work is measured by the question about that work, and not by a newer one about another that changes
+/// the same guarded file.
+#[tokio::test]
+async fn his_yes_to_one_of_two_works_with_the_same_file_lands_it() {
+    let y = yard(|_| {});
+    y.builds("reef", &[LIMITS, ("guard.txt", "x\n")]);
+    assert!(!y.takes(y.calls("discord:77")).await);
+    let more = format!("{}crates/demo/src/more.rs 2600 so is this\n", LIMITS.1);
+    y.builds("hull", &[(LIMITS.0, &more), ("guard.txt", "x\n")]);
+    let hull = |person: &str| Landing {
+        title: "Paint the hull".into(),
+        ..y.calls(person)
+    };
+    assert!(!y.takes(hull("discord:77")).await);
+    assert_eq!(y.asked_him().len(), 2, "a question for each");
+    git(&y.at, &["checkout", "-q", "reef"]);
+    assert!(y.takes(y.calls("owner")).await, "{:?}", y.one().step);
+}
+
+/// KEY (review): the questions of a day do not swallow a yes of his: while the work he said it to waited, its guarded file changed on
+/// main, and a question about another work went out. He is asked about his all the same. Who calls by no word of his reads that he
+/// is not asked.
+#[tokio::test]
+async fn a_question_about_another_work_does_not_swallow_his_yes() {
+    let y = yard(|_| {});
+    let rows = |first: &str, last: &str| {
+        let lines = (0..9).map(|n| format!("crates/demo/src/m{n}.rs 2600 it is long\n"));
+        format!("{first}{}{last}", lines.collect::<String>())
+    };
+    y.main_has(&[(LIMITS.0, &rows("", ""))]);
+    let reef = rows("", LIMITS.1);
+    y.builds("reef", &[(LIMITS.0, &reef), ("guard.txt", "x\n")]);
+    assert!(!y.takes(y.calls("discord:77")).await);
+    let others = |n: usize| {
+        let mut l = y.calls("discord:77");
+        (l.title, l.step) = (
+            format!("Work {n}"),
+            Step::Stopped(super::tool::STEERED.into()),
+        );
+        y.writes(&[("other.txt", &format!("{n}\n"))], "another work");
+        y.core.land(l, y.at.clone())
+    };
+    git(&y.at, &["checkout", "-q", "-b", "others"]);
+    for n in 0..3 {
+        others(n).await.unwrap_err();
+    }
+    assert_eq!(y.asked_him().len(), 4);
+    git(&y.at, &["checkout", "-q", "reef"]);
+    let l = y.calls("owner");
+    y.core.land(l, y.at.clone()).await.unwrap();
+    git(&y.at, &["checkout", "-q", "others"]);
+    others(3).await.unwrap_err();
+    let why = format!("{:#}", others(4).await.unwrap_err());
+    assert!(why.contains("is not asked about this one"), "{why}");
+    assert_eq!(y.asked_him().len(), 5);
+    let first = "crates/demo/src/first.rs 2600 it is long\n";
+    y.main_has(&[(LIMITS.0, &rows(first, ""))]);
+    assert_eq!(y.pass().await, 0);
+    let asked = y.asked_him();
+    assert_eq!(asked.len(), 6);
+    assert!(
+        asked
+            .iter()
+            .filter(|t| t.contains("Trim the sails"))
+            .count()
+            == 2,
+        "{asked:?}"
+    );
+    git(&y.at, &["checkout", "-q", "reef"]);
+    assert!(y.takes(y.calls("owner")).await, "{:?}", y.one().step);
 }
 
 /// KEY (review): he may answer by a button. Only "Land it", to a question that names the file, is a yes.
