@@ -5,7 +5,7 @@
 # The DM's lines after the owner's message arrive in a different order from run to run, so they are sorted.
 === the owner's DM (after the owner's message, sorted by text)
 --- 1 bot []
-🔗 Theseus is bound here; a fresh session starts with your next message. Talk to me in this place. `/stop` halts what I am doing and keeps the conversation, `/new` starts a fresh one, `/trust` trusts the conversation again after it reads web text, and `/status`, `/tasks` and `/wakes` show this place's; everything shows in the web UI.
+🔗 Theseus is bound here; a fresh conversation starts with your next message. Talk to me in this place. `/stop` halts what I am doing and keeps the conversation, `/new` starts a fresh one, `/trust` trusts the conversation again after it reads web text, and `/status`, `/tasks` and `/wakes` show this place's; everything shows in the web UI.
 --- 2 owner []
 START: run this as a background task, please
 --- 3 bot []
@@ -26,7 +26,7 @@ Starting.
 **Asked** · START: run this as a background task, please
 **Outcome** · Written.
 **Changed** · 1 file: reef.txt
--# started by a conversation
+-# started from a talk
 **🔧 Last calls**
 `sh -c echo $$ > <tmp>/gate.pid; n=0; while [ ! -f <tmp>/go ] && [ -d …`
 **Report** · done: reported

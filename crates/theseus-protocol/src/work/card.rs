@@ -138,11 +138,11 @@ impl Started {
         }
     }
 
-    /// `started by you`, `started by a conversation`, `started by Theseus`, `started by an agent (claude)`.
+    /// `started by you`, `started from a talk`, `started by Theseus`, `started by an agent (claude)`.
     pub fn words(&self) -> String {
         match (self.by, self.name.as_deref()) {
             (StartedBy::Owner, _) => "started by you".into(),
-            (StartedBy::Conversation, _) => "started by a conversation".into(),
+            (StartedBy::Conversation, _) => "started from a talk".into(),
             (StartedBy::Theseus, _) => "started by Theseus".into(),
             (StartedBy::Agent, Some(n)) => format!("started by an agent ({n})"),
             (StartedBy::Agent, None) => "started by an agent".into(),

@@ -37,7 +37,6 @@ const ALLOWED: ReadonlyArray<[file: string, text: string, why: string]> = [
   ['crates/theseus-core/src/rpc/task_start.rs', 'a background task the owner started', 'the model reads it: changing it costs the cache'],
   ...['methods.rs|Session {} opened', 'fork.rs|Session {} forked', 'mcp.rs|opened session {}'].map((x): [string, string, string] =>
     [`crates/theseus-core/src/rpc/${x.split('|')[0]}`, x.split('|')[1], 'a row of the Ledger']),
-  ['crates/theseus-discord/src/runtime/succession.rs', 'a fresh session starts with your next message. {how}', 'the owner’s locked golden (dm_flow.txt) holds these words'],
   ['crates/theseus-discord/src/runtime/refold.rs', '', 'a line of the log'],
 ]
 
