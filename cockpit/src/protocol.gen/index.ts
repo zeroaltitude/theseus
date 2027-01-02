@@ -596,6 +596,7 @@ export type * from './PartnerConnectParams';
 export type * from './PartnerEndParams';
 export type * from './PartnerInfo';
 export type * from './PartnerListResult';
+export type * from './PartnerMessage';
 export type * from './PartnerWaitParams';
 export type * from './PathList';
 export type * from './PendingConfirm';

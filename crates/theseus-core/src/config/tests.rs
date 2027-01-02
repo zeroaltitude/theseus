@@ -202,8 +202,8 @@ fn example_template_uncommented_still_parses() {
     // git.show and time.wait (issue 72, the amendment to #230); and mcp.restart (issue 70); and
     // code.read and code.replace, lsp.implementations and lsp.calls (issue 136); and the five Rex
     // tools (issue 138: the acts' lines are the owner's own, approve or notify); and task.message and task.panel
-    // (issue 148).
-    assert_eq!(cfg.policy.tools.len(), 93);
+    // (issue 148); and partner.ask and partner.tell (374).
+    assert_eq!(cfg.policy.tools.len(), 95);
     assert_eq!(cfg.policy.tools["rex.type"], Posture::Approve);
     assert_eq!(cfg.policy.tools["rex.read"], Posture::Notify);
     assert_eq!(cfg.policy.tools["proc.sudo"], Posture::Notify);
