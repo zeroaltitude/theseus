@@ -11,6 +11,7 @@ const NOT_SHOWN: &str = "(a value, not shown)";
 
 /// A parse error by its place and the setting's name. toml's own words quote the line, with whatever value is in it.
 pub(crate) fn place(text: &str, e: toml::de::Error) -> toml::de::Error {
+    // plain cut: what stands before the error, to count its lines
     let Some(at) = e.span().and_then(|s| text.get(..s.start)) else {
         return toml::de::Error::custom(e.message());
     };

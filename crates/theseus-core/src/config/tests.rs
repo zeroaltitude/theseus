@@ -1018,9 +1018,14 @@ fn a_dev_origin_is_off_by_default_and_a_page_on_this_machine() {
             "{:#}",
             Config::parse(&doc(&format!("dev_origin = \"{bad}\""))).unwrap_err()
         );
+        // An address with a sign-in in it is not repeated.
+        let said = match bad.contains('@') {
+            true => "(a value, not shown)".to_string(),
+            false => format!("{bad:?}"),
+        };
         assert!(
             e.contains(&format!(
-                "web.dev_origin = {bad:?} is not a dev page's origin"
+                "web.dev_origin = {said} is not a dev page's origin"
             )),
             "{bad}: {e}"
         );

@@ -365,7 +365,7 @@ async fn the_settings_come_back_beside_the_store_and_over_nothing() {
     s.pass().await.unwrap();
     let first = s.status().settings_unix_ms.unwrap();
     std::thread::sleep(std::time::Duration::from_millis(5));
-    lab.write("etc/own.toml", &format!("{REFERENCES}narrative = 3\n"));
+    lab.write("etc/own.toml", &format!("narrative = true\n{REFERENCES}"));
     lab.write("state/AGENTS.md", "Say less.\n");
     s.pass().await.unwrap();
 
