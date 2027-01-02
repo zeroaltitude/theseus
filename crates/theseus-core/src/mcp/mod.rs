@@ -20,6 +20,10 @@
 //! - **A stop sends SIGTERM to each server's group and never waits.** A
 //!   server whose stdin closes ends on its own: a daemon killed outright
 //!   leaves none running that reads its stdin.
+//! - **The protocol's revision** is found out at the first connection
+//!   (`theseus_mcp::client`) and, for an older server, kept a day
+//!   ([`Older`]), so that no later start asks again. A process that ends on
+//!   the question is started again and not asked.
 //! - **`list_changed`** lists again; the catalog changes at once, and a
 //!   turn's request spec, fixed at its start, keeps the tools it began with,
 //!   so the new list applies from the next turn. A changed name, schema, or
@@ -131,9 +135,11 @@ pub struct StoredList {
 }
 
 /// The digest of a tool list, as offered: each tool's name, description,
-/// and schema, in the server's order.
+/// and schema, by name, so that another order is no change.
 pub fn digest(tools: &[Listed]) -> String {
     let mut h = Sha256::new();
+    let mut tools: Vec<&Listed> = tools.iter().collect();
+    tools.sort_by(|a, b| a.name.cmp(&b.name));
     for t in tools {
         let one = serde_json::json!([t.name, t.description, t.input_schema]);
         h.update(one.to_string().as_bytes());
@@ -210,7 +216,15 @@ impl Key {
     }
 }
 
+/// The servers known to speak only the protocol's older revisions, by name and
+/// where they are, and since when.
+pub type Older = Arc<Mutex<BTreeMap<String, Instant>>>;
+
+/// How long that is taken as known: a server is updated now and then.
+const OLDER_FOR: Duration = Duration::from_secs(24 * 3600);
+
 /// The real one: a process through the children registry, or HTTP.
+#[derive(Clone)]
 pub struct Spawn {
     /// Where each server's stderr goes: `<dir>/<name>.log`.
     pub log_dir: PathBuf,
@@ -220,6 +234,7 @@ pub struct Spawn {
     pub base_env: Vec<(String, String)>,
     /// How a server with `sandbox = "l1"` starts (M7 43a).
     pub l1: l1::L1Spawn,
+    pub older: Older,
 }
 
 fn options(cfg: &McpServerConfig) -> theseus_mcp::Options {
@@ -239,8 +254,14 @@ impl Connect for Spawn {
         key: Key,
         serve: Option<theseus_mcp::client::Served>,
     ) -> BoxFuture<'static, Result<Connected, String>> {
-        let opts = theseus_mcp::Options {
+        let at = cfg.url.clone().unwrap_or_else(|| cfg.command.join(" "));
+        let known = format!("{server} {at}");
+        let mut opts = theseus_mcp::Options {
             serve,
+            handshake: self
+                .older()
+                .get(&known)
+                .is_some_and(|t| t.elapsed() < OLDER_FOR),
             ..options(cfg)
         };
         let transport = match &cfg.url {
@@ -251,18 +272,39 @@ impl Connect for Spawn {
                 t.rule = key.rule;
                 Ok(theseus_mcp::Transport::Http(t))
             }
-            None => self.spawn(server, cfg, env),
+            None => self.spawn(server, cfg, env.clone()),
         };
+        let (me, server, cfg) = (self.clone(), server.to_string(), cfg.clone());
         Box::pin(async move {
-            let (client, events) = theseus_mcp::Client::connect(transport?, opts)
-                .await
-                .map_err(|e| e.to_string())?;
+            let asked = opts.serve.is_none() && !opts.handshake;
+            let mut made = theseus_mcp::Client::connect(transport?, opts.clone()).await;
+            if asked && cfg.url.is_none() && matches!(made, Err(theseus_mcp::Error::Closed(_))) {
+                // Some older servers end on any request before `initialize`.
+                // Known before it is up: a slow one may not be in this start.
+                opts.handshake = true;
+                me.older().insert(known.clone(), Instant::now());
+                let again = me.spawn(&server, &cfg, env)?;
+                made = theseus_mcp::Client::connect(again, opts).await;
+                if made.is_err() {
+                    me.older().remove(&known);
+                }
+            }
+            let (client, events) = made.map_err(|e| e.to_string())?;
+            match theseus_mcp::supports(&client.server_info().protocol_version) {
+                true if asked => me.older().insert(known, Instant::now()),
+                true => None,
+                false => me.older().remove(&known),
+            };
             Ok(Connected { client, events })
         })
     }
 }
 
 impl Spawn {
+    fn older(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Instant>> {
+        self.older.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn spawn(
         &self,
         server: &str,
@@ -1200,11 +1242,13 @@ impl McpBoard {
             (l.tools.clone(), l.digest.clone(), l.stored)
         };
         if new != old {
-            if !old.is_empty() || !before.is_empty() {
+            let (added, removed, changed) = diff(&before, &tools);
+            // A digest stored before it went by name is no change to say.
+            let differs = [&added, &removed, &changed].iter().any(|l| !l.is_empty());
+            if differs && (!old.is_empty() || !before.is_empty()) {
                 // A server that signs in chooses its tools' names: each is
                 // scrubbed before it is logged, ledgered or noticed (issue
                 // 55). A server with no sign-in says them as main does.
-                let (added, removed, changed) = diff(&before, &tools);
                 let scrubber = crate::scrub::Scrubber::from_board(self.secrets.clone());
                 let scrub = |names: Vec<String>| -> Vec<String> {
                     match s.cfg.oauth.is_some() {

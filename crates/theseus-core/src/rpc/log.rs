@@ -105,6 +105,8 @@ fn who(
 
 impl Core {
     pub(super) fn log_read(&self, p: &LogReadParams) -> Result<LogResult, RpcFailure> {
+        // So that what was said a moment ago has its project.
+        self.beside.read_on(self)?;
         if let Some(project) = &p.project {
             return self.said_for(project);
         }
@@ -219,7 +221,7 @@ impl Core {
     fn said_for(&self, project: &str) -> Result<LogResult, RpcFailure> {
         let (mut sorter, mut out) = (Sorter::new(self), LogResult::default());
         let said = self.beside.said().into_iter().rev();
-        for (turn_id, s) in said.filter(|(_, s)| s.project == project) {
+        for (turn_id, s) in said.filter(|(_, s)| s.project.as_deref() == Some(project)) {
             if out.turns.len() == PAGE {
                 out.older = Some((0, s.at));
                 break;
@@ -253,15 +255,12 @@ impl Core {
         let Some(x) = read else {
             return Ok(out);
         };
-        let root = Root::Place(&x.place);
-        // What a rebuild wrote stands after all of them.
-        let began = touch_position(&self.store, root, x.start_ms, &x.turn_id)?;
-        out.from = began.filter(|_| !x.rebuilt);
-        out.on = match x.opened_by {
-            Opener::Continuation => true,
-            Opener::Unknown => x.ask.is_none(),
-            _ => false,
-        };
+        if let Some(p) = self.beside.said_of(&x.turn_id).and_then(|s| s.project) {
+            let p = crate::task_graph::get(&self.store, &p)?;
+            out.project =
+                p.map(|p| super::project_attach::attached(std::slice::from_ref(&p), &p.id));
+        }
+        self.cut_of(&x, &mut out)?;
         let cut = |text: &str| Some(safe::head(text, SAID).0.to_string()).filter(|s| !s.is_empty());
         out.more =
             Some(x.messages.len() as u32 - u32::from(x.ask.is_some() && !x.messages.is_empty()));
@@ -272,9 +271,6 @@ impl Core {
             Opener::Wake => Some("A reminder".into()),
             _ => None,
         };
-        if matches!(x.opened_by, Opener::Wake | Opener::Continuation) {
-            self.came_with(&x, &mut out)?;
-        }
         let gone = |n: &Node| matches!(n.body, Body::Erased { .. });
         if let Some((at, node, text)) = self.words_at(x.ask.as_deref())? {
             out.who = who(&x, &node.id, node.author.as_deref(), &self.store);
@@ -290,6 +286,47 @@ impl Core {
             false => cut(&text),
         });
         Ok(out)
+    }
+
+    /// Where a turn began, whether it goes on from another, and from which moment.
+    fn cut_of(&self, x: &Exchange, out: &mut LogTurn) -> anyhow::Result<()> {
+        let root = Root::Place(&x.place);
+        // What a rebuild wrote stands after all of them.
+        let began = touch_position(&self.store, root, x.start_ms, &x.turn_id)?;
+        out.from = began.filter(|_| !x.rebuilt);
+        out.on = match x.opened_by {
+            Opener::Continuation => true,
+            Opener::Unknown => x.ask.is_none(),
+            _ => false,
+        };
+        if matches!(x.opened_by, Opener::Wake | Opener::Continuation) {
+            self.came_with(x, out)?;
+        }
+        Ok(())
+    }
+
+    /// The turn that `turn` goes on from, as the page cuts a talk (`talksOf`): the one before it, or of a late result the one
+    /// that was under way when its call was made. Of the turns before the row `at`; none where it opens a talk of its own.
+    pub(crate) fn goes_on_from(&self, turn: &str, at: u64) -> Result<Option<String>, RpcFailure> {
+        let Some(x) = exchange(&self.store, turn)? else {
+            return Ok(None);
+        };
+        let mut t = LogTurn::default();
+        self.cut_of(&x, &mut t)?;
+        let mut before = t.on.then_some(at);
+        while before.is_some() {
+            let (rows, older) =
+                self.newest_rows(&TOLD[2..], Some(&x.session_id), before, NEW, ALWAYS)?;
+            let from = rows.into_iter().rev().find(|r| {
+                let then = t.since_ms.is_none_or(|made| r.at_unix_ms <= made);
+                then && r.turn_id.as_deref() != Some(turn)
+            });
+            if let Some(r) = from {
+                return Ok(r.turn_id);
+            }
+            before = older;
+        }
+        Ok(None)
     }
 
     /// What was written as a turn without a message began, just before its exchange: the line of the wake that opened it

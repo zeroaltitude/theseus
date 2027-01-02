@@ -8,16 +8,21 @@ use anyhow::{Context, Result};
 use serde_json::json;
 use theseus_kernel::{wake_id, wakes, ExecState, SessionKind};
 
-use super::book::{self, Landing, Step};
+use super::book::{self, Landing, Step, GUARDED};
 use super::gate::{self, Judged};
 use super::install::Stage;
 use super::public::Found;
+use super::tool::STEERED;
 use super::{blocking, git, lock, public, remote_of, short, signers, Place, LAND};
+use crate::ask;
+use crate::exchange::{mark, OWNER};
 use crate::node::{Node, Origin};
+use crate::outbox::INSTEAD_KEY;
 use crate::owner_proof::door::{self, Guarded};
 use crate::owner_proof::press::Pressed;
 use crate::places::PlaceClass;
 use crate::rpc::Core;
+use crate::session::SessionRecord;
 
 /// How long the pass rests before it looks again at what it waits for: the lock, Jev, the new daemon's word.
 const EVERY: Duration = Duration::from_secs(60);
@@ -66,6 +71,15 @@ enum Try {
     Stopped(String),
 }
 
+/// What whoever called reads of a stop for guarded files: the question is the daemon's own.
+const IS_ASKED: &str = "He is asked in his DM with their names, by itself, a few times a day at most. It lands on his yes after that, and a call before it changes nothing. \
+     Where you ask him as well, use `owner_ask`, name the files, and make the first answer \"Land it\"";
+/// How many questions whether something shall land he is asked in a day. What he himself calls for after the newest is asked about all
+/// the same, or his yes would lead nowhere.
+const ASKS_A_DAY: usize = 5;
+/// The answer of his to an `owner_ask` that is a yes to land.
+const LAND_IT: &str = "Land it";
+
 /// Why one ended that its caller, or he, took back.
 pub(super) const CALLED_OFF: &str = "it was called off";
 
@@ -78,6 +92,12 @@ enum There {
     No,
     /// The clone does not know its commit.
     Gone,
+}
+
+/// What `f` is in the commit `c`.
+fn as_in(at: &Place, c: &str, f: &str) -> Option<String> {
+    at.git_ok(&at.repo, &["rev-parse", &format!("{c}:{f}")])
+        .ok()
 }
 
 impl Core {
@@ -287,18 +307,9 @@ impl Core {
                 )))
             }
         }
-        // His request is his word on what is guarded in it, for as long as the record shows that it led here.
-        let pressed = match m.guarded.is_empty() {
-            true => None,
-            false => match Pressed::asked(&self.store, &self.kernel, &l.call)? {
-                Ok(his) => Some(his),
-                Err(why) => {
-                    return Ok(Try::Stopped(format!(
-                        "it changes guarded files ({}), and {why}",
-                        m.guarded.join(", ")
-                    )))
-                }
-            },
+        let pressed = match self.landing_word(l, p, &m).await? {
+            Ok(word) => word,
+            Err(why) => return Ok(Try::Stopped(why)),
         };
         // Signed first, so that what the gate judges and what is built beside it are the very commit that main takes.
         let at = p.clone();
@@ -326,7 +337,7 @@ impl Core {
         if !crate::exchange::cause::owners_call(&self.store, &l.session, &l.call)
             && super::tool::steered(&self.store, &self.kernel, &l.execution, true)?
         {
-            return Ok(Try::Stopped(super::tool::STEERED.into()));
+            return Ok(Try::Stopped(STEERED.into()));
         }
         let (at, main, of) = (p.clone(), m.main.clone(), merge.clone());
         let judged = blocking(move || door::judged(&at, &main, &of, pressed.as_ref()));
@@ -351,6 +362,199 @@ impl Core {
                 Try::Later(format!("whether main took it is not known yet: {why}"))
             }
         })
+    }
+
+    /// What stands for his word on what is guarded in `m`, or why nothing does. His request does, for as long as the record shows that
+    /// it led here. Where he was asked about this work before, his yes is to what he was told: the files named then, as they were.
+    async fn landing_word(
+        &self,
+        l: &Landing,
+        p: &Place,
+        m: &Merge,
+    ) -> Result<Result<Option<Pressed>, String>> {
+        if m.guarded.is_empty() {
+            return Ok(Ok(None));
+        }
+        let his = match Pressed::asked(&self.store, &self.kernel, &l.call)? {
+            Ok(his) => his,
+            Err(why) => {
+                let files = m.guarded.join(", ");
+                return Ok(Err(format!("{GUARDED} ({files}), and {why}. {IS_ASKED}")));
+            }
+        };
+        let mut all = book::read(&self.store)?;
+        all.retain(|o| o.call != l.call);
+        let (at, m, title, said) = (
+            p.clone(),
+            m.clone(),
+            l.title.clone(),
+            self.landing_heard_him(l)?,
+        );
+        let untold = blocking(move || {
+            let changed = |c: &str| {
+                at.git_ok(
+                    &at.repo,
+                    &["diff", "--name-only", &format!("{}...{c}", m.main)],
+                )
+            };
+            let own = changed(&m.commit)?;
+            // The same work, also where it was written anew: by its title, its commits or a file of it. What cannot be told apart is the
+            // same. So is any, once, for a question that had no commit yet.
+            let same = |(n, o): &(usize, &Landing)| {
+                let of_it = |f: String| f.lines().any(|f| own.lines().any(|o| o == f));
+                let spent = |x: &Landing| x.merged_ms > 0 && !x.guarded.is_empty();
+                match o.commit.as_str() {
+                    _ if !o.asks() => false,
+                    "" => !all[n + 1..].iter().any(spent),
+                    c if git::holds(&at, &m.main, c).unwrap_or(false) => false,
+                    c => {
+                        o.title == title
+                            || git::holds(&at, &m.commit, c).unwrap_or(true)
+                            || changed(c).map_or(true, of_it)
+                    }
+                }
+            };
+            let Some((_, o)) = all.iter().enumerate().rev().find(same) else {
+                return Ok(vec![]);
+            };
+            // Told by the daemon's own words, unchanged since, and he has answered after that.
+            let told = |f: &String| {
+                let name = f.rsplit('/').next().unwrap_or(f);
+                let yes = |(at, asked): &(u64, Option<String>)| {
+                    *at >= o.asked_ms && asked.as_ref().is_none_or(|q| q.contains(name))
+                };
+                o.asked_ms > 0
+                    && o.guarded.contains(f)
+                    && as_in(&at, &o.commit, f) == as_in(&at, &m.commit, f)
+                    && said.iter().any(yes)
+            };
+            Ok(m.guarded.iter().filter(|f| !told(f)).cloned().collect())
+        });
+        let untold: Vec<String> = untold.await?;
+        Ok(match untold.is_empty() {
+            true => Ok(Some(his)),
+            false => Err(format!(
+                "{GUARDED} that he was not told of when he said yes: {}. {IS_ASKED}",
+                untold.join(", ")
+            )),
+        })
+    }
+
+    /// What may be his yes to `l`, and when: the newest message he wrote before it was called for, in its session or one that it works
+    /// for, and each question of theirs that he answered with [`LAND_IT`] before that, in its words.
+    fn landing_heard_him(&self, l: &Landing) -> Result<Vec<(u64, Option<String>)>> {
+        let (mut at, mut said, mut of) = (Some(l.session.clone()), vec![], vec![]);
+        while let Some(s) = at {
+            for (_, n) in self.store.transcript(&s)?.iter().rev() {
+                let his = mark(&self.store, &n.id)?.and_then(|m| m.person());
+                if his.as_deref() == Some(OWNER) && n.created_at_ms <= l.at_ms {
+                    said.push((n.created_at_ms, None));
+                    break;
+                }
+            }
+            let rec = self.store.get_session::<SessionRecord>(&s)?;
+            at = rec.and_then(|r| r.task).map(|t| t.parent_session);
+            of.push(s);
+        }
+        for (id, answer) in ask::answers(&self.store)? {
+            let asked = self
+                .kernel
+                .action(&id)?
+                .filter(|a| of.contains(&a.session_id));
+            let Some(a) = asked.filter(|_| !answer.expired && answer.at_ms <= l.at_ms) else {
+                continue;
+            };
+            let chose =
+                ask::chosen(&self.store, &id)?.and_then(|i| ask::choices_in(&a).into_iter().nth(i));
+            if let Some(q) = ask::input_of(&a).filter(|_| chose.as_deref() == Some(LAND_IT)) {
+                said.push((answer.at_ms, Some(q.question)));
+            }
+        }
+        Ok(said)
+    }
+
+    /// Put the question that the stopped landing `call` is to him, in the daemon's own words and by the names of its guarded files:
+    /// what he says after that is his answer, whatever a model made of it. One question is open about a piece of work (its title, or its
+    /// commit): nothing new is asked while what he was told stands, and what is new takes the older question's place.
+    pub(super) fn landing_asks_him(&self, call: &str) -> Result<()> {
+        let all = book::read(&self.store)?;
+        let Some(l) = all.iter().find(|o| o.call == call) else {
+            return Ok(());
+        };
+        let steered = l.step == Step::Stopped(STEERED.into());
+        let e = self.kernel.execution(&l.execution)?;
+        // The work on himself asks with what it mended, as its task ends (`improve_ended`).
+        if steered
+            && e.map_or(Ok(false), |e| {
+                crate::improve::is_its(&self.store, &self.kernel, &e)
+            })?
+        {
+            return Ok(());
+        }
+        let at = self.landing_place()?;
+        // What landed since was the end of its question.
+        let same = |o: &&Landing| {
+            o.call != l.call
+                && (o.commit == l.commit || o.title == l.title)
+                && (o.asked_ms > 0 || o.merged_ms > 0)
+        };
+        let open = (all.iter().rev().find(same)).filter(|o| o.asked_ms > 0);
+        let stands = |o: &&Landing| {
+            let as_told = |f: &String| as_in(&at, &o.commit, f) == as_in(&at, &l.commit, f);
+            (o.step == Step::Stopped(STEERED.into())) == steered
+                && o.guarded == l.guarded
+                && theseus_store::blocking(|| l.guarded.iter().all(as_told))
+        };
+        let (asked_ms, question) = match open.filter(stands) {
+            Some(o) => (o.asked_ms, o.question.clone()),
+            None if !self.landing_may_ask(l, &all)? => {
+                tracing::warn!(title = %l.title, "he was asked about landings often enough today: this one is not put to him");
+                return Ok(());
+            }
+            None => {
+                let why = match steered {
+                    true => ", and something read for it may be trying to steer me, or could not be judged",
+                    false => "",
+                };
+                let files = match l.guarded.is_empty() {
+                    true => String::new(),
+                    false => format!(
+                        " It changes guarded files, which your word lets through: {}.",
+                        l.guarded.join(", ")
+                    ),
+                };
+                let text = format!(
+                    "Shall this land? \u{201c}{}\u{201d} is ready{why}.{files} Say \u{201c}land it\u{201d} here if it shall.",
+                    l.title
+                );
+                let old = open.map(|o| &o.question).filter(|q| !q.is_empty());
+                let post = self.outbox.to_operator(
+                    Some(&l.session),
+                    json!({"kind": "notice", "text": text, INSTEAD_KEY: old}),
+                )?;
+                (self.kernel.now_ms(), post.correlation_id)
+            }
+        };
+        book::of(&self.store, call, |l| {
+            (l.asked_ms, l.question) = (asked_ms, question);
+        })
+    }
+
+    /// Whether one more question may go to him for `l`: a few a day, and one for each word of his that led to a call.
+    fn landing_may_ask(&self, l: &Landing, all: &[Landing]) -> Result<bool> {
+        let asked = || all.iter().filter(|o| !o.question.is_empty());
+        let day = self.kernel.now_ms().saturating_sub(86_400_000);
+        let today: std::collections::BTreeSet<_> = (asked().filter(|o| o.asked_ms > day))
+            .map(|o| &o.question)
+            .collect();
+        if today.len() < ASKS_A_DAY {
+            return Ok(true);
+        }
+        let newest = asked().map(|o| o.asked_ms).max().unwrap_or(0);
+        Ok(
+            crate::exchange::cause::owners_call(&self.store, &l.session, &l.call)
+                && (self.landing_heard_him(l)?.iter()).any(|(at, _)| *at > newest),
+        )
     }
 
     /// Main took `merge` of `l`: its step and its row, in one frame, so that no stop leaves one without the other.
@@ -496,12 +700,17 @@ impl Core {
         };
         // What should run and does not is his to hear, whoever found it: it may hold every landing after it.
         let held = self.cfg.landing.install && matches!(step, Step::NotLive(_));
+        let asks = Landing {
+            step: step.clone(),
+            ..Landing::default()
+        }
+        .asks();
         let mut told = None;
         book::with(&self.store, &l.call, |l| {
             (l.step, l.waits) = (step, None);
             l.ended_ms = self.kernel.now_ms();
             // A landing that failed after its task had ended is told to him: nobody else is there to hear it.
-            if heard && (!his || turn) {
+            if asks || heard && (!his || turn) {
                 return Ok(vec![]);
             }
             // Of what he found himself it is told where that task reports.
@@ -533,6 +742,9 @@ impl Core {
         }
         if alone {
             self.kernel.cancel_wake(&l.execution, &wake, LAND)?;
+        }
+        if asks {
+            self.landing_asks_him(&l.call)?;
         }
         Ok(())
     }
@@ -599,6 +811,7 @@ pub(super) fn unsigned(
 }
 
 /// A merge in the landing's tree.
+#[derive(Clone)]
 struct Merge {
     main: String,
     /// What was merged: the commit, or with main taken into it first.

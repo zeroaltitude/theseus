@@ -12,6 +12,7 @@
 //! | `<deployment>#wal` | `<segment>` | a sealed segment shipped whole |
 //! | `<deployment>#wal` | `<segment>.tail.<from>` | a tail of the open one |
 //! | `<deployment>#blob` | `<sha256>` | a blob |
+//! | `<deployment>#settings` | its time, in Unix ms | a set of settings ([`super::settings`]) |
 //! | `<deployment>#rec#<kind>` | its key | a keyed record's latest position and segment |
 
 use std::collections::BTreeMap;

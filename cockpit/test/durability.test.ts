@@ -14,7 +14,7 @@ const d = (state: string, error?: string): AwsDurabilityStatus => ({
   lag_ms: 0,
   shipped_to_position: 1234,
   last_shipped_unix_ms: NOW - 3 * 60_000,
-  segments: 2, tails: 1, blobs: 0, rows: 1500, bytes: 2_097_152,
+  segments: 2, tails: 1, blobs: 0, rows: 1500, bytes: 2_097_152, settings_files: 12, settings_unix_ms: NOW - 7_200_000,
   ...(error === undefined ? {} : { error }),
 })
 
@@ -25,6 +25,9 @@ test('caught up is good, and says what it shipped, when, and where', () => {
   assert.equal(v.error, undefined)
   assert.equal(v.shipped, 'to position 1,234, 3m ago')
   assert.equal(v.lag, 'nothing unshipped')
+  assert.equal(v.settings, '12 files, as of 2h ago')
+  const left = { ...d('caught_up'), settings_left_out: ['secrets.model_key in theseus.toml'] }
+  assert.equal(durabilityView(left, NOW).settings, '12 files, as of 2h ago; not in them: secrets.model_key in theseus.toml')
   assert.equal(v.counts, '2 segments, 1 tail, 0 blobs, 1,500 rows, 2,097,152 bytes')
   assert.equal(v.where, 's3://theseus-111122223333-us-west-2/durability/theseus-lab/ and the table theseus-durability')
 })

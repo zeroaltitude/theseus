@@ -56,6 +56,9 @@ It plans again, and refuses a plan whose digest is not the one approved. Then, i
 The foundation's later change sets name the deployer too (the budget's reconcile does), so CloudFormation uses it
 from then on.
 
+With the stacks there, `durability = true` in the account's table keeps a copy of Theseus in the bucket:
+[docs/back-up-and-restore.md](../../docs/back-up-and-restore.md).
+
 ### When an apply stops
 
 - **Run the bootstrap again.** A stack the stopped run made plans as `none`, with what it lacks: the apply sets its

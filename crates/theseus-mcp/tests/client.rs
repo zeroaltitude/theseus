@@ -12,7 +12,7 @@ use theseus_mcp::client::{
     StdioServer, Transport,
 };
 use theseus_mcp::fake::{Config, Fake, Mode};
-use theseus_mcp::LATEST_PROTOCOL_VERSION;
+use theseus_mcp::LATEST_HANDSHAKE_VERSION;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -145,14 +145,16 @@ async fn basics(client: &Client, fake: Option<&Fake>) {
 async fn the_handshake_and_its_revision() {
     let (fake, client, _events) = over_pipes(Config::default()).await;
     let info = client.server_info();
-    assert_eq!(info.protocol_version, LATEST_PROTOCOL_VERSION);
+    assert_eq!(info.protocol_version, LATEST_HANDSHAKE_VERSION);
     assert_eq!(info.server.name, "fake");
     assert!(info.capabilities.tools.as_ref().unwrap().list_changed);
     assert!(info.instructions.is_some());
     assert!(fake.wait_until(WAIT, |s| s.initialized == 1).await);
-    let init = &fake.seen().messages[0];
+    // What it speaks is asked first; the handshake follows its "no".
+    assert_eq!(fake.seen().messages[0]["method"], "server/discover");
+    let init = &fake.seen().messages[1];
     assert_eq!(init["method"], "initialize");
-    assert_eq!(init["params"]["protocolVersion"], LATEST_PROTOCOL_VERSION);
+    assert_eq!(init["params"]["protocolVersion"], LATEST_HANDSHAKE_VERSION);
     assert_eq!(init["params"]["clientInfo"]["name"], "theseus");
     // v1 declares no sampling, elicitation, or roots.
     assert_eq!(init["params"]["capabilities"], json!({}));
@@ -419,16 +421,16 @@ async fn the_session_rides_every_request_and_a_404_starts_another() {
     let first = client.session_id().expect("a session");
     client.list_tools().await.unwrap();
     let seen = fake.seen();
-    // `initialize` carried none; everything after it carried the session
-    // and the revision.
-    assert_eq!(seen.sessions[0], None);
-    assert_eq!(seen.versions[0], None);
-    assert!(seen.sessions[1..]
+    // `server/discover` and `initialize` carried none; everything after them
+    // carried the session and the revision.
+    assert_eq!(seen.sessions[..2], [None, None]);
+    assert_eq!(seen.versions[1], None);
+    assert!(seen.sessions[2..]
         .iter()
         .all(|s| s.as_deref() == Some(first.as_str())));
-    assert!(seen.versions[1..]
+    assert!(seen.versions[2..]
         .iter()
-        .all(|v| v.as_deref() == Some(LATEST_PROTOCOL_VERSION)));
+        .all(|v| v.as_deref() == Some(LATEST_HANDSHAKE_VERSION)));
 
     // The server forgets it: the next call gets 404, a new `initialize`
     // runs, and the call goes again.
@@ -542,7 +544,9 @@ async fn the_key_rides_every_request() {
         .err()
         .expect("a refusal");
     assert!(matches!(e, Error::Http { status: 401, .. }), "{e:?}");
-    assert_eq!(fake.seen().unauthorized, 1);
+    // With no key at all, the handshake is tried too: a server may let that
+    // through and nothing else.
+    assert_eq!(fake.seen().unauthorized, 2);
 }
 
 #[tokio::test]
@@ -614,11 +618,15 @@ async fn a_server_that_dies_at_start_is_named_by_its_stderr() {
 }
 
 #[tokio::test]
-async fn stray_lines_on_stdout_are_skipped() {
+async fn a_silent_servers_handshake_follows_and_stray_lines_are_skipped() {
     let (ours, theirs) = tokio::io::duplex(1 << 16);
     let (sr, mut sw) = tokio::io::split(theirs);
     let server = tokio::spawn(async move {
         let mut lines = BufReader::new(sr).lines();
+        // It says nothing to the question, as a server may that does not know it.
+        let asked: Value =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(asked["method"], "server/discover");
         let init: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         let answer = json!({
             "jsonrpc": "2.0",
@@ -678,9 +686,14 @@ async fn asks_the_client(serve: Option<theseus_mcp::client::Served>) -> (Value, 
                 Some("initialize") => {
                     init = m["params"].clone();
                     let r = json!({"jsonrpc": "2.0", "id": m["id"], "result": {
-                        "protocolVersion": LATEST_PROTOCOL_VERSION, "capabilities": {},
+                        "protocolVersion": LATEST_HANDSHAKE_VERSION, "capabilities": {},
                         "serverInfo": {"name": "asker", "version": "1"}}});
                     sw.write_all(format!("{r}\n").as_bytes()).await.unwrap();
+                }
+                Some("server/discover") => {
+                    let e = json!({"jsonrpc": "2.0", "id": m["id"],
+                        "error": {"code": -32601, "message": "no"}});
+                    sw.write_all(format!("{e}\n").as_bytes()).await.unwrap();
                 }
                 Some("notifications/initialized") => {
                     for (id, method) in [("s-1", "hands.run"), ("s-2", "sampling/createMessage")] {

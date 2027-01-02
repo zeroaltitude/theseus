@@ -985,3 +985,45 @@ async fn client_document_callback_path_must_match() {
     assert_eq!(reply.status(), 400);
     assert!(reply.headers().get("location").is_none());
 }
+
+/// A token that is taken back: the server's 401 is one whatever its body says,
+/// so the token is renewed and the call answered.
+#[tokio::test]
+async fn a_401_with_a_json_rpc_body_renews_the_token() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    #[derive(Default)]
+    struct Renews(AtomicUsize);
+    impl TokenSource for Renews {
+        fn token(&self) -> BoxFuture<'_, Option<String>> {
+            let n = self.0.load(Ordering::SeqCst);
+            Box::pin(async move { Some(format!("token-number-{n}")) })
+        }
+        fn refused<'a>(&'a self, sent: &'a str) -> BoxFuture<'a, bool> {
+            assert_eq!(sent, "token-number-0");
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { true })
+        }
+    }
+    let fake = Fake::new(theseus_mcp::fake::Config {
+        stateless: true,
+        bearer: Some("token-number-0".into()),
+        ..Default::default()
+    });
+    let addr = fake.clone().serve_http(0).await.unwrap();
+    let mut target = HttpTarget::new(format!("http://{addr}/mcp"));
+    target.token = Some(Arc::new(Renews::default()));
+    target.rule = Some(rule());
+    let connected = Client::connect(Transport::Http(target), Options::default()).await;
+    let (client, _events) = connected.unwrap();
+    fake.set_bearer("token-number-1");
+    let r = client.call_tool("echo", json!({"text": "on"})).await;
+    assert_eq!(r.unwrap().text_for_model(), "on");
+    assert!(fake.seen().unauthorized >= 1);
+
+    // With a key that stays wrong it is a 401 to the one who connects.
+    let mut target = HttpTarget::new(format!("http://{addr}/mcp"));
+    target.bearer = Some("another".into());
+    let e = Client::connect(Transport::Http(target), Options::default()).await;
+    let e = e.err().unwrap();
+    assert!(matches!(e, Error::Http { status: 401, .. }), "{e:?}");
+}

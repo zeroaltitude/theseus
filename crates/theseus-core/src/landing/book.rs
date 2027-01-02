@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use theseus_store::{kinds, NewRecord};
 
 use super::gate::Green;
+use super::tool::STEERED;
 use crate::store::Store;
 
 const KEY: &str = "landing.book";
@@ -48,6 +49,10 @@ pub struct Landing {
     pub unsure: Vec<String>,
     /// Whoever called in his DM was told that it gets no turn once this is live.
     pub quiet: bool,
+    /// When the daemon itself put the question to him that this one is ([`Landing::asks`]), with its guarded files by name.
+    pub asked_ms: u64,
+    /// The post that question is, which the next one about the same work takes the place of.
+    pub question: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +76,17 @@ impl Landing {
     pub fn goes_on(&self) -> bool {
         matches!(self.step, Step::Waits | Step::Merged)
     }
+
+    /// What stopped it is his to let go: it is a question to him.
+    pub fn asks(&self) -> bool {
+        matches!(&self.step, Step::Stopped(w) if w == STEERED || w.starts_with(GUARDED))
+    }
 }
+
+/// How the reason begins of every stop for guarded files.
+pub(super) const GUARDED: &str = "it changes guarded files";
+/// How long a question stays in the book.
+const ASKED_KEPT_MS: u64 = 90 * 86_400_000;
 
 /// Oldest first.
 pub fn read(store: &Store) -> Result<Vec<Landing>> {
@@ -86,9 +101,12 @@ fn write(
     let _one = (WRITES.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut all = read(store)?;
     let mut records = change(&mut all)?;
-    let mut drop = (all.iter().filter(|l| !l.goes_on()).count()).saturating_sub(KEPT);
+    // A question is kept longer: pushed out, his yes to it would be one to anything.
+    let old = theseus_protocol::now_unix_ms().saturating_sub(ASKED_KEPT_MS);
+    let stays = |l: &Landing| l.goes_on() || l.asks() && l.ended_ms > old;
+    let mut drop = (all.iter().filter(|l| !stays(l)).count()).saturating_sub(KEPT);
     all.retain(|l| {
-        let goes = drop > 0 && !l.goes_on();
+        let goes = drop > 0 && !stays(l);
         drop -= usize::from(goes);
         !goes
     });
