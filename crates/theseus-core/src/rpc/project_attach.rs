@@ -51,7 +51,7 @@ fn refused(e: impl std::fmt::Display) -> RpcFailure {
 }
 
 /// The project `id` as an attachment shows it: one whose record is gone reads as closed, with no title.
-fn attached(tasks: &[TaskRecord], id: &str) -> AttachedProject {
+pub(super) fn attached(tasks: &[TaskRecord], id: &str) -> AttachedProject {
     let t = tasks.iter().find(|t| t.id == id);
     AttachedProject {
         id: id.to_string(),
@@ -354,11 +354,78 @@ impl Core {
             }
         };
         let id = rec.session_id.as_str();
+        if !p.turns.is_empty() {
+            return self.talk_filed(rec, &p.turns, (was, to), who);
+        }
         let done = self
             .store
             .with_session(id, |mut r| self.attach_held(&mut r, (was, to), who))?
             .ok_or_else(|| RpcFailure::new(error_code::NOT_FOUND, "no such conversation"))??;
         Ok(done)
+    }
+
+    /// One talk of `rec` filed by hand (367): a row, which every sum is read from, and both projects' sums at once. The
+    /// conversation itself stays where it is.
+    fn talk_filed(
+        &self,
+        rec: &SessionRecord,
+        turns: &[String],
+        (was, to): (Option<String>, Option<String>),
+        who: &Answerer,
+    ) -> Result<ProjectAttachResult, RpcFailure> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let id = rec.session_id.as_str();
+        for t in turns {
+            let x = crate::exchange::exchange(&self.store, t)?;
+            if x.is_none_or(|x| x.session_id != id) {
+                return Err(refused("That talk is not one of this conversation's."));
+            }
+        }
+        let read = || self.beside.read_on(&self.store);
+        if read()? != Some(true) {
+            return Err(refused(
+                "What everything cost is being read: try again in a minute.",
+            ));
+        }
+        let now = self.beside.said_of(&turns[0]).and_then(|s| s.project);
+        let _open = to.as_deref().map(|p| self.store.lock_task(p));
+        let tasks = graph::all(&self.store)?;
+        if now != was {
+            let now = now.map_or("no project".into(), |p| attached(&tasks, &p).said());
+            return Err(refused(format!(
+                "It changed since you looked: this talk belongs to {now} now. Choose again."
+            )));
+        }
+        let after = to.as_deref().map(|p| attached(&tasks, p));
+        if let Some(p) = after.as_ref().filter(|p| p.closed) {
+            return Err(closed(p));
+        }
+        if to.is_some() && self.runner.class_of(id) == PlaceClass::Shared {
+            return Err(refused(
+                "Others can read that conversation, and your projects are private: it is not filed under one.",
+            ));
+        }
+        let changed = fact::project::SessionProject {
+            session_id: id,
+            was: was.as_deref(),
+            project: to.as_deref(),
+            turns,
+            by: &who.label,
+            via: &who.via(),
+        };
+        let row = fact::row(&changed, Some(id), turns.first().map(String::as_str))?;
+        self.store.append(&[row])?;
+        drop(_open);
+        read()?;
+        self.keep_task_costs()?;
+        self.session_rec(id).announce(&changed);
+        let belongs = after.map_or("no project".into(), |p| p.said());
+        Ok(ProjectAttachResult {
+            session: id.into(),
+            project: to,
+            said: format!("This talk belongs to {belongs} now, with all it cost."),
+        })
     }
 
     /// The change itself, under the session's lock.
@@ -405,6 +472,7 @@ impl Core {
             session_id: &r.session_id.clone(),
             was: was.as_deref(),
             project: to.as_deref(),
+            turns: &[],
             by: &who.label,
             via: &who.via(),
         };

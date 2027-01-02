@@ -18,14 +18,14 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use theseus_kernel::{usd_to_micros, SessionKind};
 use theseus_protocol::Usage;
-use theseus_store::pages::ledger_kind;
+use theseus_store::pages::{ledger_kind, ledger_kind_session};
 use theseus_store::{kinds, Page};
 
 use crate::ledger::LedgerRow;
 use crate::store::Store;
 
 /// The record's key; a new one when [`of`] changes what a row counts, and the past is read again.
-const KEY: &str = "spend.beside.4";
+const KEY: &str = "spend.beside.5";
 pub(crate) const STEP: u64 = 6 * 3_600_000;
 /// Rows read at a time, and the most a start reads again.
 const PAGE: usize = 512;
@@ -135,14 +135,19 @@ fn of(row: &LedgerRow) -> Option<(String, Cost)> {
 #[derive(Clone, Serialize, Deserialize)]
 struct Call {
     at: u64,
+    turn: String,
     whose: String,
     cost: Cost,
 }
 
-/// A turn of a conversation that was attached to a project when it began (366): that project for good, and all it cost.
+/// A turn of a conversation that was attached to a project when it began (366): that project for good, and all it cost. Or one
+/// of a talk that he filed by hand (367), which goes before that: under a project, or under none.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Said {
-    pub project: String,
+    pub project: Option<String>,
+    /// By hand: a turn that goes on from it is filed with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub filed: bool,
     pub session: String,
     pub at: u64,
     pub micros: u64,
@@ -172,7 +177,7 @@ struct Kept {
     open: BTreeMap<String, Vec<Call>>,
     /// The calls of the turns that were cut off.
     lost: Vec<Call>,
-    /// The turns that were said for a project, by turn, and of each session its newest, where that is one.
+    /// The turns that were said for a project, by turn, and of each session its newest turn.
     said: BTreeMap<String, Said>,
     newest: BTreeMap<String, String>,
     /// What each conversation is attached to, as its changes say: for the turns whose start did not say it yet.
@@ -184,7 +189,7 @@ struct Kept {
 
 impl Kept {
     /// What `row` says of its turn's books.
-    fn turns(&mut self, store: &Store, row: &LedgerRow) {
+    fn turns(&mut self, store: &Store, at: u64, row: &LedgerRow) {
         match (row.kind.as_str(), &row.turn_id) {
             ("server.started", _) => {
                 for (turn, calls) in std::mem::take(&mut self.open) {
@@ -194,7 +199,23 @@ impl Kept {
                     }
                 }
             }
-            ("session.project", _) => {
+            ("session.project", Some(_)) => {
+                let Some(s) = &row.session_id else { return };
+                let project = row.data["project"].as_str().map(str::to_string);
+                for turn in row.data["turns"].as_array().into_iter().flatten() {
+                    let Some(turn) = turn.as_str() else { continue };
+                    if !self.said.contains_key(turn) {
+                        let Some(new) = self.cost_so_far(store, (s, turn), at) else {
+                            continue;
+                        };
+                        self.said.insert(turn.into(), new);
+                    }
+                    if let Some(said) = self.said.get_mut(turn) {
+                        (said.project, said.filed) = (project.clone(), true);
+                    }
+                }
+            }
+            ("session.project", None) => {
                 if let Some(s) = row.session_id.as_ref().filter(|s| talks(store, s)) {
                     match row.data["project"].as_str() {
                         Some(p) => self.attached.insert(s.clone(), p.into()),
@@ -204,27 +225,34 @@ impl Kept {
             }
             ("turn.started", Some(turn)) => {
                 let Some(s) = &row.session_id else { return };
+                let before = self.newest.insert(s.clone(), turn.clone());
+                let before = before.and_then(|t| self.said.get(&t)).filter(|t| t.filed);
+                let by_hand = before.filter(|_| goes_on(store, turn, row)).cloned();
                 let project = match row.data.get("project") {
                     Some(p) => p.as_str(),
                     None => self.attached.get(s).map(String::as_str),
                 };
-                let Some(project) = project.map(str::to_string) else {
-                    self.newest.remove(s);
-                    return;
-                };
-                let (session, at) = (s.clone(), row.at_unix_ms);
-                self.newest.insert(s.clone(), turn.clone());
                 let said = Said {
-                    project,
-                    session,
-                    at,
+                    project: project.map(str::to_string),
+                    filed: by_hand.is_some(),
+                    session: s.clone(),
+                    at: row.at_unix_ms,
                     micros: 0,
+                };
+                let said = match by_hand {
+                    Some(b) => Said {
+                        project: b.project,
+                        ..said
+                    },
+                    None if said.project.is_none() => return,
+                    None => said,
                 };
                 self.said.insert(turn.clone(), said);
             }
             ("provider.call", Some(turn)) => {
                 let call = of(row).map(|(whose, cost)| Call {
                     at: row.at_unix_ms,
+                    turn: turn.clone(),
                     whose,
                     cost,
                 });
@@ -246,6 +274,38 @@ impl Kept {
         if let Some(said) = turn.and_then(|t| self.said.get_mut(t)) {
             said.micros += micros;
         }
+    }
+
+    /// What `turn` of `session` cost by the rows before `at`, as a turn that is filed by hand now: none of no such turn.
+    fn cost_so_far(&self, store: &Store, (session, turn): (&str, &str), at: u64) -> Option<Said> {
+        let x = crate::exchange::exchange(store, turn).ok()??;
+        let lost = self.lost.iter().filter(|c| c.turn == turn);
+        let mut micros: u64 = lost.map(|c| c.cost.micros).sum();
+        let (mut from, mut more) = (0, true);
+        while more {
+            let got = page_of(store, from, None, Some(session)).ok()??;
+            let its = (got.0.iter())
+                .filter(|(p, r)| *p < at && r.turn_id.as_deref() == Some(turn))
+                .map(|(_, r)| match r.kind.as_str() {
+                    "turn.ended" | "turn.failed" => {
+                        usd_to_micros(r.data["cost_usd"].as_f64().unwrap_or(0.0))
+                    }
+                    k if TURNS.contains(&k) => 0,
+                    _ => of(r)
+                        .filter(|(whose, _)| whose.starts_with("ses_"))
+                        .map_or(0, |(_, c)| c.micros),
+                });
+            micros += its.sum::<u64>();
+            more = got.2 && got.1.is_some_and(|last| last < at);
+            from = got.1.unwrap_or(from);
+        }
+        Some(Said {
+            project: None,
+            filed: true,
+            session: session.into(),
+            at: x.start_ms,
+            micros,
+        })
     }
 
     fn costs(&self) -> impl Iterator<Item = (&String, &Cost)> {
@@ -278,9 +338,9 @@ impl Beside {
         let Some((rows, last, more)) = page(store, k.through, None)? else {
             return Ok(None);
         };
-        for r in &rows {
+        for (at, r) in &rows {
             if TURNS.contains(&r.kind.as_str()) {
-                k.turns(store, r);
+                k.turns(store, *at, r);
             } else if let Some((whose, cost)) = of(r) {
                 // What is not a conversation's own is Upkeep's, whatever turn it was for.
                 if whose.starts_with("ses_") {
@@ -314,6 +374,12 @@ impl Beside {
             }
         }
         Some(out)
+    }
+
+    /// What the record says of `turn`, where it was said for a project or filed by hand.
+    pub(crate) fn said_of(&self, turn: &str) -> Option<Said> {
+        let kept = self.kept.lock().unwrap();
+        kept.as_ref()?.said.get(turn).cloned()
     }
 
     /// The turns that were said for a project, the oldest first.
@@ -361,7 +427,10 @@ impl Beside {
                 let Some((rows, last, more)) = page(store, from, Some((a, b)))? else {
                     return Ok(None);
                 };
-                let inside = rows.iter().filter(|r| (a..=b).contains(&r.at_unix_ms));
+                let inside = rows
+                    .iter()
+                    .map(|(_, r)| r)
+                    .filter(|r| (a..=b).contains(&r.at_unix_ms));
                 inside
                     .filter_map(of)
                     .for_each(|(w, c)| add(&mut out, w, &c));
@@ -372,15 +441,25 @@ impl Beside {
     }
 }
 
-type Rows = (Vec<LedgerRow>, Option<u64>, bool);
+type Rows = (Vec<(u64, LedgerRow)>, Option<u64>, bool);
 
 /// The rows after `after`, the oldest first: with `within`, those written about then.
 fn page(store: &Store, after: u64, within: Option<(u64, u64)>) -> Result<Option<Rows>> {
+    page_of(store, after, within, None)
+}
+
+/// Those of one session alone, where one is named.
+fn page_of(
+    store: &Store,
+    after: u64,
+    within: Option<(u64, u64)>,
+    session: Option<&str>,
+) -> Result<Option<Rows>> {
     const SLACK: u64 = 60_000;
     let got = store.ledger_page(&Page {
         kind: kinds::LEDGER,
         tags: (kinds().chain(TURNS.into_iter().filter(|_| within.is_none())))
-            .map(ledger_kind)
+            .map(|k| session.map_or_else(|| ledger_kind(k), |s| ledger_kind_session(k, s)))
             .collect(),
         after: Some(after),
         before: None,
@@ -389,7 +468,16 @@ fn page(store: &Store, after: u64, within: Option<(u64, u64)>) -> Result<Option<
         limit: PAGE,
     })?;
     Ok(got.map(|g| {
-        let rows = g.records.iter().filter_map(|r| r.decode().ok());
+        let rows = g.records.iter();
+        let rows = rows.filter_map(|r| Some((r.position, r.decode().ok()?)));
         (rows.collect(), g.last, g.more)
     }))
+}
+
+/// Whether `turn` goes on from the one before it, as the Log cuts a talk; its exchange says it, and its start until that stands.
+fn goes_on(store: &Store, turn: &str, start: &LedgerRow) -> bool {
+    match crate::exchange::exchange(store, turn) {
+        Ok(Some(x)) => x.opened_by == crate::exchange::Opener::Continuation,
+        _ => start.data["continuation"] == true,
+    }
 }
