@@ -337,6 +337,12 @@ async fn a_judged_turn_keeps_its_frame_budget() {
     until_judged(&r.core.store, 2).await;
 }
 
+/// Hold the day of the judge's books where it is now: they are a day's, and midnight may pass while a test waits for them.
+pub(crate) fn one_day(core: &Core) {
+    let now = theseus_protocol::now_unix_ms();
+    (core.runner.judge.ladder()).set_clock(Arc::new(move || now));
+}
+
 /// What each fake mode leaves: its error class on the judgment, and the
 /// turn's request and result as they are with the judge off. The turn waits
 /// for no judgment, proved by order (theseus-vbju): Jev slow past a call's
@@ -369,6 +375,7 @@ async fn a_failing_jev_is_recorded_by_its_class_and_changes_no_turn() {
         let jev = FakeJev::start().unwrap();
         jev.set_mode(mode.clone());
         let r = rig_with(texts(1), Some(&jev), |c| c.judge.total_secs = TOTAL_SECS);
+        one_day(&r.core);
         let t0 = Instant::now();
         let res = turn(&r.core, None, "Say done.").await;
         if matches!(mode, FakeMode::Slow(_)) {
