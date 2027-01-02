@@ -63,7 +63,7 @@ fn the_slash_commands_list_tasks_and_wakes_and_cancel_one_by_name() {
 fn the_bind_notice_and_the_stops_answer_name_each_control_with_its_one_effect() {
     assert_eq!(
         succession::bind_notice(false),
-        "🔗 Theseus is bound here; a fresh session starts with your next message. Talk to me \
+        "🔗 Theseus is bound here; a fresh conversation starts with your next message. Talk to me \
          in this place. `/stop` halts what I am doing and keeps the conversation, `/new` \
          starts a fresh one, `/trust` trusts the conversation again after it reads web text, \
          and `/status`, `/tasks` and `/wakes` show this place's; everything shows in the web \

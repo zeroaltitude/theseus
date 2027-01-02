@@ -157,6 +157,9 @@ KEEL_FILES = (
     # Git subprocess confinement.
     "crates/theseus-core/src/landing/tree_git.rs",
     "crates/theseus-core/src/toolrun/guarded.rs",
+    # Whose doing a turn is, followed back to the message that caused it: `proc.sudo` and what he improves in himself
+    # rest on its answer.
+    "crates/theseus-core/src/exchange/cause.rs",
     # The scrub driver and its tests (theseus-h66v4.10): the gate already runs main's copy, so this is a second lock.
     "scripts/scrub-added.sh",
     "scripts/test_scrub_added.py",
