@@ -440,6 +440,16 @@ impl PlaceRule {
         }
     }
 
+    /// Whether somebody else may read the bound place `target`: a shared one, and a channel he bound private that others
+    /// view, or whose viewers are not known. As the web UI's box says it (`readBy`).
+    pub fn others_read(&self, cfg: &crate::Config, target: &str) -> bool {
+        let places = self.health(cfg).places;
+        places.iter().find(|p| p.place == target).is_some_and(|p| {
+            let channel = target.starts_with("discord:channel:");
+            p.class == PlaceClass::Shared || p.others.as_ref().map_or(channel, |o| !o.is_empty())
+        })
+    }
+
     /// Health's `places` block: the CLI and the web UI, then each bound
     /// place with its class, and a private channel's viewers as read, or
     /// that its guild is trusted.

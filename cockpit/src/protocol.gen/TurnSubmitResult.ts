@@ -106,6 +106,10 @@ later?: Later,
  */
 outside_roots?: Array<string>, 
 /**
+ * True when what he wrote into a channel from the web UI could not be posted there: others there did not see it.
+ */
+words_unseen?: boolean, 
+/**
  * The harness nudged the turn once after an announced stop (theseus-fh0u); absent when it did not.
  */
 nudged?: TurnNudge, 

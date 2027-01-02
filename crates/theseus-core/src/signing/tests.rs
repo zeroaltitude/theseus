@@ -13,8 +13,8 @@ use tokio::net::{UnixListener, UnixStream};
 
 use super::door::{read_line, Desk, Door, OWN_OPTION};
 use super::filter::{
-    exposes, listed, Filter, Refused, Verdict, ANOTHER, GETINFO_PASSED, GETINFO_WORDS, LINE_MAX,
-    SCD_WORDS,
+    exposes, listed, Filter, Refused, Verdict, ANOTHER, GETINFO_PASSED, GETINFO_WORDS,
+    KEYINFO_WORDS, LINE_MAX, SCD_WORDS,
 };
 use super::{parts_of, Parts};
 
@@ -447,11 +447,12 @@ async fn no_other_request_reaches_the_agent_and_each_is_recorded_by_its_word_alo
             "a refusal is recorded by its word: {r:?}"
         );
         // Its first argument only when that is one of the protocol's own words (issue 102): never
-        // a keygrip, a cache id, an option or data.
+        // a keygrip, a cache id or data, and of the options `KEYINFO`'s `--list` alone.
         if let Some(a) = r.arg {
             let words = match r.request.as_str() {
                 "GETINFO" => GETINFO_WORDS,
                 "SCD" => SCD_WORDS,
+                "KEYINFO" => KEYINFO_WORDS,
                 other => panic!("{other} keeps an argument: {a:?}"),
             };
             assert!(a == ANOTHER || words.contains(&a), "{r:?}");
@@ -529,11 +530,18 @@ fn a_harmless_getinfo_passes_made_again_and_any_other_is_refused_with_its_subcom
 #[test]
 fn a_refusal_exposes_the_key_unless_it_is_one_of_the_closed_harmless_few() {
     let p = parts();
-    let harmless = |line: &str| line.starts_with("GETINFO ") || line == "SCD SERIALNO";
+    let few = ["SCD SERIALNO", "SCD GETINFO version", "KEYINFO --list"];
+    let harmless = |line: &str| line.starts_with("GETINFO ") || few.contains(&line);
     let mut lines = refused_requests();
     lines.extend([
         "SCD GETINFO version".into(),
         "SCD PKSIGN OPENPGP.1".into(),
+        // The plain list alone, never one that asks for more with it, or for something else.
+        "KEYINFO --list".into(),
+        "KEYINFO --list --data".into(),
+        "KEYINFO --list PRESET_PASSPHRASE".into(),
+        "KEYINFO --ssh-list".into(),
+        "KEYINFO --list=1".into(),
         "FROBNICATE".into(),
         "GETINFO\u{7f} version".into(),
         " GETINFO version".into(),
@@ -542,12 +550,13 @@ fn a_refusal_exposes_the_key_unless_it_is_one_of_the_closed_harmless_few() {
         let Verdict::Refuse(r) = Filter::new(&p).judge(line.as_bytes()) else {
             panic!("{line:?} was not refused");
         };
-        let want = !(harmless(&line) || line == "SCD GETINFO version");
+        let want = !harmless(&line);
         assert_eq!(r.exposes(), want, "{line:?}: {r:?}");
     }
     // An old row (before issue 102) kept the word alone.
     assert!(!exposes("GETINFO", None));
     assert!(exposes("SCD", None));
+    assert!(exposes("KEYINFO", None));
     assert!(exposes("", None));
     assert!(exposes("(a line that is not plain text)", None));
     assert!(exposes("PRESET_PASSPHRASE", None));

@@ -305,3 +305,26 @@ async fn a_card_quotes_the_kept_lines_else_the_conversation_and_never_what_is_he
     );
     assert!(all.iter().all(|c| !text(c).contains(&never)));
 }
+
+/// A message quoted on a card and erased since: the card is not to be answered with its words on it.
+#[tokio::test]
+async fn a_card_knows_when_a_message_it_quotes_was_erased() {
+    let (_jev, r, t) = start().await;
+    let said = said_of(&r, &t, "Pell Garrow", "Pell Garrow mended the boat.", true);
+    said_of(&r, &t, "Pell Garrow", "No.", true);
+    for _ in 0..2 {
+        said_of(&r, &t, "Marlo Reed", "He left no name.", true);
+    }
+    post(&r.core, theseus_protocol::now_unix_ms(), 10, 0.0).unwrap();
+    let all = cards(&r, 0);
+    let gone = |name: &str| {
+        let card = all.iter().find(|c| text(c).contains(name)).unwrap();
+        let id = card["row"][0][0].as_str().unwrap().rsplit(':').next();
+        crate::proposal_cards::quote_gone(&r.core, id.unwrap()).unwrap()
+    };
+    assert!(!gone("Pell Garrow") && !gone("Marlo Reed"), "none erased");
+    let (_, n) = r.core.store.session_nodes(&said).unwrap().remove(0);
+    let n = n.erased(1, "the CLI");
+    r.core.store.append(&[n.record().unwrap()]).unwrap();
+    assert!(gone("Pell Garrow") && !gone("Marlo Reed"));
+}

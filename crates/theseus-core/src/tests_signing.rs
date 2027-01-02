@@ -556,7 +556,7 @@ fn the_rows_say_so(core: &Core) {
         "{words:?}"
     );
     assert!(words.iter().all(|w| !w.contains(' ')), "{words:?}");
-    // Issue 102: a refused GETINFO names its subcommand, no other argument is kept, and each row
+    // Issue 102: a refused GETINFO names its subcommand, no other argument but the plain `KEYINFO --list` is kept, and each row
     // names the job the asking gpg ran under (its wrapper's correlation id).
     let info: Vec<&str> = refused
         .iter()
@@ -568,7 +568,7 @@ fn the_rows_say_so(core: &Core) {
         refused
             .iter()
             .filter(|p| p["request"] != "GETINFO" && p["request"] != "SCD")
-            .all(|p| p["arg"].is_null()),
+            .all(|p| p["arg"].is_null() || (p["request"] == "KEYINFO" && p["arg"] == "--list")),
         "{refused:?}"
     );
     // The job a refusal names comes only from the daemon's own pid files of its running wrappers

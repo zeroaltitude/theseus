@@ -51,7 +51,9 @@ export function LogBox({ talk, later, colour, past, tightened, onSent }: BoxProp
   const place = health.places?.places.find((p) => `place:${p.place}` === talk.key)
   const why = shutWhy(talk, session, !!place, past)
   if (why) return <p className="lg-shut">{why}</p>
-  const reads = readBy(place)
+  // The place posts for the conversation it runs on now alone: of an older one it gets neither his words nor the answer.
+  const older = talk.key.startsWith('place:discord:') && session?.place !== place?.place
+  const reads = older ? { others: false, words: `an older conversation: nobody in ${talk.name} sees this or his answer` } : readBy(place)
   return (
     <>
       {drafts.length > 0 && <div ref={failed}><Transcript nodes={[]} turns={NONE} drafts={drafts} tightened={tightened} deck={sid} partial bare /></div>}
@@ -60,7 +62,7 @@ export function LogBox({ talk, later, colour, past, tightened, onSent }: BoxProp
           <i className="lg-pen" style={{ background: colour }} /> You write in <b>{talk.name}</b> · {reads.others ? <strong title={place?.unchecked}>{reads.words}</strong> : reads.words}
           <span>{wordsGo(talk, later)}</span>
         </div>
-        <Composer sid={sid} session={session} running={!!live || session?.execution_state === 'running'} to={talk.name.replace(/^The /, 'the ')} onSent={(id) => pressed.add(id)} />
+        <Composer sid={sid} session={session} running={!!live || session?.execution_state === 'running'} to={older ? undefined : talk.name.replace(/^The /, 'the ')} told={reads.others} onSent={(id) => pressed.add(id)} />
       </div>
     </>
   )
