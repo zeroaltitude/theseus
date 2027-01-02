@@ -29,6 +29,10 @@ bring it back on another one. The copy goes to your account and nowhere else, an
 - A file in a persona's folder that is not text, is longer than 4 MiB, or has a name like `token` or `password` in it.
   `theseus health` names each one.
 
+If the settings file itself cannot go as it is now, for instance because it does not parse, the copy before it stays, health's
+line begins with `WARNING`, and Theseus tells you once. If the whole copy stands still for an hour, because AWS refuses or
+cannot be reached, it tells you once too, and once more when it runs again.
+
 ## Turn it on
 
 1. `theseus aws bootstrap` makes the bucket, the table and a role in your account: it shows the plan first and asks. What it
