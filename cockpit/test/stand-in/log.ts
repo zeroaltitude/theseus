@@ -62,7 +62,7 @@ export function logOf(now: number, busy = false, back = 0, day = DAY): LogResult
     day.forEach(talk)
     TASKS.forEach(([name, s, e, usd, line, failed], i) => boat(name.startsWith('Look') ? 'ses_logasks' : `ses_logb${i + 1}`, name, at(s), e ? at(e) : undefined, usd, line, failed))
   }
-  return { turns, boats, last: 2000, older: back > 1 ? undefined : [900 - back, at(busy ? '07:00' : '06:00') - (back ? 0 : 600) * MIN] }
+  return { turns, boats, asks: [], last: 2000, older: back > 1 ? undefined : [900 - back, at(busy ? '07:00' : '06:00') - (back ? 0 : 600) * MIN] }
 }
 
 /** A day with a restart, an answer that came late, an erased message and a failure after an answer. */
@@ -72,7 +72,7 @@ export function hardOf(now: number): LogResult {
   const on = (of: LogTurn, mins: number, more: Partial<LogTurn>, failed = false): LogTurn => ({ ...of, on: true, who: undefined, said: undefined, answer: undefined, ...more, turn: { ...of.turn, turn_id: `${of.turn.turn_id}on`, position: of.turn.position + 5, at_ms: of.turn.at_ms + mins * MIN, ms: 9000, failed } })
   Object.assign(cut, { cut: true, answer: undefined })
   Object.assign(turns[1], { more: 1 })
-  return { turns: [...turns, on(tests, 14, { since_ms: tests.turn.at_ms - 5000, answer: 'All 400 tests passed.' }), on(cut, 2, { answer: 'It is clear; two boats stand in it.' }), on(ring, 3, {}, true)], boats: [], last: 2000 }
+  return { turns: [...turns, on(tests, 14, { since_ms: tests.turn.at_ms - 5000, answer: 'All 400 tests passed.' }), on(cut, 2, { answer: 'It is clear; two boats stand in it.' }), on(ring, 3, {}, true)], boats: [], asks: [], last: 2000 }
 }
 
 /** The nodes of the day's talks: what was said, one call, and why he went on. */

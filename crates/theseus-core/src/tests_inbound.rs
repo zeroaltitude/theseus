@@ -15,7 +15,7 @@ use theseus_store::Record;
 
 use crate::ledger::LedgerRow;
 use crate::store::Store;
-use crate::tests_judge::{board, kinds, off, rig_on, texts, turn};
+use crate::tests_judge::{board, kinds, off, one_day, rig_on, texts, turn};
 
 /// A scope's rows (`judge:classify`), decoded.
 fn scoped(store: &Store, scope: &str) -> Vec<(Record, LedgerRow)> {
@@ -464,6 +464,7 @@ async fn a_failing_jev_is_recorded_by_its_class_and_changes_no_turn() {
             inbound_only(c);
             c.judge.total_secs = 5;
         });
+        one_day(&r.core);
         let t0 = Instant::now();
         let res = turn(&r.core, None, "Say done.").await;
         let took = t0.elapsed();

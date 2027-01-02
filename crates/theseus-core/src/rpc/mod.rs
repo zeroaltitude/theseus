@@ -200,6 +200,8 @@ mod tests_live_release;
 #[cfg(test)]
 mod tests_log;
 #[cfg(test)]
+mod tests_log_asks;
+#[cfg(test)]
 mod tests_look;
 #[cfg(test)]
 mod tests_money;

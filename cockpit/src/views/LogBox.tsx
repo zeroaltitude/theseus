@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Health, SessionHistoryResult, SessionListResult } from '@protocol'
 import { Transcript, type TranscriptProps } from '@/components/Transcript'
-import { admitted, dropDraft, useDrafts } from '@/lib/drafts'
+import { admitted, dropDraft, LINK_DROPPED, useDrafts } from '@/lib/drafts'
 import { readBy, shutWhy, wordsGo, type Talk } from '@/lib/log'
 import { useConn, usePush, useRpc } from '@/lib/rpc'
 import { Composer } from '@/ops/Composer'
@@ -31,12 +31,17 @@ export function LogBox({ talk, later, colour, past, tightened, onSent }: BoxProp
   // one at the foot, and only then the page goes there. What is refused stays in view, with his words.
   const qc = useQueryClient()
   const link = useConn((s) => s.openedAt)
-  const { data: newest } = useRpc<SessionHistoryResult>('session.history', { session_id: sid, n: 12 }, 0, { enabled: drafts.length > 0 })
+  const [n, deeper] = useState(12)
+  const { data: newest } = useRpc<SessionHistoryResult>('session.history', { session_id: sid, n }, 0, { enabled: drafts.length > 0 })
   const news = events.findLast((e) => e.method === 'node.written' && e.params.session_id === sid)?.seq
-  useEffect(() => { void qc.invalidateQueries({ queryKey: ['session.history', { session_id: sid, n: 12 }] }) }, [news, link, drafts.length, sid, qc])
+  useEffect(() => { void qc.invalidateQueries({ queryKey: ['session.history', { session_id: sid, n }] }) }, [news, link, drafts.length, sid, n, qc])
   const [pressed] = useState(() => new Set<number>())
   const failed = useRef<HTMLDivElement>(null)
-  useEffect(() => { for (const d of admitted(drafts, newest?.nodes ?? [])) dropDraft(d.id) }, [drafts, newest])
+  useEffect(() => {
+    for (const d of admitted(drafts, newest?.nodes ?? [])) dropDraft(d.id)
+    // What the link dropped may lie further back: as far as when he sent it.
+    if (newest?.nodes.length === n && drafts.some((d) => d.error === LINK_DROPPED && d.at < newest.nodes[0].at_unix_ms)) deeper(n * 4)
+  }, [drafts, newest, n])
   useEffect(() => {
     for (const id of pressed) {
       const d = drafts.find((x) => x.id === id)

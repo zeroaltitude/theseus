@@ -1,18 +1,18 @@
 // The Log (352), "The Ship's Log" in the brass frame: everything he heard, said and did, every place in one line of time. It
 // opens at now, at the foot, as a chat does. What a talk is and what is drawn of a day is `lib/log.ts`'s; each number is
 // counted from what is shown, and the dollars of a day are the Money river's.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Anchor, ArrowUp, ChevronRight, HeartPulse, X } from 'lucide-react'
-import type { ConfirmRequest, ConfirmResolved, Health, LedgerSpendResult, PlaceListResult } from '@protocol'
+import type { ConfirmRequest, Health, LedgerSpendResult, PlaceListResult } from '@protocol'
 import { Page, Stat } from '@/simple/kit'
 import { ConfirmCard } from '@/components/ConfirmCard'
 import { Panel } from '@/components/ui'
 import { usd } from '@/lib/format'
 import { useTick } from '@/lib/hooks'
-import { closedHow, daysOf, hoursOf, many, midnightOf, type Ask, type Hour, moreWords, took, wentOn, type Block, type Day, type Line, type Rail, type Show, type Talk } from '@/lib/log'
+import { daysOf, hoursOf, many, midnightOf, type Hour, moreWords, took, wentOn, type Block, type Day, type Line, type Rail, type Show, type Talk } from '@/lib/log'
 import { pennants } from '@/lib/pennants'
-import { client, useRpc } from '@/lib/rpc'
+import { useRpc } from '@/lib/rpc'
 import { useAsOf } from '@/lib/timemachine'
 import { upkeepLine } from '@/lib/upkeep'
 import { useAtWork, useParts, useWaiting } from '@/lib/useAtWork'
@@ -21,20 +21,6 @@ import { hm } from '@/ops/calendar'
 import { BENCHES_N } from '@/ship/benches'
 import { LogTalk } from './LogTalk'
 import './log.css'
-
-/** The questions that were closed while the page was open: the daemon lists one no more once it is. */
-function useClosed(asks: readonly Ask[]): readonly Ask[] {
-  const [done, set] = useState<readonly Ask[]>([])
-  // The list may be read again before the answer is told.
-  const [seen] = useState(() => new Map<string, Ask>())
-  useEffect(() => { for (const a of asks) seen.set(a.id, a) }, [asks, seen])
-  useEffect(() => client.onNotify((method, p) => {
-    const c = p as ConfirmResolved
-    const a = method === 'confirm.resolved' && seen.get(c.correlation_id)
-    if (a) set((was) => [...was.filter((x) => x.id !== a.id), { ...a, closed: { how: closedHow(c), at: Date.now() } }])
-  }), [seen])
-  return done
-}
 
 const WORDS = {
   simple: { task: 'task', out: 'started', on: 'went on', ok: 'done', off: 'stopped' },
@@ -77,7 +63,7 @@ const TalkRow = memo(function TalkRow({ t, rails, colour, open, press }: { t: Ta
 const SIGN = { out: '↗', on: '→', ok: '↙', off: '–', fault: '✕', wait: '?' } as const
 
 function LineOf({ l, w, pick, answer }: { l: Line; w: Words; pick: (task: string) => void; answer?: () => void }) {
-  const text = l.closed ? `asked you: ${l.text} ${l.closed.how} ${hm(l.closed.at)}.` : l.tone === 'wait' ? `asks you: ${l.text}` : l.tone === 'fault' || l.tone === 'off' ? l.text || 'failed' : l.tone === 'ok' ? `${w.ok}. ${l.text ?? ''}` : w[l.tone]
+  const text = l.closed ? `asked you: ${l.text}${/[.?!…]$/.test(l.text ?? '') ? '' : '.'} ${l.closed.how} ${hm(l.closed.at)}.` : l.tone === 'wait' ? `asks you: ${l.text}` : l.tone === 'fault' || l.tone === 'off' ? l.text || 'failed' : l.tone === 'ok' ? `${w.ok}. ${l.text ?? ''}` : w[l.tone]
   return (
     <span className="lg-boat" data-tone={l.tone}>
       <i aria-hidden>{SIGN[l.tone]}</i>
@@ -187,15 +173,15 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
   const colour = useMemo(() => pennants((pl?.places ?? []).map((p) => p.place)), [pl])
   const show = useMemo<Show>(() => ({ only: params.get('show'), place: params.get('place'), task: params.get('task'), said: params.get('said') === '1' }), [params])
   const waiting = useMemo(() => confirms.map((c) => ({ id: c.correlation_id, session: c.session_id, at: c.requested_at_ms, what: needs?.[c.correlation_id]?.what ?? c.plain?.what ?? 'a question', who: c.plain?.who })), [confirms, needs])
-  const closed = useClosed(waiting)
   const read = useMemo(() => {
     if (!log.read) return
     const late = (x?: number) => x !== undefined && then !== undefined && x > then
-    // At the time machine's moment what came back later is still out, and nobody knows what was asked.
+    // At the time machine's moment what came back later is still out, and what was answered later waits.
     const boats = log.read.boats.map((b) => (late(b.end_ms) ? { ...b, end_ms: undefined, line: undefined, state: 'out' as const } : b))
-    const asks = then ? [] : [...waiting, ...closed.filter((a) => !waiting.some((x) => x.id === a.id))]
+    const kept = log.read.asks.map((a) => ({ id: a.id, session: a.session_id, at: a.at_ms, what: a.what, who: a.name, closed: a.how && !late(a.end_ms) ? { how: a.how, at: a.end_ms! } : undefined }))
+    const asks = then ? kept : [...kept, ...waiting.filter((x) => !kept.some((a) => a.id === x.id))]
     return { since: log.since, turns: log.read.turns, boats, asks }
-  }, [log.read, log.since, waiting, closed, then])
+  }, [log.read, log.since, waiting, then])
   const all = useMemo(() => (read ? daysOf(read, {}, now) : []), [read, now])
   const days = useMemo(() => (read ? daysOf(read, show, now) : []), [read, show, now])
   const next = useMemo(() => log.day && daysOf({ since: log.day.since, turns: log.day.read.turns, boats: log.day.read.boats, asks: [] }, {}, log.day.since).find((d) => d.at === midnightOf(log.day!.since)), [log.day])
@@ -247,7 +233,7 @@ function Body({ brass, then }: { brass: boolean; then?: number }) {
               <DayHead d={d} w={w} now={now} then={then} />
               {d.rows.map((r) => r.k === 'talk'
                 ? <TalkRow key={r.talk.id} t={r.talk} rails={r.rails} colour={colour(r.talk.key.slice(6))} open={r.talk.id === open ? opened : undefined} press={press} />
-                : <WorkRow key={`w${r.at}${r.block.lines[0]?.session}`} b={r.block} rails={r.rails} w={w} pick={pick} ask={confirms.find((c) => r.block.lines.some((l) => l.ask === c.correlation_id))} open={r.block.lines.some((l) => l.ask && l.ask === params.get('ask'))} answer={answer} whole={show.only === 'work' || !!show.task} />)}
+                : <WorkRow key={`w${r.at}${r.block.lines[0]?.session}`} b={r.block} rails={r.rails} w={w} pick={pick} ask={then ? undefined : confirms.find((c) => r.block.lines.some((l) => l.ask === c.correlation_id))} open={r.block.lines.some((l) => l.ask && l.ask === params.get('ask'))} answer={answer} whole={show.only === 'work' || !!show.task} />)}
             </section>
           ))}
           {read && !then && (
