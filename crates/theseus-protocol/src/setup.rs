@@ -87,7 +87,7 @@ pub enum Maker {
     Discord,
 }
 
-/// A thing Theseus needs and only its person can get (issue 177).
+/// A thing only its person can get: one of the two Theseus needs, or an addition (issue 177, build 376).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Need {
     pub maker: Maker,
@@ -101,9 +101,9 @@ pub struct Need {
     pub costs: &'static str,
 }
 
-/// The four, in the order they are asked for: what can be had soonest first. The setup asks for them, a start says which is missing,
-/// and `docs/setup.md`, `docs/agent-setup.md` and the README print them.
-pub const NEEDS: [Need; 4] = [
+/// What Theseus needs: with these two it runs and works in full. The setup asks for them, a start says which is missing, and
+/// `docs/setup.md`, `docs/agent-setup.md` and the README print them.
+pub static NEEDS: [Need; 2] = [
     Need {
         maker: Maker::Anthropic,
         name: "Claude",
@@ -114,14 +114,6 @@ pub const NEEDS: [Need; 4] = [
                 works with tools",
     },
     Need {
-        maker: Maker::Brave,
-        name: "Web search",
-        is: "so that it can look things up, with Brave",
-        page: "https://api-dashboard.search.brave.com/app/keys",
-        how: "make an account, take the Search plan, then press Add API Key",
-        costs: "A card. The first 1,000 searches each month are free, the next 1,000 cost $5",
-    },
-    Need {
         maker: Maker::TypeSafe,
         name: "Jev",
         is: "the judge that picks a model for each message and checks whether an action can be undone, from TypeSafe",
@@ -129,6 +121,19 @@ pub const NEEDS: [Need; 4] = [
         how: "sign in, add credit under Settings, Billing, then make a key",
         costs: "A card and prepaid credit; there is no free amount. Less than $1 a month for 300 judgments a \
                 day",
+    },
+];
+
+/// What is worth adding, in the order it is offered: what can be had soonest first. Each has one way in, which is the setup's: the same
+/// command, a key in the same place, a word in the same line of health. That one is not there is never a fault.
+pub static ADDITIONS: [Need; 2] = [
+    Need {
+        maker: Maker::Brave,
+        name: "Web search",
+        is: "so that it can look things up, with Brave",
+        page: "https://api-dashboard.search.brave.com/app/keys",
+        how: "make an account, take the Search plan, then press Add API Key",
+        costs: "A card. The first 1,000 searches each month are free, the next 1,000 cost $5",
     },
     Need {
         maker: Maker::Discord,
@@ -141,12 +146,12 @@ pub const NEEDS: [Need; 4] = [
     },
 ];
 
-/// The pages' own table of [`NEEDS`].
-pub fn needs_table() -> String {
+/// The pages' own table of `things`: [`NEEDS`], or [`ADDITIONS`].
+pub fn table_of(things: &[Need]) -> String {
     let mut out = String::from(
         "| | What it is | Where, and what to do there | What it asks and costs |\n|---|---|---|---|\n",
     );
-    for n in &NEEDS {
+    for n in things {
         out.push_str(&format!(
             "| **{}** | {} | <{}>: {} | {} |\n",
             n.name, n.is, n.page, n.how, n.costs
@@ -179,7 +184,7 @@ pub const SETUPS: [Setup; 4] = [
     },
     Setup {
         command: "theseus init",
-        gives: "a Theseus that runs and answers, in a terminal and on Discord",
+        gives: "a Theseus that runs and answers, in a terminal and on its web page, and on Discord where that is added",
         steps: &["service", "question"],
         yours: &["keys", "linger"],
     },
@@ -417,14 +422,18 @@ mod tests {
         writes || text == want
     }
 
-    /// The page for agents (issue 168) has the list of [`SETUPS`] word for word, and every page that names the four things Theseus
-    /// needs (issue 177) has that of [`NEEDS`].
+    /// The page for agents (issue 168) has the list of [`SETUPS`] word for word, and every page that names what Theseus
+    /// needs (issue 177), and what is worth adding, has those.
     #[test]
     fn the_page_for_agents_has_the_list_the_plans_are_held_to() {
         const HOW: &str = "does not have the list: run this test with THESEUS_WRITE_DOCS=1";
         assert!(holds("docs/agent-setup.md", "the list", &table()), "{HOW}");
         for page in ["docs/agent-setup.md", "docs/setup.md", "README.md"] {
-            assert!(holds(page, "the needs", &needs_table()), "{page} {HOW}");
+            assert!(holds(page, "the needs", &table_of(&NEEDS)), "{page} {HOW}");
+            assert!(
+                holds(page, "the additions", &table_of(&ADDITIONS)),
+                "{page} {HOW}"
+            );
         }
     }
 

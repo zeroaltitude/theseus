@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::Result;
 use theseus_core::config::needs;
 use theseus_core::Config;
-use theseus_protocol::setup::{Maker, Plan, State, Step, NEEDS};
+use theseus_protocol::setup::{Maker, Need, Plan, State, Step, ADDITIONS, NEEDS};
 
 use super::service::{self, Unit};
 use super::steps::{self, blocked, plan_of, Named, Seen};
@@ -68,9 +68,10 @@ fn keys_step(args: &InitArgs, does: String) -> Seen {
     first(Step::yours(
         "keys",
         does,
-        "One command in your own terminal. It asks for the four things Theseus needs and only you can get, says where each is made, \
-         and tries it at once: a key for Claude, one for web search, one for Jev, and a Discord bot, which then gives you a code to \
-         send it in a direct message within ten minutes, so that it knows you. It also asks whether a task you give Theseus may start \
+        "One command in your own terminal. It asks for the two things Theseus needs and only you can get, a key for Claude and one \
+         for Jev, says where each is made, and tries it at once. Then it offers what is worth adding, and Enter leaves it out: a key for \
+         web search, and a Discord bot, which gives you a code to send it in a direct message within ten minutes, so that it knows \
+         you. It also asks whether a task you give Theseus may start \
          without asking you each time. You can leave it at any question, and the same command goes on from there. It shows no key, and \
          I never see one.",
         &run,
@@ -118,7 +119,7 @@ impl Daemon {
         };
         // A key its service is given since is a change too.
         said.current = current
-            && NEEDS.iter().all(|need| {
+            && NEEDS.iter().chain(&ADDITIONS).all(|need| {
                 let name = needs::secret(cfg, need);
                 let var = cfg.secrets.get(name).and_then(|r| r.strip_prefix("env:"));
                 var.is_none_or(|v| said.has(name) || !service::gives(v))
@@ -142,16 +143,16 @@ impl Daemon {
     }
 }
 
-/// The one step of the four things that are the person's: what is there and works, and what is missing. A key the running Theseus
+/// The one step of what is the person's: what is there and works, what is missing, and what could be added. A key the running Theseus
 /// has is not tried again.
 fn look_at_keys(args: &InitArgs, at: &Place, cfg: &Config, daemon: &Daemon) -> Seen {
     // Of each: whether it is there, in a few words; nothing where its maker is to be asked.
     let mut found = Vec::new();
-    for need in &NEEDS {
+    for need in NEEDS.iter().chain(&ADDITIONS) {
         let secret = needs::secret(cfg, need);
         let from = cfg.secrets.get(secret).cloned().unwrap_or_default();
-        let lacks = needs::lacking(cfg).iter().any(|l| l.need == need);
-        if !lacks && from.starts_with("op://") && daemon.lacks(secret) {
+        let lacks = needs::why_not(cfg, need).is_some();
+        if NEEDS.contains(need) && !lacks && from.starts_with("op://") && daemon.lacks(secret) {
             return unread(need.name, &from);
         }
         let known = need.maker != Maker::Discord || mine::knows_its_person(&at.bindings);
@@ -166,31 +167,50 @@ fn look_at_keys(args: &InitArgs, at: &Place, cfg: &Config, daemon: &Daemon) -> S
         found.push((need, said));
     }
     // The makers are asked all at once: a look waits for the slowest of them, and not for one after another.
-    let (mut there, mut missing) = (Vec::new(), Vec::new());
+    let (mut there, mut missing, mut more) = (Vec::new(), Vec::new(), Vec::new());
     std::thread::scope(|s| {
-        let one = |(need, said): (_, Option<_>)| {
+        let one = |(need, said): (&'static Need, Option<_>)| {
             s.spawn(move || {
-                said.unwrap_or_else(|| {
+                let said = said.unwrap_or_else(|| {
                     let s = mine::stands(args, cfg, &at.bindings, need);
-                    (s.good(), s.brief(need))
-                })
+                    match &s {
+                        mine::Stands::Missing(_) if ADDITIONS.contains(need) => {
+                            (false, need.name.to_string())
+                        }
+                        _ => (s.good(), s.brief(need)),
+                    }
+                });
+                (NEEDS.contains(need), said)
             })
         };
         let all: Vec<_> = found.into_iter().map(one).collect();
         for asked in all {
             match asked.join() {
-                Ok((true, words)) => there.push(words),
-                Ok((false, words)) => missing.push(words),
+                Ok((_, (true, words))) => there.push(words),
+                Ok((true, (false, words))) => missing.push(words),
+                // No fault: it is said, and nothing is asked for it.
+                Ok((false, (false, words))) => more.push(words),
                 Err(p) => std::panic::resume_unwind(p),
             }
         }
     });
     let mut does = there.join("; ");
+    if !more.is_empty() && missing.is_empty() {
+        does = format!(
+            "{does}. Worth adding, by `theseus init`: {}",
+            more.join("; ")
+        );
+    }
     if missing.is_empty() {
         // Whether a maker was reached is of this minute, and no part of the plan.
         return Seen {
             passing: true,
-            ..Step::new("keys", format!("all four are there: {does}"), State::Done).into()
+            ..Step::new(
+                "keys",
+                format!("what it needs is there: {does}"),
+                State::Done,
+            )
+            .into()
         };
     }
     if there.is_empty() {
@@ -341,8 +361,7 @@ pub(super) fn service_steps(
 fn look(args: &InitArgs, at: &Place, named: &Named<'_>, unit: &Unit) -> Result<Found> {
     let command = command(args, "theseus");
     if !at.config.exists() {
-        let does =
-            "a key for Claude, one for web search, one for Jev, and a Discord bot: Theseus has no settings yet".into();
+        let does = "a key for Claude and one for Jev: Theseus has no settings yet".into();
         let start = Step::new(
             "service",
             format!(

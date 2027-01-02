@@ -147,7 +147,7 @@ async fn switches(application: reqwest::Response) -> Takes {
 mod tests {
     use super::*;
     use std::io::{Read as _, Write as _};
-    use theseus_protocol::setup::NEEDS;
+    use theseus_protocol::setup::{ADDITIONS, NEEDS};
 
     /// A provider that answers one request with `status` and `body`, and hands back what it was sent.
     fn answers(
@@ -200,17 +200,17 @@ mod tests {
         for (need, line, header) in [
             (&NEEDS[0], "POST /v1/messages ", "x-api-key: made-up-key"),
             (
-                &NEEDS[1],
+                &ADDITIONS[0],
                 "GET /search?q=",
                 "x-subscription-token: made-up-key",
             ),
             (
-                &NEEDS[2],
+                &NEEDS[1],
                 "POST /v1/systemone ",
                 "authorization: Bearer made-up-key",
             ),
             (
-                &NEEDS[3],
+                &ADDITIONS[1],
                 "GET /api/v10/applications/@me ",
                 "authorization: Bot made-up-key",
             ),
@@ -238,21 +238,27 @@ mod tests {
         // The same status is not the same word from every maker, and a bot's switch is read off what Discord says of it.
         let off = Takes::Closed("Message Content Intent");
         let not = |s: &str| Takes::NotKnown(s.into());
-        for (n, status, body, want) in [
+        for (need, status, body, want) in [
             // Not at Anthropic's own address, where it is an account without credit.
-            (0, "400 Bad Request", "{}", not("it answered 400")),
-            (0, "402 Payment Required", "{}", Takes::Unpaid),
-            (1, "422 Unprocessable Entity", "{}", Takes::No),
-            (2, "400 Bad Request", "{}", not("it answered 400")),
-            (3, "200 OK", "{\"flags\": 0}", off),
-            (3, "200 OK", "{\"flags\": 262144}", Takes::Yes),
-            (3, "200 OK", "{}", not("its answer was not understood")),
+            (&NEEDS[0], "400 Bad Request", "{}", not("it answered 400")),
+            (&NEEDS[0], "402 Payment Required", "{}", Takes::Unpaid),
+            (&ADDITIONS[0], "422 Unprocessable Entity", "{}", Takes::No),
+            (&NEEDS[1], "400 Bad Request", "{}", not("it answered 400")),
+            (&ADDITIONS[1], "200 OK", "{\"flags\": 0}", off),
+            (&ADDITIONS[1], "200 OK", "{\"flags\": 262144}", Takes::Yes),
+            (
+                &ADDITIONS[1],
+                "200 OK",
+                "{}",
+                not("its answer was not understood"),
+            ),
         ] {
             let (base, served) = answers(status, body);
             assert_eq!(
-                asked(&NEEDS[n], &base, &key).await,
+                asked(need, &base, &key).await,
                 want,
-                "{n} {status} {body}"
+                "{} {status} {body}",
+                need.name
             );
             served.join().unwrap();
         }

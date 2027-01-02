@@ -266,14 +266,21 @@ Theseus has one daily user so far, and we would like to hear from a second.
 
 ## Set it up
 
-On Linux with systemd (WSL2 included). Four things only you can get, and Theseus needs all four. Get them while it builds:
+On Linux with systemd (WSL2 included). Two things only you can get. Get them while it builds:
 
 <!-- the needs of crates/theseus-protocol/src/setup.rs: a test writes it -->
 | | What it is | Where, and what to do there | What it asks and costs |
 |---|---|---|---|
 | **Claude** | the model that thinks and answers | <https://platform.claude.com/keys/api-keys>: make an account, buy credit under Billing, then press Create key | A card and prepaid credit. Roughly $2 to $60 a month for 40 messages a day, by the models it uses, and more when it works with tools |
-| **Web search** | so that it can look things up, with Brave | <https://api-dashboard.search.brave.com/app/keys>: make an account, take the Search plan, then press Add API Key | A card. The first 1,000 searches each month are free, the next 1,000 cost $5 |
 | **Jev** | the judge that picks a model for each message and checks whether an action can be undone, from TypeSafe | <https://console.typesafe.ai/keys>: sign in, add credit under Settings, Billing, then make a key | A card and prepaid credit; there is no free amount. Less than $1 a month for 300 judgments a day |
+<!-- its end -->
+
+Worth adding, now or later; `theseus init` offers both:
+
+<!-- the additions of crates/theseus-protocol/src/setup.rs: a test writes it -->
+| | What it is | Where, and what to do there | What it asks and costs |
+|---|---|---|---|
+| **Web search** | so that it can look things up, with Brave | <https://api-dashboard.search.brave.com/app/keys>: make an account, take the Search plan, then press Add API Key | A card. The first 1,000 searches each month are free, the next 1,000 cost $5 |
 | **Discord** | where you talk to it from anywhere, and where it tells you what it did | <https://discord.com/developers/applications?new_application=true>: give your bot a name and press Create; on its Bot page turn on Message Content Intent and save, then press Reset Token and copy the token | A Discord account. No payment is asked for |
 <!-- its end -->
 
@@ -282,7 +289,7 @@ On Linux with systemd (WSL2 included). Four things only you can get, and Theseus
 > Set up Theseus on this machine for me: https://github.com/zeroaltitude/theseus
 
 It follows [docs/agent-setup.md](docs/agent-setup.md): it does the steps and asks you for two things in your own terminal,
-your password once, for a compiler, and the four above. It is told which of them are there, never a key.
+your password once, for a compiler, and the two above. It is told which of them are there, never a key.
 
 **Yourself**, it is a few commands from a checkout:
 
@@ -291,7 +298,7 @@ git clone https://github.com/zeroaltitude/theseus && cd theseus
 scripts/setup.sh --plan           # what this machine lacks, and what it would do; it changes nothing
 scripts/setup.sh --apply ID       # Rust and Node for you alone, the build, the programs: 20 to 30 minutes, in the background
 scripts/setup.sh --wait           # wait for its end, and hear how it ended
-~/.local/bin/theseus init         # asks for the four, tries each, and starts it
+~/.local/bin/theseus init         # asks for the two, tries each, offers the rest, and starts it
 ```
 
 It is safe to run again, and after a `git pull` it installs what changed. Keys can also stay in

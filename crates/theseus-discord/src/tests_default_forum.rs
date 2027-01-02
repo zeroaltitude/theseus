@@ -495,7 +495,7 @@ async fn a_dm_task_works_in_its_post_and_the_dm_gets_one_link_line() {
 }
 
 /// A task the CLI starts before the owner's DM has a session is homed in the
-/// "Reminders" conversation, a root no place runs on. It still gets its forum
+/// "Notices" conversation, a root no place runs on. It still gets its forum
 /// post and its row on the DM's board once the DM exists: every task does,
 /// whatever its home (theseus-31pgz, "threads === tasks").
 #[tokio::test]

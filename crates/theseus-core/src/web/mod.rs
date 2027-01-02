@@ -88,12 +88,13 @@ impl Web {
         })
     }
 
-    /// `http.fetch` and `web.search`.
+    /// `http.fetch`, and `web.search` where it is set up.
     pub fn tools(self: &Arc<Self>) -> Vec<Arc<dyn Tool>> {
-        vec![
-            Arc::new(fetch::Fetch(self.clone())),
-            Arc::new(search::Search(self.clone())),
-        ]
+        let mut out: Vec<Arc<dyn Tool>> = vec![Arc::new(fetch::Fetch(self.clone()))];
+        if self.cfg.search {
+            out.push(Arc::new(search::Search(self.clone())));
+        }
+        out
     }
 
     /// The client a request goes out on. Every name it resolves is checked

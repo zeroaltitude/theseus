@@ -659,7 +659,7 @@ impl TurnRunner {
             true => runaway_text(r, what),
             false => notice_text(r, what),
         };
-        let dm = self.place_rule.owner_dm_bound();
+        let dm = self.place_rule.owner_reached();
         let written = (|| -> anyhow::Result<()> {
             let mut frame = Vec::new();
             let post = match dm {

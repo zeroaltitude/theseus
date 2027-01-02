@@ -119,16 +119,11 @@ impl Core {
             .map_err(failure)
     }
 
-    /// Where a routine's reports go: its owner's DM, nowhere, or a place.
+    /// Where a routine's reports go: its owner's DM (their Notices, where there is no Discord), nowhere, or a place.
     pub(crate) fn routine_target(&self, spec: &RoutineSpec) -> Option<String> {
         match spec.deliver_to.as_str() {
             "none" => None,
-            "dm" => self
-                .runner
-                .place_rule
-                .owner_dm_places()
-                .first()
-                .map(|p| format!("discord:{p}")),
+            "dm" => self.runner.place_rule.owner_target(),
             // What a project's review says is of his plans: he alone reads it, whatever was set (issue 157).
             other if self.not_his_dm(other) && self.of_a_project(spec) => None,
             other => Some(other.to_string()),

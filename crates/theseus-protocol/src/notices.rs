@@ -529,10 +529,15 @@ pub fn answers_for(v: &WorkView, why: Why) -> Vec<WakeAnswer> {
 /// gave up (`watch.expired`) or keeps failing (`watch.failing`) only inform.
 pub fn wake_urgency(purpose: &str) -> Urgency {
     match purpose {
-        "remind" | "watch.met" => Urgency::Interrupt,
+        "remind" | "watch.met" | TOLD => Urgency::Interrupt,
         p => routine_urgency(p).unwrap_or(Urgency::Inform),
     }
 }
+
+/// Where there is no Discord, the purpose of a `wake.noticed` that tells the
+/// owner what would be in their DM: one that pings, and one that only informs.
+pub const TOLD: &str = "told";
+pub const TOLD_QUIETLY: &str = "told_quietly";
 
 /// The ping rule for a routine's runs (theseus-52tut; the horizon report's
 /// H-4 to H-7), one entry for each thing a run can come to. A notice about
@@ -657,10 +662,11 @@ pub fn reminder_notice(n: &WakeNoticed, hm: &dyn Fn(u64) -> String) -> Notice {
         Why::Woke
     };
     let routine = routine_urgency(&n.purpose).is_some();
+    let told = [TOLD, TOLD_QUIETLY].contains(&n.purpose.as_str());
     // A routine's entry says its own line (`routine_line`), not a clock; a milestone's has no clock either.
     let line = if routine {
         n.note.clone()
-    } else if milestone {
+    } else if milestone || told {
         format!("{title}{late}")
     } else {
         format!("{} {title}{late}", icon_of(&n.purpose))

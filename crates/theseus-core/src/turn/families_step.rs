@@ -179,7 +179,7 @@ impl TurnRunner {
         let mut out: Vec<FamilyItem> = by
             .into_iter()
             .map(|(key, tools)| FamilyItem {
-                holds: family::summary(&key).unwrap_or_default(),
+                holds: family::holds(&key, tools.iter().map(|t| t.name.as_str())),
                 key,
                 tools,
             })

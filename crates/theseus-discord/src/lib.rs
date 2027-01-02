@@ -23,6 +23,7 @@
 
 pub mod bindings;
 mod courier;
+mod desk;
 mod diskwords;
 mod files;
 pub mod pair;

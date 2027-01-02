@@ -88,7 +88,7 @@ impl TurnRunner {
     /// Whether a task's notice about its budget has somewhere to go that is the owner's: a headless daemon has none.
     pub(super) fn tells_him(&self, t: &Turn<'_>) -> bool {
         t.tc.task.is_some()
-            && (self.place_rule.owner_dm_bound() || t.tc.outbox.target(t.tc.session_id).is_some())
+            && (self.place_rule.owner_reached() || t.tc.outbox.target(t.tc.session_id).is_some())
     }
 
     /// A task's own notice about its budget, which only notifies: in the owner's notify place (his DM when he has none), with

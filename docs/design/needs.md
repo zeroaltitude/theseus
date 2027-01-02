@@ -1,7 +1,13 @@
-# The four things Theseus needs (issue 177)
+# The two things Theseus needs, and what is added (issue 177, build 376)
 
-Claude, web search, Jev and Discord: a key or a bot each, which only the person can get. All four are required. A maker who
-is down never keeps Theseus from working.
+Claude and Jev: a key each, which only the person can get. A maker who is down never keeps Theseus from working.
+
+**Everything else is an addition, and its absence is no fault.** Each has one way in, ours: `theseus init`, a key under `[secrets]`,
+a word in the first line of health. `ADDITIONS` lists web search and Discord. `needs::settle` decides once, at the start, whether each
+is there, and turns it off for the whole program where it is not: no `web.search` is registered, and Discord's binding hands over to
+`theseus-discord`'s `desk.rs`, which takes what the outbox holds for the owner and writes it into the conversation Notices
+(`Core::tell_here`). Senders ask `PlaceRule::owner_reached`, and not whether a DM is bound. A question posts nothing there: every
+surface asks it itself.
 
 ## Where it is
 
@@ -23,7 +29,7 @@ is down never keeps Theseus from working.
 It starts and serves, and refuses every turn before it begins (`TurnRunner::await_secrets`, class `not_set_up`) with what is
 missing and the command that mends it. Nothing starts by itself meanwhile, and no model and no judgment is paid for: the
 driver starts no turn, takes no task and fires no reminder and no routine, so what falls due waits whole for the Theseus that
-has all four; the nightly work is not begun, and Jev is asked nothing, though its key may work. Health's
+has both; the nightly work is not begun, and Jev is asked nothing, though its key may work. Health's
 first line, the log and `theseusd check` say the same.
 
 It does not refuse to *start*, on purpose. A refusal at the start strands people: an update that installs before it checks, a
@@ -45,5 +51,5 @@ there only on a yes. A new key gets a file of its own, so an older one is never 
 
 `theseusd --scratch`, or `THESEUS_SCRATCH=true`, works with the keys it has, for a try, a test or a bench. Health's first line says
 so. It is on Discord only through a stand-in (`[discord] gateway_proxy`), never on its owner's bot. `.cargo/config.toml` sets the variable for `cargo test` and `cargo run`; the sims, the exam and the benches set it
-themselves. `[discord] enabled = false` and `[judge] enabled = false` are for such a one: they are honoured everywhere, and any
+themselves. `[judge] enabled = false` is for such a one: it is honoured everywhere, and any
 other Theseus counts the part as lacking.

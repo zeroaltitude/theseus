@@ -1,5 +1,5 @@
 //! `theseus init` (issues 121, 177): what it writes loads as a start loads it and names every secret by reference, never by value;
-//! each of the four things Theseus needs is asked for, tried and kept before the next; it can be left and gone on with; and
+//! each of the two things Theseus needs is asked for, tried and kept before the next, and then what is worth adding; it can be left and gone on with; and
 //! settings that are there are changed in what is answered and in nothing else.
 
 use std::path::Path;
@@ -133,9 +133,9 @@ fn bound(at: &Place) {
 }
 
 /// New settings are the template as this machine can run it, without a key, a provider or a model that is for a key nobody gave;
-/// they lack all four, and say so.
+/// they lack both things Theseus needs, and say so.
 #[test]
-fn new_settings_are_the_template_and_lack_all_four() {
+fn new_settings_are_the_template_and_lack_both_needs() {
     let dir = tempfile::tempdir().unwrap();
     let with = "[sandbox]\ndefault = \"l1\"\n";
     let whole: toml::Table = template().parse().unwrap();
@@ -145,7 +145,7 @@ fn new_settings_are_the_template_and_lack_all_four() {
     };
     let text = new_settings(&place(&dir), "x", &sandboxed).unwrap();
     let (cfg, _) = Config::parse(&text).unwrap();
-    assert_eq!(needs::lacking(&cfg).len(), 4);
+    assert_eq!(needs::lacking(&cfg).len(), 2);
     let names: Vec<_> = cfg.secrets.keys().map(String::as_str).collect();
     assert_eq!(
         names,
@@ -193,30 +193,35 @@ fn new_settings_are_the_template_and_lack_all_four() {
     assert_eq!(of(&on), of(&cfg));
 }
 
-/// Each of the four is said, with its page, tried as it is pasted, and in the settings before the next is asked for. A refused one
+/// Each of the two is said, with its page, tried as it is pasted, and in the settings before the next is asked for. A refused one
 /// is asked for again; one can be left; what is missing is named, and the next run goes on from there.
 #[test]
-fn the_four_are_asked_for_tried_and_kept_one_by_one() {
+fn the_two_are_asked_for_tried_and_kept_and_then_the_rest_is_offered() {
     let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
     let at = place(&dir);
     let (args, new) = makers.new_setup(&at);
-    let mut s = script(&["cut-off", "poor-key", "good-claude", "", "good-jev", ""]);
+    let mut s = script(&["cut-off", "poor-key", "good-claude", ""]);
     let left = mine::asks(&args, &at, &new, &mut s).unwrap();
-    assert_eq!(left, ["Web search", "Discord"], "{}", s.said);
+    assert_eq!(left, ["Jev"], "{}", s.said);
     for part in [
-        "Theseus needs four things",
-        "1 of 4: Claude,",
+        "Theseus needs two things",
+        "1 of 2: Claude,",
         "https://",
         "the key is not taken. Copy it again",
         "nothing to pay with",
         "Claude works.",
-        "4 of 4: Discord,",
+        "2 of 2: Jev,",
     ] {
         assert!(s.said.contains(part), "{part}: {}", s.said);
     }
     assert!(
+        !s.said.contains("Worth adding"),
+        "not before what it needs: {}",
+        s.said
+    );
+    assert!(
         !s.said.contains("may it start by itself"),
-        "not before all four are there: {}",
+        "not before both are there: {}",
         s.said
     );
     // The one without credit was kept as it was given, and the one that works has a file of its own.
@@ -238,7 +243,7 @@ fn the_four_are_asked_for_tried_and_kept_one_by_one() {
         );
     }
     let lacks: Vec<_> = needs::lacking(&cfg).iter().map(|l| l.need.name).collect();
-    assert_eq!(lacks, ["Web search", "Discord"]);
+    assert_eq!(lacks, ["Jev"]);
     // Gone on with: what works is not asked for again.
     for key in ["cut-off", "poor-key", "good-"] {
         assert!(!s.said.contains(key), "{key} was said back: {}", s.said);
@@ -246,7 +251,7 @@ fn the_four_are_asked_for_tried_and_kept_one_by_one() {
     bound(&at);
     makers.tried();
     let before = read(&at.config);
-    let mut s = script(&["good-search", "good-bot", "y"]);
+    let mut s = script(&["good-jev", "good-search", "good-bot", "y"]);
     assert_eq!(
         mine::asks(&args, &at, "", &mut s).unwrap(),
         NONE,
@@ -254,7 +259,11 @@ fn the_four_are_asked_for_tried_and_kept_one_by_one() {
         s.said
     );
     assert!(
-        s.answers.is_empty() && s.said.contains("Claude works."),
+        s.answers.is_empty()
+            && s.said.contains("Claude works.")
+            && s.said
+                .contains("Worth adding, now or later:\n  Web search,")
+            && s.said.contains("Worth adding: Discord,"),
         "{}",
         s.said
     );
@@ -294,7 +303,7 @@ fn the_four_are_asked_for_tried_and_kept_one_by_one() {
     }
 }
 
-/// With all four there, each is offered to be changed: Enter keeps it, and nothing that is not answered is touched, to the letter. One
+/// With everything there, each is offered to be changed: Enter keeps it, and nothing that is not answered is touched, to the letter. One
 /// that could not be tried does not take the place of one that is there.
 #[test]
 fn the_persons_part_again_changes_what_is_answered_and_nothing_else() {
@@ -363,12 +372,12 @@ fn a_maker_who_is_down_keeps_nobody_from_going_on() {
     let (args, new) = makers.new_setup(&at);
     let mut s = script(&[
         "busy-claude",
+        "good-jev",
         "env:se-cret",
         "env:bsk_a_slip",
         "n",
         "env:MADE_UP_SEARCH",
         "y",
-        "good-jev",
         "good-bot",
     ]);
     let left = mine::asks(&args, &at, &new, &mut s).unwrap();
@@ -394,26 +403,11 @@ fn a_key_that_waits_for_its_page_is_held() {
     let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
     let at = place(&dir);
     let (args, new) = makers.new_setup(&at);
-    let mut s = script(&[
-        "good-claude",
-        "good-search",
-        "poor-jev",
-        "",
-        "",
-        "good-closed",
-        "",
-        "",
-    ]);
+    let mut s = script(&["good-claude", "poor-jev", "", ""]);
     let left = mine::asks(&args, &at, &new, &mut s).unwrap();
-    assert_eq!(left, ["Jev", "Discord"], "{}", s.said);
-    for part in [
-        "Message Content Intent is off",
-        "Press Enter when that is done",
-    ] {
-        assert!(s.said.contains(part), "{part}: {}", s.said);
-    }
+    assert_eq!(left, ["Jev"], "{}", s.said);
     assert!(
-        !s.said.contains("What should Theseus call you"),
+        s.said.contains("Press Enter when that is done"),
         "{}",
         s.said
     );
@@ -424,18 +418,26 @@ fn a_key_that_waits_for_its_page_is_held() {
         "{tried:?}"
     );
     let (_, cfg) = super::loaded(&at.config).unwrap();
-    assert!(needs::lacking(&cfg).is_empty(), "both are kept");
+    assert!(needs::lacking(&cfg).is_empty(), "it is kept");
     // The next run has them, and asks for no paste.
     std::fs::write(dir.path().join("secrets/jev-api-key"), "good-by-now").unwrap();
-    let mut s = script(&["", "", ""]);
+    // A bot with a switch off is held the same way; it is an addition, and nothing waits for it.
+    let mut s = script(&["", "", "", "good-closed", "", ""]);
     assert_eq!(
         mine::asks(&args, &at, "", &mut s).unwrap(),
-        ["Discord"],
+        NONE,
         "{}",
         s.said
     );
+    for part in [
+        "Jev works.",
+        "Message Content Intent is off",
+        "Discord is not there yet, and nothing waits for it",
+    ] {
+        assert!(s.said.contains(part), "{part}: {}", s.said);
+    }
     assert!(
-        s.said.contains("Jev works.") && !s.said.contains("Paste it"),
+        !s.said.contains("What should Theseus call you"),
         "{}",
         s.said
     );
@@ -459,12 +461,12 @@ fn a_part_that_is_turned_off_is_asked_about_and_a_lost_line_is_asked_for() {
     let mut s = script(&["good-claude", "n"]);
     assert_eq!(
         mine::asks(&args, &at, "", &mut s).unwrap(),
-        ["Discord"],
+        NONE,
         "{}",
         s.said
     );
     assert!(read(&at.config).contains("enabled = false"));
-    let mut s = script(&["y"]);
+    let mut s = script(&["", "", "", "y"]);
     assert_eq!(
         mine::asks(&args, &at, "", &mut s).unwrap(),
         NONE,
@@ -476,6 +478,39 @@ fn a_part_that_is_turned_off_is_asked_about_and_a_lost_line_is_asked_for() {
         !now.contains("enabled = false") && now.contains("env:D"),
         "{now}"
     );
+}
+
+/// Two keys are enough: three questions with the one list of additions, where one Enter goes on. The same command adds one later.
+#[test]
+fn two_keys_are_enough_and_one_enter_leaves_the_rest_out() {
+    let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+    let at = place(&dir);
+    let (args, new) = makers.new_setup(&at);
+    let mut s = script(&["good-claude", "good-jev", "", "n"]);
+    let left = mine::asks(&args, &at, &new, &mut s).unwrap();
+    assert_eq!(left, NONE, "{}", s.said);
+    assert!(s.answers.is_empty(), "{}", s.said);
+    let named = at.named();
+    let flags = crate::init::steps::Named {
+        config: Some(&named),
+        ..Default::default()
+    };
+    assert_eq!(super::lacks(&flags), None);
+    let loads = || super::loaded(&at.config).unwrap().1;
+    assert_eq!(needs::not_added(&loads()), ["Web search", "Discord"]);
+    let text = read(&at.config);
+    assert!(
+        !text.contains("enabled"),
+        "nothing is written of them: {text}"
+    );
+    // Discord alone: by its name.
+    bound(&at);
+    let mut s = script(&["", "", "discord", "good-bot"]);
+    assert_eq!(mine::asks(&args, &at, "", &mut s).unwrap(), NONE);
+    assert_eq!(needs::not_added(&loads()), ["Web search"], "{}", s.said);
+    let mut s = script(&["", "", "good-search", ""]);
+    assert_eq!(mine::asks(&args, &at, "", &mut s).unwrap(), NONE);
+    assert!(needs::not_added(&loads()).is_empty(), "{}", s.said);
 }
 
 /// An older Theseus's ceiling reads as Jev turned off, and there may be no line that says so. A yes takes out what does it.
@@ -524,7 +559,7 @@ fn what_is_refused_is_not_kept() {
     let open = format!("file:{}", open.display());
     let mut s = script(&["a-bad", "b-bad", "c-bad", &open, "", "", ""]);
     let left = mine::asks(&args, &at, &new, &mut s).unwrap();
-    assert_eq!(left.len(), 4, "{}", s.said);
+    assert_eq!(left.len(), 2, "{}", s.said);
     assert!(s.said.contains("chmod 600"), "{}", s.said);
     assert!(!at.config.exists() && !dir.path().join("secrets").exists());
 }

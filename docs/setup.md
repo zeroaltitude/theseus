@@ -1,5 +1,9 @@
 # Setting it up
 
+**Theseus needs two keys: one for Claude and one for Jev.** With those it runs and works in full, in your terminal and on its own web
+page. Everything else is an addition. Each has one way in: the same command, its key in the same place, a word in the same line of
+`theseus health`. One that is not there is never a fault; Theseus does without it and does not bring it up.
+
 Theseus runs on Linux only, by design. An agent of yours can do this for you: say "Set up Theseus on this machine for me",
 with this repository's address, and it follows [agent-setup.md](agent-setup.md). Yourself, it is a few commands, from a
 checkout of this repository:
@@ -8,7 +12,7 @@ checkout of this repository:
 scripts/setup.sh --plan        # what this machine has and lacks, and what it would do; changes nothing
 scripts/setup.sh --apply ID    # do that plan, in the background: Rust and Node for you alone, the build, the programs in ~/.local/bin
 scripts/setup.sh --wait        # wait for its end, and hear how it ended
-~/.local/bin/theseus init      # asks for four things only you can get, tries each, and starts it
+~/.local/bin/theseus init      # asks for two things only you can get, tries each, offers the rest, and starts it
 ```
 
 `--plan` says each step as `done`, `to do` or `yours`. What is yours comes with its command: at most one line with sudo,
@@ -24,15 +28,24 @@ lines build what changed, install it, and restart the service.
 
 ## What you need
 
-Four things only you can get, and Theseus needs all four. Each is made on its maker's own page. The build takes long enough to get
+Two things only you can get. Each is made on its maker's own page. The build takes long enough to get
 them meanwhile:
 
 <!-- the needs of crates/theseus-protocol/src/setup.rs: a test writes it -->
 | | What it is | Where, and what to do there | What it asks and costs |
 |---|---|---|---|
 | **Claude** | the model that thinks and answers | <https://platform.claude.com/keys/api-keys>: make an account, buy credit under Billing, then press Create key | A card and prepaid credit. Roughly $2 to $60 a month for 40 messages a day, by the models it uses, and more when it works with tools |
-| **Web search** | so that it can look things up, with Brave | <https://api-dashboard.search.brave.com/app/keys>: make an account, take the Search plan, then press Add API Key | A card. The first 1,000 searches each month are free, the next 1,000 cost $5 |
 | **Jev** | the judge that picks a model for each message and checks whether an action can be undone, from TypeSafe | <https://console.typesafe.ai/keys>: sign in, add credit under Settings, Billing, then make a key | A card and prepaid credit; there is no free amount. Less than $1 a month for 300 judgments a day |
+<!-- its end -->
+
+### Worth adding
+
+`theseus init` offers these in one list after that, and one Enter goes on without them. They can be had any time by the same command.
+
+<!-- the additions of crates/theseus-protocol/src/setup.rs: a test writes it -->
+| | What it is | Where, and what to do there | What it asks and costs |
+|---|---|---|---|
+| **Web search** | so that it can look things up, with Brave | <https://api-dashboard.search.brave.com/app/keys>: make an account, take the Search plan, then press Add API Key | A card. The first 1,000 searches each month are free, the next 1,000 cost $5 |
 | **Discord** | where you talk to it from anywhere, and where it tells you what it did | <https://discord.com/developers/applications?new_application=true>: give your bot a name and press Create; on its Bot page turn on Message Content Intent and save, then press Reset Token and copy the token | A Discord account. No payment is asked for |
 <!-- its end -->
 
@@ -49,24 +62,24 @@ And a machine:
 - **A place for the keys**: files only you can read, which `theseus init` makes, or environment variables, or 1Password
   ([below](#keys-in-1password)).
 
-Everything else can wait, or be left out: language servers, AWS, GitHub, Google, voice, other model providers, 1Password.
+The rest can wait, or be left out: language servers, AWS, GitHub, Google, voice, other model providers, 1Password.
 A copy that outlives the machine needs an AWS account: [back-up-and-restore.md](back-up-and-restore.md).
 
 ## The settings: `theseus init`
 
-`theseus init` (issues 121 and 177; it runs `theseusd init`) takes you through the four in one go, asks whether a task may
+`theseus init` (issues 121 and 177; it runs `theseusd init`) takes you through the two, offers web search and Discord, asks whether a task may
 start by itself, and then starts Theseus as your service, on a yes.
 
-1. **Each key** is pasted with nothing shown and tried at once: one short answer from Claude, one search, one question to
-   Jev, all together about a cent. A key that is refused is asked for again, and a word says why. One that works goes into
+1. **Each key** is pasted with nothing shown and tried at once: one short answer from Claude, one question to
+   Jev, one search where you add that, all together about a cent. A key that is refused is asked for again, and a word says why. One that works goes into
    `~/.theseus/secrets/`, mode 600, and the settings name that file. Instead of a key you can give a reference: `env:NAME`,
    `file:PATH` or an `op://` one. When a maker can't be reached just then, the key is kept, that is said, and you go on.
-2. **Discord** comes last. The bot connects and the terminal shows a one-time code. Send the bot that code in a direct
+2. **What is worth adding** comes after that: web search and Discord, in one list. Enter goes on without either; `discord` adds that one alone. For Discord the bot connects and the terminal shows a one-time code. Send the bot that code in a direct
    message from your own account (invite it to a server of yours first if you share none; the terminal gives the link). Only
    whoever sends that code is bound as the owner; five wrong codes end the pairing.
 3. **You can leave it** at any question: Enter goes on to the next, and what you gave is in the settings already
    (`~/.theseus/theseus.toml`, never with a key in it; `~/.theseus/bindings.toml` says who you are on Discord). The same
-   command goes on from there. It is done when all four are there, and starts nothing before.
+   command goes on from there. It is done when both keys are there, and starts nothing before.
 4. **Tasks**: when you give Theseus a task, it asks before it starts, each time, unless you say here that it may start by
    itself. The setting is `[tasks] start`, `"ask"` or `"auto"`, and you can change it later by asking Theseus to.
 5. **The rest**: the service and language servers ([lsp-service.md](lsp-service.md)) are offered in a sentence each. The last
@@ -82,12 +95,25 @@ somewhere else (the config then names its own state directory, and the daemon is
 
 ### When one is missing, or stops working
 
-**A Theseus whose settings lack one of the four answers nothing** but which one it is and the command that mends it: `theseus
+**A Theseus whose settings lack one of the two answers nothing** but which one it is and the command that mends it: `theseus
 init --keys`. It says so in `theseus health`, in its log and wherever you write to it; `theseusd check` fails with the same
 words. (Settings without any line for Claude's key do not load at all; the same command mends them.) It reads that off the settings
 alone. A key that its maker refuses, a vault or a file that can't be read, and a maker
 who is down for a day are something else: Theseus starts and works on without that part, says so, and has it back when it
 is back.
+
+### Without web search, without Discord
+
+Nothing is said of either in the settings, or it is turned off there: it is all the same. `theseus health` has one line for it, `not set
+up: Web search, Discord`. To add one, run `theseus init`. To take one away, take its key out of the settings or ask Theseus to; that is
+a change like any other. Theseus takes it up when it starts again.
+
+- **Without web search** Theseus has no tool for it and is not told of one. It still reads an address you give it.
+- **Without Discord** you talk to it in the terminal (`theseus ask`, `theseus tui`) and on its web page. Whoever runs it is its owner; no
+  name has to be set. What it asks you is asked there, and answered there. What it would write to your direct messages is in a
+  conversation called **Notices**, which both show: reminders, the morning note and the digest, money lines, what a routine reports.
+  Where a message on Discord has a button, the notice names the command. Nothing reaches your phone.
+- **Discord taken away** from a Theseus that had it: what was still to be sent there is told in Notices.
 
 The pairing's link asks for what a DM and channels need. The invite link Theseus prints later in health (a bound guild
 the bot is not in, task channels it may not make) asks for Manage Events and Create Events too while
@@ -119,9 +145,8 @@ scripts/setup.sh --op-token-file ~/.config/theseus/op-token              # do it
 ```
 
 On a new machine that run writes `/etc/theseus/theseus.toml` and stops at step 5 below: its `[secrets]` are placeholders. Put
-your own vault's reference in place of each one. Theseus needs `anthropic_api_key`, `brave_api_key`, `jev_api_key` and
-`discord_bot_token`; of a service you don't use take out the line, and with a model provider's its table under `[providers]` and
-the `[profiles]` that name it. Then run the same command again: it names one more command, which tries the four and introduces you to
+your own vault's reference in place of each one. Theseus needs `anthropic_api_key` and `jev_api_key`; of a service you don't use take out the line, and with a model provider's its table under `[providers]` and
+the `[profiles]` that name it. Then run the same command again: it names one more command, which tries them and introduces you to
 your bot, and after that it goes to its end. It checks the config, installs and
 starts the service, and shows its health. The directory `/etc/theseus` takes sudo once, and is made yours.
 
@@ -211,7 +236,7 @@ has begun.
 
 To try a build, or to prove the script itself, without touching your own daemon, give a scratch run its own of
 everything, and say that it is one: `theseusd --scratch`, or `THESEUS_SCRATCH=true`, works with the keys it has, where any other
-Theseus needs all four. It stays off Discord. `theseus health` says so on its first line.
+Theseus needs its two. It stays off Discord. `theseus health` says so on its first line.
 
 ```
 D=/tmp/theseus-scratch
