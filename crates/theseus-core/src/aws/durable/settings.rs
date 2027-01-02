@@ -776,8 +776,9 @@ impl crate::Core {
                 return self.store.delete_meta(TOLD);
             };
             let text = self.tools.scrubber.scrub(&stay_text(line)).0;
-            let body = json!({"kind": "notice", "text": text});
-            let (post, mut frame) = self.outbox.stage_to_operator(None, body)?;
+            let (post, mut frame) = self
+                .outbox
+                .stage_to_operator(None, json!({"kind": "notice", "text": text}))?;
             let mark =
                 theseus_store::NewRecord::json(theseus_store::kinds::META, Some(TOLD), &true)?;
             frame.push(mark);

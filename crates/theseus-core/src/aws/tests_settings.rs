@@ -293,7 +293,7 @@ async fn a_key_in_a_command_an_address_a_comment_or_a_block_does_not_go() {
         "mcp.servers.b.command in theseus.toml",
         "mcp.servers.c.url in theseus.toml",
         "mcp.servers.e.command in theseus.toml",
-        "personas/tern/account.json (it holds a private key)",
+        "personas/tern/account.json (it holds a private key, line 1)",
         "line 1 in personas/tern/soul.md",
     ] {
         assert!(out.contains(named), "{named} in {out}");
