@@ -271,7 +271,12 @@ fn nothing_in_the_template_is_taken_for_a_secrets_value() {
     let scrubber = crate::scrub::Scrubber::default();
     let text = uncommented(Config::EXAMPLE_TOML);
     let held = crate::aws::durable::settings::held(&text, &scrubber).unwrap();
-    assert!(held.is_empty(), "{held:?}");
+    // The one name of a secret that the template's own `[secrets]` does not have.
+    let only = (
+        "telemetry.headers_secret".to_string(),
+        "otlp_headers".to_string(),
+    );
+    assert_eq!(held, [only]);
 }
 
 /// The template with every commented-out parameter un-commented: each `# `

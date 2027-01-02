@@ -183,6 +183,8 @@ async fn no_secrets_value_goes_and_the_setting_is_named() {
         "store/mcp-oauth/notes.json",
         "vault-cache.json",
         "sessions.json",
+        "identity/key",
+        "identity.key",
         "personas/tern/api_key.txt",
     ] {
         lab.write(&format!("state/{at}"), kept);
@@ -413,6 +415,8 @@ fn every_name_in_the_state_folder_is_decided() {
     assert!(open.is_empty(), "new in the state folder: {open:?}. If a person or Theseus wrote it and nothing can make it \
         again, it goes into `GO` (aws/durable/settings.rs); else into `STAY`, with the reason. Never a secret into `GO`");
     for never in [
+        "identity",
+        "identity.key",
         "secrets",
         "op-token",
         "owner-proof.json",
@@ -437,7 +441,7 @@ fn read(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
             read(&p, out);
         } else if name.ends_with(".rs") {
             let text = std::fs::read_to_string(&p).unwrap();
-            let text = text.split("#[cfg(test)]\nmod ").next().unwrap();
+            let text = text.split("#[cfg(test)]\nmod tests {").next().unwrap();
             let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
             out.push((
                 p,

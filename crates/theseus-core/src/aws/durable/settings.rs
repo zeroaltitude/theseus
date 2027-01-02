@@ -71,6 +71,8 @@ pub const STAY: &[(&str, &str)] = &[
     ("theseus.sock", "a socket"),
     // Secrets, and caches of them: filled again from where they came, and one more place to lose them from. What was
     // read from the vault and a provider's sessions are in memory alone today; should one get a file, it goes here.
+    // The private half of this server's own key pair, wherever it lies: a restored machine makes a pair of its own.
+    ("identity", "never backed up: a new machine is a new one"),
     ("secrets", "the keys given to `theseus init`"),
     ("op-token", "the vault's own token"),
     ("owner-proof", "the authenticator's key"),
@@ -269,6 +271,7 @@ fn words(line: &str) -> impl Iterator<Item = &str> {
 
 /// Whether the shape of a known kind of key is there with a word's first character and not without it: `task-…` has `sk-`.
 fn known_start(w: &str) -> bool {
+    // plain cut: looked at, and not kept
     let (head, rest) = (w.get(..11), w.get(1..11));
     head.is_some_and(secret_shaped) && !rest.is_some_and(secret_shaped)
 }
@@ -284,8 +287,9 @@ pub(crate) fn held(text: &str, scrubber: &Scrubber) -> Result<Vec<(String, Strin
     while let Some((at, secret, v)) = todo.pop() {
         match v {
             toml::Value::Table(t) => todo.extend(t.into_iter().map(|(k, v)| {
-                // `key` is a key's public name too (`[signing] key`, a persona's).
-                let names_one = k != "key" && key_reason(&k) == Some(SECRET_REASON);
+                // `key` is a key's public name too (`[signing] key`, a persona's), and `[broker.secrets]` has postures.
+                let other = k == "key" || k == "secrets" && !at.is_empty();
+                let names_one = !other && key_reason(&k) == Some(SECRET_REASON);
                 let at = if at.is_empty() {
                     k
                 } else {
@@ -299,7 +303,9 @@ pub(crate) fn held(text: &str, scrubber: &Scrubber) -> Result<Vec<(String, Strin
                 let fine = local || SecretRef::parse(&s).is_ok();
                 let named = names.is_some_and(|n| n.contains_key(&s));
                 let address = crate::config_change::show::credential_like(&s);
-                let value = secret || address || words(&s).any(credential_shaped);
+                // A host's pinned key is its public one.
+                let shaped = !at.ends_with("host_key") && words(&s).any(credential_shaped);
+                let value = secret || address || shaped;
                 if !fine && (value && !named || scrubber.scrub(&s).1 > 0) {
                     out.push((at, s));
                 }
