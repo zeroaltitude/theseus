@@ -38,7 +38,7 @@ impl TurnRunner {
         &self,
         sid: &str,
         m: &Steered,
-        files: &[crate::attach::Attachment],
+        files: &[crate::node::Attachment],
         (records, shown): (&mut Vec<NewRecord>, &mut Vec<(Arc<AtOnce>, Action)>),
     ) -> Result<()> {
         let names = files.iter().map(|a| a.name.clone()).collect();
