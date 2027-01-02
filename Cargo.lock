@@ -6615,7 +6615,7 @@ dependencies = [
 
 [[package]]
 name = "theseus"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6635,7 +6635,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-aws"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "aws-credential-types",
  "aws-sigv4",
@@ -6659,7 +6659,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-aws-catalog"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "brotli",
  "brotli-decompressor 5.0.3",
@@ -6671,7 +6671,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-aws-guard"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6683,7 +6683,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-core"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -6733,7 +6733,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-discord"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -6767,7 +6767,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-exam"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -6787,7 +6787,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-files"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -6801,7 +6801,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-follow"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "libc",
  "serde",
@@ -6813,7 +6813,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-google"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "percent-encoding",
@@ -6830,7 +6830,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-index"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "candle-core",
@@ -6860,7 +6860,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-judge"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6883,7 +6883,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-kernel"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "hex",
@@ -6905,7 +6905,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-lsp"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "libc",
  "serde",
@@ -6937,7 +6937,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-mcp"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -6959,14 +6959,14 @@ dependencies = [
 
 [[package]]
 name = "theseus-memory"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "theseus-ontology"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "hex",
  "proptest",
@@ -6978,7 +6978,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-protocol"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6987,7 +6987,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-root-install"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "libc",
  "tempfile",
@@ -6995,7 +6995,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-sandbox"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "libc",
  "serde",
@@ -7006,7 +7006,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-sim"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -7032,7 +7032,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-store"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -7051,7 +7051,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-tools"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "diffy",
@@ -7076,7 +7076,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-tui"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -7094,7 +7094,7 @@ dependencies = [
 
 [[package]]
 name = "theseus-voice"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -7119,7 +7119,7 @@ dependencies = [
 
 [[package]]
 name = "theseusd"
-version = "1.0.6"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "axum",
