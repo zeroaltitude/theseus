@@ -85,8 +85,8 @@ impl Names {
     }
 }
 
-/// What stands beside the turns, in dollars, and how much of it, in micros, is the most some calls may have cost.
-type Beside = (f64, Option<u64>);
+/// What stands beside the turns in dollars, and what of it is the most some calls may have cost, in micros.
+type Stands = (f64, Option<u64>);
 
 impl Core {
     /// Fills `out`'s groups with the parts' names, each with its flows, and says what stands beside the turns.
@@ -104,14 +104,13 @@ impl Core {
         Ok(())
     }
 
-    /// Every name of the window's turns with what was for it, and what stands beside the turns, with what of it is the most
-    /// some calls may have cost, in micros.
+    /// Every name of the window's turns with what was for it, and what stands beside the turns.
     pub(super) fn by_part(
         &self,
         sorter: &mut Sorter<'_>,
         p: &LedgerSpendParams,
         turns: &[Booked],
-    ) -> Result<(Names, Option<Beside>), RpcFailure> {
+    ) -> Result<(Names, Option<Stands>), RpcFailure> {
         let mut names = Names::default();
         let mut so_far: HashMap<&str, f64> = HashMap::new();
         let mut seen = HashSet::new();
