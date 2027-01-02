@@ -67,6 +67,9 @@ pub struct Record {
     pub spent: (String, Micros),
     #[serde(default)]
     pub ended_at_ms: Option<u64>,
+    /// Where it last came from, which keeps a place at the door for it after a restart too.
+    #[serde(default)]
+    pub from: Option<IpAddr>,
     /// When it last took another name.
     #[serde(default)]
     pub named_at_ms: Option<u64>,
@@ -87,6 +90,7 @@ impl Record {
             proven: false,
             spent: Default::default(),
             ended_at_ms: None,
+            from: None,
             named_at_ms: None,
         }
     }
@@ -129,6 +133,8 @@ struct Seen {
     reached_ms: Option<u64>,
     failed: Option<(u64, String)>,
     from: Option<IpAddr>,
+    /// When the owner was last told that two servers show its key.
+    two_told: Option<u64>,
     /// When a new connection of one end took the place of its older one.
     pushed: VecDeque<u64>,
 }
@@ -187,12 +193,14 @@ pub struct Board {
 struct Strangers(Vec<(IpAddr, u64, bool)>);
 
 impl Strangers {
-    /// Whether one from `ip` may ask now: three an hour, and none for an hour after a no.
+    /// Whether one from `ip` may ask now: three an hour, and none for an hour after a no; and ten an hour from everywhere. Each is a try at
+    /// the six digits, whether or not it stays to the end, so this is asked before a number of this server's own goes out.
     fn may_ask(&mut self, ip: IpAddr, now: u64) -> bool {
         let ip = house(ip);
         self.0.retain(|(_, at, _)| at + HOUR_MS > now);
         let before: Vec<_> = self.0.iter().filter(|(i, ..)| *i == ip).collect();
-        let may = before.len() < 3 && !before.iter().any(|(.., no)| *no);
+        let all = self.0.iter().filter(|(.., no)| !no).count();
+        let may = all < 10 && before.len() < 3 && !before.iter().any(|(.., no)| *no);
         if may {
             self.0.push((ip, now, false));
         }
@@ -490,6 +498,14 @@ impl Core {
             ));
         }
         (!said.is_empty()).then(|| said.join(" · "))
+    }
+}
+
+#[cfg(test)]
+impl Core {
+    /// Whether anybody was sent away at the door for `why`.
+    pub(crate) fn partners_refused(&self, why: &'static str) -> bool {
+        self.partners.lock().refused.contains_key(why)
     }
 }
 

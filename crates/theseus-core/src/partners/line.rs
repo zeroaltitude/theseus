@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use futures_util::FutureExt as _;
 use theseus_mcp::link::{Kind, Line, Link, Me, Pairing, Peer, Said, Stream};
 use theseus_protocol::now_unix_ms;
 use theseus_protocol::outbox::Receipt;
@@ -36,6 +37,10 @@ const RENEW: Duration = Duration::from_secs(4 * 3600);
 /// Connections at once that nobody is proven on yet: any, and those from where a partner last came from; and new ones a second.
 const STRANGERS: usize = 12;
 const FRIENDS: usize = 4;
+/// Of those nobody is proven on, as many from one network at once.
+const FROM_ONE: usize = 3;
+/// A connection that stood for so long was a real one: after its end the next try is at once.
+const STOOD_MS: u64 = 60_000;
 const A_SECOND: u32 = 50;
 /// What this owner's own no comes to.
 const NO: &str = "You said no. Nothing was kept.";
@@ -126,7 +131,16 @@ async fn listen(core: Arc<Core>, at: String) {
     };
     let said = l.local_addr().map_or(at, |a| a.to_string());
     tracing::info!(at = %said, "listening for other servers");
-    core.partners.lock().listens = Some(Ok(said));
+    {
+        let all = core.partners().unwrap_or_default();
+        let mut inner = core.partners.lock();
+        inner.listens = Some(Ok(said));
+        for r in all {
+            inner.seen.entry(r.id).or_default().from = r.from;
+        }
+    }
+    // Who is at the door just now that nobody is proven on, by the network each comes from.
+    let waiting: Arc<std::sync::Mutex<Vec<IpAddr>>> = Arc::default();
     let (strangers, friends) = (
         Arc::new(Semaphore::new(STRANGERS)),
         Arc::new(Semaphore::new(FRIENDS)),
@@ -156,10 +170,21 @@ async fn listen(core: Arc<Core>, at: String) {
             .then(|| friends.clone().try_acquire_owned().ok())
             .flatten();
         let place = place.or_else(|| strangers.clone().try_acquire_owned().ok());
-        let Some(place) = place.filter(|_| friend || second.1 <= A_SECOND) else {
+        let house = super::house(ip);
+        let many = {
+            let all = waiting.lock().unwrap_or_else(|e| e.into_inner());
+            all.iter().filter(|i| **i == house).count() >= FROM_ONE
+        };
+        let fits = friend || (second.1 <= A_SECOND && !many);
+        let Some(place) = place.filter(|_| fits) else {
             core.sent_away("busy", ip);
             continue;
         };
+        waiting
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(house);
+        let waiting = waiting.clone();
         let core = core.clone();
         tokio::spawn(async move {
             let me = core
@@ -169,6 +194,12 @@ async fn listen(core: Arc<Core>, at: String) {
                 .expect("it listens with an identity")
                 .clone();
             let came = timeout(PROMPT, me.take(kept_alive(io))).await;
+            {
+                let mut all = waiting.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(n) = all.iter().position(|i| *i == house) {
+                    all.swap_remove(n);
+                }
+            }
             drop(place);
             match came {
                 Ok(Ok((line, peer))) => came_in(&core, &me, line, peer, ip).await,
@@ -191,12 +222,7 @@ async fn came_in(core: &Arc<Core>, me: &Me, line: Line, peer: Peer, ip: IpAddr) 
                 Ok(Ok(line)) => line,
                 _ => return,
             };
-            core.partners
-                .lock()
-                .seen
-                .entry(r.id.clone())
-                .or_default()
-                .from = Some(ip);
+            core.partner_came_from(&r, ip);
             let r = core.partner_named(r, &peer.name);
             if let Ok(link) = Link::begin(line, served(core, &r.id, None)).await {
                 joined(core, &r, link);
@@ -215,7 +241,11 @@ async fn came_in(core: &Arc<Core>, me: &Me, line: Line, peer: Peer, ip: IpAddr) 
                     Ok(Ok(p)) => {
                         open(core, p, Ok(ip));
                     }
-                    _ => core.sent_away("not proven", ip),
+                    // It has had this server's sealed number, and went: that is a try, and it has no other for an hour.
+                    _ => {
+                        core.partners.lock().strangers.no(ip, now);
+                        core.sent_away("went away before the code", ip);
+                    }
                 }
                 return;
             }
@@ -263,7 +293,16 @@ async fn tending(core: &Arc<Core>, id: &str) {
                 () = sleep(RENEW), if link.opened => if link.busy() == 0 { link.close() },
                 _ = news.changed() => {}
             }
-            wait = FIRST;
+            let since = core.partners.lock().up.get(id).map_or(0, |u| u.since_ms);
+            if link.is_up() || since + STOOD_MS < now_unix_ms() {
+                wait = FIRST;
+                continue;
+            }
+            // It let in and closed: not at once again, or the two would do nothing else.
+            tokio::select! {
+                () = sleep(wait) => wait = (wait * 2).min(LONGEST),
+                _ = news.changed() => {}
+            }
             continue;
         }
         let Some(at) = r.address.clone() else {
@@ -328,6 +367,11 @@ fn joined(core: &Arc<Core>, r: &Record, link: Link) {
     let now = now_unix_ms();
     let lower = core.own_sha256().is_some_and(|own| own < r.sha256);
     let mut inner = core.partners.lock();
+    // Ended while the connection was being made: then there is none.
+    if core.partner(&r.id).is_none() {
+        link.close();
+        return;
+    }
     let old = inner.up.get(&r.id).filter(|u| u.link.is_up()).cloned();
     let stays = old
         .as_ref()
@@ -347,7 +391,12 @@ fn joined(core: &Arc<Core>, r: &Record, link: Link) {
         seen.pushed.retain(|t| t + 600_000 > now);
     }
     // One server would not do that: it opens a connection only when it has none.
-    let two = same_end && seen.pushed.len() == 5;
+    let two = same_end
+        && seen.pushed.len() >= 5
+        && seen.two_told.is_none_or(|t| t + super::HOUR_MS < now);
+    if two {
+        seen.two_told = Some(now);
+    }
     drop(inner);
     match (stays, old) {
         (true, Some(old)) => old.link.retire(),
@@ -415,7 +464,12 @@ fn open(core: &Arc<Core>, p: Pairing, way: Result<IpAddr, String>) -> Option<Par
     tokio::spawn(async move {
         let from = way.clone().ok();
         let done = tokio::select! {
-            r = timeout(TO_ANSWER, minded(&core, p, way, words, &step)) => r.unwrap_or_else(|_| Err("Ten minutes went by without both answers. Nothing was kept.".into())),
+            r = timeout(TO_ANSWER, std::panic::AssertUnwindSafe(minded(&core, p, way, words, &step)).catch_unwind()) => match r {
+                Ok(Ok(done)) => done,
+                // The place is free again, whatever went wrong in there.
+                Ok(Err(_)) => Err("It broke off here. Nothing was kept.".into()),
+                Err(_) => Err("Ten minutes went by without both answers. Nothing was kept.".into()),
+            },
             () = core.partners.stop.cancelled() => Err("This server is stopping.".into()),
         };
         {
@@ -463,6 +517,7 @@ async fn minded(
         Ok(ip) => {
             let r = Record {
                 proven: true,
+                from: Some(ip),
                 ..Record::new(&peer, own, None)
             };
             let line = p.first_yes().await.map_err(gone)?;
@@ -561,6 +616,20 @@ fn served(
 }
 
 impl Core {
+    /// `r` came from `ip`: for the door, and kept when it is another address than before.
+    fn partner_came_from(&self, r: &Record, ip: IpAddr) {
+        (self.partners.lock().seen.entry(r.id.clone()))
+            .or_default()
+            .from = Some(ip);
+        if r.from != Some(ip) {
+            let kept =
+                self.partner_changed::<PartnerPaired<'_>>(&r.id, None, |r| r.from = Some(ip));
+            if let Err(e) = kept {
+                tracing::warn!(error = %format!("{e:#}"), "where a partner came from was not kept");
+            }
+        }
+    }
+
     /// Whether a server with this key may come here under `name`, or why not. What its words stand under is never the owner's name, nor
     /// this server's.
     pub(crate) fn partner_may_be_called(&self, name: &str, sha256: &str) -> Result<(), String> {

@@ -18,12 +18,15 @@ Another Theseus, the owner's own or a friend's, that this one knows by its key. 
   get lost: Lantern keeps its record before its first question, and Halcyon keeps its own when that question comes. If it never comes, Lantern is
   told at the next try that it is not known, and drops a record that never carried a question.
 - **Why a code.** An address proves nothing. Somebody in between has a line to each of the two, with keys of its own, and then the two screens
-  show two codes. Nobody can work towards a code: Lantern sends the hash of a random number, Halcyon sends its number, and only then does Lantern
-  send its own. The code is made of both numbers, both fingerprints and what the connection alone has. So six digits are one chance in a million,
-  and each try needs both owners. A code made of the keys alone would be found by making keys until one fits.
+  show two codes. Nobody can work towards a code: Halcyon, which was
+  asked, sends the hash of a random number, Lantern sends its number, and only then does Halcyon send its own. The code is made of both numbers, both
+  fingerprints and what the connection alone has. So six digits are one chance in a million at each try. Lantern's owner begins each of his by hand.
+  Halcyon's sees only those that stay to the end, so **Halcyon counts them: ten an hour from everywhere**, counted before a number of its own goes
+  out. That is one in 100,000 an hour at most for somebody on the way. The price: strangers on an open address can use up the ten, and then nobody
+  is paired there for an hour. A code made of the keys alone would be found by making keys until one fits.
 - **Who may ask.** Where `[server] listen` is set, anybody who reaches it: one request at a time, three an hour from one address (one `/64` of
-  IPv6), none for an hour after a no. Before the owner sees anything the name must be one, and must not be kept for another key
-  (`server_name.rs`). A stranger can still take up that one place on an open address; a no frees it. Listening on a VPN's address keeps strangers
+  IPv6), none for an hour after a no. Before the owner sees anything the name must be one, and must not be kept for another key,
+  nor be a role ("owner"), this server's name or its owner's (`server_name.rs`). A stranger can still take up that one place on an open address; a no frees it. Listening on a VPN's address keeps strangers
   out altogether.
 
 ## The line

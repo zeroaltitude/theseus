@@ -239,7 +239,8 @@ impl Me {
                 "it is no Theseus of a kind this one knows".into(),
             ));
         };
-        let raw = key[key.len() - RAW..].to_vec();
+        let raw = (key.len().checked_sub(RAW)).and_then(|n| key.get(n..));
+        let raw = (raw.ok_or_else(|| End::Broke("its key does not read".into()))?).to_vec();
         let shared = [0; 32];
         let shared = match &io {
             TlsStream::Client(c) => {
@@ -282,16 +283,23 @@ impl Me {
     ) -> Result<Pairing, End> {
         tokio::time::timeout(PROMPT, async {
             let mut line = self.tls(io, true, None).await?;
-            let mine: [u8; 32] = rand::random();
-            line.send(self, Kind::Asks, seal(&mine, &self.id)).await?;
+            line.send(self, Kind::Asks, [0; 32]).await?;
             line.said(Said::Asked).await?;
             let peer = line.peer(self).await?;
             if !fits(&peer) || peer.id == self.id {
                 return Err(End::Refused(Said::Name));
             }
+            // The other end is bound by its seal now, and sees the code first. Who stands in between learns what this owner sees only
+            // here, from an owner who began by hand, and then has but the few tries that the server it goes on to gives in an hour.
+            let mine: [u8; 32] = rand::random();
             line.io.write_all(&mine).await?;
             line.io.flush().await?;
-            let code = line.code([&mine, &peer.word, &self.id, &peer.id]);
+            let mut theirs = [0; 32];
+            line.io.read_exact(&mut theirs).await?;
+            if seal(&theirs, &peer.id) != peer.word {
+                return Err(End::Broke("its seal does not fit".into()));
+            }
+            let code = line.code([&mine, &theirs, &self.id, &peer.id]);
             Ok(Pairing { line, peer, code })
         })
         .await
@@ -316,12 +324,11 @@ impl Me {
     pub async fn hear(&self, mut line: Line, peer: Peer) -> Result<Pairing, End> {
         let mine: [u8; 32] = rand::random();
         line.say(Said::Asked).await?;
-        line.send(self, Kind::Asks, mine).await?;
+        line.send(self, Kind::Asks, seal(&mine, &self.id)).await?;
         let mut theirs = [0; 32];
         line.io.read_exact(&mut theirs).await?;
-        if seal(&theirs, &peer.id) != peer.word {
-            return Err(End::Broke("its seal does not fit".into()));
-        }
+        line.io.write_all(&mine).await?;
+        line.io.flush().await?;
         let code = line.code([&theirs, &mine, &peer.id, &self.id]);
         Ok(Pairing { line, peer, code })
     }
@@ -682,7 +689,9 @@ impl Link {
             .map_err(|_| End::Broke("its answer does not read".into()))?;
         match v["error"]["message"].as_str() {
             Some(why) => Err(End::Answered(clip(why, 500))),
-            None => Ok(v["result"].take()),
+            // Never by `v["result"]`: to write by a name into what is no object ends the program.
+            None => (v.get_mut("result").map(Value::take))
+                .ok_or_else(|| End::Broke("its answer does not read".into())),
         }
     }
 

@@ -19,6 +19,15 @@ fn a_stranger_asks_now_and_then() {
     assert!(s.may_ask(a, HOUR_MS + 1) && s.may_ask(b, HOUR_MS + 8));
 }
 
+/// Ten tries an hour at the six digits, however many addresses they come from.
+#[test]
+fn all_strangers_together_ask_ten_times_an_hour() {
+    let mut s = Strangers::default();
+    let from = |n: u64| ip(&format!("2001:db8:{n:x}::1"));
+    assert_eq!((0..500).filter(|n| s.may_ask(from(*n), *n)).count(), 10);
+    assert!(s.may_ask(from(9_000), HOUR_MS + 1));
+}
+
 /// Whatever two connections meet, both ends keep the same one.
 #[test]
 fn both_ends_keep_the_same_of_two() {
@@ -50,6 +59,7 @@ fn a_days_money_is_shared_by_what_runs_and_opens_again() {
         proven: true,
         spent: Default::default(),
         ended_at_ms: None,
+        from: None,
         named_at_ms: None,
     };
     assert_eq!(r.left("d1", 0), Some(2_000_000));

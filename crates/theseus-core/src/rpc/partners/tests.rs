@@ -615,6 +615,95 @@ async fn an_ended_pairing_does_not_come_back() {
     assert!(partners(&b).is_empty() && b.core.partner(&r.id).is_none());
 }
 
+/// A server that has had the sealed number and goes away has used up its try, whatever it would have shown: the other owner's server does
+/// not hear it again within the hour.
+#[tokio::test(flavor = "multi_thread")]
+async fn who_goes_away_before_the_code_has_had_its_try() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    let who = a.core.identity.get().unwrap().identity.as_ref().unwrap();
+    let (at, me) = (b.at().await, who.shown("Lantern").unwrap());
+    let io = || async { Box::new(tokio::net::TcpStream::connect(&at).await.unwrap()) };
+    // It looks at who is there, and leaves before it has sent a number of its own.
+    assert!(me.ask_to_pair(io().await, |_| false).await.is_err());
+    until(|| b.core.partners_refused("went away before the code")).await;
+    assert!(b.core.partners.asked().is_none(), "nobody was asked");
+    let why = line::connect(&a.core, &at).await.unwrap_err();
+    assert!(why.contains("no request just now"), "{why}");
+}
+
+/// At the real door: the ML-DSA key of a partner with another Ed25519 key is a stranger's, and is told so.
+#[tokio::test(flavor = "multi_thread")]
+async fn half_of_a_partners_keys_opens_nothing() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let half = (a.core.identity.get().unwrap().identity.as_ref().unwrap()).half_of_it("Lantern");
+    let r = a.core.partner_called("Halcyon").unwrap();
+    let whole = |h: &str| -> [u8; 32] { hex::decode(h).unwrap().try_into().unwrap() };
+    let io = Box::new(tokio::net::TcpStream::connect(b.at().await).await.unwrap());
+    let end = half
+        .open(io, whole(&r.sha256), whole(&r.key))
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            end,
+            theseus_mcp::link::End::Refused(theseus_mcp::link::Said::Unknown)
+        ),
+        "{end}"
+    );
+    // The right one's line stands all the while.
+    assert!(a.core.partner_ask("Halcyon", "Still there?").await.is_ok());
+}
+
+/// Strangers from other addresses, renewed without end, keep no partner out, and the server that they crowd has just been started again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lasting_crowd_keeps_no_partner_out_after_a_restart() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let b = b.again("Halcyon", true).await;
+    let at: std::net::SocketAddr = b.at().await.parse().unwrap();
+    let crowd = tokio::spawn(async move {
+        let mut held = std::collections::VecDeque::new();
+        loop {
+            for n in 2..12 {
+                let s = tokio::net::TcpSocket::new_v4().unwrap();
+                s.bind(format!("127.0.0.{n}:0").parse().unwrap()).unwrap();
+                if let Ok(s) = s.connect(at).await {
+                    held.push_back(s);
+                }
+            }
+            while held.len() > 300 {
+                held.pop_front();
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    });
+    until(|| b.core.partners_refused("busy")).await;
+    let id = a.core.partner_called("Halcyon").unwrap().id;
+    a.core.partner_moved(&id, Some(at.to_string())).unwrap();
+    until(|| a.up("Halcyon") && b.up("Lantern")).await;
+    crowd.abort();
+}
+
+/// A partner that lets in and closes is not called again at once, and again, and again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_closes_at_once_is_tried_with_a_wait() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let id = a.core.partner_called("Halcyon").unwrap().id;
+    let (began, mut times) = (Instant::now(), 0);
+    while began.elapsed() < Duration::from_secs(6) {
+        if let Some(l) = a.core.partners.link_of(&id) {
+            l.close();
+            times += 1;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!((2..=5).contains(&times), "{times} lines in six seconds");
+    until(|| a.up("Halcyon")).await;
+}
+
 /// A crowd that connects and says nothing keeps no partner out for long, and is counted.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_silent_crowd_keeps_no_partner_out() {
