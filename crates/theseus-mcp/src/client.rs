@@ -1080,16 +1080,22 @@ impl Drop for Outstanding<'_> {
     }
 }
 
-/// Begin the connection, or begin it again: what the server speaks and says
-/// of itself is kept, and what it sends unasked is asked for.
+/// Begin the connection, or begin it again.
 async fn begin(shared: &Arc<Shared>, old: bool) -> Result<(), Error> {
-    let info = Arc::new(era::begin(shared, old).await?);
+    let info = era::begin(shared, old).await?;
+    began(shared, info);
+    Ok(())
+}
+
+/// The connection has begun: what the server says of itself is kept, and what
+/// it sends unasked is asked for.
+fn began(shared: &Arc<Shared>, info: ServerInfo) {
+    let info = Arc::new(info);
     *shared
         .server
         .write()
         .unwrap_or_else(PoisonError::into_inner) = Some(info.clone());
     era::listen(shared, &info);
-    Ok(())
 }
 
 async fn initialize(shared: &Arc<Shared>) -> Result<ServerInfo, Error> {
@@ -1116,7 +1122,7 @@ async fn initialize(shared: &Arc<Shared>) -> Result<ServerInfo, Error> {
     if let Some(http) = &shared.http {
         http.set_version(Some(r.protocol_version.clone()));
         // Awaited, so it lands before any request that follows.
-        post(shared, &initialized, None, &mut None).await?;
+        post(shared, &initialized, None, &mut Told::default()).await?;
     } else {
         shared.send(initialized, None);
     }
@@ -1619,67 +1625,68 @@ fn opens(msg: &Value) -> bool {
     )
 }
 
-/// One message over HTTP, with the connection's recovery: a request that
-/// finds its session gone, or the server at another revision, has the
-/// connection begun again, once, and goes again.
+/// What a POST found out beside its answer.
+#[derive(Default)]
+struct Told {
+    /// The signed-in token it carried.
+    sent: Option<Sent>,
+    /// Its refusal is one that a server of another revision gives.
+    other_revision: bool,
+}
+
+/// One message over HTTP, with the connection's recovery, once. A request that
+/// finds its session gone has the connection begun again, and goes again. One
+/// whose refusal hints at another revision goes again only if the server, when
+/// asked, does speak another now: else the refusal is the answer, and nothing
+/// runs twice.
 async fn exchange(shared: Arc<Shared>, msg: Value, carries: Option<i64>) {
-    let opens = opens(&msg);
-    let mut again = true;
+    let http = shared.http.as_ref().expect("an HTTP connection");
+    let mut recovers = !opens(&msg);
     let mut renewed = false;
     loop {
-        let mut sent = None;
-        let begun = (shared.http.as_ref()).map_or(0, |h| h.begun.load(Ordering::SeqCst));
-        match post(&shared, &msg, carries, &mut sent).await {
-            Ok(()) => return,
-            Err(Error::Http {
-                status: 401,
-                body,
-                challenge,
-            }) if !renewed => {
-                // A signed-in server refused this request's token: renewed
-                // once, and the message goes again.
+        let mut told = Told::default();
+        let was = shared.stateless();
+        let begun = http.begun.load(Ordering::SeqCst);
+        let Err(e) = post(&shared, &msg, carries, &mut told).await else {
+            return;
+        };
+        let again = match &e {
+            // A signed-in server refused this request's token: renewed once,
+            // and the message goes again.
+            Error::Http { status: 401, .. } if !renewed => {
                 renewed = true;
-                let http = shared.http.as_ref().expect("an HTTP connection");
-                if !renewed_after(http, sent.as_ref()).await {
-                    let e = shared.guard(Error::Http {
-                        status: 401,
-                        body,
-                        challenge,
-                    });
-                    match carries {
-                        Some(id) => shared.fail(id, e),
-                        None => {
-                            tracing::warn!(error = %e, "mcp: a message to the server was not delivered")
-                        }
-                    }
-                    return;
+                renewed_after(http, told.sent.as_ref()).await
+            }
+            Error::SessionExpired(_) if recovers => {
+                recovers = false;
+                match reinitialize(&shared, begun).await {
+                    Ok(()) => true,
+                    Err(e) => return undelivered(&shared, carries, e),
                 }
             }
-            Err(Error::SessionExpired(_)) if !opens && again => {
-                again = false;
-                if let Err(e) = reinitialize(&shared, begun).await {
-                    if let Some(id) = carries {
-                        shared.fail(id, e);
-                    }
-                    return;
-                }
+            _ if told.other_revision && recovers && carries.is_some() => {
+                recovers = false;
+                era::changed(&shared, was).await
             }
-            Err(e) => {
-                let e = shared.guard(e);
-                match carries {
-                    Some(id) => shared.fail(id, e),
-                    None => {
-                        tracing::warn!(error = %e, "mcp: a message to the server was not delivered")
-                    }
-                }
-                return;
-            }
+            _ => false,
+        };
+        if !again {
+            return undelivered(&shared, carries, e);
         }
     }
 }
 
-/// The connection begun again, after the server forgot its session or changed
-/// its revision; nothing, if it was since (`begun` counts it).
+/// `e` is what became of a message: its waiter's, or the log's.
+fn undelivered(shared: &Shared, carries: Option<i64>, e: Error) {
+    let e = shared.guard(e);
+    match carries {
+        Some(id) => shared.fail(id, e),
+        None => tracing::warn!(error = %e, "mcp: a message to the server was not delivered"),
+    }
+}
+
+/// The connection begun again, after the server forgot its session; nothing,
+/// if it was since (`begun` counts it).
 async fn reinitialize(shared: &Arc<Shared>, begun: u64) -> Result<(), Error> {
     let http = shared.http.as_ref().expect("an HTTP connection");
     let _only = http.reinit.lock().await;
@@ -1696,13 +1703,13 @@ async fn reinitialize(shared: &Arc<Shared>, begun: u64) -> Result<(), Error> {
 }
 
 /// POST one message. Its answer, and whatever comes with it, is
-/// dispatched; `carries`' waiter fails if none comes. `sent` is given the
-/// signed-in token this request carried.
+/// dispatched; `carries`' waiter fails if none comes. `told` is given what its
+/// sender must know of it.
 async fn post(
     shared: &Arc<Shared>,
     msg: &Value,
     carries: Option<i64>,
-    sent: &mut Option<Sent>,
+    told: &mut Told,
 ) -> Result<(), Error> {
     let http = shared.http.as_ref().expect("an HTTP connection");
     let opens = opens(msg);
@@ -1715,7 +1722,7 @@ async fn post(
         return Err(Error::SessionExpired(String::new()));
     }
     let (mut req, carried) = http.build(reqwest::Method::POST, bare).await?;
-    *sent = carried;
+    told.sent = carried;
     if let Some(m) = &dressed {
         let (method, params) = (m["method"].as_str().unwrap_or(""), &m["params"]);
         let of_tool = stateless::name_of(method, params)
@@ -1756,8 +1763,7 @@ async fn post(
         };
     }
     if !status.is_success() {
-        let recovers = !opens && carries.is_some();
-        return Err(refusal(shared, resp, dressed.is_some(), recovers).await);
+        return Err(refusal(shared, resp, dressed.is_some(), told).await);
     }
     let kind = content_type(&resp);
     if kind.starts_with("text/event-stream") {
@@ -1792,37 +1798,40 @@ async fn post(
     }
 }
 
-/// What a status that is not success says: the connection is to begin again
-/// (when the message `recovers`), a stateless server's JSON-RPC error, or the
-/// status.
-async fn refusal(shared: &Shared, resp: reqwest::Response, dressed: bool, recovers: bool) -> Error {
-    let status = resp.status();
-    let challenge = match status.as_u16() {
-        401 | 403 => resp
-            .headers()
-            .get(reqwest::header::WWW_AUTHENTICATE)
-            .and_then(|v| v.to_str().ok())
-            .map(|v| WwwAuthenticate::new(jsonrpc::clip(v, 2000))),
-        _ => None,
-    };
+/// What a status that is not success says: a stateless server's JSON-RPC
+/// error, or the status. `told` learns whether another revision would say so.
+async fn refusal(
+    shared: &Shared,
+    resp: reqwest::Response,
+    dressed: bool,
+    told: &mut Told,
+) -> Error {
+    let status = resp.status().as_u16();
+    // The door's own, whatever the body says: a key or a sign-in is wanted.
+    let door = matches!(status, 401 | 403);
+    let challenge = resp
+        .headers()
+        .get(reqwest::header::WWW_AUTHENTICATE)
+        .filter(|_| door)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| WwwAuthenticate::new(jsonrpc::clip(v, 2000)));
     let body = read_body(resp, 64 << 10).await.unwrap_or_default();
     let answer = serde_json::from_slice::<Value>(&body).unwrap_or_default();
     let code = answer["error"]["code"].as_i64();
     let newer = code.is_some_and(stateless::own_code);
-    // What only another revision than the one spoken would answer.
-    let changed = match shared.stateless() {
+    told.other_revision = match dressed {
+        // Anything a stateless server does not say is an older one's: the
+        // official ones answer -32000 and -32600 here.
         true => {
+            use jsonrpc::code::{INVALID_PARAMS, METHOD_NOT_FOUND};
+            let known = newer || matches!(code, Some(INVALID_PARAMS | METHOD_NOT_FOUND));
             code == Some(stateless::code::UNSUPPORTED_VERSION)
-                || (code.is_none() && matches!(status.as_u16(), 400 | 404 | 405))
+                || (!known && matches!(status, 400 | 404 | 405))
         }
-        // `_meta` is missing: 400 with this code, which an older server says
-        // with 200.
-        false => newer || (status.as_u16() == 400 && code == Some(jsonrpc::code::INVALID_PARAMS)),
+        // The last is a missing `_meta`, or an older server's own bad request.
+        false => newer || (status == 400 && code == Some(jsonrpc::code::INVALID_PARAMS)),
     };
-    if changed && recovers {
-        return Error::SessionExpired(String::new());
-    }
-    if let (Some(code), true) = (code, newer || dressed) {
+    if let (Some(code), true) = (code, (newer || dressed) && !door) {
         let message = answer["error"]["message"].as_str().unwrap_or("");
         return Error::Rpc {
             code,
@@ -1841,7 +1850,7 @@ async fn refusal(shared: &Shared, resp: reqwest::Response, dressed: bool, recove
         false => jsonrpc::clip(String::from_utf8_lossy(&body).trim(), 500),
     };
     Error::Http {
-        status: status.as_u16(),
+        status,
         body,
         challenge,
     }

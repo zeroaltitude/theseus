@@ -9,8 +9,9 @@
 //!   an old server that ignores what it does not know, or any server that is
 //!   slow to start. Who connects may say it is known to be an older one
 //!   ([`super::Options::handshake`]): then `initialize` goes first.
-//! - **Found out again** over HTTP when an answer says the revision is another
-//!   one now (`exchange`): the server was updated, or put back.
+//! - **Found out again** over HTTP when a refusal hints that the revision is
+//!   another one now ([`changed`]): the server was updated, or put back. It is
+//!   asked, and only its own answer counts; a session is kept until then.
 //! - **A server's process that ends on the question** (some old ones exit on
 //!   any request before `initialize`) is started again by whoever started it.
 //! - **A connection that serves the server's own requests** (an extension's
@@ -58,16 +59,18 @@ impl Shared {
         self.lists.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The server says its changes unasked, and was asked to.
-    fn announces(&self) -> bool {
-        self.lists().heard
+    /// The server says when its tools change, and was asked to.
+    fn announces_tools(&self) -> bool {
+        let info = self.server.read().unwrap_or_else(PoisonError::into_inner);
+        let says = |i: &Arc<ServerInfo>| lists_change(&i.capabilities.tools);
+        self.lists().heard && info.as_ref().is_some_and(says)
     }
 
     /// After a call: a tool list past its own word is read again.
     pub(super) fn tools_may_have_changed(&self) {
         let now = tokio::time::Instant::now();
         let over = self.lists().tools_until.take_if(|t| *t <= now).is_some();
-        if over && !self.announces() {
+        if over && !self.announces_tools() {
             self.event(Event::ToolListChanged);
         }
     }
@@ -104,7 +107,6 @@ impl Shared {
 /// Find out what the server speaks, and begin. `old`: it is known to be an
 /// older one, until it says otherwise.
 pub(super) async fn begin(shared: &Arc<Shared>, old: bool) -> Result<ServerInfo, Error> {
-    shared.lists().heard = false;
     if shared.opts.serve.is_some() {
         return initialize(shared).await;
     }
@@ -145,6 +147,33 @@ pub(super) async fn begin(shared: &Arc<Shared>, old: bool) -> Result<ServerInfo,
         Some(info) => Ok(info),
         None => initialize(shared).await,
     }
+}
+
+/// After a request of the revision `was` was refused in a way another would
+/// refuse it: ask the server, and begin again if it speaks another now. Whether
+/// the connection does, since that request.
+pub(super) async fn changed(shared: &Arc<Shared>, was: bool) -> bool {
+    let Some(http) = &shared.http else {
+        return false;
+    };
+    let _only = http.reinit.lock().await;
+    if shared.stateless() != was {
+        return true;
+    }
+    let wait = shared.opts.request_timeout;
+    let answer = request_once(shared, stateless::DISCOVER, Value::Null, wait).await;
+    let info = match read(shared, answer) {
+        Ok(Some(info)) if !was => info,
+        Ok(None) if was => match initialize(shared).await {
+            Ok(info) => info,
+            Err(_) => return false,
+        },
+        _ => return false,
+    };
+    began(shared, info);
+    http.begun.fetch_add(1, Ordering::SeqCst);
+    shared.event(Event::Reinitialized);
+    true
 }
 
 /// What an answer to `server/discover` says: a stateless server, and the
@@ -233,22 +262,29 @@ pub(super) async fn rounds(
                 jsonrpc::clip(what, 60)
             ))));
         }
-        if let Some(state) = v.get("requestState") {
-            params["requestState"] = state.clone();
-        }
+        let Some(state) = v.get("requestState") else {
+            return Err(Error::Protocol(
+                "it did nothing yet, and says neither what it wants nor a state to bring back"
+                    .into(),
+            ));
+        };
+        params["requestState"] = state.clone();
     }
     Err(Error::Protocol(format!(
         "it asked for the same request again more than {MAX_ROUNDS} times"
     )))
 }
 
+fn lists_change(c: &Option<crate::types::ListCapability>) -> bool {
+    c.as_ref().is_some_and(|l| l.list_changed)
+}
+
 /// Ask for what the server sends unasked, as its revision gives it.
 pub(super) fn listen(shared: &Arc<Shared>, info: &ServerInfo) {
-    let says =
-        |c: &Option<crate::types::ListCapability>| c.as_ref().is_some_and(|l| l.list_changed);
+    shared.lists().heard = false;
     let (tools, prompts) = (
-        says(&info.capabilities.tools),
-        says(&info.capabilities.prompts),
+        lists_change(&info.capabilities.tools),
+        lists_change(&info.capabilities.prompts),
     );
     if shared.http.as_ref().is_some_and(|h| !h.server_stream) {
         return;
@@ -273,10 +309,14 @@ async fn subscription(shared: Arc<Shared>, filter: Value) {
         let began = tokio::time::Instant::now();
         let params = json!({ "notifications": filter });
         let ended = request_once(&shared, LISTEN, params, life).await;
-        match ended {
-            Err(Error::Rpc { .. }) => return,
-            Err(Error::Http { status, .. }) if status < 500 && status != 429 => return,
-            _ => {}
+        let none = match ended {
+            Err(Error::Rpc { .. }) => true,
+            Err(Error::Http { status, .. }) => status < 500 && status != 429,
+            _ => false,
+        };
+        if none {
+            shared.lists().heard = false;
+            return;
         }
         short = match began.elapsed() > Duration::from_secs(60) {
             true => 0,

@@ -36,6 +36,10 @@ pub(super) fn called(id: &Value, params: &Value) -> Option<Outcome> {
         "again" if params["requestState"] != "s-1" => {
             json!({"resultType": "input_required", "requestState": "s-1"})
         }
+        "forgets" if params["requestState"].is_null() => {
+            json!({"resultType": "input_required", "requestState": "s-1"})
+        }
+        "forgets" => json!({"resultType": "input_required"}),
         "asks" => json!({"resultType": "input_required", "inputRequests": {"who": {
             "method": "elicitation/create", "params": {"message": "who?"}}}}),
         _ => return None,
@@ -94,6 +98,11 @@ impl Fake {
         lock(&self.cfg).stateless = on;
     }
 
+    /// The key every request must carry from now on ([`super::Config::bearer`]).
+    pub fn set_bearer(&self, key: &str) {
+        lock(&self.cfg).bearer = Some(key.into());
+    }
+
     /// What is this revision's alone; None for what the older ones have too.
     pub(super) async fn answer_stateless(
         &self,
@@ -113,7 +122,7 @@ impl Fake {
                 json!({
                     "supportedVersions": [crate::LATEST_PROTOCOL_VERSION],
                     "capabilities": {"tools": {"listChanged": self.config().announces},
-                        "prompts": {"listChanged": self.config().announces}},
+                        "prompts": {"listChanged": self.config().announces_prompts}},
                     "instructions": "A fake MCP server, for Theseus's tests.",
                 }),
             ))),
