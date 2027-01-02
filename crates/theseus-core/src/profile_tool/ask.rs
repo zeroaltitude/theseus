@@ -154,6 +154,15 @@ pub(crate) fn plan(
     let request = request_for(core, &target, side, max_tokens);
     let est = crate::compiler::estimate(&request, price.bytes_per_token, None);
     let reserve = price.reserve_micros(max_tokens, est.upper);
+    // The day's end of the work on himself holds for a question to another model too.
+    let broken = |e: anyhow::Error| format!("{e:#}");
+    let _one = crate::turn::TurnRunner::sum_turn(tc).map_err(broken)?;
+    if tc.task.is_some() && runner.rests_today(tc, reserve).map_err(broken)? {
+        return Err(
+            "Not asked: what the work on yourself may cost today is spent. It goes on tomorrow."
+                .into(),
+        );
+    }
     let proposal = Proposal {
         tool: PROVIDER_TOOL.into(),
         args: json!({"provider": target.provider, "model": target.model, "max_tokens": max_tokens,
