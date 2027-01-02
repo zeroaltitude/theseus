@@ -93,6 +93,7 @@ impl Core {
         // timer's beat alone, not a wrapper's notice, which come in bursts.
         if why == "timer" {
             self.watch_disk();
+            self.watch_backup(Instant::now(), theseus_protocol::now_unix_ms());
         }
     }
 
