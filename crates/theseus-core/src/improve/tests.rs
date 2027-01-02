@@ -82,11 +82,17 @@ fn day(
             let why = json!({"failure": "exit", "exit_code": 101, "program": "cargo", "tool": "proc.run", "detail": {"error": "the sheet slipped"}});
             let theirs = json!({"failure": "refused", "tool": "mcp:forge/list", "detail": {"error": PLANTED}});
             let lost = json!({"producer": "reconciler:wrapper_lost:SIGKILL", "tool": "proc.run"});
-            use theseus_protocol::LedgerKind::{ActionFailed, ActionOutcomeUnknown};
+            let bad = json!({"tool": "proc.run", "reason": "validation: no argv"});
+            let held = json!({"tool": "proc.run", "reason": "undo: move_aside (jdg_one)"});
+            use theseus_protocol::LedgerKind::{
+                ActionFailed, ActionOutcomeUnknown, ToolInvalidInput,
+            };
             let rows = [
                 (ActionFailed, why),
                 (ActionFailed, theirs),
                 (ActionOutcomeUnknown, lost),
+                (ToolInvalidInput, bad),
+                (ToolInvalidInput, held),
             ];
             for (kind, data) in rows {
                 let row = LedgerRow::new(kind, None, None, data);
@@ -156,6 +162,8 @@ async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
     let asked = asked.to_string();
     assert!(asked.contains("the sheet slipped") && asked.contains("They hang."));
     assert!(!asked.contains(PLANTED), "others' words are in no brief");
+    assert!(asked.contains("validation: no argv"));
+    assert!(!asked.contains("move_aside"), "a hold is no failure");
     assert_ne!(y.main(), main);
     assert_eq!(git(&y.upstream, &["show", "main:sails.txt"]), "trimmed");
     assert!(core.kernel.pending_confirms().unwrap().is_empty());
