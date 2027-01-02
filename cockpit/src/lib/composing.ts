@@ -6,7 +6,7 @@ import { create } from 'zustand'
 import type { Attachment } from '@protocol'
 import { composerStep, type ComposerEffect, type ComposerState } from '../ops/composer.ts'
 
-export interface Composing { text: string; files: Attachment[]; cs: ComposerState }
+export interface Composing { text: string; files: Attachment[]; cs: ComposerState; /** what he last sent could not be posted in its channel */ unseen?: boolean }
 export const BLANK: Composing = { text: '', files: [], cs: { kind: 'idle' } }
 
 /** How many files are being read into a message now: they are in no book yet. */
@@ -24,7 +24,7 @@ type Book = Readonly<Record<string, Composing>>
 export function keep(book: Book, sid: string, change: Partial<Composing>): Book {
   const next = { ...(book[sid] ?? BLANK), ...change }
   const { [sid]: _was, ...rest } = book
-  return !next.text && !next.files.length && next.cs.kind === 'idle' ? rest : { ...rest, [sid]: next }
+  return !next.text && !next.files.length && !next.unseen && next.cs.kind === 'idle' ? rest : { ...rest, [sid]: next }
 }
 
 /** A box opened again on what was left. A message held for a turn that ended while no box was open is not sent behind

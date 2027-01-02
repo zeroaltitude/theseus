@@ -708,6 +708,7 @@ async fn ended_with_a_guest_and_a_role() -> (Rig, u64, String) {
     g.members.push(Member {
         id: DAN,
         name: "dan".into(),
+        nick: None,
         roles: vec![HELPERS],
         bot: false,
     });

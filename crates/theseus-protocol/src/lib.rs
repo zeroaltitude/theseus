@@ -1008,6 +1008,10 @@ pub struct TurnSubmitResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub outside_roots: Option<Vec<String>>,
+    /// True when what he wrote into a channel from the web UI could not be posted there: others there did not see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub words_unseen: Option<bool>,
     /// The harness nudged the turn once after an announced stop (theseus-fh0u); absent when it did not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

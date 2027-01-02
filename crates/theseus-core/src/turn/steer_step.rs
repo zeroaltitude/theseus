@@ -177,8 +177,15 @@ impl TurnRunner {
         let mut brought = Vec::new();
         let mut owing = super::midturn_step::Owing::default();
         let mut read = Vec::new();
+        let mut shown = Vec::new();
         for m in taken.messages() {
             let files = self.accept_files(t, m.attachments.clone());
+            let names = files.iter().map(|a| a.name.clone()).collect();
+            let who = (m.arrival.as_deref(), &*m.at_once);
+            if let Some((a, his)) = self.his_words(sid, who, &m.text, names)? {
+                records.extend(his);
+                shown.push((m.at_once.clone(), a));
+            }
             let mut node = Node::user_with(sid, Some(turn_id), &m.author, &m.text, files);
             node.surface.clone_from(&m.surface);
             records.push(node.record()?);
@@ -241,6 +248,9 @@ impl TurnRunner {
         };
         records.push(t.tc.rec().row(&fact)?);
         t.tc.store.append(&records)?;
+        for (slot, a) in &shown {
+            self.his_words_posted(slot, Some(a));
+        }
         t.announce_fact(&fact);
         t.heard.owes(&owing);
         taken.written(&steer);

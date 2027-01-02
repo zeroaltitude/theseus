@@ -52,6 +52,8 @@ pub struct AtOnce {
     changed: Notify,
     /// The records of its answers (`crate::answered`), the message's own while anything holds the slot.
     records: Mutex<Vec<Hold>>,
+    /// The post of his words in a channel he wrote into from the web UI (`turn/his_words_step.rs`), once it is written.
+    pub his_words: std::sync::OnceLock<String>,
 }
 
 impl AtOnce {

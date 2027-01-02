@@ -1369,6 +1369,7 @@ impl Core {
             session: session.session_id.clone(),
             arrived: conn.arrived,
         };
+        let slot = sink.at_once.clone();
         let result = self
             .runner
             .run(TurnRequest {
@@ -1390,6 +1391,8 @@ impl Core {
         match result {
             Ok(mut r) => {
                 r.outside_roots = outside;
+                let unseen = self.runner.his_words_unseen(&slot).await;
+                r.words_unseen = unseen.then_some(true);
                 self.telemetry().record_turn(&r);
                 self.telemetry()
                     .record_node_cache(&self.store.node_cache().health());

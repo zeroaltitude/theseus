@@ -28,6 +28,7 @@ mod catchup;
 mod components;
 pub(crate) mod fold_note;
 mod held;
+mod his_words;
 mod mcp_note;
 mod notice_card;
 mod notices;
@@ -486,7 +487,8 @@ impl Lane {
             self.drop_stale_board().await;
             // What the place showed before it showed a call goes before the
             // call's card (theseus-50p).
-            if std::mem::take(&mut self.stream_first) {
+            let his = |a: Action| kind_of(&a) == "his_words";
+            if std::mem::take(&mut self.stream_first) && !self.next_post().is_some_and(his) {
                 self.apply_live().await;
             }
             // The posts first, in order; then the stream.
@@ -1046,6 +1048,10 @@ impl Lane {
             // profile's answer to a call of it (issue 28).
             k @ ("answer" | "subagent") => self.beside_post(k, &body, corr).await,
             "offer" => Ok(self.offer_post(&body)),
+            "his_words" => {
+                let channel = self.place_channel().await?;
+                self.his_words_post(&body, corr, channel).await
+            }
             // A hands group's one line (step 40 part 2): under its group's
             // key, so each new state of it edits the one message.
             "hands" => {

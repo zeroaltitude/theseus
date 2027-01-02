@@ -410,6 +410,9 @@ pub struct Role {
 pub struct Member {
     pub id: u64,
     pub name: String,
+    /// Their name in this server, when they gave one.
+    #[serde(default)]
+    pub nick: Option<String>,
     #[serde(default)]
     pub roles: Vec<u64>,
     #[serde(default)]
@@ -456,6 +459,7 @@ impl Guild {
         self.members.push(Member {
             id,
             name: name.into(),
+            nick: None,
             roles: vec![],
             bot: false,
         });
@@ -466,6 +470,7 @@ impl Guild {
         self.members.push(Member {
             id: BOT_ID,
             name: "Theseus (fake)".into(),
+            nick: None,
             roles: vec![],
             bot: true,
         });
@@ -2225,6 +2230,12 @@ impl FakeDiscord {
                 }
                 Err(e) => (400, json!({"error": e.to_string()})),
             },
+            // Creates in a channel refused with a status; none lifts it.
+            ("POST", ["refuse"]) => {
+                let status = n("status").and_then(|s| u16::try_from(s).ok());
+                self.fail_creates_in(n("channel").unwrap_or(0), status);
+                (200, json!({}))
+            }
             ("POST", ["interact"]) => self.control_interact(body),
             ("POST", ["react"]) => self.control_react(body),
             ("GET", ["messages"]) => (200, json!(self.all_messages())),
@@ -2327,7 +2338,7 @@ fn member_json(m: &Member) -> Value {
     let roles: Vec<String> = m.roles.iter().map(u64::to_string).collect();
     json!({"user": fake_gateway::user_json(m.id, &m.name, m.bot), "roles": roles,
         "joined_at": "2026-09-30T00:00:00.000000+00:00", "deaf": false, "mute": false, "flags": 0,
-        "nick": null, "communication_disabled_until": null})
+        "nick": m.nick, "communication_disabled_until": null})
 }
 
 /// Whether a create at `now` gets back the message made at `created_ms` under the same nonce. The window

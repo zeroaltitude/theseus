@@ -903,7 +903,7 @@ test('a page older than Theseus loads itself anew in the same place, and with wo
 test('in the Log his words go to the talk he opened, whatever begins under him, and the button names its place', { skip }, async () => {
   const now = Date.now(), day = logOf(now), news: typeof day.turns = []
   const world = logWorld(answersOf(made(now)), now)
-  const own = await standIn(DIST, (m, p) => (m === 'turn.submit' ? {} : m === 'log.read' && p.after ? { turns: news, boats: [], last: 2000 + news.length } : world(m, p)))
+  const own = await standIn(DIST, (m, p) => (m === 'turn.submit' ? { words_unseen: true } : m === 'log.read' && p.after ? { turns: news, boats: [], last: 2000 + news.length } : world(m, p)))
   const row = (words: string) => `[...document.querySelectorAll('button.lg-row')].find((e) => e.textContent.includes('${words}'))`
   const says = () => b.eval<string>(`document.querySelector('.lg-box')?.innerText.replace(/\\s+/g, ' ') ?? 'no box'`)
   try {
@@ -911,7 +911,7 @@ test('in the Log his words go to the talk he opened, whatever begins under him, 
     await b.go(`http://127.0.0.1:${own.port}/log`, '.lg-row')
     await b.eval(`${row('When is high water')}.click()`)
     await b.until(`!!document.querySelector('.lg-box textarea')`)
-    assert.match(await says(), /You write in #harbour · others there see his answer, not your words[^]*Send to #harbour/)
+    assert.match(await says(), /You write in #harbour · others there see your words and his answer[^]*Send to #harbour/)
     await b.click('.lg-box textarea')
     await b.send('Input.insertText', { text: 'Half past six, and' })
     // A newer talk begins in this place, in a conversation of its own, and one in another place.
@@ -928,6 +928,8 @@ test('in the Log his words go to the talk he opened, whatever begins under him, 
     const sent = own.asked.filter((a) => a.method === 'turn.submit').map((a) => a.params as { session_id: string; input: string })
     assert.deepEqual(sent.map((x) => [x.session_id, x.input]), [['ses_talk3', 'Half past six, and bring the key.']])
     assert.ok(await b.eval<boolean>(`(() => { const e = document.querySelector('.lg-scroll'); return e.scrollHeight - e.scrollTop - e.clientHeight < 40 })()`), 'the foot is in view, where the new talk comes')
+    // The post of his words was refused there: the box says so.
+    await b.until(`/others there did not see your words/.test(document.querySelector('.lg-box')?.innerText ?? '')`)
     // His own place is told apart, and where a program spoke there is no box.
     await b.eval(`${row('What is left for the page')}.click()`)
     await b.until(`/only you two read it/.test(document.querySelector('.lg-box')?.innerText ?? '')`)

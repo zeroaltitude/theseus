@@ -19,20 +19,20 @@ use theseus_sim::fake_discord::{FakeDiscord, Mode, Msg};
 
 use crate::rpc_client::RpcClient;
 
-const USER: u64 = 271_828_182_845_904_523;
+pub(super) const USER: u64 = 271_828_182_845_904_523;
 /// The fake's DM channel with `USER`.
-const DM: u64 = USER + 1;
-const CHANNEL: u64 = 900_000_000_000_000_001;
-const GUILD: &str = "314159265358979323";
+pub(super) const DM: u64 = USER + 1;
+pub(super) const CHANNEL: u64 = 900_000_000_000_000_001;
+pub(super) const GUILD: &str = "314159265358979323";
 
 /// The DM shows a turn's steps open, a message a loop, as these tests read
 /// them (issue 56: a place folds them unless it says `steps = "open"`).
-fn dm_only() -> String {
+pub(super) fn dm_only() -> String {
     format!("guild_id = \"{GUILD}\"\n[[dm]]\nuser = \"{USER}\"\nname = \"zeroaltitude\"\nsteps = \"open\"\n")
 }
 
 /// A core over `dir`, whose binding talks to `fake` and never to Discord.
-fn core_at(
+pub(super) fn core_at(
     dir: &Path,
     fake: &FakeDiscord,
     script: Vec<Scripted>,
@@ -85,7 +85,7 @@ fn core_at(
 
 /// Start the binding on `core` with `bindings`, and wait for its places to
 /// be bound. Returns a protocol connection of the test's own.
-async fn bind(core: &Arc<Core>, dir: &Path, bindings: &str) -> Arc<RpcClient> {
+pub(super) async fn bind(core: &Arc<Core>, dir: &Path, bindings: &str) -> Arc<RpcClient> {
     let path = dir.join("bindings.toml");
     std::fs::write(&path, bindings).unwrap();
     open_at_bind(core);
@@ -113,7 +113,7 @@ fn open_at_bind(core: &Arc<Core>) {
     crate::runtime::open_at_bind(core);
 }
 
-async fn until(what: &str, secs: u64, f: impl Fn() -> bool) {
+pub(super) async fn until(what: &str, secs: u64, f: impl Fn() -> bool) {
     let t0 = Instant::now();
     while !f() {
         assert!(
@@ -124,14 +124,14 @@ async fn until(what: &str, secs: u64, f: impl Fn() -> bool) {
     }
 }
 
-fn session(core: &Core) -> String {
+pub(super) fn session(core: &Core) -> String {
     core.outbox
         .place_session(&format!("dm:{USER}"))
         .unwrap()
         .unwrap()
 }
 
-async fn ask(rpc: &RpcClient, sid: &str, input: &str) -> TurnSubmitResult {
+pub(super) async fn ask(rpc: &RpcClient, sid: &str, input: &str) -> TurnSubmitResult {
     rpc.call(
         theseus_protocol::method::TURN_SUBMIT,
         TurnSubmitParams {
@@ -161,7 +161,7 @@ async fn ask(rpc: &RpcClient, sid: &str, input: &str) -> TurnSubmitResult {
     .unwrap()
 }
 
-fn pending(core: &Core) -> u64 {
+pub(super) fn pending(core: &Core) -> u64 {
     core.outbox.status("discord").pending
 }
 
