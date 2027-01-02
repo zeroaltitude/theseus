@@ -17,6 +17,7 @@ use super::{blocking, git, lock, public, remote_of, short, signers, Place, LAND}
 use crate::ask;
 use crate::exchange::{mark, OWNER};
 use crate::node::{Node, Origin};
+use crate::outbox::INSTEAD_KEY;
 use crate::owner_proof::door::{self, Guarded};
 use crate::owner_proof::press::Pressed;
 use crate::places::PlaceClass;
@@ -71,8 +72,11 @@ enum Try {
 }
 
 /// What whoever called reads of a stop for guarded files: the question is the daemon's own.
-const IS_ASKED: &str = "He is asked in his DM with their names, by itself. It lands on his yes after that, and a call before it changes nothing. \
+const IS_ASKED: &str = "He is asked in his DM with their names, by itself, a few times a day at most. It lands on his yes after that, and a call before it changes nothing. \
      Where you ask him as well, use `owner_ask`, name the files, and make the first answer \"Land it\"";
+/// How many questions whether something shall land he is asked in a day. What he himself calls for after the newest is asked about all
+/// the same, or his yes would lead nowhere.
+const ASKS_A_DAY: usize = 5;
 /// The answer of his to an `owner_ask` that is a yes to land.
 const LAND_IT: &str = "Land it";
 
@@ -88,6 +92,12 @@ enum There {
     No,
     /// The clone does not know its commit.
     Gone,
+}
+
+/// What `f` is in the commit `c`.
+fn as_in(at: &Place, c: &str, f: &str) -> Option<String> {
+    at.git_ok(&at.repo, &["rev-parse", &format!("{c}:{f}")])
+        .ok()
 }
 
 impl Core {
@@ -407,10 +417,6 @@ impl Core {
             let Some((_, o)) = all.iter().enumerate().rev().find(same) else {
                 return Ok(vec![]);
             };
-            let as_in = |c: &str, f: &str| {
-                at.git_ok(&at.repo, &["rev-parse", &format!("{c}:{f}")])
-                    .ok()
-            };
             // Told by the daemon's own words, unchanged since, and he has answered after that.
             let told = |f: &String| {
                 let name = f.rsplit('/').next().unwrap_or(f);
@@ -419,7 +425,7 @@ impl Core {
                 };
                 o.asked_ms > 0
                     && o.guarded.contains(f)
-                    && as_in(&o.commit, f) == as_in(&m.commit, f)
+                    && as_in(&at, &o.commit, f) == as_in(&at, &m.commit, f)
                     && said.iter().any(yes)
             };
             Ok(m.guarded.iter().filter(|f| !told(f)).cloned().collect())
@@ -468,7 +474,8 @@ impl Core {
     }
 
     /// Put the question that the stopped landing `call` is to him, in the daemon's own words and by the names of its guarded files:
-    /// what he says after that is his answer, whatever a model made of it. Once for a commit.
+    /// what he says after that is his answer, whatever a model made of it. One question is open about a piece of work (its title, or its
+    /// commit): nothing new is asked while what he was told stands, and what is new takes the older question's place.
     pub(super) fn landing_asks_him(&self, call: &str) -> Result<()> {
         let all = book::read(&self.store)?;
         let Some(l) = all.iter().find(|o| o.call == call) else {
@@ -484,9 +491,26 @@ impl Core {
         {
             return Ok(());
         }
-        let asked = |o: &&Landing| o.asked_ms > 0 && o.commit == l.commit && o.guarded == l.guarded;
-        let asked_ms = match all.iter().rev().find(asked) {
-            Some(o) => o.asked_ms,
+        let at = self.landing_place()?;
+        // What landed since was the end of its question.
+        let same = |o: &&Landing| {
+            o.call != l.call
+                && (o.commit == l.commit || o.title == l.title)
+                && (o.asked_ms > 0 || o.merged_ms > 0)
+        };
+        let open = (all.iter().rev().find(same)).filter(|o| o.asked_ms > 0);
+        let stands = |o: &&Landing| {
+            let as_told = |f: &String| as_in(&at, &o.commit, f) == as_in(&at, &l.commit, f);
+            (o.step == Step::Stopped(STEERED.into())) == steered
+                && o.guarded == l.guarded
+                && theseus_store::blocking(|| l.guarded.iter().all(as_told))
+        };
+        let (asked_ms, question) = match open.filter(stands) {
+            Some(o) => (o.asked_ms, o.question.clone()),
+            None if !self.landing_may_ask(l, &all)? => {
+                tracing::warn!(title = %l.title, "he was asked about landings often enough today: this one is not put to him");
+                return Ok(());
+            }
             None => {
                 let why = match steered {
                     true => ", and something read for it may be trying to steer me, or could not be judged",
@@ -503,12 +527,34 @@ impl Core {
                     "Shall this land? \u{201c}{}\u{201d} is ready{why}.{files} Say \u{201c}land it\u{201d} here if it shall.",
                     l.title
                 );
-                self.outbox
-                    .to_operator(Some(&l.session), json!({"kind": "notice", "text": text}))?;
-                self.kernel.now_ms()
+                let old = open.map(|o| &o.question).filter(|q| !q.is_empty());
+                let post = self.outbox.to_operator(
+                    Some(&l.session),
+                    json!({"kind": "notice", "text": text, INSTEAD_KEY: old}),
+                )?;
+                (self.kernel.now_ms(), post.correlation_id)
             }
         };
-        book::of(&self.store, call, |l| l.asked_ms = asked_ms)
+        book::of(&self.store, call, |l| {
+            (l.asked_ms, l.question) = (asked_ms, question);
+        })
+    }
+
+    /// Whether one more question may go to him for `l`: a few a day, and one for each word of his that led to a call.
+    fn landing_may_ask(&self, l: &Landing, all: &[Landing]) -> Result<bool> {
+        let asked = || all.iter().filter(|o| !o.question.is_empty());
+        let day = self.kernel.now_ms().saturating_sub(86_400_000);
+        let today: std::collections::BTreeSet<_> = (asked().filter(|o| o.asked_ms > day))
+            .map(|o| &o.question)
+            .collect();
+        if today.len() < ASKS_A_DAY {
+            return Ok(true);
+        }
+        let newest = asked().map(|o| o.asked_ms).max().unwrap_or(0);
+        Ok(
+            crate::exchange::cause::owners_call(&self.store, &l.session, &l.call)
+                && (self.landing_heard_him(l)?.iter()).any(|(at, _)| *at > newest),
+        )
     }
 
     /// Main took `merge` of `l`: its step and its row, in one frame, so that no stop leaves one without the other.
