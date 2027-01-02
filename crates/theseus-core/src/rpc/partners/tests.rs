@@ -190,6 +190,9 @@ async fn two_owners_say_yes_and_then_either_server_asks() {
         crate::exchange::others_in(&b.core.store, &nodes, &turn, None),
         "it is another's turn"
     );
+    let rows: Vec<(u64, crate::ledger::LedgerRow)> = b.core.store.ledger_tail(300).unwrap();
+    let kinds = |k: &str| rows.iter().filter(|(_, r)| r.kind.as_str() == k).count();
+    assert_eq!((kinds("partner.paired"), kinds("partner.call")), (1, 1));
     // Its post is done by the answer: nobody else delivers there.
     until(|| b.core.outbox.open_for(&target(&id)).is_empty()).await;
 
