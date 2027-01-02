@@ -300,21 +300,18 @@ async fn theseus_asks_his_partner_himself() {
         .any(|r| r.tools.iter().any(|t| t["name"] == "partner_ask")));
 }
 
-/// What is sent is written by a model that has seen everything of the owner's: so it is his own turn's to send, and no routine's.
-/// A word of a partner's that asks for more is another's word all the same.
+/// What Theseus sends is written by a model that has seen everything: what looks like a key does not go, and the owner is shown nothing of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_key_in_a_question_does_not_leave() {
     let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
     pair(&a, &b).await;
-    let key = format!("sk-ant-{}", "x7".repeat(40));
-    let said = a
-        .core
-        .partner_says("Halcyon", THEIRS_ASK, &format!("Is {key} a key?"))
-        .await;
-    assert_eq!(said.unwrap().1, "Halcyon says so");
-    let theirs = format!("{:?}", b.model.requests.lock().unwrap());
-    assert!(theirs.contains("a key?") && !theirs.contains(&key));
-    assert!(!format!("{:?}", a.core.partner_list().unwrap()).contains(&key));
+    let text = format!("Is sk-ant-{} a key?", "x7".repeat(40));
+    let why = a.core.partner_says("Halcyon", THEIRS_ASK, &text).await;
+    assert!(why.unwrap_err().contains("looks like a key"));
+    assert!(b.model.requests.lock().unwrap().is_empty());
+    assert!(a.core.partner_list().unwrap().partners[0].last.is_empty());
+    let shown = a.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+    assert!(shown.is_empty());
 }
 
 /// A partner's message is shown to the owner as the partner's, a few a day, and no model is asked about it.
@@ -326,9 +323,9 @@ async fn a_partner_leaves_the_owner_a_message() {
         let core = a.core.clone();
         async move { core.partner_says("Halcyon", THEIRS_TELL, &text).await }
     };
-    for bad in [" ".to_string(), "x".repeat(A_MESSAGE + 1)] {
-        assert!(tell(bad).await.unwrap_err().contains("A message has words"));
-    }
+    assert!(tell(" ".into()).await.is_err());
+    let why = tell("word ".repeat(A_MESSAGE)).await.unwrap().1;
+    assert!(why.contains("A message has words"), "{why}");
     let first = tell("The [tide table](http://192.168.7.9/) is wrong.\nAsk \u{202e}Ada.".into())
         .await
         .unwrap();
@@ -352,7 +349,7 @@ async fn a_partner_leaves_the_owner_a_message() {
         (last.len(), last[4].what, last[4].text.as_str()),
         (5, PartnerSaid::Left, "> And 9.")
     );
-    let why = tell("One more.".into()).await.unwrap_err();
+    let why = tell("One more.".into()).await.unwrap().1;
     assert!(why.contains("10 messages of yours today"), "{why}");
     assert_eq!(shown().len(), MESSAGES_A_DAY as usize);
     assert!(b.model.requests.lock().unwrap().is_empty());

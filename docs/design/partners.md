@@ -74,7 +74,8 @@ Two tools, `partner_ask` and `partner_tell`, for the owner's own turns and his t
 has them.
 
 - **What goes out is what a model writes that has seen everything of the owner's.** No list of private things stands in its way; the owner wanted no
-  rule here. Keys are masked as at every exit, and Jev is asked about the call as about every act, whether it sends data out among the rest.
+  rule here. The vault's values are taken out whatever `[privacy] redact_outbound` says; words
+  that hold what looks like a key are refused whole (`scrub::shape`), for the vault does not know a key that was read in some file. And Jev is asked about the call as about every act, whether it sends data out among the rest.
 - **He is shown it before it goes:** a notice with the words (the first 1,500 characters; all of them stand in the talk), and the last five in
   `theseus partner`. What cannot be written down for him is not sent. It goes unasked, so what he sees has gone.
 - **What comes back is another's word.** An answer and a refusal alike stand between the marks of outside text, with the partner's name, and their node

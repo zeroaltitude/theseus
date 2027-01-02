@@ -208,6 +208,9 @@ impl Core {
         tool: &str,
         text: &str,
     ) -> Result<(String, String), String> {
+        if crate::scrub::shape::holds_a_key(text) {
+            return Err("That holds what looks like a key or a token, and none goes to another server. It was not sent: leave it out.".into());
+        }
         let (r, link, text) = self.partner_line(name, text)?;
         let (what, did) = match tool {
             THEIRS_ASK => (
@@ -246,7 +249,8 @@ impl Core {
         if text.trim().is_empty() || text.len() > theseus_mcp::link::ASK_MAX {
             return Err(NO_WORDS.into());
         }
-        Ok((r, link, self.exits.text(text).0.into_owned()))
+        // The vault's values are taken out whatever the setting for other exits says: this is another owner's server.
+        Ok((r, link, self.tools.scrubber.scrub(text).0))
     }
 
     /// `words` are the last that went between the two.
@@ -460,7 +464,7 @@ impl Core {
             futures_util::future::Either::Right(((), turn)) => turn.await,
         };
         match done {
-            Ok(t) if !t.output.trim().is_empty() => Ok(self.exits.text(&t.output).0.into_owned()),
+            Ok(t) if !t.output.trim().is_empty() => Ok(self.tools.scrubber.scrub(&t.output).0),
             Ok(t) if t.stop_reason == "budget" => Err(
                 "The answer would cost more than one question may here. Ask something smaller."
                     .into(),
