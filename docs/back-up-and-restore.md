@@ -30,7 +30,8 @@ bring it back on another one. The copy goes to your account and nowhere else, an
   `theseus health` names each one.
 
 If the settings file itself cannot go as it is now, for instance because it does not parse, the copy before it stays, health's
-line begins with `WARNING`, and Theseus tells you once.
+line begins with `WARNING`, and Theseus tells you once. If the whole copy stands still for an hour, because AWS refuses or
+cannot be reached, it tells you once too, and once more when it runs again.
 
 ## Turn it on
 

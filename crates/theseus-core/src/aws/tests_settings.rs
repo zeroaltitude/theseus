@@ -26,8 +26,6 @@ struct Lab {
     aws: Arc<Aws>,
     board: Arc<SecretBoard>,
     wal: Wal,
-    /// Whom the tender tells that the settings stay.
-    core: Option<Arc<crate::Core>>,
 }
 
 impl Lab {
@@ -45,7 +43,6 @@ impl Lab {
             board: board(),
             wal,
             dir,
-            core: None,
         };
         lab.write("etc/own.toml", REFERENCES);
         lab.write("state/bindings.toml", "format = 2\n");
@@ -91,10 +88,8 @@ impl Lab {
             personas,
             self.board.clone(),
         )));
-        let core = self.core.clone();
         let hooks = Hooks {
             settings,
-            settings_stay: core.map(|c| Arc::new(move |s: Option<&str>| c.settings_stay(s)) as _),
             ..Hooks::default()
         };
         let account = self.aws.accounts().next().unwrap().clone();
@@ -610,50 +605,149 @@ async fn a_broken_file_keeps_the_copy_before_it_and_a_refusal_is_told() {
     assert!(s.status().error.is_none() && s.status().settings_left_out.is_empty());
 }
 
-/// He is told once when his settings cannot go as they are, with what to do and no value; not again at the next look or
-/// after a restart; and afresh once they were in between.
+/// A core with the account of the lab, and what its heartbeat's looks told him.
+struct Told {
+    core: Arc<crate::Core>,
+    at: std::time::Instant,
+    _dir: tempfile::TempDir,
+}
+
+impl Told {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+        let mut cfg = Config::example();
+        let account = "owner_role = \"theseus-owner\"\ndurability = true\nregion = \"us-west-2\"";
+        cfg.aws.accounts.insert(
+            super::tests::ACCOUNT.into(),
+            toml::from_str(account).unwrap(),
+        );
+        let fake = Arc::new(crate::provider::FakeProvider::scripted(vec![]));
+        let core = crate::Core::build(crate::rpc::Parts::for_tests(cfg, fake, store)).unwrap();
+        let at = std::time::Instant::now();
+        Told {
+            core,
+            at,
+            _dir: dir,
+        }
+    }
+
+    /// A look `secs` after the last one, at the tender's line `s`; every notice so far.
+    fn look(&mut self, secs: u64, s: &theseus_protocol::AwsDurabilityStatus) -> Vec<String> {
+        self.at += std::time::Duration::from_secs(secs);
+        let aws = self.core.tools.aws.clone().unwrap();
+        let account = aws.accounts().next().unwrap();
+        account.tended.lock().unwrap().durability = Some(s.clone());
+        self.core
+            .watch_backup(self.at, theseus_protocol::now_unix_ms());
+        let all = crate::tests_tasks::posts(&self.core, "notice");
+        let text = |a| {
+            crate::outbox::body_of(a)["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        all.iter().map(text).collect()
+    }
+
+    /// As a start leaves it: what the looks found is gone.
+    fn restart(&self) {
+        let aws = self.core.tools.aws.clone().unwrap();
+        aws.accounts().next().unwrap().tended.lock().unwrap().looks = Default::default();
+    }
+}
+
+/// He is told at the second look that his settings cannot go as they are, once, with what to do and no value; a file that
+/// is right again a minute later is none; after a restart not again; and afresh once they were in between.
 #[tokio::test]
 async fn he_is_told_once_while_his_settings_cannot_go() {
-    let mut lab = Lab::new();
-    let store = crate::store::Store::open(&lab.path("core/store")).unwrap();
-    let fake = Arc::new(crate::provider::FakeProvider::scripted(vec![]));
-    let parts = crate::rpc::Parts::for_tests(Config::example(), fake, store);
-    let core = crate::Core::build(parts).unwrap();
-    lab.core = Some(core.clone());
-    let told = || -> Vec<String> {
-        let all = crate::tests_tasks::posts(&core, "notice");
-        all.iter()
-            .map(|a| {
-                crate::outbox::body_of(a)["text"]
-                    .as_str()
-                    .unwrap()
-                    .to_string()
-            })
-            .collect()
-    };
-    let broken = "[secrets\nbrave_api_key = \"hunter2\"";
+    let (lab, mut told) = (Lab::new(), Told::new());
     let mut s = lab.shipper();
-    s.pass().await.unwrap();
-    assert!(told().is_empty());
-    lab.write("etc/own.toml", broken);
-    s.pass().await.unwrap();
-    lab.log("more");
-    s.pass().await.unwrap();
-    let mut s = lab.shipper();
-    s.pass().await.unwrap();
-    let once = told();
-    assert_eq!(once.len(), 1, "{once:?}");
+    for (text, looks) in [
+        (REFERENCES, [0, 0]),
+        ("[secrets\nbrave_api_key = \"hunter2\"", [0, 1]),
+        ("[secrets\nbrave_api_key = \"hunter22\"", [1, 1]),
+        (REFERENCES, [1, 1]),
+        ("[secrets\n", [1, 2]),
+    ] {
+        lab.write("etc/own.toml", text);
+        s.pass().await.unwrap();
+        let now = [
+            told.look(60, s.status()).len(),
+            told.look(60, s.status()).len(),
+        ];
+        assert_eq!(now, looks, "{text}");
+        told.restart();
+    }
+    let once = told.look(60, s.status());
     assert!(
         once[0].contains("theseus.toml (it does not parse: line 1,"),
         "{once:?}"
     );
     assert!(!once[0].contains("hunter2"), "{once:?}");
+    // Broken at one look, right at the next.
+    let mut told = Told::new();
+    told.look(60, s.status());
     lab.write("etc/own.toml", REFERENCES);
     s.pass().await.unwrap();
-    assert_eq!(told().len(), 1);
-    lab.write("etc/own.toml", &format!("{broken}\n"));
-    s.pass().await.unwrap();
-    assert_eq!(told().len(), 2);
+    assert!(told.look(60, s.status()).is_empty());
+}
+
+/// The whole copy stands still: he is told once after an hour, why and since when, and once when it runs again. A night
+/// asleep is no hour, nor is what was before a start, nor a long copy that is on its way.
+#[tokio::test]
+async fn he_is_told_once_when_the_copy_stands_still_for_an_hour() {
+    let line =
+        |state: &str, error: Option<&str>, shipped: u64| theseus_protocol::AwsDurabilityStatus {
+            state: state.into(),
+            error: error.map(String::from),
+            last_shipped_unix_ms: Some(shipped),
+            ..Default::default()
+        };
+    let refused = line("failing", Some("s3 PutObject: AccessDenied (HTTP 403)"), 1);
+    let mut told = Told::new();
+    for _ in 0..59 {
+        assert!(told.look(60, &refused).is_empty());
+    }
+    told.restart();
+    for _ in 0..30 {
+        assert!(
+            told.look(60, &refused).is_empty(),
+            "a start begins the hour anew"
+        );
+    }
+    assert!(told.look(8 * 3600, &refused).is_empty(), "asleep");
+    for _ in 0..40 {
+        told.look(60, &refused);
+    }
+    let one = told.look(60, &refused);
+    assert_eq!(one.len(), 1, "{one:?}");
+    assert!(
+        one[0].contains("The backup has stood still since 20"),
+        "{one:?}"
+    );
+    assert!(
+        one[0].contains("AWS refuses it: ") && one[0].contains("HTTP 403"),
+        "{one:?}"
+    );
+    told.restart();
+    for _ in 0..70 {
+        assert_eq!(told.look(60, &refused).len(), 1, "once, over a restart too");
+    }
+    let two = told.look(60, &line("caught_up", None, 2));
+    assert_eq!(two.len(), 2, "{two:?}");
+    assert!(two[1].contains("The backup runs again"), "{two:?}");
+    for i in 0..200 {
+        assert_eq!(
+            told.look(60, &line("shipping", None, 3 + i)).len(),
+            2,
+            "on its way"
+        );
+    }
+    // One that never comes to begin is seen too.
+    let waits = line("waiting", Some("for the account's check"), 0);
+    let end = (0..65).map(|_| told.look(60, &waits).len()).last();
+    assert_eq!(end, Some(3));
 }
 
 /// Every name the program makes in the state folder is decided: it goes, or it stays with a reason. The names are read

@@ -105,9 +105,6 @@ pub struct Kept {
     pub bytes: u64,
 }
 
-/// Who hears why the settings stay as they are, or that they went.
-pub type Stay = Arc<dyn Fn(Option<&str>) + Send + Sync>;
-
 /// The settings as they are now, when they could not go: the line that says so, of what is not in the copy.
 pub fn stay(not_in: &[String]) -> Option<&String> {
     let of = |n: &&String| {
@@ -748,46 +745,4 @@ fn place(mut to: PathBuf, bytes: &[u8], now: u64) -> std::io::Result<(PathBuf, b
     let new = new.write(true).create_new(true).mode(0o600);
     new.open(&to)?.write_all(bytes)?;
     Ok((to, true))
-}
-
-/// The META mark that he was told his newest settings are not in the copy, until they are again.
-const TOLD: &str = "aws.settings_stay";
-
-/// What he is told then.
-pub(crate) fn stay_text(line: &str) -> String {
-    crate::owner_note::note(
-        crate::owner_note::Kind::Action,
-        "Your newest settings are not in the backup",
-        &format!("{line}."),
-        "If this machine were lost now, they would not come back as they are. Put that right in the file, and they go \
-         within a minute; a key belongs in your vault. You hear of this once, until they are in again.",
-    )
-}
-
-impl crate::Core {
-    /// The tender looked: his settings are in the copy as they are, or `stay` says why not. Told once while it lasts.
-    pub(crate) fn settings_stay(&self, stay: Option<&str>) {
-        let told = self.store.get_meta::<bool>(TOLD).ok().flatten().is_some();
-        if told == stay.is_some() {
-            return;
-        }
-        let written = self.unless_closed(|| -> Result<()> {
-            let Some(line) = stay else {
-                return self.store.delete_meta(TOLD);
-            };
-            let text = self.tools.scrubber.scrub(&stay_text(line)).0;
-            let (post, mut frame) = self
-                .outbox
-                .stage_to_operator(None, json!({"kind": "notice", "text": text}))?;
-            let mark =
-                theseus_store::NewRecord::json(theseus_store::kinds::META, Some(TOLD), &true)?;
-            frame.push(mark);
-            self.store.append(&frame)?;
-            self.outbox.posted(&post);
-            Ok(())
-        });
-        if let Some(Err(e)) = written {
-            tracing::warn!(error = %format!("{e:#}"), "durability: the owner's notice was not written");
-        }
-    }
 }
