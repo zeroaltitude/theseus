@@ -939,6 +939,48 @@ test('in the Log his words go to the talk he opened, whatever begins under him, 
   } finally { await own.close() }
 })
 
+test('where others read his words each box says so, and only then sends them so; an older conversation is heard by nobody', { skip }, async () => {
+  const now = Date.now(), day = logOf(now), made_ = answersOf(made(now))
+  const on = (runs?: Record<string, string>) => {
+    const world = logWorld(made_, now, runs)
+    return standIn(DIST, (m, p) => (m === 'turn.submit' ? { words_unseen: true } : m === 'log.read' ? day : world(m, p)))
+  }
+  const own = await on(), old = await on({ ses_talk1: 'discord:dm:1' })
+  const write = async (port: number, path: string, box: string, button: string) => {
+    await b.go(`http://127.0.0.1:${port}${path}`, `${box} textarea`)
+    return async () => {
+      await b.click(`${box} textarea`)
+      await b.send('Input.insertText', { text: 'A word' })
+      await b.eval(`document.querySelector('${box} ${button}').click()`)
+      await b.until(`document.querySelector('${box} textarea').value === ''`)
+    }
+  }
+  const via = (of: typeof own) => (of.asked.findLast((a) => a.method === 'turn.submit')?.params as { via?: string }).via
+  const line = `(document.querySelector('[data-testid="readers"]')?.innerText ?? '')`
+  try {
+    await b.size(1440, 900)
+    for (const [path, box, button] of [['/session/ses_talk3', '.sf-composer', 'button[title^="Send"]'], ['/?sel=ses_talk3', '[data-testid="join-pane"]', '[aria-label="Send"]']]) {
+      const send = await write(own.port, path, box, button)
+      await b.until(`${line} === 'You write in #harbour · others there see your words and his answer'`)
+      await send()
+      assert.equal(via(own), 'others-told', path)
+      await b.until(`/others there did not see your words/.test(document.body.innerText)`)
+    }
+    const send = await write(own.port, '/session/ses_talk1', '.sf-composer', 'button[title^="Send"]')
+    await send()
+    assert.deepEqual([via(own), await b.eval(line)], [undefined, ''], 'his own place')
+    await b.go(`http://127.0.0.1:${old.port}/log`, '.lg-row')
+    await b.eval(`[...document.querySelectorAll('button.lg-row')].find((e) => e.textContent.includes('#harbour')).click()`)
+    await b.until(`/an older conversation: nobody in #harbour sees this or his answer/.test(document.querySelector('.lg-box')?.innerText ?? '')`)
+    assert.ok(!await b.eval(`/Send to/.test(document.querySelector('.lg-box').innerText)`), 'the button promises no place')
+    await b.click('.lg-box textarea')
+    await b.send('Input.insertText', { text: 'A word' })
+    await b.eval(`document.querySelector('.lg-box [aria-label="Send"]').click()`)
+    await b.until(`document.querySelector('.lg-box textarea').value === ''`)
+    assert.equal(via(old), undefined)
+  } finally { await own.close(); await old.close() }
+})
+
 test('a question in the Log is answered on its line, which then says when', { skip }, async () => {
   const now = Date.now(), world = logWorld(answersOf(made(now)), now)
   let done = false

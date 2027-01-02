@@ -200,7 +200,7 @@ pub use sessions::{RetiredReason, SessionLink, SessionRetired, SessionState};
 pub use speed::{Decode, Window, SPEED_MIN_TOKENS};
 pub use standing::*;
 pub use status::*;
-pub use submit::{SessionOpenParams, TurnSubmitParams};
+pub use submit::{SessionOpenParams, TurnSubmitParams, OTHERS_TOLD};
 pub use tasks::{TaskDetail, TaskListParams, TaskListResult};
 pub use term::{TerminalInfo, TerminalLeft};
 pub use tighten::*;
@@ -726,6 +726,10 @@ pub struct SessionInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub started_on: Option<String>,
+    /// The Discord place that runs on it now, which its posts go to: none for a task, and none once the place moved on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub place: Option<String>,
     /// Who started it, when the daemon knows (issue 156): the owner, Theseus itself, or an agent at the command line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

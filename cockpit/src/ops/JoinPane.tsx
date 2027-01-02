@@ -13,6 +13,7 @@ import { cn, ago } from '@/lib/format'
 import { Transcript } from '@/components/Transcript'
 import { Empty } from '@/components/ui'
 import { Told } from '@/plan/Acts'
+import { Readers, useReaders } from '@/components/Readers'
 import { Composer } from './Composer'
 import { liveOf } from './live'
 import { transcriptTail } from './sections'
@@ -47,6 +48,7 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
   // reads them.
   const { rows: own } = useKindRows(NO_KINDS, 0, 1000, sid)
   const turns = useMemo(() => new Map(turnRows(sid ? own : []).map((t) => [t.turn_id, t])), [own, sid])
+  const readers = useReaders(hist?.session ?? session)
   const nodes = hist?.nodes ?? []
   const tail = transcriptTail(nodes, 4)
   return (
@@ -74,7 +76,8 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
         {compact && live?.text && <div className="mt-1 whitespace-pre-wrap text-[12px] text-live">{live.text.slice(-300)}</div>}
       </div>
       {!compact && sid && <Told session={sid} since={nodes.findLast((n) => n.kind === 'user_message')?.at_unix_ms ?? Infinity} />}
-      <Composer sid={sid} session={session} running={running} focus={focus} />
+      <Readers of={readers} />
+      <Composer sid={sid} session={session} running={running} focus={focus} told={readers.others} />
     </div>
   )
 }

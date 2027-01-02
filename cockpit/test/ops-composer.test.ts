@@ -47,6 +47,7 @@ test('a steer sends no profile and keeps the choice; a send clears it only when 
   assert.deepEqual(send.params, { session_id: 'ses_a', input: 'go', profile: 'deep' })
   assert.equal(send.clearOnOk, true)
   assert.equal(submitOf({ sid: 'ses_a', input: 'go', turnProfile: null, steer: false }).clearOnOk, false, 'nothing chosen, nothing to clear')
+  assert.deepEqual([true, false].map((told) => submitOf({ sid: 'ses_a', input: 'go', steer: false, told }).params.via), ['others-told', undefined], 'posted for others only from a box that says so')
 })
 
 test('the pane clears the choice in the answer’s then, never before the call', () => {

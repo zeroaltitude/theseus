@@ -815,6 +815,12 @@ impl Outbox {
         }
     }
 
+    /// The place that runs on the session now: none for a task, which only reports to one, and none for a conversation its
+    /// place moved on from.
+    pub fn own_place(&self, session_id: &str) -> Option<String> {
+        self.with(|ix| ix.targets.get(session_id).cloned()).ok()?
+    }
+
     /// The tasks started from the place `from` report to `home` (`None`: back
     /// to `from`). The binding sets it; a task opened after it names it as
     /// its `reports_to`, so the core's records say where a report went.

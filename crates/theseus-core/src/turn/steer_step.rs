@@ -179,7 +179,6 @@ impl TurnRunner {
         let (mut read, mut shown) = (Vec::new(), Vec::new());
         for m in taken.messages() {
             let files = self.accept_files(t, m.attachments.clone());
-            self.his_steer(sid, m, &files, (&mut records, &mut shown))?;
             let mut node = Node::user_with(sid, Some(turn_id), &m.author, &m.text, files);
             node.surface.clone_from(&m.surface);
             records.push(node.record()?);
@@ -217,6 +216,7 @@ impl TurnRunner {
                 }
                 Outcome::Unanswered => {}
             }
+            self.his_steer(m, &node, (&mut records, &mut shown))?;
             nodes.push((node, m.author.clone(), m.owner, m.arrival.clone()));
         }
         for (parts, rest, text) in &brought {

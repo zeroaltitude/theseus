@@ -69,6 +69,10 @@ dir?: string,
  */
 started_on?: string, 
 /**
+ * The Discord place that runs on it now, which its posts go to: none for a task, and none once the place moved on.
+ */
+place?: string, 
+/**
  * Who started it, when the daemon knows (issue 156): the owner, Theseus itself, or an agent at the command line.
  */
 started?: Started, 
