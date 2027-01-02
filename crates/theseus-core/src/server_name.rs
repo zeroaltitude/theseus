@@ -7,13 +7,13 @@
 
 use unicode_normalization::UnicodeNormalization;
 
-/// What stands in [`RESERVED`] where the key is not known yet: then the name is nobody's.
-const NOBODY_YET: &str = "nobody yet";
-
 /// The names kept for one server each, and the whole fingerprint (`sha256` of `theseus --json identity`) of the key that may have it.
 /// A server that is restored has a new key, and has its name among others again once the new fingerprint is here
 /// (`docs/design/identity.md`).
-const RESERVED: [(&str, &str); 1] = [("Theseus", NOBODY_YET)];
+const RESERVED: [(&str, &str); 1] = [(
+    "Theseus",
+    "26ef8593b0e0c247ae7f0103aea3aaafd85ee0417efbbf88fc964d8df237100f",
+)];
 
 const LENGTH: std::ops::RangeInclusive<usize> = 2..=32;
 
@@ -240,19 +240,20 @@ mod tests {
             assert!(why.contains("kept for one server"), "{why}");
         }
         assert_eq!(allowed("Halcyon", &theirs, &kept), Ok(()));
-        // Until the key is known, and for a server with no identity, it is nobody's.
-        for sha256 in ["", &ours] {
-            assert!(allowed("Theseus", sha256, &[("Theseus", NOBODY_YET)]).is_err());
-        }
+        // A server with no identity has it as little, and of the list itself only its one key does.
+        assert!(allowed("Theseus", "", &kept).is_err());
+        let (name, key) = RESERVED[0];
+        assert_eq!((name, allowed(name, key, &RESERVED)), ("Theseus", Ok(())));
+        assert!(allowed(name, &ours, &RESERVED).is_err());
     }
 
-    /// The list itself: each name is one, and each key is a whole fingerprint or not there yet.
+    /// The list itself: each name is one, and each key is a whole fingerprint.
     #[test]
     fn the_list_is_whole() {
         for (n, (name, key)) in RESERVED.iter().enumerate() {
             assert_eq!(check(name), Ok(()));
             let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
-            assert!(*key == NOBODY_YET || (key.len() == 64 && key.bytes().all(hex)));
+            assert!(key.len() == 64 && key.bytes().all(hex));
             assert!(!RESERVED[..n].iter().any(|(other, _)| same(other, name)));
         }
     }
