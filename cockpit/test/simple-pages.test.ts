@@ -903,7 +903,7 @@ test('a page older than Theseus loads itself anew in the same place, and with wo
 test('in the Log his words go to the talk he opened, whatever begins under him, and the button names its place', { skip }, async () => {
   const now = Date.now(), day = logOf(now), news: typeof day.turns = []
   const world = logWorld(answersOf(made(now)), now)
-  const own = await standIn(DIST, (m, p) => (m === 'turn.submit' ? {} : m === 'log.read' && p.after ? { turns: news, boats: [], last: 2000 + news.length } : world(m, p)))
+  const own = await standIn(DIST, (m, p) => (m === 'turn.submit' ? {} : m === 'log.read' && p.after ? { turns: news, boats: [], asks: [], last: 2000 + news.length } : world(m, p)))
   const row = (words: string) => `[...document.querySelectorAll('button.lg-row')].find((e) => e.textContent.includes('${words}'))`
   const says = () => b.eval<string>(`document.querySelector('.lg-box')?.innerText.replace(/\\s+/g, ' ') ?? 'no box'`)
   try {
@@ -942,6 +942,9 @@ test('a question in the Log is answered on its line, which then says when', { sk
   let done = false
   const own = await standIn(DIST, (m, p) => {
     if (m === 'work.answer') { done = true; return {} }
+    // The log keeps the question: with how it ended once it is over.
+    const asks = [{ id: 'q_log', session_id: 'ses_logasks', name: 'Look into the buoys', what: 'the pilot’s yard, or ben?', at_ms: now - 4 * 60_000, ...(done ? { how: 'Answered', end_ms: now } : {}) }]
+    if (m === 'log.read') return { ...(world(m, p) as object), asks: p.to ? [] : asks }
     return m === 'confirm.list' && done ? { confirms: [] } : world(m, p)
   })
   try {
@@ -950,10 +953,15 @@ test('a question in the Log is answered on its line, which then says when', { sk
     await b.click('.lg-answer')
     await b.until(`!!document.querySelector('.lg-card')`)
     await b.eval(`[...document.querySelectorAll('.lg-card button')].find((e) => e.textContent.trim() === 'ben').click()`)
-    // The list is read again before the answer is told.
+    // The list is read again before the answer is told: the line stays meanwhile.
     await b.until(`!document.querySelector('.lg-answer')`)
+    assert.match(await b.eval<string>('document.body.innerText'), /asks you: the pilot’s yard, or ben\?/)
     own.push('confirm.resolved', { correlation_id: 'q_log', session_id: 'ses_logasks', approved: true, option: 'choice:2' })
-    await b.until(`/asked you: the pilot’s yard, or ben\\? Answered \\d\\d:\\d\\d/.test(document.body.innerText)`)
+    const kept = `/asked you: the pilot’s yard, or ben\\? Answered \\d\\d:\\d\\d/.test(document.body.innerText)`
+    await b.until(kept)
+    // A page that is opened anew never saw it asked.
+    await b.go(`http://127.0.0.1:${own.port}/log?show=work`, '.lg-row')
+    await b.until(kept)
     const sent = own.asked.filter((a) => a.method === 'work.answer').map((a) => a.params as { question_id: string; option: string })
     assert.deepEqual(sent.map((x) => [x.question_id, x.option]), [['q_log', 'choice:2']])
     assert.equal(await b.eval<number>(`document.querySelectorAll('.lg-answer, .lg-card').length`), 0)
@@ -966,7 +974,7 @@ async function writing(submit: () => unknown, nodes: () => unknown[], query = ''
   const own = await standIn(DIST, (m, p) => {
     if (m === 'turn.submit') return submit()
     const was = world(m, p) as Record<string, unknown>
-    return m === 'session.history' && p.n === 12 ? { ...was, nodes: nodes() } : was
+    return m === 'session.history' && (p.n === 12 || p.n === 48) ? { ...was, nodes: nodes().slice(-p.n) } : was
   })
   await b.size(1440, 620)
   await b.go(`http://127.0.0.1:${own.port}/log${query}`, '.lg-row')
@@ -1007,6 +1015,8 @@ test('in the Log a message that was taken in is no longer waiting, and is not ca
     await write('One more word')
     await b.until(`/sent, not read yet/i.test(document.querySelector('.lg-body').innerText)`)
     nodes.push({ node_id: 'msg_2', kind: 'user_message', session_id: 'ses_talk3', position: 9001, at_unix_ms: Date.now(), turn_id: 'trn_x', text: 'One more word', detail: {}, bytes: 1 })
+    // The turn wrote more than one look holds meanwhile: it is looked for as far back as when he sent it.
+    for (let i = 0; i < 30; i++) nodes.push({ node_id: `n${i}`, kind: 'tool_result', session_id: 'ses_talk3', position: 9002 + i, at_unix_ms: Date.now() + 1000 + i, turn_id: 'trn_x', text: 'ok', detail: {}, bytes: 1 })
     own.drop()
     await b.until(`!/One more word/.test(document.querySelector('.lg-body')?.innerText ?? 'One more word')`)
     assert.ok(!(await b.eval<string>('document.body.innerText')).includes('not admitted'))

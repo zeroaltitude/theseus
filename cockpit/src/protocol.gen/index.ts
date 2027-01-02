@@ -441,6 +441,7 @@ export type * from './ListRefusal';
 export type * from './ListRow';
 export type * from './ListUnclearResult';
 export type * from './LocalDay';
+export type * from './LogAsk';
 export type * from './LogBoat';
 export type * from './LogReadParams';
 export type * from './LogResult';

@@ -1,6 +1,6 @@
 // The Log (352): one line of time made of `log.read`'s turns and tasks. A talk is a turn that something opened and the turns
 // that went on from it in the same session. The tasks between two talks are one block of a few lines. Pure: test/log.test.ts.
-import type { ConfirmResolved, LogBoat, LogResult, LogTurn, PlaceInfo, SessionInfo } from '@protocol'
+import type { LogBoat, LogResult, LogTurn, PlaceInfo, SessionInfo } from '@protocol'
 
 const DAY_MS = 86_400_000
 const startOf = (t: LogTurn) => t.turn.at_ms - t.turn.ms
@@ -177,7 +177,7 @@ export function joined(was: LogResult, next: LogResult): LogResult {
   const old = new Map(was.boats.map((b) => [b.session_id, b]))
   const boats = new Map(old)
   for (const b of next.boats) boats.set(b.session_id, { ...b, line: b.line ?? old.get(b.session_id)?.line, turns: [...new Set([...(old.get(b.session_id)?.turns ?? []), ...b.turns])] })
-  return { turns: [...was.turns.filter((t) => !t.runs && !has.has(t.turn.turn_id)), ...next.turns], boats: [...boats.values()], last: next.last, older: was.older }
+  return { turns: [...was.turns.filter((t) => !t.runs && !has.has(t.turn.turn_id)), ...next.turns], boats: [...boats.values()], asks: [...new Map([...was.asks, ...next.asks].map((a) => [a.id, a])).values()], last: next.last, older: was.older }
 }
 
 export const lastDay = (now: number) => now - DAY_MS
@@ -228,12 +228,6 @@ export function readBy(p: PlaceInfo | undefined): { others: boolean; words: stri
   // Of a channel he bound private, who can view it is read from Discord; until it is, nobody knows.
   if (!p?.place.startsWith('discord:channel:') || p.others) return { others: false, words: 'only you two read it' }
   return { others: true, words: p.trusted_guild ? 'you trust its whole server, so who can see it is not read' : p.unchecked ? 'who can see it could not be read' : 'who can see it is not read yet' }
-}
-
-/** How a question was closed, in the words of its line. */
-export function closedHow(c: ConfirmResolved): string {
-  if (c.option) return 'Answered'
-  return c.expired ? 'It expired' : c.withdrawn ? 'Withdrawn' : c.superseded ? 'A newer message came instead' : c.cancelled || c.stopped ? 'Stopped' : 'Closed'
 }
 
 /** Where his words come to stand, when newer talks began in the place. */

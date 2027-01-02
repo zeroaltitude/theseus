@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { LogBoat, LogTurn } from '@protocol'
-import { blockOf, closedHow, daysOf, hoursOf, joined, moreWords, railsOf, readBy, shutWhy, talksOf, took, wordsGo, type Line } from '../src/lib/log.ts'
+import { blockOf, daysOf, hoursOf, joined, moreWords, railsOf, readBy, shutWhy, talksOf, took, wordsGo, type Line } from '../src/lib/log.ts'
 import { NO_PENNANT, pennants } from '../src/lib/pennants.ts'
 
 const MIN = 60_000
@@ -90,9 +90,9 @@ test('what is shown less: one place, one task, only what was said to him', () =>
 
 test('what is new lies over what was read, and a talk whose beginning was not read says so', () => {
   const runs = turn('dm', 12, 0, { runs: true, answer: undefined })
-  const was = { turns: [...DAY, runs], boats: [boat('x', 5)], last: 9, older: [3, 30] as [number, number] }
+  const was = { turns: [...DAY, runs], boats: [boat('x', 5)], asks: [], last: 9, older: [3, 30] as [number, number] }
   const done = { ...runs, runs: false, answer: 'there' }
-  const now = joined(was, { turns: [done], boats: [boat('x', 5, 50)], last: 12 })
+  const now = joined(was, { turns: [done], boats: [boat('x', 5, 50)], asks: [], last: 12 })
   assert.deepEqual([now.turns.length, now.last, now.older?.[0], now.boats.length], [DAY.length + 1, 12, 3, 1])
   assert.deepEqual([now.boats[0].end_ms, now.boats[0].turns.length], [50, 2])
   assert.equal(talksOf(now.turns).at(-1)!.answer, 'there')
@@ -164,8 +164,9 @@ test('who reads what he writes is promised only where it is known', () => {
   ] as const) { const r = at('discord:channel:7', more); assert.ok(r.others); assert.match(r.words, words) }
 })
 
-test('only an answered question says so', () => {
-  const how = (more: object) => closedHow({ session_id: 's', correlation_id: 'c', approved: false, ...more })
-  assert.deepEqual([{ option: 'decline' }, { expired: true }, { cancelled: true }, { stopped: true }, { withdrawn: true }, { superseded: true }, {}].map(how),
-    ['Answered', 'It expired', 'Stopped', 'Stopped', 'Withdrawn', 'A newer message came instead', 'Closed'])
+test('a question that ended stays where it was asked, with how and when', () => {
+  const ask = (id: string, h: number, how?: string) => ({ id, session_id: 'x', name: 'Mend', what: 'matt?', at_ms: at(h), how, end_ms: how ? at(h, 5) : undefined })
+  const was = { turns: [], boats: [], asks: [ask('q1', 5), ask('q2', 6)], last: 9 }
+  const now = joined(was, { turns: [], boats: [], asks: [ask('q1', 5, 'It expired')], last: 12 })
+  assert.deepEqual(now.asks.map((a) => [a.id, a.how]), [['q1', 'It expired'], ['q2', undefined]], 'the newer read says how, and none is lost')
 })
