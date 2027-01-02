@@ -216,7 +216,7 @@ pub struct Hooks {
     pub settings: Option<Arc<settings::Settings>>,
     /// Hears after each look whether the settings are in the copy as they
     /// are, or why not.
-    pub settings_stay: Option<Arc<dyn Fn(Option<&str>) + Send + Sync>>,
+    pub settings_stay: Option<settings::Stay>,
 }
 
 /// Why a pass stopped.

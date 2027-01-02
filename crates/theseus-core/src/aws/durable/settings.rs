@@ -105,6 +105,9 @@ pub struct Kept {
     pub bytes: u64,
 }
 
+/// Who hears why the settings stay as they are, or that they went.
+pub type Stay = Arc<dyn Fn(Option<&str>) + Send + Sync>;
+
 /// The settings as they are now, when they could not go: the line that says so, of what is not in the copy.
 pub fn stay(not_in: &[String]) -> Option<&String> {
     let of = |n: &&String| {
