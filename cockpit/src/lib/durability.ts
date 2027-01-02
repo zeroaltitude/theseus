@@ -40,7 +40,8 @@ const secs = (ms: number) => {
 
 /** The tender's status as the card shows it, at `now` (unix ms). */
 export function durabilityView(d: AwsDurabilityStatus, now: number): DurabilityView {
-  const [label, tone] = STATE[d.state] ?? [d.state, 'idle' as Tone]
+  // With an error it is the settings that could not go as they are now.
+  const [label, tone] = d.state === 'caught_up' && d.error ? ['caught up, but not the settings', 'wait' as Tone] : STATE[d.state] ?? [d.state, 'idle' as Tone]
   const shipped = d.last_shipped_unix_ms !== undefined
     ? `to position ${n(d.shipped_to_position)}, ${mins(now - d.last_shipped_unix_ms)} ago`
     : d.shipped_to_position === 0 ? 'nothing shipped yet' : `to position ${n(d.shipped_to_position)} (before this start)`

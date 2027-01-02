@@ -73,6 +73,7 @@ pub mod restore;
 pub mod rows;
 pub mod s3;
 pub mod settings;
+pub mod told;
 
 use cursor::{Inflight, Part, Paths, Saved, Upload};
 use rows::Table;
@@ -398,6 +399,9 @@ impl Shipper {
     fn shipped(&mut self, object: &'static str, bytes: u64) {
         self.status.bytes += bytes;
         self.status.last_shipped_unix_ms = Some(now_unix_ms());
+        // A sign of life, in a pass of hours too: what stopped the last one is over.
+        self.status.error = None;
+        self.publish();
         self.measure(Measure::Shipped { object, bytes });
     }
 
@@ -434,7 +438,7 @@ impl Shipper {
                 }
                 None => {
                     self.status.state = "caught_up".into();
-                    self.status.error = None;
+                    self.status.error = settings::stay(&self.status.settings_left_out).cloned();
                 }
             },
             Err(Halt::Retry(e)) => {
@@ -447,7 +451,16 @@ impl Shipper {
             }
         }
         self.publish();
+        self.account.tended.lock().unwrap().passes += 1;
         r
+    }
+
+    /// The end of the tender, in health's line: nothing ships any more.
+    fn stop(&mut self, why: &str) {
+        tracing::error!(%why, "durability: stopped");
+        self.status.state = "stopped".into();
+        self.status.error = Some(why.into());
+        self.publish();
     }
 
     async fn ship_all(&mut self) -> Result<(), Halt> {
@@ -918,7 +931,7 @@ pub async fn run(
     let Some(shipper) = open(&account, &paths, &tuning, &hooks, &alive).await else {
         return;
     };
-    follow(shipper, &paths, &tuning, &alive).await;
+    follow(shipper, &tuning, &alive, || watch(&paths.wal)).await;
 }
 
 /// Open the shipper, trying again after a backoff while the disk refuses.
@@ -979,12 +992,14 @@ async fn after_failure(halt: Halt, backoff: &mut Duration) -> bool {
     }
 }
 
+type Changes = tokio::sync::mpsc::Receiver<()>;
+
 /// Watch the WAL's directory on a thread of its own: each change is a
 /// message. A thread, not the runtime's blocking pool, so a stop never waits
 /// for its wait (the daemon's runtime gives blocking work 500 ms at a stop);
 /// it holds only the watch, never the store, and ends at the first wake
 /// after the tender is gone.
-fn watch(dir: &Path) -> std::io::Result<tokio::sync::mpsc::Receiver<()>> {
+fn watch(dir: &Path) -> std::io::Result<Changes> {
     let mut waker = Waker::new(dir)?;
     let (tx, rx) = tokio::sync::mpsc::channel(1);
     std::thread::Builder::new()
@@ -1009,14 +1024,29 @@ fn watch(dir: &Path) -> std::io::Result<tokio::sync::mpsc::Receiver<()>> {
     Ok(rx)
 }
 
+/// A watch of the log's folder, tried twice; none once the tender has said that it stops.
+async fn watched(
+    shipper: &mut Shipper,
+    tuning: &Tuning,
+    watch: &impl Fn() -> std::io::Result<Changes>,
+) -> Option<Changes> {
+    if let Ok(changes) = watch() {
+        return Some(changes);
+    }
+    tokio::time::sleep(tuning.settle).await;
+    let why = |e| shipper.stop(&format!("the log's folder cannot be watched: {e}"));
+    watch().map_err(why).ok()
+}
+
 /// Ship, then wait for the WAL to change (or the backstop), and again.
-async fn follow(mut shipper: Shipper, paths: &Paths, tuning: &Tuning, alive: &impl Fn() -> bool) {
-    let mut changes = match watch(&paths.wal) {
-        Ok(rx) => rx,
-        Err(e) => {
-            tracing::error!(error = %e, "durability: cannot watch the WAL; stopped");
-            return;
-        }
+pub(super) async fn follow(
+    mut shipper: Shipper,
+    tuning: &Tuning,
+    alive: &impl Fn() -> bool,
+    watch: impl Fn() -> std::io::Result<Changes>,
+) {
+    let Some(mut changes) = watched(&mut shipper, tuning, &watch).await else {
+        return;
     };
     let mut backoff = tuning.settle;
     while alive() {
@@ -1042,7 +1072,14 @@ async fn follow(mut shipper: Shipper, paths: &Paths, tuning: &Tuning, alive: &im
                 shipper.changed(now_unix_ms());
                 tokio::time::sleep(tuning.settle).await;
             }
-            Ok(None) => return,
+            // The watch ended: a new one, and a look at what it missed.
+            Ok(None) => {
+                tokio::time::sleep(tuning.settle).await;
+                let Some(new) = watched(&mut shipper, tuning, &watch).await else {
+                    return;
+                };
+                changes = new;
+            }
             Err(_) => {}
         }
     }
