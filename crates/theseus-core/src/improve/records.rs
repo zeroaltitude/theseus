@@ -15,6 +15,7 @@ use crate::landing::book;
 use crate::ledger::LedgerRow;
 use crate::rpc::Core;
 use crate::task_graph as graph;
+use crate::toolrun::reversible::HELD_REASON;
 
 /// What tells of a failure or a correction.
 const KINDS: [LedgerKind; 16] = [
@@ -83,6 +84,10 @@ fn counts(r: &LedgerRow) -> bool {
         Some(LedgerKind::SelfRootInstall) => is("step", "failed") || is("step", "rolled_back"),
         // The system's own labels are no word of his.
         Some(LedgerKind::JudgeLabel) => is("source", "operator"),
+        // A reversibility hold writes this kind too, and is the gate at work, not a bad input.
+        Some(LedgerKind::ToolInvalidInput) => {
+            !(r.data["reason"].as_str()).is_some_and(|s| s.starts_with(&format!("{HELD_REASON}: ")))
+        }
         _ => true,
     }
 }
