@@ -275,10 +275,12 @@ impl Core {
         let words = as_its_words(text);
         let shown = format!("{did}\n{words}");
         self.partner_said(id, what, words)?;
+        // A message for him comes where messages for him come. What Theseus said elsewhere is news, and goes beside them.
+        let beside = what != PartnerSaid::Left;
         (self.outbox)
             .to_operator(
                 None,
-                json!({"kind": "notice", "announce": true, "text": shown}),
+                json!({"kind": "notice", "announce": beside, "text": shown}),
             )
             .map(drop)
     }

@@ -3,7 +3,7 @@
 //! - **The same road as `theseus partner ask`** (`rpc::partners`): over the line that stands, and the words of a refusal are its.
 //! - **Whose turn.** The owner's own in a private place, or a task's of his: what is sent is written by a model that has seen everything of
 //!   his. Nothing but the keys that are masked everywhere is kept from it: what it writes is what goes.
-//! - **Nobody is asked first, and no word here says when it is fitting** (the owner, 2027-01-01). But he is shown every word before it goes:
+//! - **Nobody is asked first, and no word here says when it is fitting** (the owner, 2027-01-01). But he is shown it before it goes:
 //!   a notice, wherever the turn is, and `theseus partner`. What cannot be written down for him is not sent.
 //! - **What comes back is another's words**, a refusal too: between the marks of outside text, and its node marked (`external::PLACED`).
 //! - **Neither is ever sent twice.** A call that a restart broke off is not known, and is not made again.

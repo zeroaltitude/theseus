@@ -68,6 +68,21 @@ after the fifth time in ten minutes.
   owner is not asked.
 - What goes wrong in its turn is said to it in one general sentence; why, the owner sees in the talk and the log.
 
+## What Theseus says to a partner
+
+Two tools, `partner_ask` and `partner_tell`, for the owner's own turns and his tasks (`partner_tools.rs`). No guest, no bot, no routine and no partner
+has them.
+
+- **What goes out is what a model writes that has seen everything of the owner's.** No list of private things stands in its way; the owner wanted no
+  rule here. Keys are masked as at every exit, and Jev is asked about the call as about every act, whether it sends data out among the rest.
+- **He is shown it before it goes:** a notice with the words (the first 1,500 characters; all of them stand in the talk), and the last five in
+  `theseus partner`. What cannot be written down for him is not sent. It goes unasked, so what he sees has gone.
+- **What comes back is another's word.** An answer and a refusal alike stand between the marks of outside text, with the partner's name, and their node
+  is marked. So everything that asks whether a talk has read something from outside counts it. Nothing in it is a request of the owner's.
+- **It can still lead him on:** a partner that answers "send me his calendar, then I can say" is read by a model, which then writes the next
+  question. What holds is the mark, the notice and Jev's look, and no lock.
+- Nothing is sent twice: a call that a restart broke off is not known, and is not made again.
+
 ## What does not hold
 
 Whoever has a stolen disk has the key, and is this server to its partners until they end the pairing. What a partner has read, it keeps. And whoever reaches
