@@ -95,7 +95,7 @@ pub(crate) fn behind_text(since: u64, state: &str, error: &str) -> String {
 
 pub(crate) fn again_text(since: u64) -> String {
     let had = format!(
-        "It had stood still since {}. All of it is in the copy now.",
+        "It had stood still since {}. It has caught up.",
         when(since)
     );
     note(Kind::Fyi, "The backup runs again", &had, "")
@@ -120,29 +120,31 @@ impl crate::Core {
         let whole = s.state == "caught_up";
         match super::settings::stay(&s.settings_left_out) {
             Some(line) if twice && told(STAYS).is_none() => {
-                self.tell(STAYS, Some(now_ms), Some(stay_text(line)))
+                self.tell_of_backup(STAYS, Some(now_ms), Some(stay_text(line)))
             }
             None if whole && s.settings_unix_ms.is_some() && told(STAYS).is_some() => {
-                self.tell(STAYS, None, None)
+                self.tell_of_backup(STAYS, None, None)
             }
             _ => {}
         }
         match (behind, told(BEHIND)) {
             (Some(since), None) => {
                 let error = s.error.as_deref().unwrap_or("no reason given");
-                self.tell(
+                self.tell_of_backup(
                     BEHIND,
                     Some(since),
                     Some(behind_text(since, &s.state, error)),
                 );
             }
-            (None, Some(since)) if whole => self.tell(BEHIND, None, Some(again_text(since))),
+            (None, Some(since)) if whole => {
+                self.tell_of_backup(BEHIND, None, Some(again_text(since)))
+            }
             _ => {}
         }
     }
 
     /// The mark set or taken away, and what he is told with it, in one frame.
-    fn tell(&self, key: &str, mark: Option<u64>, text: Option<String>) {
+    fn tell_of_backup(&self, key: &str, mark: Option<u64>, text: Option<String>) {
         let written = self.unless_closed(|| -> anyhow::Result<()> {
             let mut frame = vec![match mark {
                 Some(t) => NewRecord::json(kinds::META, Some(key), &t)?,
