@@ -37,7 +37,7 @@ paired with. Without one, health says so, and the server cannot be paired; nothi
 
 **One name is kept in the program.** `RESERVED` lists names with the whole fingerprint of the one key that may have each. `Theseus`
 is the only one. Whoever else takes it keeps it at home, is told why in health, and is neither paired under it nor are partners told it; and a
-partner that calls itself so with another key is refused. An entry that says "nobody yet" lets no one have the name.
+partner that calls itself so with another key is refused.
 
 **After a restore the list is out of date.** The restored server has a new key, so to others it may not be called Theseus until the
 new fingerprint (`sha256` in `theseus --json identity`) is in the list, in a new build, here **and at its partners**, who
