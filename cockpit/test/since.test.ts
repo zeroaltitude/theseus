@@ -123,7 +123,7 @@ test('since you last looked: sessions and tasks started and finished, what went 
   // Four more: the older question, the task that reported back, and the session and the task that started.
   assert.equal(s.more, 4)
   assert.deepEqual(s.tally.map((t) => [t.part, t.value, t.word, t.sub, t.tone]), [
-    ['sessions', '2', 'talks', '1 new', 'live'],
+    ['sessions', '2', 'worked', '1 new', 'live'],
     ['tasks', '2', 'finished', '1 started', 'fault'],
     ['wrong', '1', 'failed', 'went wrong', 'fault'],
     ['questions', '2', 'missed', '1 still waits', 'wait'],
