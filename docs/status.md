@@ -34,7 +34,8 @@ What changed most since 1.0.6:
   and once a day Theseus [looks at its own records](design/improve.md) and mends what it finds, where it has a clone it may push to.
 
 **Before you update from 1.x:** the store moves from format 59 to 63, one way, so make a backup; `theseusd check` with the new
-program says which settings it refuses or ignores; and one memory now serves every place, shared ones too ([privacy](privacy.md)).
+program says which settings it refuses or ignores; `theseus ledger rebuild-exchanges`, once after the first start, puts your older
+conversations where the new history finds them; and one memory now serves every place, shared ones too ([privacy](privacy.md)).
 The release's notes have the whole list.
 
 ## Working today
