@@ -9,6 +9,7 @@ use theseus_protocol::outbox::Receipt;
 use super::*;
 use crate::at_once::AtOnce;
 use crate::exchange::OwnerMark;
+use crate::toolrun::waits::steer::Steered;
 
 impl TurnRunner {
     /// The post of his words and its records, for the caller's frame; `his_words_posted` once that is written. None when
@@ -30,6 +31,23 @@ impl TurnRunner {
         };
         let body = json!({"kind": "his_words", "text": text, "files": files});
         self.outbox.stage(sid, "", &target, body).map(Some)
+    }
+
+    /// `his_words` of a message a running turn takes in: its records go to the turn's frame, its post to `shown`.
+    pub(super) fn his_steer(
+        &self,
+        sid: &str,
+        m: &Steered,
+        files: &[crate::attach::Attachment],
+        (records, shown): (&mut Vec<NewRecord>, &mut Vec<(Arc<AtOnce>, Action)>),
+    ) -> Result<()> {
+        let names = files.iter().map(|a| a.name.clone()).collect();
+        let who = (m.arrival.as_deref(), &*m.at_once);
+        if let Some((a, his)) = self.his_words(sid, who, &m.text, names)? {
+            records.extend(his);
+            shown.push((m.at_once.clone(), a));
+        }
+        Ok(())
     }
 
     pub(super) fn his_words_posted(&self, slot: &AtOnce, post: Option<&Action>) {

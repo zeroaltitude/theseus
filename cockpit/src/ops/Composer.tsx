@@ -59,8 +59,9 @@ export function Composer({ sid, session, running, focus = false, to, onSent }: {
     if (draft != null && pressed) onSent?.(draft)
     const sent = files
     const { params, clearOnOk } = submitOf({ sid, input, turnProfile, steer, attachments: sent })
-    post<TurnSubmitResult>('join', 'turn.submit', params)
-      .then((r) => { if (sid && r?.words_unseen) put(sid, { unseen: true }); setFiles((was) => withoutSent(was, sent)); if (draft != null) dropDraft(draft); if (clearOnOk && sid) setTurnProfile(sid, null) })
+    post('join', 'turn.submit', params)
+      .then((r) => { if (sid && (r as TurnSubmitResult | null)?.words_unseen) put(sid, { unseen: true }) })
+      .then(() => { setFiles((was) => withoutSent(was, sent)); if (draft != null) dropDraft(draft); if (clearOnOk && sid) setTurnProfile(sid, null) })
       .catch((e: any) => { if (draft != null) failDraft(draft, e?.message ?? String(e)); else setError(e?.message ?? String(e)) })
     return true
   }
