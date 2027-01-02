@@ -53,9 +53,13 @@ fn spend_families() -> Vec<(&'static str, String)> {
         at_ms: 0,
     });
     let google = crate::google::tend::lapse_text("wren@example.com");
+    let settings = crate::aws::durable::settings::stay_text(
+        "theseus.toml (it does not parse: line 3, column 5: invalid key; the copy before it stands)",
+    );
     let persona = crate::turn::persona_step::missing_text("wren", "/p/SOUL.md", "denied");
     vec![
         ("day ceiling", ceiling),
+        ("settings not in the backup", settings),
         ("day runaway line", runaway_day),
         ("day warning", warning),
         ("AWS month warning", aws_month),

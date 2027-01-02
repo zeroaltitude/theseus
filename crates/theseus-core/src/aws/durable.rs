@@ -214,6 +214,9 @@ pub struct Hooks {
     pub ledger_head: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
     /// The settings that go beside the store ([`settings`]). None sends none.
     pub settings: Option<Arc<settings::Settings>>,
+    /// Hears after each look whether the settings are in the copy as they
+    /// are, or why not.
+    pub settings_stay: Option<Arc<dyn Fn(Option<&str>) + Send + Sync>>,
 }
 
 /// Why a pass stopped.
@@ -434,7 +437,7 @@ impl Shipper {
                 }
                 None => {
                     self.status.state = "caught_up".into();
-                    self.status.error = None;
+                    self.status.error = settings::stay(&self.status.settings_left_out).cloned();
                 }
             },
             Err(Halt::Retry(e)) => {
@@ -447,6 +450,11 @@ impl Shipper {
             }
         }
         self.publish();
+        let looked = r.is_ok() && self.status.settings_unix_ms.is_some();
+        if let Some(h) = self.hooks.settings_stay.as_ref().filter(|_| looked) {
+            let stay = settings::stay(&self.status.settings_left_out);
+            blocking(|| h(stay.map(String::as_str)));
+        }
         r
     }
 
@@ -1110,6 +1118,14 @@ impl crate::Core {
                 }),
                 self.secrets.clone(),
             ))),
+            settings_stay: Some({
+                let core = weak.clone();
+                Arc::new(move |stay| {
+                    if let Some(c) = core.upgrade() {
+                        c.settings_stay(stay);
+                    }
+                })
+            }),
         };
         let alive = move || weak.strong_count() > 0;
         tokio::spawn(run(account, paths, Tuning::default(), hooks, alive));

@@ -45,7 +45,7 @@ function backup(h: Health, now: number): Lamp | null {
   if (d.state === 'stopped') return lamp('backup', 'fault', 'has stopped')
   // One that cannot even look knows of no oldest record: then since it last copied, else since the start.
   const since = d.oldest_unshipped_unix_ms ?? (d.state === 'caught_up' ? undefined : d.last_shipped_unix_ms ?? now - h.uptime_secs * 1000)
-  if (since === undefined) return lamp('backup', 'ok', 'whole')
+  if (since === undefined) return d.error ? lamp('backup', 'wait', 'without your newest settings') : lamp('backup', 'ok', 'whole')
   return lamp('backup', now - since > BEHIND_MS ? 'wait' : 'ok', `${span(now - since)} behind`)
 }
 

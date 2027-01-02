@@ -26,6 +26,8 @@ struct Lab {
     aws: Arc<Aws>,
     board: Arc<SecretBoard>,
     wal: Wal,
+    /// Whom the tender tells that the settings stay.
+    core: Option<Arc<crate::Core>>,
 }
 
 impl Lab {
@@ -43,6 +45,7 @@ impl Lab {
             board: board(),
             wal,
             dir,
+            core: None,
         };
         lab.write("etc/own.toml", REFERENCES);
         lab.write("state/bindings.toml", "format = 2\n");
@@ -88,8 +91,10 @@ impl Lab {
             personas,
             self.board.clone(),
         )));
+        let core = self.core.clone();
         let hooks = Hooks {
             settings,
+            settings_stay: core.map(|c| Arc::new(move |s: Option<&str>| c.settings_stay(s)) as _),
             ..Hooks::default()
         };
         let account = self.aws.accounts().next().unwrap().clone();
@@ -428,7 +433,8 @@ async fn settings_that_would_change_by_a_comment_are_not_sent() {
     let mut s = lab.shipper();
     s.pass().await.unwrap();
     let out = s.status().settings_left_out.join("\n");
-    let why = "theseus.toml (it holds what may be a key, which could not be taken out alone)";
+    let why = "theseus.toml (it holds what may be a key and could not be taken out alone: a remark, line 9)";
+    assert_eq!(s.status().error.as_deref(), Some(why), "not without a word");
     assert_eq!(out, why);
     assert!(!lab.texts().iter().any(|t| t.contains("F0urth4")));
     assert_eq!(s.status().settings_files, 4);
@@ -573,9 +579,15 @@ async fn a_broken_file_keeps_the_copy_before_it_and_a_refusal_is_told() {
     s.pass().await.unwrap();
     lab.write("etc/own.toml", "[secrets\nbrave_api_key = \"hunter2\"");
     s.pass().await.unwrap();
+    let out = s.status().settings_left_out.join("\n");
+    assert!(
+        out.starts_with("theseus.toml (it does not parse: line 1, column "),
+        "{out}"
+    );
+    assert!(out.ends_with("; the copy before it stands)"), "{out}");
     assert_eq!(
-        s.status().settings_left_out,
-        ["theseus.toml (it does not parse; the copy before it stands)"]
+        (s.status().state.as_str(), s.status().error.as_ref()),
+        ("caught_up", Some(&out))
     );
     lab.back(&lab.path("new"), u64::MAX).await;
     assert_eq!(
@@ -596,6 +608,52 @@ async fn a_broken_file_keeps_the_copy_before_it_and_a_refusal_is_told() {
     lab.fake.state.lock().unwrap().refuse = None;
     s.pass().await.unwrap();
     assert!(s.status().error.is_none() && s.status().settings_left_out.is_empty());
+}
+
+/// He is told once when his settings cannot go as they are, with what to do and no value; not again at the next look or
+/// after a restart; and afresh once they were in between.
+#[tokio::test]
+async fn he_is_told_once_while_his_settings_cannot_go() {
+    let mut lab = Lab::new();
+    let store = crate::store::Store::open(&lab.path("core/store")).unwrap();
+    let fake = Arc::new(crate::provider::FakeProvider::scripted(vec![]));
+    let parts = crate::rpc::Parts::for_tests(Config::example(), fake, store);
+    let core = crate::Core::build(parts).unwrap();
+    lab.core = Some(core.clone());
+    let told = || -> Vec<String> {
+        let all = crate::tests_tasks::posts(&core, "notice");
+        all.iter()
+            .map(|a| {
+                crate::outbox::body_of(a)["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
+    };
+    let broken = "[secrets\nbrave_api_key = \"hunter2\"";
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    assert!(told().is_empty());
+    lab.write("etc/own.toml", broken);
+    s.pass().await.unwrap();
+    lab.log("more");
+    s.pass().await.unwrap();
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    let once = told();
+    assert_eq!(once.len(), 1, "{once:?}");
+    assert!(
+        once[0].contains("theseus.toml (it does not parse: line 1,"),
+        "{once:?}"
+    );
+    assert!(!once[0].contains("hunter2"), "{once:?}");
+    lab.write("etc/own.toml", REFERENCES);
+    s.pass().await.unwrap();
+    assert_eq!(told().len(), 1);
+    lab.write("etc/own.toml", &format!("{broken}\n"));
+    s.pass().await.unwrap();
+    assert_eq!(told().len(), 2);
 }
 
 /// Every name the program makes in the state folder is decided: it goes, or it stays with a reason. The names are read

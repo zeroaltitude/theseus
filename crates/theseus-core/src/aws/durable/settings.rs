@@ -33,6 +33,7 @@ use super::{cursor, retry, rows, s3, Halt, Shipper};
 use crate::arrangement::utc;
 use crate::aws::value_shape::credential_shaped;
 use crate::config::sensitivity::{key_reason, SECRET_REASON};
+use crate::config::unshown::place as place_of;
 use crate::config::{expand, known, Config};
 use crate::import::notes_dir::looks_like_a_secret;
 use crate::personas::Book;
@@ -102,6 +103,15 @@ pub struct Kept {
     pub name: String,
     pub sha256: String,
     pub bytes: u64,
+}
+
+/// The settings as they are now, when they could not go: the line that says so, of what is not in the copy.
+pub fn stay(not_in: &[String]) -> Option<&String> {
+    let of = |n: &&String| {
+        let (name, _) = n.split_once(" (").unwrap_or_default();
+        name == SETTINGS || name == crate::config_copy::FILE
+    };
+    not_in.iter().find(of)
 }
 
 /// The files that belonged together at one moment.
@@ -200,22 +210,22 @@ impl Settings {
     }
 
     /// A file as it goes, or why it does not.
-    fn read(&self, name: &str, path: &Path) -> Result<(String, Vec<String>), &'static str> {
+    fn read(&self, name: &str, path: &Path) -> Result<(String, Vec<String>), String> {
         if path.symlink_metadata().is_err() {
-            return Err(GONE);
+            return Err(GONE.into());
         }
-        let real = fs::canonicalize(path).map_err(|_| "it cannot be read")?;
+        let real = fs::canonicalize(path).map_err(|_| "it cannot be read".to_string())?;
         for p in [path, &real] {
             let named = p.file_name().unwrap_or_default().to_string_lossy();
             if looks_like_a_secret(&named) || self.secrets.iter().any(|s| p.starts_with(s)) {
-                return Err("it is a secret, or named like one");
+                return Err("it is a secret, or named like one".into());
             }
         }
         if fs::metadata(&real).is_ok_and(|m| m.len() > MAX_BYTES) {
-            return Err("it is longer than 4 MiB");
+            return Err("it is longer than 4 MiB".into());
         }
-        let bytes = fs::read(&real).map_err(|_| "it cannot be read")?;
-        let text = String::from_utf8(bytes).map_err(|_| "it is not text")?;
+        let bytes = fs::read(&real).map_err(|_| "it cannot be read".to_string())?;
+        let text = String::from_utf8(bytes).map_err(|_| "it is not text".to_string())?;
         let scrubber = Scrubber::from_board(self.board.clone());
         fit(text, name.ends_with(".toml"), &scrubber)
     }
@@ -245,8 +255,9 @@ impl Settings {
                         .iter()
                         .filter(|f| f.name == *name || inside(&f.name));
                     let before: Vec<Kept> = before.cloned().collect();
+                    let missed = name.starts_with(ELSEWHERE) || name == SETTINGS;
                     // Nobody has to have a file of [`GO`]; one that the settings or a persona name is missed.
-                    if why == GONE && before.is_empty() && !name.starts_with(ELSEWHERE) {
+                    if why == GONE && before.is_empty() && !missed {
                         continue;
                     }
                     let stands = match before.is_empty() {
@@ -267,7 +278,7 @@ pub(crate) fn fit(
     mut text: String,
     toml: bool,
     scrubber: &Scrubber,
-) -> Result<(String, Vec<String>), &'static str> {
+) -> Result<(String, Vec<String>), String> {
     let (mut left, mut taken) = (Vec::new(), Vec::new());
     if toml {
         for (key, value) in held(&text, scrubber)? {
@@ -277,21 +288,29 @@ pub(crate) fn fit(
             left.push(key);
             taken.push(value);
         }
-        if !held(&text, scrubber)?.is_empty() {
-            return Err("it holds a secret's value that could not be taken out");
+        let still: Vec<String> = held(&text, scrubber)?.into_iter().map(|h| h.0).collect();
+        if !still.is_empty() {
+            let still = still.join(", ");
+            return Err(format!(
+                "it holds a secret's value that could not be taken out: {still}"
+            ));
         }
-        let settings = text.parse::<toml::Table>();
+        let (settings, known) = (text.parse::<toml::Table>(), left.len());
         text = comments(&text, &taken, scrubber, &mut left);
         // A `#` in a text of many lines reads as a comment: what it takes along is the text's.
         if text.parse::<toml::Table>() != settings {
-            return Err("it holds what may be a key, which could not be taken out alone");
+            let at = left[known..].join(" ");
+            let at = at.trim_end_matches(',');
+            return Err(format!(
+                "it holds what may be a key and could not be taken out alone: {at}"
+            ));
         }
     }
     // A comment, or a page in words: only what begins as a known kind of key does.
     let mut keys: Vec<String> = Vec::new();
     for (i, line) in text.split('\n').enumerate() {
         if line.contains("-----BEGIN") && line.contains("PRIVATE KEY") {
-            return Err("it holds a private key");
+            return Err(format!("it holds a private key, line {}", i + 1));
         }
         for w in words(line).filter(|w| known_start(w)) {
             keys.push(w.into());
@@ -400,8 +419,9 @@ fn known_start(w: &str) -> bool {
 /// The settings of a document that hold a secret's value, each with its name. What is a secret is the program's own
 /// knowledge: whatever under `[secrets]` is no reference, a key that names a secret and holds something else, an address
 /// with a sign-in or a key in it, a key given to a command, a value the vault gave, and the shapes of keys.
-pub(crate) fn held(text: &str, scrubber: &Scrubber) -> Result<Vec<(String, String)>, &'static str> {
-    let doc: toml::Table = text.parse().map_err(|_| "it does not parse")?;
+pub(crate) fn held(text: &str, scrubber: &Scrubber) -> Result<Vec<(String, String)>, String> {
+    let doc = text.parse::<toml::Table>();
+    let doc = doc.map_err(|e| format!("it does not parse: {}", place_of(text, e)))?;
     Ok(found(&doc, &named(text), scrubber))
 }
 
@@ -725,4 +745,45 @@ fn place(mut to: PathBuf, bytes: &[u8], now: u64) -> std::io::Result<(PathBuf, b
     let new = new.write(true).create_new(true).mode(0o600);
     new.open(&to)?.write_all(bytes)?;
     Ok((to, true))
+}
+
+/// The META mark that he was told his newest settings are not in the copy, until they are again.
+const TOLD: &str = "aws.settings_stay";
+
+/// What he is told then.
+pub(crate) fn stay_text(line: &str) -> String {
+    crate::owner_note::note(
+        crate::owner_note::Kind::Action,
+        "Your newest settings are not in the backup",
+        &format!("{line}."),
+        "If this machine were lost now, they would not come back as they are. Put that right in the file, and they go \
+         within a minute; a key belongs in your vault. You hear of this once, until they are in again.",
+    )
+}
+
+impl crate::Core {
+    /// The tender looked: his settings are in the copy as they are, or `stay` says why not. Told once while it lasts.
+    pub(crate) fn settings_stay(&self, stay: Option<&str>) {
+        let told = self.store.get_meta::<bool>(TOLD).ok().flatten().is_some();
+        if told == stay.is_some() {
+            return;
+        }
+        let written = self.unless_closed(|| -> Result<()> {
+            let Some(line) = stay else {
+                return self.store.delete_meta(TOLD);
+            };
+            let text = self.tools.scrubber.scrub(&stay_text(line)).0;
+            let body = json!({"kind": "notice", "text": text});
+            let (post, mut frame) = self.outbox.stage_to_operator(None, body)?;
+            let mark =
+                theseus_store::NewRecord::json(theseus_store::kinds::META, Some(TOLD), &true)?;
+            frame.push(mark);
+            self.store.append(&frame)?;
+            self.outbox.posted(&post);
+            Ok(())
+        });
+        if let Some(Err(e)) = written {
+            tracing::warn!(error = %format!("{e:#}"), "durability: the owner's notice was not written");
+        }
+    }
 }
