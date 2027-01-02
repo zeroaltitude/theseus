@@ -351,7 +351,11 @@ impl Copy {
 
     /// The new task's record in the task graph: the failed one's title,
     /// objective, acceptance, parent and deps, in progress again.
-    fn graph_record(&self, task: &theseus_kernel::Execution) -> anyhow::Result<Option<NewRecord>> {
+    fn graph_record(
+        &self,
+        store: &crate::store::Store,
+        task: &theseus_kernel::Execution,
+    ) -> anyhow::Result<Option<NewRecord>> {
         let Some(g) = &self.graph_old else {
             return Ok(None);
         };
@@ -367,7 +371,7 @@ impl Copy {
             state: crate::task_graph::TaskState::InProgress,
         }
         .build(theseus_protocol::now_unix_ms());
-        Ok(Some(crate::task_graph::record(&graph)?))
+        Ok(Some(crate::task_graph::written(store, &graph)?))
     }
 
     /// The records the new task's frame carries: its session, its brief, its arrangement and the
@@ -454,7 +458,7 @@ impl Copy {
         if crate::task::is_board_only(&core.store, &failed.session_id) {
             records.push(crate::task::board_only_record(&task.session_id)?);
         }
-        records.extend(self.graph_record(task)?);
+        records.extend(self.graph_record(&core.store, task)?);
         records.push(fact::row(
             &fact::retry::TaskRetried {
                 failed_execution: &failed.id,

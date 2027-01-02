@@ -33,7 +33,7 @@ pub(crate) fn end(take: &crate::once::Take) -> anyhow::Result<serde_json::Value>
             by: "theseus".into(),
             at_ms: now,
         });
-        records.push(super::record(&t)?);
+        records.push(super::written(&core.store, &t)?);
     }
     core.store.append(&records)?;
     Ok(serde_json::json!({"outcome": "closed", "tasks": records.len()}))

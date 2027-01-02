@@ -909,7 +909,7 @@ fn given_a_plan(r: &Rig) {
             state: theseus_core::task_graph::TaskState::Accepted,
         }
         .build(theseus_protocol::now_unix_ms());
-        let rec = theseus_core::task_graph::record(&step).unwrap();
+        let rec = theseus_core::task_graph::written(&r.core.store, &step).unwrap();
         r.core.store.append(&[rec]).unwrap();
     }
 }

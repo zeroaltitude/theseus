@@ -245,6 +245,9 @@ pub fn show_with(r: &TaskListResult, models: &[String]) -> Result<Vec<String>> {
         usd(t.spent_usd),
         usd(t.limit_usd)
     ));
+    if let Some(cost) = rec.cost_words() {
+        out.push(format!("  cost      {cost}"));
+    }
     out.push(format!("  started   {}", fmt_date(t.created_at_ms)));
     if ended(t) {
         let took = t.updated_at_ms.saturating_sub(t.created_at_ms);

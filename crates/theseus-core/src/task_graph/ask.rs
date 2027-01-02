@@ -467,7 +467,21 @@ fn settled(core: &Core, p: &Planned, resp: &ModelResponse, started_ms: u64) -> T
             json!({"served_model": resp.model, "message_id": resp.message_id}),
         )),
     };
-    if let Err(e) = p.owed.settle(&c, Vec::new()) {
+    // Its row: no turn books this call, and what a task cost is told from rows (366).
+    let row = crate::fact::ops::ProfileAsked {
+        profile: &p.target.profile,
+        provider: &p.target.provider,
+        model: &resp.model,
+        purpose: Some(PURPOSE),
+        correlation_id: &p.action.correlation_id,
+        outcome: "answered",
+        class: None,
+        input_tokens: resp.usage.input_tokens,
+        output_tokens: resp.usage.output_tokens,
+        cost_usd: micros_to_usd(cost),
+    };
+    let row = crate::fact::row(&row, Some(&p.action.session_id), Some(&p.turn)).ok();
+    if let Err(e) = p.owed.settle(&c, row.into_iter().collect()) {
         tracing::warn!(correlation_id = %p.action.correlation_id, error = %format!("{e:#}"),
             "an asked task's call was not settled; the reconcile settles it at its deadline");
     }

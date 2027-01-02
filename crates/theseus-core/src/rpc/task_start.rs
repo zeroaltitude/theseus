@@ -594,7 +594,7 @@ impl Core {
         if let Some(t) = d.reports_to {
             records.push(self.outbox.task_record(&task.session_id, t)?);
         }
-        records.push(crate::task_graph::record(d.graph)?);
+        records.push(crate::task_graph::written(&self.store, d.graph)?);
         if let Some(u) = d.under {
             records.extend((u.kept)(&task.session_id)?);
         }

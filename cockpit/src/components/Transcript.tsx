@@ -31,6 +31,7 @@ import { ReplyMarkdown } from '@/components/Cites'
 import { replySpeaker } from '@/lib/speaker'
 import { subagentBits, subagentOf, subagentOpening } from '@/lib/subagent'
 import { isPlanning } from '@/lib/turns'
+import { splitWords } from '@/lib/summary'
 
 type D = Record<string, any>
 
@@ -388,7 +389,7 @@ function AssistantItem({ n, cites, away, held, planning }: { n: NodeInfo; cites?
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-ink-faint">
           <span className="font-medium text-model">{replySpeaker(d.model).name}</span>
           {d.model && <span className="num text-model" title="the model that wrote this reply">{replySpeaker(d.model).model}</span>}
-          {d.cost_usd !== undefined && <span className="num text-money">{usd(d.cost_usd)}</span>}
+          {d.cost_usd !== undefined && <span className="num text-money" title={splitWords(d.cost_split)}>{usd(d.cost_usd)}</span>}
           {u && <span className="num">{tokens((u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0))} in · {tokens(u.output_tokens)} out · {tokens(u.cache_read_input_tokens)} cached</span>}
           {d.stop_reason && <span className="num">{d.stop_reason}</span>}
           {Array.isArray(d.tool_calls) && d.tool_calls.length > 0 && <span className="num text-tool">→ {d.tool_calls.map((t: D) => t.name).join(', ')}</span>}
@@ -537,6 +538,7 @@ function ToolItem({ call, result, asking, tightened, scores, noticed, away }: { 
           {words.exit != null && <span className={cn('num text-[11px]', words.exit === 0 ? 'text-ink-faint' : 'text-fault')}>exit {words.exit}</span>}
           {result && typeof (result as D).bytes === 'number' && <span className="num text-[11px] text-ink-faint">{byteWords((result as D).bytes)}</span>}
           {r.duration_ms !== undefined && r.duration_ms !== null && <span className="num text-[11px] text-ink-faint">{ms(r.duration_ms)}</span>}
+          {r.cost_usd > 0 && <span className="num text-[11px] text-money" title="what this tool itself cost">{usd(r.cost_usd)}</span>}
           {words.stoppedBy != null
             ? <Pill tone="idle" title="a /stop ended this call">stopped by {words.stoppedBy}</Pill>
             : <Pill tone={waiting ? 'wait' : tone}>{denied ? <OctagonX size={11} /> : failed ? <OctagonX size={11} /> : result ? <CircleCheck size={11} /> : null}{waiting ? 'waits for you' : denied ? 'not run' : failed ? 'error' : result ? (r.status ?? 'ok') : 'pending'}</Pill>}

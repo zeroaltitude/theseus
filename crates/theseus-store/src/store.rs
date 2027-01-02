@@ -841,7 +841,10 @@ const BULK: usize = 4096;
 /// for; the number moves on the owner's word (2026-12-08: "if bumping helps, I don't really think we should require
 /// backwards compatibilities") so that a build older than the keys refuses the store instead of writing lists
 /// without them. The way back is the install's stopped-daemon backup. No `tests_layouts` sample: no layout changed.
-pub const MANIFEST_FORMAT: u32 = 62;
+/// 63 = what a task and a project cost (issue 366): a TASK record gains `cost_usd`, `cost_with_parts_usd`, `cost_tasks_usd` and
+/// `cost_discussions_usd`, numbers in dollars, each left out while it is not known. A record from before reads without them,
+/// which is not zero, and writes back byte for byte; the sample is `tests_layouts::TASK_AT_62`, written by hand.
+pub const MANIFEST_FORMAT: u32 = 63;
 /// The oldest format this build reads. A format-3 manifest's per-kind marks
 /// are left unread.
 const MANIFEST_OLDEST: u32 = 2;

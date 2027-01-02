@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use theseus_kernel::{Action, ActionState, ExecState, Execution, BUDGET_TOOL};
+use theseus_kernel::{micros_to_usd, Action, ActionState, ExecState, Execution, BUDGET_TOOL};
 use theseus_protocol::fleet::FleetState;
 use theseus_protocol::log::{LogAsk, LogBoat, LogReadParams, LogResult, LogTurn};
 use theseus_protocol::ship::DeckTurn;
@@ -105,6 +105,9 @@ fn who(
 
 impl Core {
     pub(super) fn log_read(&self, p: &LogReadParams) -> Result<LogResult, RpcFailure> {
+        if let Some(project) = &p.project {
+            return self.said_for(project);
+        }
         let now = p.until_ms.unwrap_or_else(now_unix_ms);
         let mut sorter = Sorter::new(self);
         let mut out = LogResult::default();
@@ -209,6 +212,29 @@ impl Core {
             }
         }
         out.sort_by_key(|a| a.at_ms);
+        Ok(out)
+    }
+
+    /// The newest turns that were said for `project`, and when the newest that is left out began.
+    fn said_for(&self, project: &str) -> Result<LogResult, RpcFailure> {
+        let (mut sorter, mut out) = (Sorter::new(self), LogResult::default());
+        let said = self.beside.said().into_iter().rev();
+        for (turn_id, s) in said.filter(|(_, s)| s.project == project) {
+            if out.turns.len() == PAGE {
+                out.older = Some((0, s.at));
+                break;
+            }
+            let belongs = sorter.of(&s.session, Some(&turn_id));
+            let turn = DeckTurn {
+                turn_id,
+                session_id: s.session,
+                at_ms: s.at,
+                usd: micros_to_usd(s.micros),
+                ..Default::default()
+            };
+            out.turns.push(self.log_turn(turn, belongs)?);
+        }
+        out.turns.reverse();
         Ok(out)
     }
 
@@ -458,6 +484,7 @@ impl Core {
             let mut usd = 0.0;
             for s in &r.sessions {
                 usd += self.record(Some(s))?.map_or(0.0, |rec| rec.cost_usd);
+                usd += self.beside.paid_by(s);
             }
             let line = ended.then(|| self.exits.text(&self.outcome_line(&r.exec)).0.into_owned());
             out.push(LogBoat {

@@ -172,6 +172,8 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
             {more?.start_at_ms != null && <Fact k="Not before">{monthDay(more.start_at_ms)}, {dayWords(more.start_at_ms, now)}</Fact>}
             {r?.due_at_ms != null && <Fact k="Due" tone={!isOver(e.stand) && r.due_at_ms < now ? 'wait' : undefined}>{monthDay(r.due_at_ms)}, {dayWords(r.due_at_ms, now)}</Fact>}
             {e.task && <Fact k="Cost"><span className="num">{usd(e.task.cost_usd, 2)}</span>{e.task.limit_usd > 0 && <span className="wk-quiet !p-0"> · limit <span className="num">{usd(e.task.limit_usd, 2)}</span></span>}</Fact>}
+            {!e.task && r?.cost_usd != null && <Fact k="Cost"><span className="num">{usd(r.cost_usd, 2)}</span></Fact>}
+            {r?.cost_with_parts_usd != null && r.cost_with_parts_usd !== r.cost_usd && <Fact k="With its parts"><span className="num">{usd(r.cost_with_parts_usd, 2)}</span></Fact>}
             {e.task && <Fact k="Turns"><span className="num">{e.task.turns}</span></Fact>}
             {e.reviewedMs != null && <Fact k="Marked reviewed">{stamp(e.reviewedMs)}</Fact>}
             <Fact k="Id"><span className="num wk-id" title={e.id}>{short(e.id)}</span></Fact>

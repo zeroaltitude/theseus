@@ -155,6 +155,7 @@ mod threads;
 mod today;
 pub mod told;
 mod undo_allow;
+mod unit_cost;
 mod voice_pick;
 mod wake_owner;
 mod watch;
@@ -242,6 +243,8 @@ mod tests_store_status;
 mod tests_submit_deadline;
 #[cfg(test)]
 mod tests_surface;
+#[cfg(test)]
+mod tests_task_costs;
 #[cfg(test)]
 mod tests_thread_list;
 #[cfg(test)]

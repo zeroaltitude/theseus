@@ -1,4 +1,7 @@
-//! What was paid beside the turns (342): judging, memory and the rest of Upkeep, and speech.
+//! What was paid beside the turns (342): judging, memory and the rest of Upkeep, speech, and (366) what a conversation paid
+//! that no turn of its booked: a question to another model, an answer beside a turn, a call whose end nobody knows, and the
+//! calls of a turn that a restart cut off. A turn's calls say what they cost before the turn books them ([`turns`]); one
+//! that has booked nothing when the daemon starts again never will.
 //!
 //! Jev alone writes about 2,000 rows a day, so a page never sums them: they are kept in one META record, by six hours and by
 //! whose they are, with the position read so far. The day-total thread reads on every minute and writes it each [`PAGE`]
@@ -8,12 +11,12 @@
 //! Not here, since no row says what they cost: the conversations' summaries and the nightly guidance (today's sum alone is
 //! kept), and a replay of a past turn and a self-exam's review (`day_unbooked.rs`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use theseus_kernel::usd_to_micros;
+use theseus_kernel::{usd_to_micros, SessionKind};
 use theseus_protocol::Usage;
 use theseus_store::pages::ledger_kind;
 use theseus_store::{kinds, Page};
@@ -22,7 +25,7 @@ use crate::ledger::LedgerRow;
 use crate::store::Store;
 
 /// The record's key; a new one when [`of`] changes what a row counts, and the past is read again.
-const KEY: &str = "spend.beside.1";
+const KEY: &str = "spend.beside.4";
 pub(crate) const STEP: u64 = 6 * 3_600_000;
 /// Rows read at a time, and the most a start reads again.
 const PAGE: usize = 512;
@@ -34,13 +37,48 @@ fn kinds() -> impl Iterator<Item = &'static str> {
     let days = crate::day_ceiling::counted_kinds();
     days.filter(|k| !k.starts_with("action.") && !k.starts_with("completion."))
         .chain(["judge.call"])
+        .chain(OWN)
 }
+
+/// Every kind whose dollars are in a sum: these, and the turns' own.
+#[cfg(test)]
+pub(crate) fn every_kind() -> impl Iterator<Item = &'static str> {
+    kinds().chain(TURNS)
+}
+
+/// What a conversation paid itself outside its turns' books. Of an `action.` row, [`of`] says when it is that.
+const OWN: [&str; 7] = [
+    "aws.hands.settled",
+    "extend.hands.settled",
+    "profile.asked",
+    "turn.answered_beside",
+    "action.outcome_unknown",
+    "action.resolved",
+    "completion.late_after_cancel",
+];
+
+/// The rows that tell which turn booked its calls and which never will, and for which project a turn was ([`Said`]).
+const TURNS: [&str; 6] = [
+    "provider.call",
+    "turn.ended",
+    "turn.failed",
+    "server.started",
+    "turn.started",
+    "session.project",
+];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Cost {
     pub micros: u64,
     pub calls: u64,
     pub usage: Usage,
+    /// What of it is the most that a call may have cost, whose end nobody saw.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub at_most: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// By `whose|model`, where speech's whose is its session.
@@ -50,6 +88,7 @@ fn add(to: &mut Costs, whose: String, c: &Cost) {
     let its = to.entry(whose).or_default();
     its.micros += c.micros;
     its.calls += c.calls;
+    its.at_most += c.at_most;
     crate::turn::add_usage(&mut its.usage, &c.usage);
 }
 
@@ -61,10 +100,19 @@ fn of(row: &LedgerRow) -> Option<(String, Cost)> {
         "judge.call" if matches!(x["budget"].as_str(), Some("replay" | "backfill")) => 0,
         "judge.call" => x["cost_micros"].as_u64().unwrap_or(0),
         "judge.proposal" => usd_to_micros(x["writer_usd"].as_f64().unwrap_or(0.0)),
+        // A call's own turn books it. Nobody but the start after it books one at its reservation.
+        "action.outcome_unknown" if x["cost_basis"] != "reservation" => 0,
+        // What was known later than that: no more than it adds to what was counted.
+        "action.resolved" | "completion.late_after_cancel" if x["day_micros"].is_u64() => {
+            x["day_micros"].as_u64().unwrap_or(0)
+        }
         _ => usd_to_micros(x["cost_usd"].as_f64().unwrap_or(0.0)),
     };
     let whose = match (row.kind.split('.').next()?, &row.session_id) {
-        ("speech", Some(session)) => session,
+        (
+            "speech" | "aws" | "extend" | "profile" | "turn" | "action" | "completion" | "provider",
+            Some(s),
+        ) => s,
         ("judge", _) => "judging",
         ("synthesis" | "people" | "card" | "onto" | "todo", _) => "memory",
         _ => "other",
@@ -75,17 +123,135 @@ fn of(row: &LedgerRow) -> Option<(String, Cost)> {
         micros,
         calls: 1,
         usage,
+        at_most: match row.kind == "action.outcome_unknown" {
+            true => micros,
+            false => 0,
+        },
     };
     (micros > 0).then(|| (format!("{whose}|{model}"), cost))
+}
+
+/// A call of a turn that has not booked it.
+#[derive(Clone, Serialize, Deserialize)]
+struct Call {
+    at: u64,
+    whose: String,
+    cost: Cost,
+}
+
+/// A turn of a conversation that was attached to a project when it began (366): that project for good, and all it cost.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Said {
+    pub project: String,
+    pub session: String,
+    pub at: u64,
+    pub micros: u64,
+}
+
+/// The project a turn of `session` that begins now is for, where the conversation is attached: to one that has ended, none.
+/// Nothing is said of a task's or a routine's, whose costs are a task's.
+pub(crate) fn project_of(store: &Store, session: &str) -> Option<Option<String>> {
+    let rec = store.get_session::<crate::session::SessionRecord>(session);
+    rec.ok()??.project?;
+    talks(store, session).then(|| crate::project::involved::attached(store, session))
+}
+
+fn talks(store: &Store, session: &str) -> bool {
+    let rec = store.get_session::<crate::session::SessionRecord>(session);
+    rec.ok()
+        .flatten()
+        .is_some_and(|r| r.kind != SessionKind::Task)
+        && crate::routine::spec_of(store, session).is_none()
 }
 
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
     through: u64,
     steps: BTreeMap<u64, Costs>,
+    /// The calls of the turns under way, by turn.
+    open: BTreeMap<String, Vec<Call>>,
+    /// The calls of the turns that were cut off.
+    lost: Vec<Call>,
+    /// The turns that were said for a project, by turn, and of each session its newest, where that is one.
+    said: BTreeMap<String, Said>,
+    newest: BTreeMap<String, String>,
+    /// What each conversation is attached to, as its changes say: for the turns whose start did not say it yet.
+    attached: BTreeMap<String, String>,
     /// Rows read since it was written.
     #[serde(skip)]
     unkept: usize,
+}
+
+impl Kept {
+    /// What `row` says of its turn's books.
+    fn turns(&mut self, store: &Store, row: &LedgerRow) {
+        match (row.kind.as_str(), &row.turn_id) {
+            ("server.started", _) => {
+                for (turn, calls) in std::mem::take(&mut self.open) {
+                    for c in calls {
+                        self.for_project(Some(&turn), &c.whose, c.cost.micros);
+                        self.lost.push(c);
+                    }
+                }
+            }
+            ("session.project", _) => {
+                if let Some(s) = row.session_id.as_ref().filter(|s| talks(store, s)) {
+                    match row.data["project"].as_str() {
+                        Some(p) => self.attached.insert(s.clone(), p.into()),
+                        None => self.attached.remove(s),
+                    };
+                }
+            }
+            ("turn.started", Some(turn)) => {
+                let Some(s) = &row.session_id else { return };
+                let project = match row.data.get("project") {
+                    Some(p) => p.as_str(),
+                    None => self.attached.get(s).map(String::as_str),
+                };
+                let Some(project) = project.map(str::to_string) else {
+                    self.newest.remove(s);
+                    return;
+                };
+                let (session, at) = (s.clone(), row.at_unix_ms);
+                self.newest.insert(s.clone(), turn.clone());
+                let said = Said {
+                    project,
+                    session,
+                    at,
+                    micros: 0,
+                };
+                self.said.insert(turn.clone(), said);
+            }
+            ("provider.call", Some(turn)) => {
+                let call = of(row).map(|(whose, cost)| Call {
+                    at: row.at_unix_ms,
+                    whose,
+                    cost,
+                });
+                self.open.entry(turn.clone()).or_default().extend(call);
+            }
+            (_, Some(turn)) => {
+                self.open.remove(turn);
+                let usd = row.data["cost_usd"].as_f64().unwrap_or(0.0);
+                self.for_project(Some(turn), "", usd_to_micros(usd));
+            }
+            _ => {}
+        }
+    }
+
+    /// What `turn`, or the newest turn of `whose` session where none is named, cost goes to the project it was said for, if to any.
+    fn for_project(&mut self, turn: Option<&String>, whose: &str, micros: u64) {
+        let session = whose.split('|').next().unwrap_or_default();
+        let turn = turn.or(self.newest.get(session));
+        if let Some(said) = turn.and_then(|t| self.said.get_mut(t)) {
+            said.micros += micros;
+        }
+    }
+
+    fn costs(&self) -> impl Iterator<Item = (&String, &Cost)> {
+        let lost = self.lost.iter().map(|c| (&c.whose, &c.cost));
+        self.steps.values().flatten().chain(lost)
+    }
 }
 
 #[derive(Default)]
@@ -112,8 +278,17 @@ impl Beside {
         let Some((rows, last, more)) = page(store, k.through, None)? else {
             return Ok(None);
         };
-        for (at, (whose, cost)) in rows.iter().filter_map(|r| Some((r.at_unix_ms, of(r)?))) {
-            add(k.steps.entry(at / STEP).or_default(), whose, &cost);
+        for r in &rows {
+            if TURNS.contains(&r.kind.as_str()) {
+                k.turns(store, r);
+            } else if let Some((whose, cost)) = of(r) {
+                // What is not a conversation's own is Upkeep's, whatever turn it was for.
+                if whose.starts_with("ses_") {
+                    k.for_project(r.turn_id.as_ref(), &whose, cost.micros);
+                }
+                let step = k.steps.entry(r.at_unix_ms / STEP).or_default();
+                add(step, whose, &cost);
+            }
         }
         k.through = last.unwrap_or(k.through);
         k.unkept += rows.len();
@@ -122,10 +297,40 @@ impl Beside {
             k.unkept = 0;
         }
         if !more {
-            let all = k.steps.values().flat_map(BTreeMap::values);
-            *self.total.lock().unwrap() = Some(all.map(|c| c.micros).sum());
+            *self.total.lock().unwrap() = Some(k.costs().map(|(_, c)| c.micros).sum());
         }
         Ok(Some(!more))
+    }
+
+    /// What each conversation paid outside its turns' books, in micros: none until the past is read.
+    pub(crate) fn by_session(&self) -> Option<HashMap<String, u64>> {
+        self.total_usd()?;
+        let kept = self.kept.lock().unwrap();
+        let mut out = HashMap::new();
+        for (whose, c) in kept.as_ref()?.costs() {
+            let session = whose.split('|').next().unwrap_or_default();
+            if session.starts_with("ses_") {
+                *out.entry(session.to_string()).or_default() += c.micros;
+            }
+        }
+        Some(out)
+    }
+
+    /// The turns that were said for a project, the oldest first.
+    pub(crate) fn said(&self) -> Vec<(String, Said)> {
+        let kept = self.kept.lock().unwrap();
+        let said = kept.iter().flat_map(|k| &k.said);
+        let mut said: Vec<_> = said.map(|(t, s)| (t.clone(), s.clone())).collect();
+        said.sort_by_key(|(_, s)| s.at);
+        said
+    }
+
+    /// What `session` paid outside its turns' books, as far as that is read.
+    pub(crate) fn paid_by(&self, session: &str) -> f64 {
+        let kept = self.kept.lock().unwrap();
+        let costs = kept.iter().flat_map(|k| k.costs());
+        let its = costs.filter(|(w, _)| w.split('|').next() == Some(session));
+        its.map(|(_, c)| c.micros).sum::<u64>() as f64 / 1e6
     }
 
     /// What was paid from `since` to `until`, both included: none while the past is still being read.
@@ -140,6 +345,12 @@ impl Beside {
             .filter(|(s, _)| whole(**s))
         {
             costs.iter().for_each(|(w, c)| add(&mut out, w.clone(), c));
+        }
+        for c in (self.kept.lock().unwrap().iter())
+            .flat_map(|k| &k.lost)
+            .filter(|c| (since..=until).contains(&c.at))
+        {
+            add(&mut out, c.whose.clone(), &c.cost);
         }
         let mut ends = vec![since / STEP, until / STEP];
         ends.dedup();
@@ -168,7 +379,9 @@ fn page(store: &Store, after: u64, within: Option<(u64, u64)>) -> Result<Option<
     const SLACK: u64 = 60_000;
     let got = store.ledger_page(&Page {
         kind: kinds::LEDGER,
-        tags: kinds().map(ledger_kind).collect(),
+        tags: (kinds().chain(TURNS.into_iter().filter(|_| within.is_none())))
+            .map(ledger_kind)
+            .collect(),
         after: Some(after),
         before: None,
         since_ms: within.map(|w| w.0.saturating_sub(SLACK)),

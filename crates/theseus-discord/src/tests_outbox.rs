@@ -1539,7 +1539,7 @@ async fn a_lane_after_a_restart_finds_an_unpinned_board() {
 /// task.changed, and routes it by the task's root origin.
 #[tokio::test]
 async fn a_change_from_an_unwatched_session_reaches_its_homes_board() {
-    use theseus_core::task_graph::{record, NewTask, TaskOrigin, TaskState};
+    use theseus_core::task_graph::{written, NewTask, TaskOrigin, TaskState};
     let d = tempfile::tempdir().unwrap();
     let fake = FakeDiscord::start();
     let core = core_at(d.path(), &fake, vec![], |c| c.discord.live_board = false);
@@ -1562,7 +1562,9 @@ async fn a_change_from_an_unwatched_session_reaches_its_homes_board() {
         state: TaskState::Accepted,
     }
     .build(theseus_protocol::now_unix_ms());
-    core.store.append(&[record(&t).unwrap()]).unwrap();
+    core.store
+        .append(&[written(&core.store, &t).unwrap()])
+        .unwrap();
     let changed = theseus_protocol::Event::TaskChanged(theseus_protocol::tasks::TaskChanged {
         session_id: "ses_0000000000000000000000terminal".into(),
         verb: "created".into(),

@@ -295,7 +295,7 @@ impl Written {
             d
         };
         for (verb, t, from) in &self.changed {
-            out.push(graph::record(t)?);
+            out.push(graph::written(rec.store, t)?);
             changes.push((*verb, t, *from));
         }
         let mut said = Vec::new();

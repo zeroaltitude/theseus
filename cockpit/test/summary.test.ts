@@ -2,7 +2,7 @@
 // is said here too (theseus-vm3n.6). Invented ids and names.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nodeSummary, summarize } from '../src/lib/summary.ts'
+import { nodeSummary, splitWords, summarize } from '../src/lib/summary.ts'
 
 const row = (kind: string, data: Record<string, unknown> = {}) =>
   ({ position: 1, at_unix_ms: 1, kind, session_id: null, turn_id: null, data }) as any
@@ -74,4 +74,7 @@ test('a node reads in one line, as the Observatory\'s Nodes list said it', () =>
     'm-1 · tool_use · $0.0020 · 2 tool calls · Reading them.')
   assert.equal(nodeSummary(node('tool_call', '', { tool: 'fs.list', input: { path: '.' }, decision: { posture: 'open' } })), 'fs.list {"path":"."} · open')
   assert.equal(nodeSummary(node('tool_result', 'a.txt', { tool: 'fs.list', status: 'ok', late: true })), 'fs.list · ok · late · a.txt')
+  assert.equal(nodeSummary(node('tool_result', 'It rains.', { tool: 'profile.ask', status: 'ok', cost_usd: 0.25 })), 'profile.ask · ok · $0.250 · It rains.')
+  assert.equal(splitWords({ input: 0.25, cache_read: 0.5, cache_write: 0.125, output: 1 }), '$0.250 new input · $0.500 read from the cache · $0.125 written to it · $1.00 output')
+  assert.equal(splitWords(undefined), undefined)
 })

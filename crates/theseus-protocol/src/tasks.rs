@@ -271,14 +271,59 @@ pub struct TaskRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub review: Option<String>,
+    /// Dollars. A task's OWN cost, kept when it ends: all its runs, the earlier ones too, without its parts. Absent: it has
+    /// not ended, or nobody can say (a step of a run is paid within that run). A run that was made for a planned task says
+    /// the same money as that task does. A project's is the whole: its tasks and what it spent itself, kept while it is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub cost_usd: Option<Dollars>,
+    /// A task's own cost and that of its parts, each once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub cost_with_parts_usd: Option<Dollars>,
+    /// A project's two parts, which make its whole: its tasks with its weekly reviews, and what was said for it, which is
+    /// each turn of a conversation that was attached to it when that turn began. A task that was started there is a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub cost_tasks_usd: Option<Dollars>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub cost_discussions_usd: Option<Dollars>,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
+}
+
+/// An amount in dollars, as a record keeps it: a number in JSON.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Dollars(pub f64);
+
+/// Made of whole micro-dollars and never of nothing ([`Dollars::of_micros`]), so it equals itself.
+impl Eq for Dollars {}
+
+impl Dollars {
+    pub fn of_micros(micros: u64) -> Self {
+        Self(micros as f64 / 1e6)
+    }
 }
 
 /// The entry in a task's history that says that who held it holds it no more: the hold ran out.
 pub const LET_GO: &str = "let go";
 
 impl TaskRecord {
+    /// What it cost, in words: `$0.42`, and where it has parts, `$0.42 ($1.10 with its parts)`.
+    pub fn cost_words(&self) -> Option<String> {
+        let whole = self
+            .cost_with_parts_usd
+            .filter(|w| self.cost_usd != Some(*w));
+        let whole = whole.map(|w| format!("{} with its parts", crate::usd(w.0)));
+        match (self.cost_usd.map(|c| crate::usd(c.0)), whole) {
+            (Some(own), Some(whole)) => Some(format!("{own} ({whole})")),
+            (own, whole) => own.or(whole),
+        }
+    }
+
     /// Whether its objective, acceptance, and abandoning are the owner's
     /// (layer 1, theseus-ext.10): a change waits for the operator's yes.
     pub fn is_owners(&self) -> bool {

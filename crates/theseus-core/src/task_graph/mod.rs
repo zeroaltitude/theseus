@@ -38,6 +38,7 @@
 
 pub mod ask;
 pub mod budget;
+mod costs;
 pub mod joined;
 pub mod judged;
 pub mod lease;
@@ -173,9 +174,20 @@ pub fn execution_of(rec: &TaskRecord) -> Option<String> {
     Some(format!("exe_{tail}"))
 }
 
-/// The record as one frame's record.
-pub fn record(t: &TaskRecord) -> Result<NewRecord> {
+/// The record as one frame's record: one that has ended says what it cost ([`costs`]).
+pub fn written(store: &Store, t: &TaskRecord) -> Result<NewRecord> {
+    as_it_is(&costs::ended(store, t)?)
+}
+
+/// For `written` and what puts the costs right, and no other.
+fn as_it_is(t: &TaskRecord) -> Result<NewRecord> {
     NewRecord::json(kinds::TASK, Some(&t.id), t)
+}
+
+/// A record as a test makes it up. The program has [`written`] alone, so no end is written without its cost.
+#[cfg(test)]
+pub fn record(t: &TaskRecord) -> Result<NewRecord> {
+    as_it_is(t)
 }
 
 /// A task as it is now, or None.
@@ -517,6 +529,9 @@ pub fn line_in(tasks: &[TaskRecord], t: &TaskRecord) -> String {
     if t.proposal.is_some() {
         out.push_str(", a change waits for the operator");
     }
+    if let Some(cost) = t.cost_words() {
+        out.push_str(&format!(", cost {cost}"));
+    }
     if let Some(c) = &t.claim {
         out.push_str(&format!(
             ", claimed by session {} until {}",
@@ -573,6 +588,10 @@ impl NewTask<'_> {
             kind: Default::default(),
             due_at_ms: None,
             review: None,
+            cost_usd: None,
+            cost_with_parts_usd: None,
+            cost_tasks_usd: None,
+            cost_discussions_usd: None,
             created_at_ms: now_ms,
             updated_at_ms: now_ms,
         }

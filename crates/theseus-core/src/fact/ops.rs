@@ -76,6 +76,7 @@ impl Fact for ProfileAsked<'_> {
 
     fn narrate(&self, say: &mut Say<'_>) {
         let asked = match self.purpose {
+            Some("ask_task") => "about a task",
             Some(_) => "for a draft of a file",
             None => "one question",
         };

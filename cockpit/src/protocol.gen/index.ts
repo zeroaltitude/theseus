@@ -185,6 +185,7 @@ export type * from './DiscordSource';
 export type * from './DiskStatus';
 export type * from './Doing';
 export type * from './DoingKind';
+export type * from './Dollars';
 export type * from './EndNote';
 export type * from './EstimateSummary';
 export type * from './Eta';
