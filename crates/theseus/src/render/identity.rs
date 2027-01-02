@@ -11,7 +11,7 @@ pub(super) fn push_health(o: &mut Vec<Line>, i: Option<&IdentityHealth>) {
     }
 }
 
-/// `identity: 3f2a … · ed25519+ml-dsa-87 · made 2027-01-02 (first)`.
+/// `identity: Halcyon · 3f2a … · ed25519+ml-dsa-87 · made 2027-01-02 (first)`.
 pub fn identity_line(i: &IdentityHealth) -> String {
     let why = i.why.as_deref().unwrap_or_default();
     if i.state != "ready" {
@@ -25,8 +25,17 @@ pub fn identity_line(i: &IdentityHealth) -> String {
     } else {
         format!(" · ⚠ {why}")
     };
+    let name = i
+        .name
+        .as_deref()
+        .map_or(String::new(), |n| format!("{n} · "));
+    let lacks = match (&i.name, &i.name_lacks) {
+        (_, None) => String::new(),
+        (None, Some(w)) => format!(" · {w}"),
+        (Some(_), Some(w)) => format!(" · ⚠ {w}"),
+    };
     format!(
-        "identity: {} · {names} · made {made} ({}){loose}",
+        "identity: {name}{} · {names} · made {made} ({}){loose}{lacks}",
         i.fingerprint, i.origin
     )
 }
@@ -50,6 +59,11 @@ mod tests {
             "{line}"
         );
         assert!(line.ends_with("(first)"), "{line}");
+        i.name_lacks = Some("it has none".into());
+        assert!(identity_line(&i).ends_with("(first) · it has none"));
+        i.name = Some("Halcyon".into());
+        assert!(identity_line(&i).starts_with("identity: Halcyon · 3f2a"));
+        assert!(identity_line(&i).ends_with("(first) · ⚠ it has none"));
         (i.state, i.why) = ("broken".into(), Some("others may read it".into()));
         assert_eq!(identity_line(&i), "identity: ⚠ broken: others may read it");
     }

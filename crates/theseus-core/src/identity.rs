@@ -466,6 +466,11 @@ impl Core {
                 (k.id, k.made_ms, k.origin, k.before);
             said.fingerprint = i.groups();
         }
+        let whole = identity
+            .as_ref()
+            .map_or(String::new(), |i| hex::encode(i.sha256));
+        said.name = self.cfg.server.name.clone();
+        said.name_lacks = crate::server_name::lacks(said.name.as_deref(), &whole);
         let _ = self.identity.set(Standing { said, identity });
     }
 

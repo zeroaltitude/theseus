@@ -17,6 +17,14 @@ id: string,
  */
 fingerprint: string, made_at_ms: number, 
 /**
+ * What this server is called among others (375, `[server] name`).
+ */
+name?: string, 
+/**
+ * Why no other server is told that name, or paired with this one: it has none, or the name is kept for another key.
+ */
+name_lacks?: string, 
+/**
  * Why it was made: `first`; `restored`, this state knew another one and no key came with it; `moved`, the key that
  * was here was made on another machine.
  */

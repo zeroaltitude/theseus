@@ -54,7 +54,8 @@ Everything else can wait, or be left out: language servers, AWS, GitHub, Google,
 ## The settings: `theseus init`
 
 `theseus init` (issues 121 and 177; it runs `theseusd init`) takes you through the four in one go, asks whether a task may
-start by itself, and then starts Theseus as your service, on a yes.
+start by itself and what this server is called among others (you need that only to pair it with another one), and then
+starts Theseus as your service, on a yes.
 
 1. **Each key** is pasted with nothing shown and tried at once: one short answer from Claude, one search, one question to
    Jev, all together about a cent. A key that is refused is asked for again, and a word says why. One that works goes into

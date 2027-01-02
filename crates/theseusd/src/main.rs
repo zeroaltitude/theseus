@@ -160,7 +160,7 @@ enum Cmd {
     ExampleBindings,
     /// A guided first setup (issue 121): the bot's token as a reference, your name, a one-time code you send the bot
     /// in a direct message to bind you as the owner, then a config and a bindings file, checked. `theseus init` runs it.
-    Init(init::InitArgs),
+    Init(Box<init::InitArgs>),
     /// Rebuild the store from a local WAL directory (or another store's directory) and exit.
     /// The source is only read; a store already in place is moved aside with --force, never deleted.
     Restore {

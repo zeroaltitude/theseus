@@ -166,6 +166,7 @@ pub mod sandbox;
 pub mod scrub;
 pub mod secrets;
 pub mod self_card;
+pub mod server_name;
 pub mod session;
 pub(crate) mod shelves;
 pub mod signing;

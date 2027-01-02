@@ -156,7 +156,8 @@ pub use target::Target;
 /// The built-in persona at the front of the system prompt of a session whose
 /// persona in play has no readable file of its own (theseus-slvl.2): the
 /// default file, `persona/default.md`. Frozen text: it sits at the start of
-/// the cached prefix, so it never interpolates anything. An owner's persona
+/// the cached prefix, so it interpolates nothing but the server's own name
+/// (`Config::built_in_persona`), which only the settings change. An owner's persona
 /// file replaces it whole (`persona::owned`).
 pub const PERSONA: &str = crate::config::persona::DEFAULT_TEXT;
 

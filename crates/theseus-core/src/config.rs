@@ -1522,6 +1522,9 @@ impl Retries {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServerConfig {
+    /// What this one server is called among others (375, `server_name`). None: it has no name, and is not paired with any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(default = "default_state_dir")]
     pub state_dir: String,
     /// The folder of this Theseus's own identity key (372), which no copy of its state holds: beside `state_dir` when
@@ -1626,6 +1629,7 @@ impl Default for ModelConfig {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
+            name: None,
             state_dir: default_state_dir(),
             identity_dir: None,
             drafts_dir: None,
@@ -1923,6 +1927,12 @@ impl Config {
             {
                 anyhow::bail!("{key} entry {f:?} must be an absolute path or start with ~/");
             }
+        }
+        if let Some(Err(why)) = self.server.name.as_deref().map(crate::server_name::check) {
+            anyhow::bail!(
+                "server.name {:?}: {why}",
+                self.server.name.as_deref().unwrap_or_default()
+            );
         }
         self.validate_places()?;
         self.memory.validate()?;

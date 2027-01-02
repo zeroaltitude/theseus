@@ -17,7 +17,7 @@ use crate::ceiling::PlaceView;
 use crate::compiler::situation;
 use crate::compiler::RequestSpec;
 use crate::context_files::ContextFile;
-use crate::turn::{Target, TurnRunner, ASSEMBLY, PERSONA};
+use crate::turn::{Target, TurnRunner, ASSEMBLY};
 
 /// A request's system parts as the next turn would build them.
 pub struct Built {
@@ -48,7 +48,7 @@ impl TurnRunner {
     ) -> Vec<(&'static str, String)> {
         let mut parts = Vec::with_capacity(5);
         if !owned {
-            parts.push(("persona", PERSONA.to_string()));
+            parts.push(("persona", self.cfg.built_in_persona().into_owned()));
         }
         parts.push(("assembly", ASSEMBLY.to_string()));
         parts.push(("precedence", situation::PRECEDENCE.to_string()));

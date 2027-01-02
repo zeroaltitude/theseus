@@ -20,6 +20,7 @@ export function IdentityField({ identity }: { identity: Health['identity'] }) {
   }
   return (
     <Field label="identity" mono>
+      <span className={identity.name_lacks && identity.name ? 'text-wait' : ''} title={identity.name_lacks}>{identity.name ?? 'no name'}</span>{' · '}
       <span title={identity.why ?? identity.id} className="whitespace-normal">{identity.fingerprint}</span>
       {data && <button onClick={copy} title="copy both public keys" aria-label="copy both public keys" className="ml-1.5 inline-flex align-middle text-ink-faint hover:text-ink">
         {done ? <span className="text-[10px] text-ok">copied</span> : <Copy size={11} />}

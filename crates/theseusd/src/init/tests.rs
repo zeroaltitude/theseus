@@ -386,6 +386,35 @@ fn a_maker_who_is_down_keeps_nobody_from_going_on() {
     );
     let (_, cfg) = super::loaded(&at.config).unwrap();
     assert_eq!(cfg.secrets["brave_api_key"], "env:MADE_UP_SEARCH");
+
+    // The server's own name is asked for last, once it works (375): Enter leaves it, and one that can't be is asked for again.
+    let asks = |args: &InitArgs, answers: &[&str]| {
+        let mut s = script(answers);
+        let left = mine::asks(args, &at, "", &mut s).map(|l| l.len());
+        let (_, cfg) = super::loaded(&at.config).unwrap();
+        (left.map_err(|e| e.to_string()), cfg.server.name, s.said)
+    };
+    let (left, name, said) = asks(&args, &["", "", "", "", "", ""]);
+    assert_eq!((left, name), (Ok(0), None), "{said}");
+    assert!(said.contains("What is this one called"), "{said}");
+    let (_, name, said) = asks(&args, &["", "", "", "", "Hal!", "Halcyon"]);
+    assert_eq!(name.as_deref(), Some("Halcyon"), "{said}");
+    assert!(said.contains("can't be it"), "{said}");
+    let (_, name, said) = asks(&args, &[]);
+    assert_eq!(name.as_deref(), Some("Halcyon"));
+    assert!(!said.contains("What is this one called"), "{said}");
+    let by_flag = |n: &str| InitArgs {
+        server_name: Some(n.into()),
+        ..args.clone()
+    };
+    assert_eq!(
+        asks(&by_flag("Sea Lantern"), &[]).1.as_deref(),
+        Some("Sea Lantern")
+    );
+    assert!(asks(&by_flag("-"), &[])
+        .0
+        .unwrap_err()
+        .contains("--server-name"));
 }
 
 /// A key that is known and can't be used yet is not to be pasted again: Enter tries it, and leaving keeps it.

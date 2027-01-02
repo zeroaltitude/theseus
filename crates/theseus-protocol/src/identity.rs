@@ -20,6 +20,14 @@ pub struct IdentityHealth {
     pub fingerprint: String,
     #[serde(default)]
     pub made_at_ms: u64,
+    /// What this server is called among others (375, `[server] name`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub name: Option<String>,
+    /// Why no other server is told that name, or paired with this one: it has none, or the name is kept for another key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub name_lacks: Option<String>,
     /// Why it was made: `first`; `restored`, this state knew another one and no key came with it; `moved`, the key that
     /// was here was made on another machine.
     #[serde(default)]

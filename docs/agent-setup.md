@@ -52,7 +52,7 @@ Give `--wait` the longest time limit your tool has. It comes back after nine min
 give it again. Being cut off stops nothing but the waiting. The log has a line a minute, and long silences are normal. `theseus init --apply` may
 take five minutes: that one works while you wait, so give it a limit that is long enough.
 
-`theseus init --keys` asks your person for the four, tries each at once, and asks whether a task may start by itself. For
+`theseus init --keys` asks your person for the four, tries each at once, and asks whether a task may start by itself and what this server is called. For
 Discord it shows a code, which they send to their bot in a direct message within ten minutes. Tell them so. They can leave it at
 any question, and the same command goes on from there. The plan's step `keys` tells you which are
 there and which are missing, and never a key. It says of each whether its maker takes it, or that this could not be seen from here, which is
