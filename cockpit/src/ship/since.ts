@@ -406,8 +406,8 @@ export function sinceOf(input: SinceInput, walk: StretchWalk = new StretchWalk()
   }
   const tally: Tally[] = [
     {
-      part: 'sessions', value: String(worked.size), word: worked.size === 1 ? 'talk' : 'talks', sub: started.length ? `${started.length} new` : count(turns, 'turn', 'turns'),
-      title: `${count(worked.size, 'talk', 'talks')} worked (${count(turns, 'turn', 'turns')}); ${count(started.length, 'talk', 'talks')} started.`,
+      part: 'sessions', value: String(worked.size), word: 'worked', sub: started.length ? `${started.length} new` : count(turns, 'turn', 'turns'),
+      title: `${count(worked.size, 'talk or task', 'talks and tasks')} worked (${count(turns, 'turn', 'turns')}); ${count(started.length, 'talk', 'talks')} started.`,
       tone: worked.size || started.length ? 'live' : 'idle', focus: focus.sessions,
     },
     {
