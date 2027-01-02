@@ -12,5 +12,5 @@ export function useReaders(session: SessionInfo | undefined) {
 
 export function Readers({ of }: { of: ReturnType<typeof readersOf> }) {
   if (!of.others) return null
-  return <div data-testid="readers" title={of.place?.unchecked ?? undefined} className="px-3 pb-1 text-[11.5px] text-wait">You write in {of.place?.name} · {of.words}</div>
+  return <div data-testid="readers" title={of.place?.unchecked ?? undefined} className="px-3 pb-1 pt-1 text-[11.5px] text-wait">You write in {of.place?.name} · {of.words}</div>
 }
