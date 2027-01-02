@@ -10,5 +10,5 @@ executions.watch
 -	ses_q7f3k2	confirm.resolved	approved by the CLI	act_k2
 51	ses_q7f3k2	conversation	waiting → queued	◐ queued	$0.0123
 --- stderr
-watching every session's executions: 2 of 2 at position 40, 0 question(s) waiting (Ctrl-C to stop)
+watching every conversation's and task's executions: 2 of 2 at position 40, 0 question(s) waiting (Ctrl-C to stop)
 --- exit 0

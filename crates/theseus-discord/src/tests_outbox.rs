@@ -636,7 +636,7 @@ async fn an_approved_glide_posts_once_in_the_other_places_lane() {
     let short: String = sid.chars().skip(sid.chars().count() - 6).collect();
     assert_eq!(
         got[0].content,
-        format!("The tide turns at six.\n-# ↪ posted from Theseus session `{short}`")
+        format!("The tide turns at six.\n-# ↪ posted from another conversation, `{short}`")
     );
     let nonce = crate::nonce(&format!("glide:{q}"));
     let creates: Vec<String> = fake

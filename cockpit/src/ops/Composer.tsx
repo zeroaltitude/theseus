@@ -117,7 +117,7 @@ export function Composer({ sid, session, running, focus = false, to, onSent }: {
             onDragOver={(e) => { if (on('join') && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
             onDrop={(e) => { if (!on('join') || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.stopPropagation(); void take(e.dataTransfer.files) }}
             onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (on('join') && f.length > 0) { e.preventDefault(); void take(f) } }}
-            disabled={!on('join')} placeholder={to ? `Say something in ${to}…` : sid ? 'Say something to it…' : 'Select a session or a task'}
+            disabled={!on('join')} placeholder={to ? `Say something in ${to}…` : sid ? 'Say something to it…' : 'Select a place or a task'}
             className="min-h-9 flex-1 resize-none rounded-lg bg-white/[0.04] px-3 py-2 text-[13px] text-ink outline-none ring-1 ring-line placeholder:text-ink-faint focus:ring-live/40" />
           <button onClick={() => step({ kind: 'enter', text })} disabled={!text.trim() || !on('join')} aria-label={to ? undefined : 'Send'}
             className={cn('flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg ring-1', to && 'px-3 text-[12.5px] font-semibold', text.trim() ? 'bg-live/15 text-live ring-live/40' : 'text-ink-faint ring-line')}>{to && `Send to ${to}`}<SendHorizontal size={to ? 13 : 16} /></button>

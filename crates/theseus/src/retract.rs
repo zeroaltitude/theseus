@@ -47,7 +47,7 @@ pub fn table_lines(r: &FactRetractResult) -> Vec<Line> {
     };
     out.push(Line::new(Tag::Plain, head));
     if r.exposures.is_empty() {
-        out.push(Line::new(Tag::Dim, "no session, task or note used it"));
+        out.push(Line::new(Tag::Dim, "no conversation, task or note used it"));
     } else {
         let w = r
             .exposures

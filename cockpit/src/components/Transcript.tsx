@@ -290,7 +290,7 @@ function UserItem({ n, steered }: { n: NodeInfo; steered?: boolean }) {
     <div className="flex gap-3" data-item={n.node_id}>
       <Gutter icon={<User size={13} />} at={n.at_unix_ms} tone="bg-white/5 text-ink ring-line-strong" />
       <div className="min-w-0 flex-1 rounded-lg bg-white/[0.04] px-3 py-2 ring-1 ring-line">
-        {/* Who wrote it in the Ship's words ("you, from the CLI"), with the connection's own label beside it. */}
+        {/* Who wrote it in the Ship's words ("you, from the terminal"), with the connection's own label beside it. */}
         <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
           {authorWord(n.author)}{n.author && authorWord(n.author) !== n.author && <span className="ml-1.5 font-normal normal-case tracking-normal opacity-80">{n.author}</span>}
           {steered && <span className="ml-2 rounded bg-live/10 px-1.5 text-live" title="sent while the turn ran: it reached the turn at its next step (turn.steered)">↪ steered</span>}
@@ -349,7 +349,7 @@ function PublishControl({ nodeId }: { nodeId: string }) {
 function InspectMark({ away, press, title, tone }: { away: string | null; press: () => void; title: string; tone: string }) {
   const cls = cn('absolute -right-2 -top-2 z-10 rounded-md bg-deck p-1 ring-1 transition-opacity', tone)
   return away
-    ? <Link to={away} title={`${title} (on its session's deck)`} className={cls}><ScanSearch size={13} /></Link>
+    ? <Link to={away} title={`${title} (on its own page)`} className={cls}><ScanSearch size={13} /></Link>
     : <button onClick={press} title={title} className={cls}><ScanSearch size={13} /></button>
 }
 

@@ -46,7 +46,11 @@ pub fn ready_group_at_start(pids_max: u64, memory_percent: u64) {
 /// its unit systemd puts that process only where the unit is delegated. The mark it leaves on a delegated cgroup
 /// (`user.delegate`) says nothing here: only the system's manager sets it, never a user's.
 fn is_units_own() -> bool {
-    std::env::var("SYSTEMD_EXEC_PID").is_ok_and(|p| p == std::process::id().to_string())
+    exec_pid().is_some_and(|p| p == std::process::id().to_string())
+}
+
+fn exec_pid() -> Option<String> {
+    std::env::var("SYSTEMD_EXEC_PID").ok()
 }
 
 /// Ask, as long after serving as the index tender waits to start, so no
@@ -103,6 +107,13 @@ async fn find(pids_max: u64, memory_percent: u64) -> Result<Jobs, String> {
             )
         })?
         .to_string();
+    // A scratch daemon in a terminal of the real one's stands in that one's unit, whose jobs' group is not its to take. A
+    // scope is no matter of this: systemd starts no process for one, so the word there is its shell's.
+    if let Some(pid) = exec_pid().filter(|_| unit.ends_with(".service") && !is_units_own()) {
+        return Err(format!(
+            "{unit} is another process's ({pid}, SYSTEMD_EXEC_PID): its jobs' group is not this daemon's"
+        ));
+    }
     let delegate = delegate(&unit, dir.to_string_lossy().contains("/user@")).await?;
     if delegate != "yes" {
         return Err(format!(

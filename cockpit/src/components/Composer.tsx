@@ -77,7 +77,7 @@ export function Composer({ sessionId, busy, draft: drafting, task }: { sessionId
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
           rows={Math.min(6, Math.max(1, text.split('\n').length))}
-          placeholder={task ? composerPlan(sessionId, task, '').placeholder ?? undefined : drafting ? 'Your first message opens the session… (Enter to send, Shift+Enter for a new line)' : busy ? 'a turn is running… (a message you send now reaches it at its next step)' : 'Say something here… (Enter to send, Shift+Enter for a new line)'}
+          placeholder={task ? composerPlan(sessionId, task, '').placeholder ?? undefined : drafting ? 'Your first message opens the talk… (Enter to send, Shift+Enter for a new line)' : busy ? 'a turn is running… (a message you send now reaches it at its next step)' : 'Say something here… (Enter to send, Shift+Enter for a new line)'}
           className="min-h-9 flex-1 resize-none rounded-lg bg-white/[0.04] px-3 py-2 text-[13px] text-ink outline-none ring-1 ring-line placeholder:text-ink-faint focus:ring-live/40"
         />
         <select value={profile} onChange={(e) => setProfile(e.target.value)} title="profile for this turn"

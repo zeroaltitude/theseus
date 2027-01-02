@@ -84,8 +84,7 @@ impl TurnEnd {
             Self::Done => "the model ended its turn".into(),
             Self::Failed => "the turn failed".into(),
             Self::SpendLimit => {
-                "the session reached its spend limit: the turn waits for the operator to reset it"
-                    .into()
+                "the spend limit is reached: the turn waits for the operator to reset it".into()
             }
             Self::Waiting => "the turn is parked: a call waits for the operator's approval".into(),
             Self::Refused => "the model refused".into(),

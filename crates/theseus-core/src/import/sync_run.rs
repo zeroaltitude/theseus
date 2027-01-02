@@ -427,10 +427,10 @@ fn finished_sessions(
     }
     let mut parts = Vec::new();
     if new > 0 {
-        parts.push(format!("{new} new session{}", plural(new)));
+        parts.push(format!("{new} new conversation{}", plural(new)));
     }
     if grown > 0 {
-        parts.push(format!("{grown} session{} that grew", plural(grown)));
+        parts.push(format!("{grown} conversation{} that grew", plural(grown)));
     }
     parts.push(format!("{msgs} message{}", plural(msgs)));
     let rejected = after.rejected;

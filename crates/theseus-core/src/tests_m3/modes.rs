@@ -782,7 +782,7 @@ async fn session_mode_reads_and_sets_and_the_row_and_the_notice_follow() {
     )
     .await
     .unwrap_err();
-    assert!(e.message.contains("no session"), "{e:?}");
+    assert!(e.message.contains("nothing has the id"), "{e:?}");
     let e = rpc_as(
         &r.core,
         cli(),

@@ -26,7 +26,7 @@ pub fn mcp_server_line(m: &McpServerHealth) -> String {
     if m.state != "listening" {
         return s;
     }
-    s.push_str(&format!(" · {} session(s)", m.sessions));
+    s.push_str(&format!(" · {} conversation(s)", m.sessions));
     if !m.clients.is_empty() {
         s.push_str(&format!(" ({})", m.clients.join(", ")));
     }
@@ -78,7 +78,7 @@ mod tests {
         };
         assert_eq!(
             mcp_server_line(&m),
-            "mcp server: listening on 127.0.0.1:7434 · 1 session(s) (lantern-agent) · 2 opened, \
+            "mcp server: listening on 127.0.0.1:7434 · 1 conversation(s) (lantern-agent) · 2 opened, \
              last by lantern-agent · 9 call(s), 1 an error · refused 3 (key 2, origin 1)"
         );
         let failed = McpServerHealth {

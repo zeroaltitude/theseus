@@ -294,7 +294,7 @@ export default function Ops() {
     next_review: () => { const to = nextReview(review, a.sel, []); if (to) pick(to); else setFlash('nothing finished waits to be reviewed') },
     model_menu: () => { if (focusSession && on('model_menu')) setMenu({ kind: 'model', sid: focusSession.session_id }) },
     mode_menu: () => { if ((focusSession?.kind === 'conversation' || focusSession?.kind === 'task') && on('mode_menu')) setMenu({ kind: 'mode', sid: focusSession.session_id }) },
-    compose: () => { const id = focusSession?.session_id ?? focusRow?.sessionId ?? item?.sessionId; if (id) set({ join: id }); else setFlash('select a session or a task to join') },
+    compose: () => { const id = focusSession?.session_id ?? focusRow?.sessionId ?? item?.sessionId; if (id) set({ join: id }); else setFlash('select a place or a task to join') },
     parent: () => { const p = focusRow?.task?.info?.parent_session_id; if (p) pick(p); else setFlash('it reports to no parent') },
     last_turn: () => { const sid = focusRow?.sessionId ?? item?.sessionId; void (sid ? lastTurn(history.rows, sid) : Promise.resolve(undefined)).then((t) => { if (t) nav(`/session/${sid}/turn/${t}`); else setFlash('no turn has ended in it yet') }, (e: Error) => setFlash(e.message)) },
     scroll_up: () => scrollTranscript(-0.85),

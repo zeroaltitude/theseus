@@ -37,7 +37,7 @@ test('the digest tells the stretch: its lines, failures first, and not what came
   assert.equal(s.caption, 'while you were away: 3 reports, 1 failure and 1 question answered')
   assert.equal(s.quiet, false)
   assert.deepEqual(s.tally.map((t) => [t.part, t.value, t.word, t.sub]), [
-    ['sessions', '0', 'sessions', '0 turns'],
+    ['sessions', '0', 'talks', '0 turns'],
     ['tasks', '3', 'finished', '0 started'],
     ['wrong', '1', 'failed', 'went wrong'],
     ['questions', '1', 'answered', '1 still waits'],

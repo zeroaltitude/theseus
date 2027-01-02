@@ -227,7 +227,7 @@ impl Follow {
             }
             printer.settle();
             eprintln!(
-                "theseus: {}: stopping the session's later work; a second signal ends the run at once",
+                "theseus: {}: stopping the conversation's later work; a second signal ends the run at once",
                 outcome::signal_name(s)
             );
             let author = format!("cli:{}", outcome::signal_name(s));

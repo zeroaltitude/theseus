@@ -373,9 +373,9 @@ export function sinceOf(input: SinceInput, walk: StretchWalk = new StretchWalk()
     const v = look.vessel(sid)
     const n = worked.get(sid) ?? 0
     openedLines.push({
-      id: `opened:${sid}`, tag: task ? 'task' : 'session', text: v?.title ?? look.title(sid), detail: `started · ${count(n, 'turn', 'turns')} since`,
+      id: `opened:${sid}`, tag: task ? 'task' : 'talk', text: v?.title ?? look.title(sid), detail: `started · ${count(n, 'turn', 'turns')} since`,
       figure: span(now - o.at), tone: 'live',
-      title: `${task ? 'A task' : 'A session'} started ${span(now - o.at)} ago: "${v?.title ?? look.title(sid)}", with ${count(n, 'turn', 'turns')} since.`,
+      title: `${task ? 'A task' : 'A talk'} started ${span(now - o.at)} ago: "${v?.title ?? look.title(sid)}", with ${count(n, 'turn', 'turns')} since.`,
       to: { session: sid },
     })
   }
@@ -385,7 +385,7 @@ export function sinceOf(input: SinceInput, walk: StretchWalk = new StretchWalk()
   for (let i = 0; groups.some((g) => i < g.length); i++) for (const g of groups) if (i < g.length) lines.push(g[i])
 
   const parts = [
-    started.length ? count(started.length, 'session started', 'sessions started') : '',
+    started.length ? count(started.length, 'talk started', 'talks started') : '',
     tasksStarted.length ? count(tasksStarted.length, 'task started', 'tasks started') : '',
     ended.length ? count(ended.length, 'task finished', 'tasks finished') : '',
     failed.length ? count(failed.length, 'failure', 'failures') : '',
@@ -406,8 +406,8 @@ export function sinceOf(input: SinceInput, walk: StretchWalk = new StretchWalk()
   }
   const tally: Tally[] = [
     {
-      part: 'sessions', value: String(worked.size), word: worked.size === 1 ? 'session' : 'sessions', sub: started.length ? `${started.length} new` : count(turns, 'turn', 'turns'),
-      title: `${count(worked.size, 'session', 'sessions')} worked (${count(turns, 'turn', 'turns')}); ${count(started.length, 'session', 'sessions')} started.`,
+      part: 'sessions', value: String(worked.size), word: worked.size === 1 ? 'talk' : 'talks', sub: started.length ? `${started.length} new` : count(turns, 'turn', 'turns'),
+      title: `${count(worked.size, 'talk', 'talks')} worked (${count(turns, 'turn', 'turns')}); ${count(started.length, 'talk', 'talks')} started.`,
       tone: worked.size || started.length ? 'live' : 'idle', focus: focus.sessions,
     },
     {

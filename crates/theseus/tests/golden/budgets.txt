@@ -2,7 +2,7 @@ $ theseus budgets
 --- requests
 budget.list
 --- stdout
-session        state     limit                      spent  reserved      held available  lifetime  resets
+conversation   state     limit                      spent  reserved      held available  lifetime  resets
 …q7f3k2        waiting   $100.00 config           $3.2500   $4.5000   $0.0000  $92.2500   $7.5000  1 (last at 23:31:40.000 by cli)
 └ …lamp01      running   $3.00 carve of …q7f3k2   $0.5000   $0.0000   $0.0000   $2.5000   $0.5000  0
 └ …lens02      running   $2.00 carve of …q7f3k2   $0.0000   $0.0000   $0.0000   $2.0000   $0.0000  0

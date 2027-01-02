@@ -187,7 +187,11 @@ fn a_session_narrows_the_window_to_its_rows_and_the_daemons() {
             ..Default::default()
         })
         .unwrap_err();
-    assert!(err.message.contains("no session"), "{}", err.message);
+    assert!(
+        err.message.contains("nothing has the id"),
+        "{}",
+        err.message
+    );
 }
 
 /// The read writes no frame: the ledger and the log end where they ended.

@@ -72,7 +72,7 @@ export function jobFacts(r: OpsRow, now: number): FactLine[] {
   if (v) {
     const ran = now - v.started_at_ms
     out.push({ label: 'running', value: v.ended_at_ms ? `ran ${ms(v.ended_at_ms - v.started_at_ms)}` : `${ms(ran)}${v.eta ? ` of a usual ${ms(v.eta.usual_ms)} (${v.eta.runs} runs)` : ''}`, tone: v.eta && !v.ended_at_ms && ran > v.eta.usual_ms * 2 ? 'wait' : undefined })
-    if (r.sessionId) out.push({ label: 'session', value: short(r.sessionId) })
+    if (r.sessionId) out.push({ label: 'its id', value: short(r.sessionId) })
   }
   return out
 }

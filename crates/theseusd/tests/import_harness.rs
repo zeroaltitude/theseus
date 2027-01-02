@@ -146,7 +146,7 @@ fn claude_part(s: &Served, claude: &Path) -> String {
     assert!(out.contains("1 subagent files left out"), "{out}");
     let (_, listed, _) = cli(s, &["import", "list"]);
     assert!(listed.starts_with("claude-code-"), "{listed}");
-    assert!(listed.contains("2 sessions, 7 nodes"), "{listed}");
+    assert!(listed.contains("2 conversations, 7 nodes"), "{listed}");
     let tag = listed.split(':').next().unwrap().to_string();
 
     // The record is raw: the key is in the daemon's state as it came, with its text.
@@ -202,10 +202,13 @@ fn codex_and_erase(s: &Served, codex: &Path, tag: &str) {
     // Erase by tag: the claude-code tag's two sessions.
     let (code, out, err) = cli(s, &["import", "erase", "--tag", tag]);
     assert_eq!(code, 0, "{out}\n{err}");
-    assert!(out.contains(&format!("erased {tag}: 2 sessions")), "{out}");
+    assert!(
+        out.contains(&format!("erased {tag}: 2 conversations")),
+        "{out}"
+    );
     let (_, listed, _) = cli(s, &["import", "list"]);
     assert!(
-        listed.contains(&format!("{tag}: 2 sessions")) && listed.contains("2 erased"),
+        listed.contains(&format!("{tag}: 2 conversations")) && listed.contains("2 erased"),
         "{listed}"
     );
 }

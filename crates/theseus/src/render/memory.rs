@@ -46,7 +46,7 @@ pub fn recall_lines(m: &RecallManifest) -> Vec<Line> {
                 Tag::Warn,
                 &format!(
                     "  paused until the next recompile: {}",
-                    m.why.as_deref().unwrap_or("the session's recall cap")
+                    m.why.as_deref().unwrap_or("its recall cap")
                 ),
             );
         }
@@ -424,7 +424,7 @@ pub fn recalls_lines(r: &MemoryRecallsResult) -> Vec<Line> {
         &mut out,
         Tag::Dim,
         &format!(
-            "{} of {} in session {} (newest last)",
+            "{} of {} in {} (newest last)",
             plural(r.recalls.len() as u64, "recall", "recalls"),
             r.total,
             r.session_id

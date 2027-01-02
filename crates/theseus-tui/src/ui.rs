@@ -98,7 +98,10 @@ fn header(app: &App, area: Rect, buf: &mut Buffer) {
     }
     if t.needs + t.working + t.failed + t.done == 0 {
         let n = app.board.len();
-        left.push_str(&format!(" · {n} session{}", if n == 1 { "" } else { "s" }));
+        left.push_str(&format!(
+            " · {n} conversation{}",
+            if n == 1 { "" } else { "s" }
+        ));
     }
     if let Some(w) = &app.sync_warn {
         left.push_str(&format!(" · ⚠ {w}"));
@@ -160,7 +163,7 @@ fn tree_rows(app: &App, area: Rect, buf: &mut Buffer) {
     if rows.is_empty() {
         let text = match (&app.link, app.only, app.filter.is_empty()) {
             (Link::Connecting, ..) => " connecting to theseusd…",
-            (_, Only::All, true) => " no sessions yet",
+            (_, Only::All, true) => " no conversations yet",
             _ => " nothing matches (a: show all)",
         };
         buf.set_stringn(area.x, area.y, text, area.width as usize, dim());
@@ -354,7 +357,7 @@ fn detail(app: &App, area: Rect, buf: &mut Buffer) {
         buf.set_stringn(
             x,
             area.y,
-            "no session open: enter opens the one under the cursor",
+            "nothing open: enter opens the one under the cursor",
             width,
             dim(),
         );
@@ -741,27 +744,27 @@ fn tail_fit(text: &str, room: usize) -> String {
 fn help(area: Rect, buf: &mut Buffer) {
     const KEYS: [&str; 27] = [
         " keys",
-        " ↑ ↓  j k   move (on a narrow screen's session: scroll it)",
-        " enter      open the session under the cursor",
+        " ↑ ↓  j k   move (on a narrow screen's conversation: scroll it)",
+        " enter      open what is under the cursor",
         " tab ⇧tab   the next / previous that needs you, then done (◆)",
         " y n        approve / decline (with a note)",
         " esc        back to the list (narrow screens); clear the filters",
-        " i          type to the open session: enter sends, esc leaves, ⇧tab its mode",
+        " i          type to the open conversation: enter sends, esc leaves, ⇧tab its mode",
         " s          stop the open conversation (s twice)",
         " S          stop it and cancel every task under it (S or y to confirm)",
         " c          cancel the open task (c twice)",
         " N          start a task (no model turn) under the conversation under the cursor",
         " P          pause the task under the cursor, or resume it if it is paused (no model turn)",
-        " l          follow the running job of the session under the cursor (esc closes)",
+        " l          follow the running job of what is under the cursor (esc closes)",
         " v          show or fold the planning: what a turn wrote before it called its tools",
-        " PgUp PgDn  scroll the open session (End: back to its end)",
+        " PgUp PgDn  scroll the open conversation (End: back to its end)",
         " / text     filter by text (enter keeps it, esc clears)",
         " b w r d a  only needs you, working, ready, done; all (C: only the cleared, u brings one back)",
         " x X        reviewed: clear the row (or its panel) from every list / in bulk (asks once; nothing is deleted)",
         " O          the drawers: done, failed, dismissed, won't do, agents, quiet, each by its number; 0 is back to now, k keeps the open ones open",
         " r d o      on a failed row: retry (a task) / dismiss / open it; d on a panel dismisses its failures as one",
         " p          in a task, back to its parent (⌫ too)",
-        " I          the open session's newest turn in the inspector: its link",
+        " I          the open conversation's newest turn in the inspector: its link",
         " H          the Horizon (reminders, routines, watches): j k move, z snooze, p pause, r run now, x cancel",
         " ?          this help",
         " q          quit (ctrl-c from anywhere)",

@@ -54,8 +54,9 @@ async fn a_task_whose_conversation_left_its_place_still_ends_on_its_post() {
     let post = posts(&r, forum)[0].id;
     r.say((ANA, "ana"), None, "/new");
     until(&r, "a fresh conversation", || {
-        let said =
-            |m: &theseus_sim::fake_discord::Msg| m.content.contains("A fresh session starts here");
+        let said = |m: &theseus_sim::fake_discord::Msg| {
+            m.content.contains("A fresh conversation starts here")
+        };
         r.posted(ANA_DM).iter().any(said)
     })
     .await;

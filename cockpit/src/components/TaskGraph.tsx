@@ -129,7 +129,7 @@ export function TaskGraphView({ records, past }: { records: TaskRecord[]; past?:
           <div className="text-ink">{picked.id} · {picked.title}</div>
           <div>objective: {picked.objective || '(none)'}</div>
           {picked.acceptance.map((a, i) => <div key={i}>accept: {a}</div>)}
-          <div>from {picked.origin.session}{picked.session ? ` · its session ${picked.session}` : ''}</div>
+          <div>from {picked.origin.session}{picked.session ? ` · its transcript ${picked.session}` : ''}</div>
         </div>
       )}
     </Panel></div>

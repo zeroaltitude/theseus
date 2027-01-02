@@ -251,7 +251,7 @@ fn a_fork_of_the_second_turn_takes_the_other_road_and_both_stay() {
         "{fork_history}"
     );
     assert!(
-        fork_history.contains("── this session's own turns"),
+        fork_history.contains("── this conversation's own turns"),
         "{fork_history}"
     );
     assert!(

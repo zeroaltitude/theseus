@@ -233,7 +233,7 @@ fn summary(o: &mut String, r: &Report) {
         } else {
             format!(" (narrowed to {})", r.scope.join(", "))
         },
-        plural(s.sessions.len(), "session", "sessions"),
+        plural(s.sessions.len(), "conversation", "conversations"),
         plural(s.tasks.len(), "task", "tasks"),
     ));
     o.push_str(&format!(
@@ -375,7 +375,10 @@ fn cost(o: &mut String, r: &Report) {
     let c = &r.cost;
     o.push_str("## Cost\n\n");
     o.push_str(&format!("Total {}.\n\n", usd(c.total_usd)));
-    for (title, rows) in [("By session", &c.by_session), ("By model", &c.by_model)] {
+    for (title, rows) in [
+        ("By conversation", &c.by_session),
+        ("By model", &c.by_model),
+    ] {
         if rows.is_empty() {
             continue;
         }

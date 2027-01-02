@@ -203,7 +203,7 @@ pub async fn watch(
         .sessions
         .first()
         .map(|s| s.session_id.clone())
-        .ok_or_else(|| anyhow!("there are no sessions yet"))?,
+        .ok_or_else(|| anyhow!("there is nothing yet"))?,
     };
     let (first, info) = read_session(conn, &sid, &mut early).await?;
     let board = if interactive {
@@ -213,7 +213,7 @@ pub async fn watch(
     };
     // An unknown session is refused, never watched (theseus-0n1v).
     let Some(info) = info else {
-        anyhow::bail!("no session is named `{sid}`");
+        anyhow::bail!("nothing is named `{sid}`");
     };
     let parent = match &info.parent_session_id {
         Some(p) => parent_name(conn, p, &mut early).await,
@@ -268,7 +268,7 @@ pub async fn watch(
         eprintln!("reporting its state to herdr's pane {}", r.pane_id());
     }
     if interactive {
-        eprintln!("a line you type is sent to the session; a question asks approve? [y/N/note]");
+        eprintln!("a line you type is sent to it; a question asks approve? [y/N/note]");
     }
     // A session that already failed says why, then the watch waits on it.
     w.say_failed(first.execution.as_ref());

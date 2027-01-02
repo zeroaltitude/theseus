@@ -77,7 +77,7 @@ pub fn tree_line_at(t: &TaskRecord, now_ms: u64) -> String {
     }
     if let Some(session) = &t.session {
         let n = session.len();
-        s.push_str(&format!(" · session {}", &session[n.saturating_sub(6)..]));
+        s.push_str(&format!(" · run {}", &session[n.saturating_sub(6)..]));
     }
     if !t.evidence.is_empty() {
         s.push_str(&format!(" · {} evidence", t.evidence.len()));
@@ -90,7 +90,7 @@ pub fn tree_line_at(t: &TaskRecord, now_ms: u64) -> String {
     }
     if let Some(c) = t.claim_at(now_ms) {
         s.push_str(&format!(
-            " · claimed by session {}, {}",
+            " · claimed by {}, {}",
             c.session_short(),
             super::until_due(c.until_ms, now_ms)
         ));
@@ -192,7 +192,7 @@ mod tests {
         });
         assert_eq!(
             tree_line_at(&t, 60_000),
-            "tsk_reef \"the tsk_reef part\" [accepted] v2 · claimed by session arbour, in 29m"
+            "tsk_reef \"the tsk_reef part\" [accepted] v2 · claimed by arbour, in 29m"
         );
         assert_eq!(
             tree_line_at(&t, 1_800_000),

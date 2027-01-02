@@ -19,16 +19,16 @@ use crate::cmd::output;
 pub enum PacksCmd {
     /// Every pack: its rung, share and why, its rules, and its last rows (default).
     List,
-    /// Move a pack up: to a canary share of sessions, or live. Short of the bar (a learning
+    /// Move a pack up: to a canary share of the conversations, or live. Short of the bar (a learning
     /// report whose frozen holdout has 200 labeled per deciding question, in which it beats its
     /// baseline), the row says `forced`, with the numbers. A `security.*` pack's is a card.
     Promote {
         /// The pack version (`loop.v1`).
         pack: String,
-        /// A canary of this share of sessions, above 0 and at most 1.
+        /// A canary of this share of the conversations, above 0 and at most 1.
         #[arg(long, value_name = "SHARE", conflicts_with = "live")]
         canary: Option<f64>,
-        /// Live: every session.
+        /// Live: everywhere.
         #[arg(long)]
         live: bool,
         /// The learning report it cites (`rpt_<date>_<pack>`); none, the latest.

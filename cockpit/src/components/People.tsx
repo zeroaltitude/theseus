@@ -71,10 +71,10 @@ export function PersonPage({ person, people, disabled }: { person: OntologyCateg
         <div className="num text-[11px] text-ink-faint">{person.id} · by {person.added_by}</div>
         {person.description && <div className="text-ink-dim">{person.description}</div>}
         <div className="flex flex-wrap gap-1">{(person.handles ?? []).map((h) => <span key={h} className="num rounded bg-white/5 px-1.5 py-0.5 text-[11px] text-ink-dim ring-1 ring-line">{h}</span>)}</div>
-        <div className="panel-title mt-1">sessions · {data ? sessions.length : '…'}</div>
+        <div className="panel-title mt-1">conversations · {data ? sessions.length : '…'}</div>
         <div className="max-h-48 overflow-y-auto">
           {sessions.map((m) => <Link key={m.session_id} to={`/session/${m.session_id}`} className="num block truncate text-[11px] text-ink-dim hover:text-live">{m.session_id} <span className="text-ink-faint">· {m.origin}</span></Link>)}
-          {data && sessions.length === 0 && <div className="text-ink-faint">no session holds this person (a DM’s own session is given from its place)</div>}
+          {data && sessions.length === 0 && <div className="text-ink-faint">no conversation holds this person (a DM is known by its place)</div>}
         </div>
         <label className="mt-1 flex items-center gap-2 text-[12px] text-ink-faint">
           merge into this one
@@ -137,7 +137,7 @@ export function ProposalsPanel({ disabled }: { disabled: boolean }) {
     const method = accept ? 'ontology.proposal.accept_all' : 'ontology.proposal.reject_all'
     const calls = batches.map((b): [string, unknown] => [method, b.params])
     const ask = accept
-      ? `Accept ${what}?\n\nEach session joins what Jev proposed (yours, operator), at its next recompile; a person’s first names join that person.`
+      ? `Accept ${what}?\n\nEach conversation joins what Jev proposed (yours, operator), at its next recompile; a person’s first names join that person.`
       : `Reject ${what}?\n\n${proposals(n)} labelled rejected; nothing else changes.`
     const out = await writeEach(ask, calls, batches.map((b) => b.n))
     if (out) setRows(new Set())

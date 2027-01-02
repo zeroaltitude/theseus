@@ -20,7 +20,7 @@ use crate::print::{Mode, Printer};
 /// `theseus answer`'s arguments.
 #[derive(clap::Args, Debug)]
 pub struct AnswerArgs {
-    /// The question: its id, or a unique end of it (four characters at least), or its session's
+    /// The question: its id, or a unique end of it (four characters at least), or its conversation's
     /// or execution's. Without one, list everything waiting.
     #[arg(requires = "option")]
     pub question: Option<String>,

@@ -9,7 +9,7 @@ export const KINDS: Readonly<Record<Kind, KindLook>> = {
   milestone: { word: 'Milestone', many: 'Milestones', means: 'A point on the way through a project, usually with a date.', icon: 'flag', day: '#6d3620', night: '#f0b39c', sign: '⚑', emoji: '🚩' },
   task: { word: 'Task', many: 'Tasks', means: 'Something to be done, written down before or while it is done.', icon: 'square-check', day: '#195cd2', night: '#6aabf5', sign: '☐', emoji: '📝' },
   subtask: { word: 'Subtask', many: 'Subtasks', means: 'A part of a task. It is indented under it, and a line ties the two.', icon: 'square-split', day: '#434b93', night: '#c2d6f7', sign: '◫', emoji: '🧩' },
-  run: { word: 'Run', many: 'Runs', means: 'One go at a piece of work, by Theseus or an agent. It has a session, and a cost.', icon: 'play', day: '#434858', night: '#9ea4b5', sign: '▷', emoji: '▶️' },
+  run: { word: 'Run', many: 'Runs', means: 'One go at a piece of work, by Theseus or an agent. It has a transcript, and a cost.', icon: 'play', day: '#434858', night: '#9ea4b5', sign: '▷', emoji: '▶️' },
   panel: { word: 'Panel', many: 'Panels', means: 'Several roles at work on one question, in turns, each reading what it should and no more.', icon: 'layers', day: '#7a35c9', night: '#d08cff', sign: '⧉', emoji: '⧉' },
   role: { word: 'Role', many: 'Roles', means: 'One voice in a panel. Each of its rounds is a run.', icon: 'user-round', day: '#983f8c', night: '#f7aee6', sign: '♙', emoji: '👤' },
   conversation: { word: 'Conversation', many: 'Conversations', means: 'Where you and Theseus talk, and where most work is asked for.', icon: 'message-circle', day: '#62504c', night: '#c4b8ae', sign: '❝', emoji: '💬' },

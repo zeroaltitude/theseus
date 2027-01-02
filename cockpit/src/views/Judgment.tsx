@@ -26,6 +26,7 @@ import { useWorld } from '@/lib/world'
 import { useTick } from '@/lib/hooks'
 import { bars, judged, line, packStats, type Judged } from '@/lib/judgment'
 import { cn, ms, short, stamp, usd } from '@/lib/format'
+import { Where } from '@/components/Where'
 import { Empty, Field, Panel, Pill, Segmented } from '@/components/ui'
 import { JsonView } from '@/components/JsonView'
 import { JudgmentLabels } from '@/components/JudgmentLabels'
@@ -146,8 +147,8 @@ export default function Judgment() {
               <option value="">every pack</option>
               {packs.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
-            <span>session</span>
-            <input value={session} onChange={(e) => set('session', e.target.value.trim() || null)} placeholder="ses_…" className="num w-56 rounded bg-transparent px-1 ring-1 ring-line" />
+            <span>where</span>
+            <Where value={session} all="everywhere" onPick={(v) => set('session', v)} className="max-w-56 rounded bg-transparent px-1 ring-1 ring-line" />
             <span className="ml-auto num" title={list?.scopes.join(', ')}>
               {list ? `${shown.length} of ${list.matched}${list.more ? '+' : ''} in ${list.scopes.length} scope${list.scopes.length === 1 ? '' : 's'}` : ''}
             </span>
@@ -227,7 +228,7 @@ function LogRow({ j, open, onOpen, onSession }: { j: Judged; open: boolean; onOp
       <span className="shrink-0 text-ink-faint">{j.cls}</span>
       <span className="shrink-0">{ms(j.totalMs)}</span>
       <span className="shrink-0">{money(j.costMicros)}</span>
-      {j.session && <button className="shrink-0 text-ink-faint hover:text-live" title={`open session ${j.session}`} onClick={(e) => { e.stopPropagation(); onSession(j.session!) }}>{short(j.session)}</button>}
+      {j.session && <button className="shrink-0 text-ink-faint hover:text-live" title={`open its page ${j.session}`} onClick={(e) => { e.stopPropagation(); onSession(j.session!) }}>{short(j.session)}</button>}
     </div>
   )
 }
@@ -245,7 +246,7 @@ function Detail({ id }: { id: string }) {
       <div>
         <Field label="pack">{j.pack} v{j.version} · {j.mode} · {String(d.point ?? '')}</Field>
         <Field label="outcome">{line(j)}</Field>
-        <Field label="session · turn" mono>{short(j.session)} · {short(j.turn)}</Field>
+        <Field label="where · turn" mono>{short(j.session)} · {short(j.turn)}</Field>
         <Field label="class · baseline">{j.cls} · {String(d.context?.decision ?? '—')}</Field>
         <Field label="model" mono>{String(d.model ?? '')}{d.answered_by && d.answered_by !== d.model ? ` (answered by ${d.answered_by})` : ''}</Field>
         <Field label="time" mono>{ms(d.timing?.total_ms)} (queued {ms(d.timing?.queued_ms)}, http {ms(d.timing?.http_ms)}) · on path {ms(d.context?.on_path_ms ?? 0)}</Field>

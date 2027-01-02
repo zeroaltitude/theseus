@@ -382,7 +382,7 @@ impl Core {
                 let rec = self.session(id)?;
                 if rec.kind == SessionKind::Task || rec.task.is_some() {
                     return Err(refused(
-                        "Not started: that session is itself a task, and the owner's start goes \
+                        "Not started: that conversation is itself a task, and the owner's start goes \
                          under a conversation. A task starts tasks of its own with \
                          `task.create`."
                             .into(),
@@ -390,14 +390,14 @@ impl Core {
                 }
                 if rec.retired.is_some() {
                     return Err(refused(format!(
-                        "Not started: session {} is retired. Reopen it (`theseus sessions \
+                        "Not started: conversation {} is retired. Reopen it (`theseus sessions \
                          reopen`) or start the task under another conversation.",
                         short(id)
                     )));
                 }
                 let Some(exec) = rec.execution_id.clone() else {
                     return Err(invalid(format!(
-                        "session {id} has no conversation to carve a task's budget from"
+                        "{id} has no conversation to carve a task's budget from"
                     )));
                 };
                 Ok((rec.session_id.clone(), exec, rec, None))

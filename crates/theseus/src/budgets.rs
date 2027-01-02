@@ -26,7 +26,7 @@ pub fn table(r: &BudgetListResult) -> String {
     } else {
         out.push_str(&format!(
             "{:<14} {:<9} {:<22} {:>9} {:>9} {:>9} {:>9} {:>9}  resets\n",
-            "session", "state", "limit", "spent", "reserved", "held", "available", "lifetime"
+            "conversation", "state", "limit", "spent", "reserved", "held", "available", "lifetime"
         ));
     }
     let mut after = Vec::new();

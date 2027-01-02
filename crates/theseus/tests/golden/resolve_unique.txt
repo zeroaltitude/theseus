@@ -30,6 +30,6 @@ $ theseus stop 527d2a
 --- requests
 execution.list execution.stop
 --- stdout
-stopped session ses_0c7e527d2a's work · 0 action(s) told to stop · 0 declined · the conversation goes on
+stopped the work of ses_0c7e527d2a · 0 action(s) told to stop · 0 declined · the conversation goes on
 --- stderr
 --- exit 0

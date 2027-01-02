@@ -103,10 +103,10 @@ impl Core {
             let arms: Vec<String> = names.iter().map(|n| format!("{n}'s")).collect();
             match arms.as_slice() {
                 [one] => format!("only in {one} control arm"),
-                _ => format!("only in sessions in {} control arms", and_list(&arms)),
+                _ => format!("only in conversations in {} control arms", and_list(&arms)),
             }
         } else {
-            "in no session".into()
+            "in no conversation".into()
         };
         let until = match names.as_slice() {
             [one] => format!("{one} moves"),

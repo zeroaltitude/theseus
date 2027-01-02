@@ -85,7 +85,10 @@ impl Core {
             .get_session::<SessionRecord>(&p.session_id)?
             .is_none()
         {
-            return Err(RpcFailure::invalid(anyhow!("no session {}", p.session_id)));
+            return Err(RpcFailure::invalid(anyhow!(
+                "nothing has the id {}",
+                p.session_id
+            )));
         }
         let modes = &self.tools.modes;
         let was = modes.mode_of(&p.session_id);
@@ -101,7 +104,11 @@ impl Core {
         }
         let who = conn.answerer(None, None);
         if matches!(mode, SessionMode::Edits | SessionMode::Auto) {
-            let what = format!("Moving session {} to {} mode", p.session_id, mode.name());
+            let what = format!(
+                "Moving conversation {} to {} mode",
+                p.session_id,
+                mode.name()
+            );
             self.judge_act(
                 &who,
                 Act::Session {

@@ -253,7 +253,7 @@ impl Shared {
             );
         }
         let Some(session) = view.session_id.clone() else {
-            return Err("That task has no session to follow.".into());
+            return Err("That task has nothing to follow yet.".into());
         };
         self.cmds.follows.begin(target, &view.id)?;
         let (s, target, task) = (self.clone(), target.to_string(), view.id.clone());
@@ -463,7 +463,7 @@ mod tests {
             assert_eq!(shared.cmds.follows.count(target), 0, "{target}: no slot");
         }
         let why = shared.follow("discord:dm:7", 1, &without).unwrap_err();
-        assert_eq!(why, "That task has no session to follow.");
+        assert_eq!(why, "That task has nothing to follow yet.");
 
         // The refusal's other promised place: a channel the bindings name
         // private is let through to the same next check.
@@ -478,7 +478,7 @@ mod tests {
         let why = shared
             .follow("discord:channel:77", 1, &without)
             .unwrap_err();
-        assert_eq!(why, "That task has no session to follow.");
+        assert_eq!(why, "That task has nothing to follow yet.");
 
         // The positive beside the absences above: a follow that is let
         // through takes a slot. Read before any await (this test runs on the

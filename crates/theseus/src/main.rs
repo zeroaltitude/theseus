@@ -123,16 +123,16 @@ Quick start:
   theseus health                             is it up, which profile is live, token totals
   theseus ask \"Say hello.\"                  one turn, streamed
   echo \"Summarize: ...\" | theseus ask --json  pipelines
-  theseus ask -s <session> \"...\"            continue a session (its whole history is the context)
+  theseus ask -s <id>      \"...\"            continue a conversation (its whole history is the context)
   theseus ask --attach notes.txt \"...\"      send a file with the prompt, as a Discord attachment is sent
   theseus                                    on a terminal: a conversation in this directory, inline (same as `theseus chat`)
-  theseus tui                                every session in one terminal: what needs you, answered inline
-  theseus history [session]                  a session's transcript: messages, tool calls, results
-  theseus watch [session]                    follow a session live (turns started anywhere)
+  theseus tui                                every conversation in one terminal: what needs you, answered inline
+  theseus history [id]                       a conversation's transcript: messages, tool calls, results
+  theseus watch [id]                         follow a conversation live (turns started anywhere)
   theseus status [--short] [--watch]         what needs you, what works, what failed: a screen, a prompt segment, a status bar
   theseus tasks                              background tasks: state, spend, what each waits on
   theseus answer <id> <option> [--note ..]   answer a question waiting for you by one of its options (no id: list them)
-  theseus stop <session>                     halt a session's running turn and jobs, as /stop does; the conversation goes on
+  theseus stop <id>                          halt the running turn and jobs, as /stop does; the conversation goes on
   theseus digest [--since 2h]                what finished, failed or was answered since you last looked, in a few lines
   theseus --spawn ask \"...\"                 no daemon: spawn theseusd on stdio for one turn and what it left for
                                              later (a job's late result, a wake: --follow-for), then stop it cleanly
@@ -150,13 +150,13 @@ in full):
   0  done: the model ended its turn
   1  failed: a provider's or a tool's fault, or the daemon's error
   2  usage · 3 cannot connect or spawn theseusd
-  5  the session reached its spend limit; the turn waits for the operator to reset it
+  5  the conversation reached its spend limit; the turn waits for the operator to reset it
   6  a call waits for the operator's approval (`theseus answer`), which a headless run cannot give
   7  the model refused
   8  a limit ended the turn before the model did: the loop cap, the output limit, or the context window
   9  stopped: by an operator (/stop, `theseus stop`), or, under --spawn, by a SIGINT or SIGTERM, which
      stops the turn as /stop does, with what it spent, before the spawned daemon's clean stop; during
-     the follow, it stops the session's later work (its jobs, a later turn) the same way
+     the follow, it stops the conversation's later work (its jobs, a later turn) the same way
   130 or 143  under --spawn, a second SIGINT or SIGTERM ended the run before the turn stopped";
 
 #[derive(Parser, Debug)]
@@ -223,7 +223,7 @@ enum Cmd {
     #[command(after_help = ASK_EXIT_CODES)]
     #[command(hide = true)]
     Prompt(prompt::PromptArgs),
-    /// A session's transcript: messages, tool calls with their gate decisions, results, and
+    /// A conversation's transcript: messages, tool calls with their gate decisions, results, and
     /// anything waiting for your confirmation. SESSION defaults to the most recently active; it is
     /// an id, or a unique end of one (four characters at least). A handle a reply cited
     /// (`m:a1b2c3`, the footnote's command) shows that message whole instead. With --when, --from,
@@ -288,16 +288,16 @@ enum Cmd {
     /// its source, each recalled note with its date, source and the reason it was recalled, what
     /// the compile left out and why, and the gate's posture for each tool the turn called and
     /// the layer that set it. TURN is a turn's id, or a unique start or end of one (four
-    /// characters at least); it defaults to the session's last. A read: nothing is recompiled
+    /// characters at least); it defaults to the conversation's last. A read: nothing is recompiled
     /// or written. --json prints what the daemon answered. `--short` is how full the context is
-    /// instead: the session's last compiled request against the model's window, a line for each
+    /// instead: the conversation's last compiled request against the model's window, a line for each
     /// kind of part with its tokens and a bar, and the free space; its argument is the SESSION
     /// (default the most recently active).
     #[command(hide = true)]
     Why {
-        /// A turn (a session with `--short`).
+        /// A turn (a conversation with `--short`).
         turn: Option<String>,
-        /// The session; defaults to the most recently active, as `history` does.
+        /// The conversation; defaults to the most recently active, as `history` does.
         #[arg(long, value_name = "SESSION", conflicts_with = "short")]
         session: Option<String>,
         /// The context's fill, not the turn's reasons.
@@ -306,8 +306,8 @@ enum Cmd {
     },
     /// What the next request holds, counted part by part down to each tool: the system's blocks
     /// and sections, every tool's description, schema and total with its use (calls planned in the
-    /// last 30 days across every session, and the last one's date), the messages, and the total
-    /// against the window. SESSION is that session's next request; with none, a fresh session's
+    /// last 30 days across every conversation, and the last one's date), the messages, and the total
+    /// against the window. SESSION is that conversation's next request; with none, a fresh conversation's
     /// first request for --place, the place kind (cli, dm, channel, task, headless or harness; default cli). It compiles once and
     /// sends nothing. --exact also asks the provider's token counter (not a model) when a key
     /// resolves. --json prints what the daemon answered.
@@ -321,7 +321,7 @@ enum Cmd {
     },
     /// Open a turn in the cockpit's inspector: its flame graph, each loop's request
     /// and thinking, each tool call. `theseus open turn [TURN]`: TURN is a turn's id, or a unique
-    /// start or end of one (four characters at least); it defaults to the session's last. Prints
+    /// start or end of one (four characters at least); it defaults to the conversation's last. Prints
     /// the link (`[cockpit] public_url`) and opens it in a browser where one is found; --print
     /// only prints it.
     #[command(hide = true)]
@@ -348,8 +348,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: view_cmd::ViewCmd,
     },
-    /// Where a node went (node.reach): the compilations and loops of its own session whose
-    /// context held it, then its copies in other sessions over derived_from (a task's report in
+    /// Where a node went (node.reach): the compilations and loops of its own conversation whose
+    /// context held it, then its copies in other conversations over derived_from (a task's report in
     /// its parent, a task's brief from the reply that started it), each with theirs. NODE is a
     /// node's id, or its last 6 or more characters, as `theseus history` prints it (msg·a1b2c3)
     /// and the cockpit's Nodes list (Ledger) shows it.
@@ -361,8 +361,8 @@ enum Cmd {
         #[arg(long, value_name = "N")]
         generations: Option<u32>,
     },
-    /// Rewind a conversation to any moment and take the other road (session.fork): a new session
-    /// whose context is NODE's session through NODE, by reference, with its own spend limit and
+    /// Rewind a conversation to any moment and take the other road (session.fork): a new conversation
+    /// whose context is NODE's conversation through NODE, by reference, with its own spend limit and
     /// its own turns; the original is never written to. NODE is a node's id, or its last 6 or
     /// more characters, as `theseus history` prints it (msg·a1b2c3), a message of yours or an
     /// answer that made no tool call. Files and what programs did after that point are not
@@ -377,10 +377,10 @@ enum Cmd {
         /// The profile its turns run on (default: the original's last).
         #[arg(long, value_name = "PROFILE")]
         profile: Option<String>,
-        /// The fork's own spend limit in dollars (default: the session limit).
+        /// The fork's own spend limit in dollars (default: the conversation limit).
         #[arg(long, value_name = "USD")]
         budget: Option<f64>,
-        /// The session NODE is in, when NODE alone does not name it (default: NODE's own).
+        /// The conversation NODE is in, when NODE alone does not name it (default: NODE's own).
         #[arg(long, value_name = "SESSION")]
         session: Option<String>,
     },
@@ -429,7 +429,7 @@ enum Cmd {
         #[arg(long, value_name = "NOTE")]
         note: Option<String>,
     },
-    /// Mark one node wrong: recall never serves it again, each live session that
+    /// Mark one node wrong: recall never serves it again, each live conversation that
     /// used it gets a correction note at its next turn, the syntheses that cite it go stale, one
     /// card names the tasks to re-run, and the table says every place it went. NODE is a node's
     /// id, the last six or more characters of one, or a recalled item's handle. Only you, from a
@@ -443,14 +443,14 @@ enum Cmd {
         why: Vec<String>,
     },
     /// The ontology: the kinds of context, the categories (a bound place's channel or person,
-    /// and the topics you declare) with their guidance, and sessions' memberships. A session's
+    /// and the topics you declare) with their guidance, and conversations' memberships. A conversation's
     /// system block carries the guidance of the categories it is in, from its next turn.
     #[command(hide = true)]
     Ontology {
         #[command(subcommand)]
         cmd: Option<OntologyCmd>,
     },
-    /// Follow a session live: streamed text, tool calls, confirmations, context decisions,
+    /// Follow a conversation or a task live: streamed text, tool calls, confirmations, context decisions,
     /// whoever started the turn (web UI, CLI, the harness). SESSION defaults to the most recent;
     /// it is an id, or a unique end of one (four characters at least). An unknown one exits 1.
     #[command(display_order = 5)]
@@ -459,17 +459,17 @@ enum Cmd {
         /// Show thinking summaries too.
         #[arg(long)]
         thinking: bool,
-        /// Every session's executions instead of one session's turns: a snapshot of what needs
+        /// Every conversation's and task's executions instead of one's turns: a snapshot of what needs
         /// you or works, then each change as it happens, with its WAL position, and each question
         /// as it is asked and answered (executions.watch).
         #[arg(long, conflicts_with = "session")]
         all: bool,
         /// Answer from here: a question waiting asks `approve? [y/N/note]`, and any other line
-        /// is sent to the session as a message. Line mode, so it works in any terminal or pane.
+        /// is sent to the conversation as a message. Line mode, so it works in any terminal or pane.
         #[arg(long, conflicts_with = "all")]
         interactive: bool,
         /// Inside a herdr pane (HERDR_ENV=1, HERDR_PANE_ID, HERDR_SOCKET_PATH) the watch reports
-        /// the session's state to the pane; this turns that off.
+        /// the conversation's state to the pane; this turns that off.
         #[arg(long)]
         no_herdr: bool,
     },
@@ -501,8 +501,8 @@ enum Cmd {
         )]
         args: Vec<String>,
     },
-    /// The terminal UI: every session in one sidebar with its task trees, the queue of what
-    /// needs you, answered inline, and a session's history with its input line. It runs
+    /// The terminal UI: every conversation in one sidebar with its task trees, the queue of what
+    /// needs you, answered inline, and a conversation's history with its input line. It runs
     /// `theseus-tui`, found beside this binary or else on PATH, with --socket and ARGS passed
     /// through (`theseus tui --help` is its help).
     #[command(disable_help_flag = true)]
@@ -587,10 +587,10 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<hosts_cmd::HostsCmd>,
     },
-    /// Server health: version, live profile, providers, sessions, turns, provider errors, token totals.
+    /// Server health: version, live profile, providers, conversations and tasks, turns, provider errors, token totals.
     #[command(display_order = 19)]
     Health,
-    /// Sessions: list them with per-session token totals (`--state`: each one's execution, with its
+    /// Conversations and tasks: list them with their token totals (`--state`: each one's execution, with its
     /// state, turns, outstanding actions and budget), or open one to continue across turns.
     #[command(hide = true)]
     Sessions {
@@ -599,12 +599,12 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<SessionsCmd>,
     },
-    /// Where the money is: each open session's limit and where it comes from, spent, reserved,
+    /// Where the money is: each open conversation's limit and where it comes from, spent, reserved,
     /// held, available, and lifetime cost, its resets and any budget question, each task under
     /// its parent with its carve, and the totals.
     ///
     /// With `--by day|place|session|model|person|topic`, `--since`, `--until` or `--session`: what the
-    /// sessions' turns cost in that window, grouped (live spend; an imported session has no cost recorded).
+    /// conversations' turns cost in that window, grouped (live spend; an imported conversation has no cost recorded).
     /// Its total is the lifetime figure above.
     ///
     /// Beside it, the owner's words on money the kernel holds or has stopped: `budgets reopen
@@ -647,7 +647,7 @@ enum Cmd {
         cmd: task_start::TaskCmd,
     },
     /// Wakes: the turns conversations asked for at a time with wake.at that have not run yet,
-    /// soonest first, with session, due time, and note. `wake list` is the same; `wake pause|resume|
+    /// soonest first, with where it was asked, due time, and note. `wake list` is the same; `wake pause|resume|
     /// snooze|cancel ID` act on one (a reminder that fired is answered with `answer ID done|snooze`).
     #[command(display_order = 14)]
     Wake {
@@ -699,7 +699,7 @@ enum Cmd {
     /// `--task` narrow it to one conversation or task and what it started.
     #[command(hide = true)]
     Postmortem(postmortem::PostmortemArgs),
-    /// Wait until a session needs you, settles, or ends, then print its state and its questions
+    /// Wait until a conversation or a task needs you, settles, or ends, then print its state and its questions
     /// (session.wait). The daemon owns the wait, so nothing polls, and a wait already satisfied
     /// answers at once. SESSION is its id, or at least its last four characters. Exit codes: 0
     /// reached, 4 timed out, and 1, 2, and 3 as for every command.
@@ -707,7 +707,7 @@ enum Cmd {
     Wait {
         #[arg(value_name = "SESSION", required_unless_present = "any")]
         session: Option<String>,
-        /// Any session, not one: return once anything needs you (`--until blocked`, which this
+        /// Any of them, not one: return once anything needs you (`--until blocked`, which this
         /// implies), over executions.watch. `until theseus wait --any; do :; done`.
         #[arg(long, conflicts_with_all = ["session", "after"])]
         any: bool,
@@ -736,7 +736,7 @@ enum Cmd {
     /// parent, with no more budget than the failed one had, and the failed one is dismissed.
     #[command(hide = true)]
     Retry(retry::RetryArgs),
-    /// Halt what a session is doing, as Discord's `/stop` does: its running turn, its jobs, and
+    /// Halt what a conversation or a task is doing, as Discord's `/stop` does: its running turn, its jobs, and
     /// what waits on you. The conversation goes on: the next `ask -s` continues it, and its tasks
     /// and wakes go on too (`theseus cancel <id>` stops one). SESSION is its id, or at least its
     /// last four characters. With `--all` (`--tasks`) it also cancels every task under the
@@ -792,7 +792,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<ledger_verify::LedgerCmd>,
     },
-    /// herdr, the terminal workspace manager: `theseus herdr sync` gives each session that needs
+    /// herdr, the terminal workspace manager: `theseus herdr sync` gives each conversation or task that needs
     /// you or is working a pane in herdr, running `theseus watch --interactive`.
     #[command(hide = true)]
     Herdr {
@@ -813,7 +813,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: MemoryCmd,
     },
-    /// Jev's judgments: `judge log` lists the recent ones, each with its pack, session,
+    /// Jev's judgments: `judge log` lists the recent ones, each with its pack, where it was,
     /// answers, and cost; `judge show <id>` shows one whole.
     #[command(hide = true)]
     Judge {
@@ -828,7 +828,7 @@ enum Cmd {
         cmd: Option<packs::PacksCmd>,
     },
     /// The operator's past history: `import openclaw <file>...` brings episode
-    /// files in as imported sessions, closed and private; `import erase --tag <tag>` and
+    /// files in as imported conversations, closed and private; `import erase --tag <tag>` and
     /// `import list`.
     #[command(hide = true)]
     Import {
@@ -960,7 +960,7 @@ enum Cmd {
         cmd: own_bench::ModelCmd,
     },
     /// Projects (also `projects`): long-term work with a goal, dated milestones that
-    /// remind you, a weekly review, and a slice in every session attached to it. `project` lists
+    /// remind you, a weekly review, and a slice in every conversation attached to it. `project` lists
     /// them (a bar of milestones done, the next one and its date, the review); `project show ID` (the tree with dates), `project new TITLE --milestone
     /// TITLE@WHEN`, `project attach SESSION ID`, `project detach SESSION`. The writes are yours alone
     /// (refused inside a job).
@@ -1012,7 +1012,7 @@ enum Cmd {
 #[derive(Args, Debug)]
 struct AskArgs {
     prompt: Option<String>,
-    /// Continue an existing session instead of opening a new one.
+    /// Continue an existing conversation instead of opening a new one.
     #[arg(long, short)]
     session: Option<String>,
     /// Accepted and ignored: threads are gone, and the turn runs here (it says so).
@@ -1042,9 +1042,9 @@ struct AskArgs {
     /// model reads page by page; or any other file up to 32 MiB, kept for the model.
     #[arg(long = "attach", value_name = "FILE")]
     attach: Vec<PathBuf>,
-    /// The directory the session works in: its tools' default directory and the base of their
-    /// relative paths (default: this shell's current directory, for a new session). With
-    /// --session, moves that session there; without, the session keeps its own.
+    /// The directory the conversation works in: its tools' default directory and the base of their
+    /// relative paths (default: this shell's current directory, for a new conversation). With
+    /// --session, moves that conversation there; without, the conversation keeps its own.
     #[arg(long, value_name = "DIR")]
     dir: Option<PathBuf>,
     /// Under --spawn: after the turn, keep the daemon up while what it left for later can still
@@ -1092,7 +1092,7 @@ enum PolicyCmd {
 
 #[derive(Subcommand, Debug, Default)]
 enum OntologyCmd {
-    /// The kinds table: where each kind's memberships come from, how many a session holds, its
+    /// The kinds table: where each kind's memberships come from, how many a conversation holds, its
     /// precedence, and its rule (default).
     #[default]
     Kinds,
@@ -1120,14 +1120,14 @@ enum OntologyCmd {
         #[arg(value_name = "TEXT|-")]
         text: Option<String>,
     },
-    /// A session's memberships; with changes, `+CATEGORY` adds it and `-CATEGORY` takes it out.
-    /// They apply at the session's next turn.
+    /// A conversation's memberships; with changes, `+CATEGORY` adds it and `-CATEGORY` takes it out.
+    /// They apply at the conversation's next turn.
     Member {
         session: String,
         #[arg(allow_hyphen_values = true, value_name = "+CATEGORY|-CATEGORY")]
         changes: Vec<String>,
     },
-    /// The people Jev proposes that wait for an answer, one row per person, with its sessions and
+    /// The people Jev proposes that wait for an answer, one row per person, with its conversations and
     /// bands, a bare first name inside the one person whose name holds it.
     Proposals {
         #[arg(long, value_name = "SESSION")]
@@ -1141,7 +1141,7 @@ enum OntologyCmd {
         #[arg(long)]
         each: bool,
     },
-    /// Accept a proposal: the session joins the person (yours, `operator`), and the judgment is
+    /// Accept a proposal: the conversation joins the person (yours, `operator`), and the judgment is
     /// labelled. --person NAME accepts a person's row, every proposal of it. Without either,
     /// every unanswered proposal at --min-confidence or more, a row at a time.
     Accept {
@@ -1269,7 +1269,7 @@ enum IndexCmd {
     /// start, progress and end, so `theseus tasks` and `theseus status` show it as the daemon's
     /// own work. The owner's act, from their own shell.
     Rebuild,
-    /// The best chunks for QUERY, each with its node, session, WAL position, and the sources that
+    /// The best chunks for QUERY, each with its node, where it was said, WAL position, and the sources that
     /// ranked it (bm25, entity, vector), fused as recall fuses them, vectors weighing most.
     Search {
         #[arg(required = true, value_name = "QUERY")]
@@ -1301,7 +1301,7 @@ enum MemoryCmd {
     Search {
         #[arg(required = true, value_name = "QUERY")]
         query: Vec<String>,
-        /// As a turn in this session's place would recall (default: a private place's, as the
+        /// As a turn in this conversation's place would recall (default: a private place's, as the
         /// CLI is).
         #[arg(long, value_name = "SESSION")]
         session: Option<String>,
@@ -1324,7 +1324,7 @@ enum MemoryCmd {
         #[arg(short = 'n', long, default_value_t = 10)]
         limit: usize,
     },
-    /// Label NODE for recall: `wrong` or `stale` keeps it out of every session's recall from the
+    /// Label NODE for recall: `wrong` or `stale` keeps it out of every conversation's recall from the
     /// next turn on, `useful` lets it back, `should_have` says recall missed it. The operator's,
     /// refused inside a job.
     Label {
@@ -1346,13 +1346,13 @@ enum JudgeCmd {
     /// carried `onto.v1`. If the batch's p95 grows by more than 50 ms once it joined, set
     /// `[ontology] request = "own"`.
     Latency(onto_cmd::LatencyArgs),
-    /// The recent judgments, oldest first: time, pack and rung, session, answers (each with its
+    /// The recent judgments, oldest first: time, pack and rung, where it was, answers (each with its
     /// band), cost, and how long Jev took; a failed or skipped one says why.
     Log {
         /// How many (the newest).
         #[arg(short, long, default_value_t = 20)]
         n: usize,
-        /// Only this session's.
+        /// Only this conversation's or task's.
         #[arg(long, value_name = "SESSION")]
         session: Option<String>,
         /// Only this pack's (`loop.v1`, or `loop` for every version).
@@ -1412,7 +1412,7 @@ enum JudgeCmd {
     /// The operator's alone.
     Learn(judge_runs::LearnArgs),
     /// Correct a turn's routing: it should have run on a profile, a task class, `stronger`, or
-    /// `cheaper`. Labels its route judgment as yours and moves the session there from its next
+    /// `cheaper`. Labels its route judgment as yours and moves the conversation there from its next
     /// turn. The operator's alone: refused inside a Theseus job, and from a shared place.
     Correct(judge_correct::CorrectArgs),
 }
@@ -1427,49 +1427,49 @@ enum ProfileCmd {
     /// End that pin: the live profile is the config's `[model] live` again, and Jev chooses the
     /// model for a turn that names none (persists across restarts).
     Release,
-    /// `release` and, with `--all`, more: every session's and task's held profile
+    /// `release` and, with `--all`, more: every conversation's and task's held profile
     /// (`sessions model`) let go too, each in its own `session.profile_set` ledger row. It prints
     /// how many were pinned before, which it cleared, and how many are pinned after, counted, not
     /// assumed. Without `--all` it is `release` and says how many holds remain.
     Unpin {
-        /// Also let go every session's and task's held profile.
+        /// Also let go every conversation's and task's held profile.
         #[arg(long)]
         all: bool,
     },
-    /// Count the sessions and tasks held to a profile (a read): the pinned and the totals, and
+    /// Count the conversations and tasks held to a profile (a read): the pinned and the totals, and
     /// which, one line each.
     Pins,
 }
 
 #[derive(Subcommand, Debug)]
 enum SessionsCmd {
-    /// List the newest 50 sessions with turns and tokens in/out (default); `--before` pages
+    /// List the newest 50 conversations and tasks with turns and tokens in/out (default); `--before` pages
     /// back, `--all` lists every one.
     List(pages::PageArgs),
-    /// One session's execution in full: what it needs from you, what it waits on, its questions,
+    /// One conversation's execution in full: what it needs from you, what it waits on, its questions,
     /// its budget, its pending wakes, and its last ledger rows. ID is an execution's or a
-    /// session's id, or at least the last four characters of either.
+    /// conversation's id, or at least the last four characters of either.
     Explain { id: String },
-    /// Open a session and print its id; pass it to `ask -s` to keep turns together.
+    /// Open a conversation and print its id; pass it to `ask -s` to keep turns together.
     Open {
         /// Human label shown in listings.
         #[arg(long)]
         label: Option<String>,
     },
-    /// Retire a session by hand: it leaves the cockpit's default (live) view and its place's next
+    /// Retire a conversation by hand: it leaves the cockpit's default (live) view and its place's next
     /// message starts a successor. Nothing is deleted; `reopen` brings it back. The operator's own.
     Retire { session: String },
-    /// Reopen a retired session (by hand, superseded, or empty). A superseded one keeps its links,
+    /// Reopen a retired conversation (by hand, superseded, or empty). A superseded one keeps its links,
     /// and its place stays on its successor. The operator's own.
     Reopen { session: String },
-    /// The stop nudge for one session: `off` keeps its turns from being nudged on after a reply that
+    /// The stop nudge for one conversation: `off` keeps its turns from being nudged on after a reply that
     /// says more work follows; `on` gives it back to `[judge] stop_nudge`.
     Nudge {
         session: String,
         #[arg(value_parser = ["on", "off"])]
         state: String,
     },
-    /// Hold a session's turns to one model profile from its next turn (`sessions model S glm`), or
+    /// Hold a conversation's turns to one model profile from its next turn (`sessions model S glm`), or
     /// let the hold go (`--off`). Held, every turn runs on that profile at its own effort, and Jev
     /// moves none of them. A profile that is not configured is refused. The operator's own.
     Model {
@@ -1477,7 +1477,7 @@ enum SessionsCmd {
         /// The profile to hold it to.
         #[arg(required_unless_present = "off", conflicts_with = "off")]
         profile: Option<String>,
-        /// Let the hold go: the session's turns route as the default does.
+        /// Let the hold go: the conversation's turns route as the default does.
         #[arg(long)]
         off: bool,
     },

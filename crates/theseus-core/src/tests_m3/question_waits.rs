@@ -248,7 +248,7 @@ async fn a_retired_sessions_held_question_ends_and_frees_its_reservation() {
         .resolution
         .as_deref()
         .unwrap()
-        .contains("session was retired"));
+        .contains("conversation was retired"));
     let e = r.core.kernel.execution(&a.execution_id).unwrap().unwrap();
     assert_eq!(e.budget.reserved_micros, 0, "{:?}", e.budget);
     assert!(e.budget.reservations.is_empty(), "{:?}", e.budget);

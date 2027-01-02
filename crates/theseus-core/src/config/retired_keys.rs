@@ -25,7 +25,8 @@ pub struct Retired {
 }
 
 const VIEW: &str = "every request is built by the view now, so there is nothing to choose";
-const KEPT: &str = "the kept copy of each session's request is gone: the view builds every turn's \
+const KEPT: &str =
+    "the kept copy of each conversation's request is gone: the view builds every turn's \
                     request afresh";
 const LEDGER: &str = "the exchange ledger is what the view reads, so it can no longer be switched \
                       off";
@@ -35,12 +36,12 @@ const WARM: &str = "nothing is kept warm between turns any more";
 const WAIT: &str = "nothing is kept warm during a wait any more (2026-11-22): no saved request is \
                     sent again";
 const STUB: &str = "attachments are no longer replaced by stubs: there is no cold rewrite of a \
-                    session any more";
+                    conversation any more";
 const EXPERIMENT: &str =
     "the arm-assignment rows that named the experiment are no longer written: every \
-                          session runs the one arm";
+                          conversation runs the one arm";
 const CAP: &str =
-    "recall no longer pauses at a cap on a session's notes: each request lays recall \
+    "recall no longer pauses at a cap on a conversation's notes: each request lays recall \
                    afresh, within the view's own budget for it";
 const COLD: &str = "a thread is no longer resumed cold from a cut transcript: the view reads its \
                     conversation's exchanges";

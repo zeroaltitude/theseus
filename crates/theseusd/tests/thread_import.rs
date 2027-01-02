@@ -133,7 +133,7 @@ fn a_vestige_dump_once(r: &Rig) {
     );
     let (listed, _, _) = cli(dir, &["import", "list"]);
     assert!(
-        listed.contains("vestige:") && listed.contains("2 sessions"),
+        listed.contains("vestige:") && listed.contains("2 conversations"),
         "{listed}"
     );
 }

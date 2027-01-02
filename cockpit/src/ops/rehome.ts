@@ -43,7 +43,7 @@ export const budgetWords = (homeTitle: string | undefined): string => `The budge
 export function dropOf(source: DragItem, target: DropTarget, past: boolean): Drop {
   if (past) return { refused: PAST_WORDS }
   switch (source.kind) {
-    case 'job': return { refused: 'a job runs inside its session: it has no report to move' }
+    case 'job': return { refused: 'a job runs inside the work that started it: it has no report to move' }
     case 'question': return { refused: 'a question is answered, not moved' }
     case 'system': return { refused: 'the system row is the daemon’s own' }
     case 'routine': return { refused: 'a routine run follows its routine' }
@@ -53,7 +53,7 @@ export function dropOf(source: DragItem, target: DropTarget, past: boolean): Dro
   }
   if (source.kind !== 'task' && source.kind !== 'conversation') return { refused: `a ${source.kind} does not move` }
   if (source.ended) return { refused: 'it has ended: nothing is left to move' }
-  if (!source.sessionId) return { refused: 'it has no session to name' }
+  if (!source.sessionId) return { refused: 'it has no page to name' }
   if (target.kind === 'project') {
     return { method: 'project.attach', params: { session: source.sessionId, project: target.id, ...(source.was ? { was: source.was } : {}) }, posture: 'do', words: `Attach “${source.title}” to the project “${target.title}”.${source.wasTitle ? ` It is in “${source.wasTitle}” now.` : ''}` }
   }

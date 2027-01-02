@@ -91,7 +91,7 @@ impl Core {
     /// `session.retire`: the owner retires `id` by hand. One that is
     /// retired already keeps its first reason, and nothing is written.
     pub fn retire_session(&self, id: &str, who: &Answerer) -> Result<SessionRecord> {
-        let what = format!("Retiring session {id}");
+        let what = format!("Retiring conversation {id}");
         self.judge_act(
             who,
             Act::Session {
@@ -119,7 +119,7 @@ impl Core {
                 });
                 Ok(vec![NewRecord::json(kinds::LEDGER, None, &row)?])
             })?
-            .ok_or_else(|| anyhow::anyhow!("no session {id}"))?;
+            .ok_or_else(|| anyhow::anyhow!("nothing has the id {id}"))?;
         Ok(rec)
     }
 
@@ -128,7 +128,7 @@ impl Core {
     /// superseded session keeps both links, and its place stays on its
     /// successor.
     pub fn reopen_session(&self, id: &str, who: &Answerer) -> Result<SessionRecord> {
-        let what = format!("Reopening session {id}");
+        let what = format!("Reopening conversation {id}");
         self.judge_act(
             who,
             Act::Session {
@@ -150,16 +150,18 @@ impl Core {
                 );
                 Ok(vec![NewRecord::json(kinds::LEDGER, None, &row)?])
             })?
-            .ok_or_else(|| anyhow::anyhow!("no session {id}"))
+            .ok_or_else(|| anyhow::anyhow!("nothing has the id {id}"))
     }
 
     /// A session of the owner's own: not imported, and there.
     fn own_session(&self, id: &str) -> Result<SessionRecord> {
         let Some(rec) = self.store.get_session::<SessionRecord>(id)? else {
-            bail!("no session {id}");
+            bail!("nothing has the id {id}");
         };
         if rec.imported.is_some() {
-            bail!("{id} is an imported session: the import's to keep, never retired or reopened");
+            bail!(
+                "{id} is an imported conversation: the import's to keep, never retired or reopened"
+            );
         }
         Ok(rec)
     }

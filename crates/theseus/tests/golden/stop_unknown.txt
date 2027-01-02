@@ -3,5 +3,5 @@ $ theseus stop zzzz
 execution.list
 --- stdout
 --- stderr
-theseus: no session is named `zzzz`
+theseus: no conversation is named `zzzz`
 --- exit 1

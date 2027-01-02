@@ -596,7 +596,7 @@ impl Core {
         let indexed = self.sessions_paged(1, None)?.is_some();
         if before.is_some() && !indexed {
             return Err(RpcFailure::invalid(anyhow::anyhow!(
-                "sessions older than a cursor cannot be listed while the index is being built after a start: ask again in a minute"
+                "conversations older than a cursor cannot be listed while the index is being built after a start: ask again in a minute"
             )));
         }
         Ok((self.session_page(n, before)?, indexed))
@@ -1470,9 +1470,9 @@ impl Core {
 
     /// A session's record, or `NOT_FOUND`.
     pub(super) fn session(&self, id: &str) -> Result<SessionRecord, RpcFailure> {
-        self.store
-            .get_session::<SessionRecord>(id)?
-            .ok_or_else(|| RpcFailure::new(error_code::NOT_FOUND, format!("no session {id}")))
+        self.store.get_session::<SessionRecord>(id)?.ok_or_else(|| {
+            RpcFailure::new(error_code::NOT_FOUND, format!("nothing has the id {id}"))
+        })
     }
 
     /// `theseus profile use` is the operator's word for a model, as `-P` is
@@ -1740,7 +1740,7 @@ impl Core {
     /// anew and tells those who watch, at a position of its own.
     fn tell_again(&self, session: &str) {
         if let Err(e) = crate::started::placed_again(&self.store, session, Vec::new()) {
-            tracing::warn!(error = %format!("{e:#}"), session, "who has a session open was not told");
+            tracing::warn!(error = %format!("{e:#}"), session, "who has a conversation open was not told");
         }
     }
 

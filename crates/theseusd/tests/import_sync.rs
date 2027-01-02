@@ -148,7 +148,7 @@ fn a_sync_takes_what_changed_appends_what_grew_and_health_names_it() {
     // A dry run reads and writes nothing.
     let (code, out, err) = cli(&s, &["import", "sync", "--since", &since, "--dry-run"]);
     assert_eq!(code, 0, "{out}\n{err}");
-    assert!(out.starts_with("dry run: 5 sessions"), "{out}");
+    assert!(out.starts_with("dry run: 5 conversations"), "{out}");
     let (_, listed, _) = cli(&s, &["import", "list"]);
     assert!(listed.contains("no imports"), "{listed}");
 
@@ -157,13 +157,13 @@ fn a_sync_takes_what_changed_appends_what_grew_and_health_names_it() {
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(
         out.starts_with(
-            "sync: 5 sessions read (11 messages): 5 new, 0 appended to, 0 already held, 0 refused;"
+            "sync: 5 conversations read (11 messages): 5 new, 0 appended to, 0 already held, 0 refused;"
         ),
         "{out}"
     );
     let (_, listed, _) = cli(&s, &["import", "list"]);
     assert!(
-        listed.contains("5 sessions, 11 nodes") && listed.contains("openclaw-sync 5"),
+        listed.contains("5 conversations, 11 nodes") && listed.contains("openclaw-sync 5"),
         "{listed}"
     );
     let (_, health, _) = cli(&s, &["health"]);
@@ -177,14 +177,14 @@ fn a_sync_takes_what_changed_appends_what_grew_and_health_names_it() {
     );
     assert!(
         holds(&s.path("state"), &token()),
-        "the store holds the key as the session said it"
+        "the store holds the key as the conversation said it"
     );
 
     // A second run writes nothing, and a cursor refuses another start.
     let (code, out, err) = cli(&s, &["import", "sync", "--no-people"]);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(
-        out.starts_with("sync: 0 sessions read (0 messages): 0 new, 0 appended to"),
+        out.starts_with("sync: 0 conversations read (0 messages): 0 new, 0 appended to"),
         "{out}"
     );
     let (code, _, err) = cli(&s, &["import", "sync", "--since", &since]);
@@ -197,15 +197,15 @@ fn a_sync_takes_what_changed_appends_what_grew_and_health_names_it() {
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(
         out.starts_with(
-            "sync: 2 sessions read (5 messages): 1 new, 1 appended to, 0 already held, 0 refused;"
+            "sync: 2 conversations read (5 messages): 1 new, 1 appended to, 0 already held, 0 refused;"
         ),
         "{out}"
     );
     let (_, listed, _) = cli(&s, &["import", "list"]);
-    assert!(listed.contains("6 sessions, 14 nodes"), "{listed}");
+    assert!(listed.contains("6 conversations, 14 nodes"), "{listed}");
     assert!(
         holds(&s.path("state"), &token()),
-        "the key stays as the session said it"
+        "the key stays as the conversation said it"
     );
 }
 
@@ -242,7 +242,7 @@ fn a_sync_brings_in_the_notes_of_the_folders_the_settings_name() {
     assert!(health.contains(said), "{health}");
     let (_, listed, _) = cli(&s, &["import", "list"]);
     assert!(
-        listed.contains("notes-sync-wren: 3 sessions, 3 nodes, 1 erased; agent-notes 3"),
+        listed.contains("notes-sync-wren: 3 conversations, 3 nodes, 1 erased; agent-notes 3"),
         "{listed}"
     );
 }

@@ -358,7 +358,7 @@ impl Status {
             return;
         }
         let line = match end {
-            TurnEnd::SpendLimit => "the session reached its spend limit",
+            TurnEnd::SpendLimit => "the spend limit is reached",
             _ => "a call waits for your approval",
         };
         self.asks.push(Ask {

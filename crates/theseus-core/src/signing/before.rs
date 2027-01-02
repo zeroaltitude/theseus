@@ -381,7 +381,7 @@ pub(super) fn found(
         .ok_or("when this daemon started could not be read, so no job of before can be told")?;
     // A clock that cannot be read ends nobody's time, and hides nobody.
     let now = super::now_ticks().unwrap_or(since);
-    let (live, failed) = survey(spool, since, &proc_read::read);
+    let (live, mut failed) = survey(spool, since, &proc_read::read);
     watch.unread();
     let live = live
         .into_iter()
@@ -389,7 +389,7 @@ pub(super) fn found(
         .map(|w| wrapper(core, spool, w, now, watch))
         .collect();
     let mut held = watch.keep(live, &proc_read::read);
-    held.extend(orphans(core, spool, since, watch));
+    held.extend(orphans(core, spool, since, watch, &mut failed));
     match failed {
         // The jobs known say more to the owner than a look that failed beside them; either refuses.
         Some(e) if held.is_empty() => Err(e),
@@ -401,10 +401,16 @@ pub(super) fn found(
 const UNSURE: u64 = 15 * 60_000;
 
 /// The jobs of before whose wrapper is gone and that hold the key still. One that no longer does is forgotten.
-fn orphans(core: &crate::Core, spool: &Spool, since: u64, watch: &Watch) -> Vec<Before> {
+fn orphans(
+    core: &crate::Core,
+    spool: &Spool,
+    since: u64,
+    watch: &Watch,
+    failed: &mut Option<String>,
+) -> Vec<Before> {
     let jobs = theseus_kernel::cgroup::jobs_dir();
     let action = |id: &str| core.kernel.action(id).ok().flatten();
-    let found = unwatched(spool, jobs.as_deref(), since, &action);
+    let found = unwatched(spool, jobs.as_deref(), since, &action, failed);
     let mut known = watch.0.lock().unwrap();
     let Known { held, gone, .. } = &mut *known;
     for b in found {
@@ -423,14 +429,17 @@ fn orphans(core: &crate::Core, spool: &Spool, since: u64, watch: &Watch) -> Vec<
 }
 
 /// The jobs of which something runs that started no later than `since`, by the cgroups below `jobs` and by the sessions of
-/// the wrappers that the spool still names: whether a wrapper of them runs is the caller's to ask. Not a shell command
-/// with no mask, which holds no key back ([`his`]).
+/// the wrappers that the spool still names. Not one whose wrapper runs, which the look for wrappers finds, nor a shell
+/// command with no mask, which holds no key back ([`his`]). Why there may be more goes to `failed`: a job that no look
+/// can tell of, until its limit.
 fn unwatched(
     spool: &Spool,
     jobs: Option<&std::path::Path>,
     since: u64,
     action: &dyn Fn(&str) -> Option<theseus_kernel::Action>,
+    failed: &mut Option<String>,
 ) -> Vec<Before> {
+    let sessions = tree::sessions();
     let dirs = jobs.and_then(|d| std::fs::read_dir(d).ok());
     let names = dirs.into_iter().flatten().flatten().map(|e| e.file_name());
     let mut ids = spool.named().unwrap_or_default();
@@ -445,11 +454,28 @@ fn unwatched(
         let cgroup = jobs
             .map(|d| d.join(format!("job-{id}")))
             .filter(|d| d.is_dir());
-        let look = |_| tree::orphans(proc, cgroup.as_deref()).ok();
-        let left = (0..LOOKS).find_map(look)?;
+        let a = (!spool.wrapper_lives(&id)).then(|| action(&id))??;
+        let look = |n: u32| {
+            std::thread::sleep(APART * n.min(1));
+            tree::orphans_in(proc, cgroup.as_deref(), sessions.as_deref().ok()?).ok()
+        };
+        let Some(left) = (0..LOOKS).find_map(look) else {
+            tracing::warn!(
+                job = id,
+                "signing: whether something of a job of before runs could not be told"
+            );
+            let why = || {
+                format!("whether something of the job {id} of before the last restart runs could not be told")
+            };
+            if theseus_protocol::now_unix_ms() < a.deadline_at_ms {
+                failed.get_or_insert_with(why);
+            }
+            return None;
+        };
         left.iter().find(|p| p.start <= since)?;
-        let a = action(&id)?;
-        let his = a.tool == crate::sandbox::PROC_RUN;
+        // A number comes again, after a reboot for one: where only a session speaks, what runs in it is the job's only
+        // under a mask, which no program of the operator's own has.
+        let his = a.tool == crate::sandbox::PROC_RUN || cgroup.is_none();
         let holds = !his || left.iter().any(|p| own_view::masked(p.pid));
         holds.then(|| Before {
             proc,

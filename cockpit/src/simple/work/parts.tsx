@@ -86,7 +86,7 @@ export function When({ e, now, long }: { e: Entry; now: number; long?: boolean }
   return <time dateTime={new Date(at).toISOString()} title={`${word} ${monthDay(at)}, ${clock(at)}`}>{long || (over && !ended) ? `${word} ${ago(at, now)}` : ago(at, now)}</time>
 }
 
-export const Money = ({ v, className }: { v: number | undefined; className?: string }) => (v == null ? null : <span className={cn('num', className)} title="what its session cost, as recorded">{usd(v, v > 0 && v < 0.01 ? undefined : 2)}</span>)
+export const Money = ({ v, className }: { v: number | undefined; className?: string }) => (v == null ? null : <span className={cn('num', className)} title="what it cost, as recorded">{usd(v, v > 0 && v < 0.01 ? undefined : 2)}</span>)
 
 /** What was asked, what came of it, what is left for the owner, what it changed: finished work read without opening it. */
 export function Answers({ c, large }: { c: TaskCard; large?: boolean }) {

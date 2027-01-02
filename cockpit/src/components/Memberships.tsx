@@ -56,9 +56,9 @@ export function MembershipsPanel({ sessionId }: { sessionId: string }) {
     write<OntologyMembershipResult>(ask, 'ontology.membership.set', { session_id: sessionId, add: [], remove: [], ...p })
   const add = async (id: string) => {
     if (!id) return
-    if (await set({ add: [id] }, `Add this session to ${id}?\n\nIt applies at the session’s next turn.`)) setTopic('')
+    if (await set({ add: [id] }, `Add this to ${id}?\n\nIt applies at the next turn here.`)) setTopic('')
   }
-  const remove = (id: string) => set({ remove: [id] }, `Take this session out of ${id}?\n\nIt applies at the session’s next turn.`)
+  const remove = (id: string) => set({ remove: [id] }, `Take this out of ${id}?\n\nIt applies at the next turn here.`)
   return (
     <div>
       <div className="panel-title mb-1 flex items-center gap-1.5"><Shapes size={12} /> memberships · what the next compile would use
@@ -78,7 +78,7 @@ export function MembershipsPanel({ sessionId }: { sessionId: string }) {
                 <td className={cn('px-1', compiled ? 'text-ink-faint' : 'text-wait')}>{compiled ? 'yes' : 'at the next turn'}</td>
                 <td className="text-right">
                   {(m.origin === 'operator' || m.origin === 'import') && (
-                    <button type="button" disabled={busy || past} onClick={() => void remove(m.category)} title={past ? 'return to LIVE to change it' : `take the session out of ${m.category}`}
+                    <button type="button" disabled={busy || past} onClick={() => void remove(m.category)} title={past ? 'return to LIVE to change it' : `take this out of ${m.category}`}
                       className="rounded p-0.5 text-ink-faint hover:text-fault disabled:cursor-not-allowed disabled:opacity-40"><X size={12} /></button>
                   )}
                 </td>
@@ -88,7 +88,7 @@ export function MembershipsPanel({ sessionId }: { sessionId: string }) {
           {pending.removed.map((c) => (
             <tr key={`gone:${c}`} className="border-t border-line/50 text-ink-faint"><td className="num py-1 line-through">{c}</td><td className="px-1" colSpan={2}>recorded by the compilation, no longer held</td><td className="px-1 text-wait" colSpan={2}>drops at the next turn</td></tr>
           ))}
-          {!mine.length && !pending.removed.length && <tr><td colSpan={5} className="py-2 text-ink-faint">this session belongs to no category</td></tr>}
+          {!mine.length && !pending.removed.length && <tr><td colSpan={5} className="py-2 text-ink-faint">in no category</td></tr>}
         </tbody>
       </table>
       <div className="mt-2 flex items-center gap-2">
@@ -111,7 +111,7 @@ export function MembershipsPanel({ sessionId }: { sessionId: string }) {
       </div>
       {!nothingPending(pending) && (
         <div className="mt-1 rounded-md bg-wait/10 px-2.5 py-1.5 text-[11.5px] text-wait ring-1 ring-wait/30">
-          applies at the session’s next turn:
+          applies at the next turn here:
           {pendingLines(pending).map((l) => <div key={l} className="num">{l}</div>)}
         </div>
       )}

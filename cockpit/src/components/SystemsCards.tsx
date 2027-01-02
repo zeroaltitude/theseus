@@ -70,7 +70,7 @@ const TONE_TEXT: Record<string, string> = { ok: 'text-ink-dim', idle: 'text-ink-
 function DurabilityFields({ d, now }: { d: AwsDurabilityStatus; now: number }) {
   const v = durabilityView(d, now)
   return (
-    <div className="mt-1" title="the store's WAL, blobs and index rows shipped to S3 and DynamoDB, in the tender's own session">
+    <div className="mt-1" title="the store's WAL, blobs and index rows shipped to S3 and DynamoDB, in an AWS session of its own">
       <div className="flex items-center gap-2"><span className="panel-title">durability</span><Pill tone={v.tone}>{v.label}</Pill></div>
       {v.error && <div className={`break-words text-[12px] ${TONE_TEXT[v.tone] ?? 'text-ink-dim'}`}>{v.error}</div>}
       <Field label="shipped" mono>{v.shipped}</Field>

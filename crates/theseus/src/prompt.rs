@@ -19,7 +19,7 @@ pub struct PromptArgs {
     /// One of the prompt's arguments (repeatable): `--arg name=Ada`.
     #[arg(long = "arg", value_name = "K=V")]
     args: Vec<String>,
-    /// Continue an existing session instead of opening a new one.
+    /// Continue an existing conversation instead of opening a new one.
     #[arg(long, short)]
     session: Option<String>,
     /// Profile for this turn (default: the live profile).

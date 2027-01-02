@@ -49,7 +49,7 @@ export function AddKind({ kinds, disabled }: { kinds: readonly { name: string }[
         </div>
         {err("assignedBy")}
         <div className="grid grid-cols-2 gap-2">
-          <input value={f.perSession} onChange={(e) => set('perSession', e.target.value)} placeholder="per session (3, or many)" aria-label="per session" disabled={disabled} className={field} />
+          <input value={f.perSession} onChange={(e) => set('perSession', e.target.value)} placeholder="how many in one conversation (3, or many)" aria-label="how many in one conversation" disabled={disabled} className={field} />
           <input value={f.precedence} onChange={(e) => set('precedence', e.target.value)} placeholder="precedence (after the last)" aria-label="precedence" inputMode="numeric" disabled={disabled} className={field} />
         </div>
         {err("perSession")}

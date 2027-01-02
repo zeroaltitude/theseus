@@ -94,7 +94,7 @@ impl Core {
             .is_none()
         {
             return Err(RpcFailure::invalid(anyhow::anyhow!(
-                "no session {}",
+                "nothing has the id {}",
                 p.session_id
             )));
         }
@@ -130,7 +130,7 @@ pub(super) fn refused(e: anyhow::Error) -> RpcFailure {
         Ok(r) => RpcFailure {
             code: error_code::REFUSED,
             message: format!(
-                "a session's state from {} does not change: {}. The session is as it was.",
+                "a conversation's state from {} does not change: {}. The conversation is as it was.",
                 r.who, r.why
             ),
             data: json!({"who": r.who, "via": r.via, "why": r.why}),

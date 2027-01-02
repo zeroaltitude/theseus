@@ -51,7 +51,7 @@ export default function Systems() {
         <Field label="name · version" mono>{h.name} {h.version} · protocol {h.protocol}</Field>
         <Field label="up" mono>{uptime(h.uptime_secs + (now - dataUpdatedAt) / 1000)}</Field>
         <Field label="sessions · turns" mono>{h.sessions} · {h.turns}</Field>
-        {importedWords(h) && <Field label="imported sessions" mono>{importedWords(h)} · <Link to="/books" className="hover:text-live">the shelves →</Link></Field>}
+        {importedWords(h) && <Field label="imported conversations" mono>{importedWords(h)} · <Link to="/books" className="hover:text-live">the shelves →</Link></Field>}
         {syncWords(h, (ms) => new Date(ms).toLocaleString()) && (() => {
           const w = syncWords(h, (ms) => new Date(ms).toLocaleString())!
           return <Field label="OpenClaw sync" mono>{w.line}{w.warn && <div className="mt-1 text-fault">⚠ {w.warn}</div>}</Field>
@@ -88,7 +88,7 @@ export default function Systems() {
         <Field label="actions">{Object.entries(k.actions_by_state).map(([s, n]) => <Pill key={s} tone={stateTone(s)} className="ml-1">{s} {n}</Pill>)}</Field>
         <Field label="quarantined completions" mono><span className={k.quarantined_completions ? 'text-wait' : ''} title="results that matched no action; never inferred into anything">{k.quarantined_completions}</span></Field>
         <Field label="lingering wrappers" mono>{k.lingering_wrappers ?? 0}</Field>
-        <Field label="spend limit per session" mono>{k.spend_limit_usd ? usd(k.spend_limit_usd) : 'none'}{k.spend_limit_usd && k.spend_limit_mode ? ` · ${k.spend_limit_mode}` : ''}</Field>
+        <Field label="spend limit for one place or task" mono>{k.spend_limit_usd ? usd(k.spend_limit_usd) : 'none'}{k.spend_limit_usd && k.spend_limit_mode ? ` · ${k.spend_limit_mode}` : ''}</Field>
         <PushFields push={h.push} />
         {Array.isArray(st.steps) && (
           <div className="mt-2">
@@ -187,7 +187,7 @@ export default function Systems() {
                   </div>
                   <div className="num flex flex-wrap gap-x-3 text-[10.5px] text-ink-faint">
                     <span>{p.channel_id ? `channel ${p.channel_id}` : 'opens on first DM'}</span>
-                    {p.session_id && <button onClick={() => nav(`/session/${p.session_id}`)} className="text-live hover:underline" title="open this place's session">session {short(p.session_id)}</button>}
+                    {p.session_id && <button onClick={() => nav(`/session/${p.session_id}`)} className="text-live hover:underline" title="open its page">{short(p.session_id)}</button>}
                     <span title="who may drive it">{p.users.join(', ')}</span>
                     {p.guild && <span title="its guild">guild {b.guilds?.find((g) => g.id === p.guild)?.name ?? p.guild}</span>}
                     {p.ceiling && <span title="its ceiling in the bindings file">ceiling: {ceilingWords(p.ceiling)}</span>}
@@ -215,7 +215,7 @@ export default function Systems() {
 
       <Card help="systems.contextfiles" title="Context files" icon={<FileText size={13} />}>
         {h.context && (h.context.system_files.length > 0 || h.context.persona || h.context.personas.length > 0) && (
-          <div className="mb-1 text-[12px] text-ink-dim" title="the config's context files: the system level, which every session gets, then the persona in play's; until Jev chooses one, the persona is [context] default_persona">
+          <div className="mb-1 text-[12px] text-ink-dim" title="the config's context files: the system level, which every place and task gets, then the persona in play's; until Jev chooses one, the persona is [context] default_persona">
             <span className="num text-ink">{h.context.system_files.length}</span> at the system level ·{' '}
             {h.context.persona
               ? <>persona <span className="num text-ink">{h.context.persona}</span> in play, with <span className="num text-ink">{h.context.persona_files.length}</span></>

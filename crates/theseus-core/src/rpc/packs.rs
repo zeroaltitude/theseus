@@ -80,7 +80,7 @@ fn ask_of(p: &PackPromoteParams, known: bool) -> Result<Ask> {
     let share = match (to, p.share) {
         (Rung::Canary, Some(s)) if s > 0.0 && s <= 1.0 => Some(s),
         (Rung::Canary, _) => bail!("a canary takes a share above 0 and at most 1 (--canary 0.2)"),
-        (_, Some(_)) => bail!("live takes no share: every session acts"),
+        (_, Some(_)) => bail!("live takes no share: every conversation acts"),
         (_, None) => None,
     };
     Ok(Ask {
@@ -552,7 +552,7 @@ impl Core {
         let exec = rec
             .execution_id
             .clone()
-            .context("the ladder's session has no execution")?;
+            .context("the ladder's conversation has no execution")?;
         let mode = crate::fact::ladder::mode_words(&row.mode, row.share);
         let proposal = theseus_protocol::Proposal {
             tool: PROMOTE.into(),

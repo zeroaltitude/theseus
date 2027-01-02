@@ -282,7 +282,7 @@ impl Core {
             .get_session::<crate::session::SessionRecord>(sid)?
             .is_none()
         {
-            bail!("no session is named {sid}: `theseus sessions` lists them");
+            bail!("nothing has the id {sid}: `theseus sessions` lists them");
         }
         let o = self.runner.ontology.snapshot(&self.store)?;
         let mut lists: BTreeMap<String, Vec<Membership>> = BTreeMap::new();

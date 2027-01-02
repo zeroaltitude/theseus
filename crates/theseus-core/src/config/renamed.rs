@@ -44,12 +44,12 @@ pub const RETIRED: &[(&str, &str)] = &[
     ),
     (
         "policy.external_text",
-        "nothing holds a session for the outside text it read any more: an item that reads like an attempt to steer \
+        "nothing holds a conversation for the outside text it read any more: an item that reads like an attempt to steer \
          Theseus is told once, by its own name, and nothing is refused for it",
     ),
     (
         "policy.external_programs",
-        "no program's output holds a session any more: the content pack asks of a program's output what it asks of a \
+        "no program's output holds a conversation any more: the content pack asks of a program's output what it asks of a \
          page, and one that reads like an attempt to steer Theseus is told once, by its own name",
     ),
 ];

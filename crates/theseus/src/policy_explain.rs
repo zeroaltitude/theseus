@@ -66,7 +66,7 @@ fn heading(p: &PlaceExplain) -> String {
     };
     let mut h = format!("{} ({class}", p.name);
     if let Some(s) = &p.session_id {
-        h.push_str(&format!(", session {s}"));
+        h.push_str(&format!(", in {s}"));
     }
     h.push(')');
     if let Some(c) = &p.ceiling {

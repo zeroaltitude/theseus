@@ -117,15 +117,15 @@ impl Place {
     async fn session_line(&self) -> String {
         if self.fresh {
             return format!(
-                "No session yet here ({}): a fresh one starts with your next message.",
+                "No conversation yet here ({}): a fresh one starts with your next message.",
                 self.label
             );
         }
         let Some(s) = self.shared.session_info(&self.session_id).await else {
-            return format!("Session `{}` is not in the store.", self.session_id);
+            return format!("`{}` is not in the store.", self.session_id);
         };
         format!(
-            "Session `{}` ({}) · execution {} · {} turn(s) · ${:.4} · {} tool call(s) · {} waiting for approval{}",
+            "This place: `{}` ({}) · execution {} · {} turn(s) · ${:.4} · {} tool call(s) · {} waiting for approval{}",
             s.session_id,
             self.label,
             s.execution_state.as_deref().unwrap_or("?"),

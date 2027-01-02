@@ -96,7 +96,7 @@ export function summarize(r: LedgerEntry): string {
     case 'discord.command': return `/${s('command')} by ${s('by')}`
     case 'discord.missed': return `${d.taken ?? 0} read, ${d.left ?? 0} left out, written while away`
     case 'discord.ignored': return `${s('author')} (${s('author_id')}) · ${s('reason')}`
-    case 'discord.bound': return `${s('label')} → this session`
+    case 'discord.bound': return `${s('label')} → here`
     case 'discord.ready': return `${s('bot')} · ${s('guilds')} guild(s) · bindings ${s('revision')}`
     case 'discord.disconnected': return s('why')
     case 'discord.error': return `${s('op')}: ${s('error')}`
@@ -105,7 +105,7 @@ export function summarize(r: LedgerEntry): string {
     case 'startup.step':
       return `startup step ${d.step}: ${d.name}${d.requeued ? ` · requeued ${s('requeued')}` : ''}${d.drained != null ? ` · drained ${s('drained')}` : ''}`
     case 'store.restored':
-      return `from ${s('from')} · ${s('records')} records · ${s('sessions')} sessions${Number(d.truncated_bytes ?? 0) > 0 ? ` · cut ${s('truncated_bytes')} torn bytes` : ''}`
+      return `from ${s('from')} · ${s('records')} records · ${s('sessions')} conversations${Number(d.truncated_bytes ?? 0) > 0 ? ` · cut ${s('truncated_bytes')} torn bytes` : ''}`
     case 'reconcile':
       return `woke ${count(d.woke_due)} · unknown ${count(d.marked_unknown)} · settled ${count(d.settled_from_evidence)} · ${s('elapsed_us')} µs`
     // Rows from before theseus-hco, which removed the hook system; old stores keep them.

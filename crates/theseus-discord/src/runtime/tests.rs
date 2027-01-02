@@ -41,7 +41,7 @@ fn the_slash_commands_list_tasks_and_wakes_and_cancel_one_by_name() {
     );
     assert_eq!(
         desc("new"),
-        "Start a fresh session here; the old one stays in the web UI"
+        "Start a fresh conversation here; the old one stays in the web UI"
     );
     // `/trust`: its one effect.
     assert_eq!(
@@ -104,7 +104,7 @@ fn the_bind_notice_and_the_stops_answer_name_each_control_with_its_one_effect() 
     };
     assert_eq!(
         stop_answer(&r),
-        "⏹️ Stopped this session's work (1 running action(s) told to stop). The conversation \
+        "⏹️ Stopped the work here (1 running action(s) told to stop). The conversation \
          goes on; `/new` starts a fresh one."
     );
     (r.tasks_running, r.wakes_pending) = (2, 1);
@@ -116,7 +116,7 @@ fn the_bind_notice_and_the_stops_answer_name_each_control_with_its_one_effect() 
     r.execution.state = "cancelled".into();
     assert_eq!(
         stop_answer(&r),
-        "Nothing to stop: this session's execution has ended (cancelled). `/new` starts a \
+        "Nothing to stop: the work here has ended (cancelled). `/new` starts a \
          fresh one."
     );
 }
@@ -745,10 +745,10 @@ async fn stop_keeps_the_places_session_and_new_alone_starts_a_fresh_one() {
     let answer = place.control(Control::Stop, "discord:zeroaltitude").await;
     assert_eq!(
         answer,
-        "⏹️ Stopped this session's work (0 running action(s) told to stop). The \
+        "⏹️ Stopped the work here (0 running action(s) told to stop). The \
          conversation goes on; `/new` starts a fresh one."
     );
-    assert_eq!(place.session_id, sid, "the same session");
+    assert_eq!(place.session_id, sid, "the same conversation");
     assert!(core.kernel.pending_confirms().unwrap().is_empty());
     // The next message continues it.
     place.submit(vec![Inbound {
@@ -778,11 +778,14 @@ async fn stop_keeps_the_places_session_and_new_alone_starts_a_fresh_one() {
     .unwrap();
     done.unwrap();
     let rec: theseus_core::session::SessionRecord = core.store.get_session(&sid).unwrap().unwrap();
-    assert_eq!(rec.turns, 2, "both turns in the one session");
+    assert_eq!(rec.turns, 2, "both turns in the one conversation");
     // `/new` alone starts a fresh one, with the next message
     // (theseus-emqx: `runtime/tests_succession.rs`).
     let answer = place.control(Control::New, "discord:zeroaltitude").await;
-    assert!(answer.starts_with("🆕 A fresh session starts"), "{answer}");
+    assert!(
+        answer.starts_with("🆕 A fresh conversation starts"),
+        "{answer}"
+    );
     assert!(place.ready().await);
     assert_ne!(place.session_id, sid);
     assert_eq!(

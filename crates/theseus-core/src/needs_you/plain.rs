@@ -335,7 +335,7 @@ pub fn plain(req: &ConfirmRequest, g: &Gloss) -> PlainWords {
         held: held_of(req, clause.as_deref()),
         risk: risk_of(req).into(),
         yes: "runs this one call.".into(),
-        no: "refuses it; the session is told and carries on without it.".into(),
+        no: "refuses it; the conversation is told and carries on without it.".into(),
         detail: String::new(),
     }
 }

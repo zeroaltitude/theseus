@@ -233,7 +233,7 @@ impl Core {
     /// one frame, as a hold's let-go writes its own. Authority is `session.profile`'s.
     fn unpin_start(&self, pin: &PinnedSession, who: &Answerer) -> anyhow::Result<()> {
         let sid = pin.session_id.as_str();
-        let what = format!("Choosing the model of session {sid}");
+        let what = format!("Choosing the model of conversation {sid}");
         self.judge_act(
             who,
             super::Act::Session {
@@ -285,7 +285,7 @@ impl Core {
                     session_id: pin.session_id,
                     error: r
                         .refused
-                        .unwrap_or_else(|| "the hold is still on the session".into()),
+                        .unwrap_or_else(|| "the hold is still on the conversation".into()),
                 }),
                 Err(e) => failed.push(UnpinFailure {
                     session_id: pin.session_id,

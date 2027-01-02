@@ -167,7 +167,7 @@ async fn an_unknown_profile_is_refused() {
         .core
         .session_set_profile(&params("ses_missing", Some("opus")), &cli())
         .unwrap_err();
-    assert!(format!("{e:#}").contains("no session"), "{e:#}");
+    assert!(format!("{e:#}").contains("nothing has the id"), "{e:#}");
 }
 
 #[tokio::test]

@@ -179,7 +179,7 @@ pub(crate) async fn cmd(conn: &mut Conn, json: bool, cmd: crate::Cmd) -> Result<
         return crate::cmd::history(conn, json, session, (n, after, before), full).await;
     }
     if n.is_some() || after.is_some() || full {
-        bail!("-n, --after and --full read a session's transcript, not a search");
+        bail!("-n, --after and --full read a conversation's transcript, not a search");
     }
     search(conn, json, session, s, before).await
 }
@@ -191,7 +191,7 @@ fn position(before: Option<String>) -> Result<Option<u64>> {
         Some(b) => match b.parse() {
             Ok(n) => Ok(Some(n)),
             Err(_) => bail!(
-                "--before {b:?}: a session's page takes a position (a number); a search's cursor goes with \
+                "--before {b:?}: a conversation's page takes a position (a number); a search's cursor goes with \
                  its search's flags (--when, --label, …)"
             ),
         },

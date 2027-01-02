@@ -875,12 +875,12 @@ enum Control {
 fn stop_answer(r: &theseus_protocol::ExecutionStopResult) -> String {
     if !r.stopped {
         return format!(
-            "Nothing to stop: this session's execution has ended ({}). `/new` starts a fresh one.",
+            "Nothing to stop: the work here has ended ({}). `/new` starts a fresh one.",
             r.execution.state
         );
     }
     let mut out = format!(
-        "⏹️ Stopped this session's work ({} running action(s) told to stop). The conversation \
+        "⏹️ Stopped the work here ({} running action(s) told to stop). The conversation \
          goes on; `/new` starts a fresh one.",
         r.stopped_actions.len()
     );
@@ -1988,7 +1988,7 @@ impl Place {
                     let gone = e.code == theseus_protocol::error_code::NOT_FOUND;
                     if gone || class.starts_with("execution_") || class == "budget_exhausted" {
                         let class = if gone {
-                            "session missing".to_string()
+                            "it is gone".to_string()
                         } else {
                             class
                         };
@@ -2105,7 +2105,7 @@ impl Place {
             Control::Prompt(r, origin) if self.inflight || self.ready().await => {
                 self.run_prompt(*r, by, origin)
             }
-            Control::Prompt(..) => "No session could be opened here for the prompt.".into(),
+            Control::Prompt(..) => "No conversation could be opened here for the prompt.".into(),
             Control::Status => self.status().await,
             Control::NeedsMe if self.his_alone() => self.shared.needs_me().await,
             Control::NeedsMe => needs_me::NOT_HERE.into(),
@@ -2135,7 +2135,7 @@ impl Place {
                     .await
                     .and_then(|s| s.execution_id)
                 else {
-                    return "Nothing to stop: this session has taken no turn yet.".into();
+                    return "Nothing to stop: nothing was asked here yet.".into();
                 };
                 match self
                     .shared
@@ -2179,7 +2179,7 @@ impl Place {
             }
             Control::Cancel(None) => "Which one? `/cancel <id>` stops a task or cancels a wake, \
                                       by the id `/tasks` or `/wakes` shows. `/stop` halts this \
-                                      session's own work and keeps the conversation."
+                                      place's own work and keeps the conversation."
                 .to_string(),
             Control::Cancel(Some(name)) => {
                 // A pending wake first (DD8), then a task; the core refuses a

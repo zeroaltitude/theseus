@@ -30,7 +30,7 @@ export function reachWords(r: NodeReachResult): { seen: string; first?: number; 
       ? 'no context held it'
       : `${n(e.compilations.length, 'compilation', 'compilations')}, ${n(e.loops, 'loop', 'loops')}`
   return {
-    seen: `seen by ${n(r.totals.contexts, 'context', 'contexts')} in ${n(r.totals.sessions, 'session', 'sessions')}${r.partial ? ', or more' : ''}`,
+    seen: `seen by ${n(r.totals.contexts, 'context', 'contexts')} in ${n(r.totals.sessions, 'conversation', 'conversations')}${r.partial ? ', or more' : ''}`,
     first: firsts.length ? Math.min(...firsts) : undefined,
     last: lasts.length ? Math.max(...lasts) : undefined,
     generations: [

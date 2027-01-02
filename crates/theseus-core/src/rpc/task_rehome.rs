@@ -79,7 +79,7 @@ impl Core {
         let rec = self
             .store
             .get_session::<SessionRecord>(home)?
-            .ok_or_else(|| anyhow::anyhow!("no home {home}: name a conversation's session id"))?;
+            .ok_or_else(|| anyhow::anyhow!("no home {home}: name a conversation by its id"))?;
         anyhow::ensure!(
             rec.kind != SessionKind::Task && rec.task.is_none(),
             "{home} is itself a task, not a conversation"
@@ -169,7 +169,7 @@ impl Core {
                 }
                 Ok(from)
             })?
-            .ok_or_else(|| anyhow::anyhow!("no session {sid}"))?;
+            .ok_or_else(|| anyhow::anyhow!("nothing has the id {sid}"))?;
         self.rec_for(sid).announce(&fact::ops::TaskRehomed {
             task: &e.id,
             session_id: sid,

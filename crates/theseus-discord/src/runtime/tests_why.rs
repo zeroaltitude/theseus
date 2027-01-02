@@ -183,7 +183,7 @@ async fn why_answers_ephemerally_with_the_last_turn_and_writes_nothing() {
         said.starts_with("```\n") && said.ends_with("\n```"),
         "{said}"
     );
-    assert!(said.contains(&format!("session {sid}")), "{said}");
+    assert!(said.contains(&format!("in {sid}")), "{said}");
     assert!(
         (said.contains("fs.write") || said.contains("fs_write")) && said.contains("approve"),
         "{said}"

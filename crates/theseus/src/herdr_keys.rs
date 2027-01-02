@@ -240,7 +240,7 @@ pub async fn stop(
     .await?;
     let tokens = v.pointer("/pane/tokens").cloned().unwrap_or(Value::Null);
     let Some(what) = stop_for(&tokens) else {
-        bail!("pane {pane} does not show a Theseus session or task: nothing to stop");
+        bail!("pane {pane} does not show a conversation or a task of Theseus: nothing to stop");
     };
     let name = tokens["task"]
         .as_str()
@@ -248,7 +248,7 @@ pub async fn stop(
         .unwrap_or(pane);
     let words = match &what {
         Stop::Cancel(_) => format!("cancel task {name} and its jobs"),
-        Stop::Halt(_) => format!("halt what session {name} is doing (the conversation goes on)"),
+        Stop::Halt(_) => format!("halt what {name} is doing (the conversation goes on)"),
     };
     if !yes {
         print!("{words}? [y/N] ");

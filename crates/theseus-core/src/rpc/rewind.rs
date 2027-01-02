@@ -36,14 +36,14 @@ impl Core {
         let rec = self.session(session_id)?;
         if rec.imported.is_some() {
             return Err(invalid(
-                "an imported session is the owner's history, closed and read-only: it has no edits",
+                "an imported conversation is the owner's history, closed and read-only: it has no edits",
             ));
         }
         if acting && !conn.surface.reads_private() {
             return Err(RpcFailure::new(
                 error_code::REFUSED,
                 format!(
-                    "{} does not read private text, which a session's file paths are: rewind it \
+                    "{} does not read private text, which a conversation's file paths are: rewind it \
                      from the CLI, the TUI or the web UI",
                     conn.surface.name()
                 ),
@@ -100,7 +100,7 @@ impl Core {
         };
         if !crate::fork::in_transcript(&self.store, session_id, &node.session_id, pos)? {
             return Err(invalid(format!(
-                "{} is not in the transcript of session {session_id}",
+                "{} is not in the transcript of conversation {session_id}",
                 node.id
             )));
         }

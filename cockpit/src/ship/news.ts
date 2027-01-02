@@ -37,7 +37,7 @@ export const NEWS: NewsItem[] = [
   },
   {
     id: 'since', since: '2026-10-07', title: 'Since you last looked',
-    body: 'The watch’s sixth plate. Back after a while away, it says how long you were gone and what happened meanwhile: the sessions and tasks that started or finished, what went wrong, the questions that came and went, and what it cost. Show lights it on the chart, replay runs the stretch on the time machine, and seen quiets it. Keys 1 to 6 light each plate.',
+    body: 'The watch’s sixth plate. Back after a while away, it says how long you were gone and what happened meanwhile: the talks and tasks that started or finished, what went wrong, the questions that came and went, and what it cost. Show lights it on the chart, replay runs the stretch on the time machine, and seen quiets it. Keys 1 to 6 light each plate.',
     anchor: { kind: 'dom', selector: '.ship-watch-slot' },
   },
   {

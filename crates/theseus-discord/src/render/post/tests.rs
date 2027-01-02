@@ -32,7 +32,7 @@ fn asked(tool: &str, input: Value) -> ConfirmRequest {
             held: HELD.into(),
             risk: "writes".into(),
             yes: "runs this one call.".into(),
-            no: "refuses it; the session is told and carries on without it.".into(),
+            no: "refuses it; the conversation is told and carries on without it.".into(),
             detail: String::new(),
         }),
         ..ConfirmRequest::default()
@@ -107,7 +107,8 @@ fn each_acts_card_reads_as_its_golden() {
     let comment = on(json!({"body": "@reviewer-bot review"}));
     let thread = on(json!({"thread": "PRRT_kwDOAbCdEf7CJMAY"}));
     let delete = on(json!({"comment": "PRRC_kwDOAbCdEf6x0Q", "thread": "PRRT_kwDOAbCdEf7CJMAY"}));
-    let tail = "**Approve** runs this one call · **Decline** refuses it; the session is told and \
+    let tail =
+        "**Approve** runs this one call · **Decline** refuses it; the conversation is told and \
                 carries on\n-# held since <t:0:R> · still waiting";
     let head = "✋ **Approve?** *How is the review going?* wants to ";
     let why = format!("risk: writes · why it asks: {HELD}");
@@ -360,7 +361,7 @@ fn the_defcon_ack_card_shows_every_signal_whole() {
             held: "the owner's acknowledgement of DEFCON, his own press".into(),
             risk: "writes".into(),
             yes: "runs this one call.".into(),
-            no: "refuses it; the session is told and carries on without it.".into(),
+            no: "refuses it; the conversation is told and carries on without it.".into(),
             detail: String::new(),
         }),
         ..ConfirmRequest::default()

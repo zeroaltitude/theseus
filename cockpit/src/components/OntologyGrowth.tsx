@@ -100,7 +100,7 @@ export function MintedPanel({ disabled }: { disabled: boolean }) {
           {minted.length > 0 && (
             <table className="w-full text-[11.5px]">
               <thead className="text-[10px] uppercase tracking-wider text-ink-faint">
-                <tr><th className="py-1 text-left">category</th><th className="px-1 text-left">by</th><th className="px-1 text-right" title="the origin's confidence in the membership it set">conf.</th><th className="px-1 text-left">session</th><th className="px-1 text-left">when</th><th className="px-1 text-left">why</th><th className="pl-1 text-right" /></tr>
+                <tr><th className="py-1 text-left">category</th><th className="px-1 text-left">by</th><th className="px-1 text-right" title="the origin's confidence in the membership it set">conf.</th><th className="px-1 text-left">filed</th><th className="px-1 text-left">when</th><th className="px-1 text-left">why</th><th className="pl-1 text-right" /></tr>
               </thead>
               <tbody>
                 {minted.map((m) => (

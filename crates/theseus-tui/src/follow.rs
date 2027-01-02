@@ -155,11 +155,11 @@ impl App {
             None => self.shown().map(str::to_string),
         };
         let Some(sid) = sid else {
-            self.flash = Some((Tag::Dim, "no session under the cursor".to_string()));
+            self.flash = Some((Tag::Dim, "nothing under the cursor".to_string()));
             return Vec::new();
         };
         let Some(exe) = self.board.view(&sid).map(|v| v.execution_id.clone()) else {
-            self.flash = Some((Tag::Dim, "that session has no execution".to_string()));
+            self.flash = Some((Tag::Dim, "that one has not run yet".to_string()));
             return Vec::new();
         };
         let mut out = Vec::new();

@@ -115,7 +115,7 @@ impl Core {
         let (sid, tid) = (p.session_id.as_str(), p.turn_id.as_str());
         self.store
             .get_session::<crate::session::SessionRecord>(sid)?
-            .ok_or_else(|| anyhow!("no session is named {sid}"))?;
+            .ok_or_else(|| anyhow!("nothing has the id {sid}"))?;
         let starts = self.turn_starts(sid, tid)?;
         let at = starts
             .iter()

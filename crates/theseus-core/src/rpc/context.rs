@@ -86,7 +86,7 @@ impl Core {
         let rec: SessionRecord = self
             .store
             .get_session(sid)?
-            .ok_or_else(|| anyhow!("no session is named {sid}"))?;
+            .ok_or_else(|| anyhow!("nothing has the id {sid}"))?;
         let mut out = blank(sid, &rec);
         // An imported session takes no turn: its episode, and no parts.
         if let Some(imp) = rec.imported.as_deref() {
@@ -327,7 +327,7 @@ impl Core {
                     version: None,
                     text: shown,
                     note: Some(format!(
-                        "{which} recall {recall_id}: node {} of session {}",
+                        "{which} recall {recall_id}: node {} of conversation {}",
                         item.node_id, item.session_id
                     )),
                 });

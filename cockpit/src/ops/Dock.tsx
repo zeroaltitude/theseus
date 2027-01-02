@@ -44,12 +44,12 @@ export function Dock({ state, onState, onFocus, selected, sessions, activeModel,
           <button onClick={() => onState({ ...state, paused: !state.paused })} aria-pressed={state.paused} title="␣ while the dock has focus" className="ml-auto flex items-center gap-1 text-[10.5px] text-ink-faint hover:text-ink">
             {state.paused ? <><Play size={10} /> resume</> : <><Pause size={10} /> pause</>}
           </button>
-          <label className="flex items-center gap-1 text-[10.5px] text-ink-faint" title="the selected session's lines alone">
+          <label className="flex items-center gap-1 text-[10.5px] text-ink-faint" title="the lines of what is selected, alone">
             <input type="checkbox" checked={state.follow} onChange={(e) => onState({ ...state, follow: e.target.checked })} /> follow
           </label>
         </header>
         <ol className="min-h-0 flex-1 overflow-auto px-3 py-1 font-mono text-[11px]">
-          {lines.length === 0 && <li className="text-ink-faint">{state.follow && !selected ? 'select a card to follow' : 'nothing yet: lines arrive as sessions work'}</li>}
+          {lines.length === 0 && <li className="text-ink-faint">{state.follow && !selected ? 'select a card to follow' : 'nothing yet: lines arrive as he works'}</li>}
           {lines.map((l) => (
             <li key={l.seq} className="flex gap-2"><span className="num shrink-0 text-ink-faint">{clock(l.at_unix_ms)}</span><span className="num w-14 shrink-0 truncate text-ink-faint">{whoOf(l)}</span><span className="min-w-0 truncate text-ink-dim" title={l.text}>{l.text}</span></li>
           ))}

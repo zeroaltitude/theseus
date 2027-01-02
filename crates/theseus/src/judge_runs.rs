@@ -36,12 +36,12 @@ pub struct ReplayArgs {
     /// The set by id instead (`jdg_…`, comma-separated).
     #[arg(long, value_delimiter = ',')]
     judgments: Vec<String>,
-    /// Replay `onto.v1` (or the named version) over the sessions the import
+    /// Replay `onto.v1` (or the named version) over the conversations the import
     /// labelled, scored against its labels. Sends your history to Jev.
     /// The set is the import's, so a report's or ids' flags are refused.
     #[arg(long, conflicts_with_all = ["report", "split", "errors", "judgments"])]
     onto: bool,
-    /// With `--onto`: at most this many sessions, newest first (50).
+    /// With `--onto`: at most this many conversations, newest first (50).
     #[arg(long, requires = "onto")]
     limit: Option<u32>,
     /// A labelled case file (`route.v10.cases.toml`): its text is sent, and the

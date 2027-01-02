@@ -34,7 +34,7 @@ impl Core {
             _ => Ok(()),
         };
         if let Err(e) = done {
-            tracing::warn!(error = %e, "the agent behind a session's input was not kept");
+            tracing::warn!(error = %e, "the agent behind a conversation's input was not kept");
         }
     }
 
