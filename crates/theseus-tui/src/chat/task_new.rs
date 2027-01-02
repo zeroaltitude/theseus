@@ -138,8 +138,11 @@ impl Chat {
                 }
             }
             Purpose::Hold { on, short } => {
-                let changed = serde_json::from_value::<TaskPauseResult>(v).is_ok_and(|r| r.changed);
+                let r = serde_json::from_value::<TaskPauseResult>(v).ok();
+                let changed = r.as_ref().is_some_and(|r| r.changed);
+                let said = r.and_then(|r| r.said);
                 let line = match (on, changed) {
+                    _ if said.is_some() => said.unwrap_or_default(),
                     (true, true) => format!("Pausing the task {short}"),
                     (false, true) => format!("Resuming the task {short}"),
                     (true, false) => format!("The task {short} is paused already"),

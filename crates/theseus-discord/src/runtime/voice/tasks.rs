@@ -743,7 +743,7 @@ async fn hold(
         method::TASK_RESUME
     };
     match rpc.call::<_, TaskPauseResult>(m, params).await {
-        Ok(r) => hold_words(pause, r.changed).to_string(),
+        Ok(r) => (r.said).unwrap_or_else(|| hold_words(pause, r.changed).to_string()),
         Err(e) => {
             refuse(shared, sid, target, &why(&e));
             REFUSED.to_string()

@@ -415,7 +415,7 @@ impl Shared {
         if !r.changed {
             return Err(unchanged(pause));
         }
-        self.flip_controls(&v.id, pause).await;
+        self.flip_controls(&v.id, r.paused).await;
         Ok(true)
     }
 

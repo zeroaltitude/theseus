@@ -2,7 +2,7 @@
 //! for me, not just \"review passed\"", and that the code holds it. [`owed`] is asked by `task_close`, and its refusal says what is
 //! missing; `abandoned` with the reason is the other end, and a question to him is no end: the pursuit waits for his answer.
 //!
-//! - **No task of it still works**, and the newest review of it passed. One that did not is answered by a review that passes,
+//! - **No task of it still works**, and the newest review of each piece passed. One that did not is answered by a review that passes,
 //!   or by evidence `answers:<the review's id>` whose note says what was mended and what became a ticket (a work has one review and
 //!   one look at its mends). Whether a review is worth it at all is the model's to judge: none is asked for.
 //! - **Code is on main.** A pursuit with a lane that is a checkout, or is gone, names `commit:<sha>`, and main holds it: a landing of
@@ -22,6 +22,7 @@ use crate::ask::{AskAnswer, ANSWER_PREFIX};
 use crate::pursuit::Pursuit;
 use crate::store::Store;
 use crate::task::short;
+use crate::verdict_form::Form;
 
 /// Where main is, as a clone knows it: the remote's first.
 const MAINS: [&str; 4] = ["origin/main", "origin/master", "main", "master"];
@@ -53,17 +54,22 @@ pub fn owed(
     let own = tasks
         .iter()
         .map(|t| (t.session_id.as_str(), t.created_at_ms));
-    if let Some((review, why)) = not_passed(store, own) {
+    let back = not_passed(store, own);
+    let open = |(review, _): &(&str, _)| {
         let id = short(review);
-        let answered = |e: &TaskEvidence| {
-            after(e).ends_with(&id) && e.note.as_deref().is_some_and(|n| !n.trim().is_empty())
-        };
-        if !of("answers:").any(answered) {
-            return Err(format!(
-                "Not closed: the review {id} {why}. Mend it and have the mends looked at, or give evidence `answers:{id}` whose \
-                 `note` says what was mended and what became a ticket."
-            ));
-        }
+        let noted = |e: &TaskEvidence| e.note.as_deref().is_some_and(|n| !n.trim().is_empty());
+        !of("answers:").any(|e| after(e).ends_with(&id) && noted(e))
+    };
+    if back.iter().any(open) {
+        // All of them, for a close brings all of its evidence anew.
+        let all: Vec<String> = (back.iter())
+            .map(|(review, why)| format!("the review {} {why}", short(review)))
+            .collect();
+        return Err(format!(
+            "Not closed: {}. Mend what is open and have the mends looked at, or give for each of them evidence `answers:<its id>` \
+             whose `note` says what was mended and what became a ticket.",
+            all.join(", and ")
+        ));
     }
     let Some(lane) = code_lane(p) else {
         return Ok(());
@@ -95,11 +101,11 @@ pub fn owed(
     ))
 }
 
-/// A work whose newest review among `tasks` did not pass, and what is open of it: each work by its name.
+/// The newest review among `tasks` of each work, by its name, where that did not pass, and what it came to.
 fn not_passed<'a>(
     store: &Store,
     tasks: impl Iterator<Item = (&'a str, u64)>,
-) -> Option<(&'a str, &'static str)> {
+) -> Vec<(&'a str, &'static str)> {
     let mut reviews: Vec<_> = tasks
         .filter_map(|(s, at)| crate::task_review::verdict(store, s).map(|v| (at, s, v)))
         .collect();
@@ -107,11 +113,12 @@ fn not_passed<'a>(
     let newest: BTreeMap<_, _> = (reviews.into_iter())
         .map(|(_, s, v)| (crate::task_review::work_of(store, s), (s, v)))
         .collect();
-    newest.into_values().find_map(|(s, v)| match v {
+    let open = |(s, v): (&'a str, Option<Form>)| match v {
         Some(form) if form.verdict == "pass" => None,
         Some(_) => Some((s, "sent the work back")),
         None => Some((s, "ended without a verdict")),
-    })
+    };
+    newest.into_values().filter_map(open).collect()
 }
 
 /// Where the code of `p` is, when its work is code: the path its lane names, but for one that is there and no checkout.
@@ -175,11 +182,32 @@ fn answered(store: &Store, kernel: &Kernel, p: &Pursuit) -> anyhow::Result<Vec<S
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use serde_json::json;
     use theseus_store::NewRecord;
 
     use super::*;
+
+    /// The session `sid` as a review of `work` that gave `verdict`.
+    pub(crate) fn reviewed(store: &Store, sid: &str, work: &str, verdict: &str) {
+        let meta = |k: &str, v| NewRecord::json(kinds::META, Some(&format!("{k}.{sid}")), &v);
+        let input = json!({"verdict": verdict, "reasons": ["read"], "to_pass": ["mend it"]});
+        let call = json!({"kind": "tool_call", "tool_use_id": "v", "tool": "verdict.give", "wire_name": "verdict_give",
+            "input": input, "assistant_node": "n"});
+        let result = json!({"kind": "tool_result", "tool_use_id": "v", "tool": "verdict.give", "status": "ok",
+            "is_error": false, "content": ""});
+        let node = |b| {
+            let body = serde_json::from_value(b).unwrap();
+            crate::node::Node::assistant(sid, "t", 0, body).record()
+        };
+        let all = [
+            meta("task.review", json!(1)),
+            meta("task.reviewed", json!(work)),
+            node(call),
+            node(result),
+        ];
+        store.append(&all.map(Result::unwrap)).unwrap();
+    }
 
     /// A later pass of another piece does not answer for the one that was sent back.
     #[test]
@@ -188,31 +216,15 @@ mod tests {
         let store = Store::open(dir.path()).unwrap();
         let review = |n: u64, work: &str, verdict: &str| {
             let sid = format!("ses_review{n}");
-            let meta = |k: &str, v| NewRecord::json(kinds::META, Some(&format!("{k}.{sid}")), &v);
-            let input = json!({"verdict": verdict, "reasons": ["read"], "to_pass": ["mend it"]});
-            let call = json!({"kind": "tool_call", "tool_use_id": "v", "tool": "verdict.give", "wire_name": "verdict_give",
-                "input": input, "assistant_node": "n"});
-            let result = json!({"kind": "tool_result", "tool_use_id": "v", "tool": "verdict.give", "status": "ok",
-                "is_error": false, "content": ""});
-            let node = |b| {
-                let body = serde_json::from_value(b).unwrap();
-                crate::node::Node::assistant(&sid, "t", 0, body).record()
-            };
-            let all = [
-                meta("task.review", json!(1)),
-                meta("task.reviewed", json!(work)),
-                node(call),
-                node(result),
-            ];
-            store.append(&all.map(Result::unwrap)).unwrap();
+            reviewed(&store, &sid, work, verdict);
             sid
         };
         let (reef, sails) = (review(1, "reef", "fail"), review(2, "sails", "pass"));
         let all = [(reef.as_str(), 1), (sails.as_str(), 2)];
-        let open = not_passed(&store, all.into_iter()).unwrap();
-        assert_eq!(open, (reef.as_str(), "sent the work back"));
+        let sent = (reef.as_str(), "sent the work back");
+        assert_eq!(not_passed(&store, all.into_iter()), [sent]);
         let again = review(3, "reef", "pass");
         let all = all.into_iter().chain([(again.as_str(), 3)]);
-        assert_eq!(not_passed(&store, all), None);
+        assert_eq!(not_passed(&store, all), []);
     }
 }

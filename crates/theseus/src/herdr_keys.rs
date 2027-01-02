@@ -328,6 +328,7 @@ pub async fn pause(conn: &mut Conn, pane: &str, herdr_socket: Option<PathBuf>) -
     println!(
         "{}",
         match (done.paused, done.changed) {
+            _ if done.said.is_some() => done.said.unwrap_or_default(),
             (true, true) => format!("paused {}: it parks at its next step", hold.name),
             (true, false) => format!("{} was paused already", hold.name),
             (false, true) => format!("resumed {}", hold.name),

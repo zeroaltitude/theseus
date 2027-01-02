@@ -37,6 +37,9 @@ pub struct LogResult {
     pub turns: Vec<LogTurn>,
     /// The tasks that began, ended or worked in the stretch.
     pub boats: Vec<LogBoat>,
+    /// The questions that he was asked in the stretch, by when.
+    #[serde(default)]
+    pub asks: Vec<LogAsk>,
     /// The newest turn's row that was read.
     pub last: u64,
     /// The newest turn's row that is older than all of these, and when that turn ended: where the next read back goes on.
@@ -118,4 +121,22 @@ pub struct LogBoat {
     pub line: Option<String>,
     /// When each of its turns that this read holds ended.
     pub turns: Vec<u64>,
+}
+
+/// A question to him: what, when, in whose work or talk, and how it ended.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct LogAsk {
+    pub id: String,
+    pub session_id: String,
+    pub name: String,
+    pub what: String,
+    pub at_ms: u64,
+    /// None while it waits: `Answered`, `It expired`, `Stopped`, `Withdrawn`, or what came instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub how: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub end_ms: Option<u64>,
 }

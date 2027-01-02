@@ -207,6 +207,22 @@ impl Core {
         ))
     }
 
+    /// What `req` asks, in the words of its card. They are made anew of the masked request, so that they are masked before any cut.
+    pub(crate) fn asked_words(&self, req: &ConfirmRequest, who: &str) -> String {
+        // Nobody is looked up for a name that is given.
+        let mut display = ConfirmRequest {
+            task: None,
+            ..self.display_question(req)
+        };
+        // A settings question's words are its card's own.
+        if display.plain.as_ref().is_none_or(|p| p.detail.is_empty()) {
+            display.plain = self.plain_of(&display, &[]);
+        }
+        let asked = theseus_protocol::work::ask::AskInput::parse(&display.input).ok();
+        let (_, w) = words::words(asked.map(|i| i.question), &display, who);
+        self.exits.text(&w.what).0.into_owned()
+    }
+
     /// A question as the owner sees it; None when it closed meanwhile.
     fn whole_question(&self, a: &Action) -> anyhow::Result<Option<ConfirmRequest>> {
         Ok(self

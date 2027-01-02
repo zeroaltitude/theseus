@@ -183,8 +183,18 @@ impl Core {
         )?;
         let tasks = self.kernel.tasks(None)?;
         let found = crate::task::resolve(&tasks, name).map_err(crate::task::NoSuchTask)?;
-        let (id, session_id) = (found.id.clone(), found.session_id.clone());
-        let by = who.label.as_str();
+        self.hold_set(&found.id, &found.session_id, on, &who.label)
+    }
+
+    /// The same once it is known to be his word: [`Self::task_hold`], and the line he let it go on into (`pursuits_in_line`).
+    pub(crate) fn hold_set(
+        &self,
+        id: &str,
+        session: &str,
+        on: bool,
+        by: &str,
+    ) -> anyhow::Result<TaskPauseResult> {
+        let (id, session_id) = (id.to_string(), session.to_string());
         // The park is read under the execution's lock, the one its turn's end
         // commits the park under, and the hold is let go under it: a resume
         // that read the task before it parked, cleared the hold, and woke
@@ -192,8 +202,16 @@ impl Core {
         // end (`end_and_wake`), which reads the hold in the same lock.
         // A pursuit's record is written under its task's lock, before the execution's, as a cancel's is.
         let _lock = self.pursuit_lock(&id)?;
-        if !on {
-            self.pursuit_raised(&session_id, found, by);
+        if self.resumes_in_line(&session_id, on)? {
+            return Ok(TaskPauseResult {
+                task_id: session_id,
+                paused: true,
+                changed: true,
+                said: Some(crate::pursuit::GOES_ON_LATER.into()),
+            });
+        }
+        if let Some(e) = self.kernel.execution(&id)?.filter(|_| !on) {
+            self.pursuit_raised(&session_id, &e, by);
         }
         let over = on && self.pause_over_question(&session_id, true)?;
         let changed = self

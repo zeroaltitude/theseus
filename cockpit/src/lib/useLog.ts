@@ -41,7 +41,7 @@ export function useLog(then: number | undefined, at: number | undefined) {
     }
     const seen = () => { if (more) again() }
     void read().catch(fail)
-    const off = client.onNotify((m) => { if (m === 'execution.changed' || m === 'task.changed' || m === 'turn.ended' || m === 'events.lost') again() })
+    const off = client.onNotify((m) => { if (m === 'execution.changed' || m === 'task.changed' || m === 'turn.ended' || m === 'confirm.resolved' || m === 'events.lost') again() })
     document.addEventListener('visibilitychange', seen)
     const go = usePaused.subscribe(seen)
     return () => { over = true; go(); clearTimeout(timer); off(); document.removeEventListener('visibilitychange', seen) }
