@@ -150,11 +150,17 @@ impl Life {
         writeln!(out, "  {when}: execution.running {running}, turn.started {started}, ended {ended}, failed {failed}; {requests} requests; {state}\n    {history}").unwrap();
     }
 
-    /// What request `i` ends with after the message: whether it is asked as if nothing had been done.
-    fn asked_blind(&self, i: usize) -> Option<bool> {
+    /// What request `i` is told of the command: nothing, that no result was recorded, or its result.
+    fn told_of_it(&self, i: usize) -> Option<&'static str> {
         let r = self.fake.requests().get(i).cloned()?;
         let text = serde_json::to_string(&r.messages).unwrap();
-        Some(!text.contains("\"t1\""))
+        Some(
+            match (text.contains("\"t1\""), text.contains("exit code 0")) {
+                (false, _) => "nothing",
+                (true, false) => "the call, and that no result was recorded",
+                (true, true) => "its result",
+            },
+        )
     }
 }
 
@@ -193,8 +199,12 @@ async fn a_refused_frame(n: usize, calls_again: bool) -> String {
     // What the driver does by itself with what the turn left: past its first waits (2 and 4 s).
     tokio::time::sleep(Duration::from_secs(7)).await;
     life.shown(&mut out, "by itself", &sid, after);
-    let (blind, times) = (life.asked_blind(2), ran(dir.path()));
-    writeln!(out, "    the command ran {times} times; the third request is asked as if nothing had been done: {blind:?}").unwrap();
+    let (told, times) = (life.told_of_it(2), ran(dir.path()));
+    writeln!(
+        out,
+        "    the command ran {times} times; the third request is told of it: {told:?}"
+    )
+    .unwrap();
     for said in [ASKED, "And thank you"] {
         writeln!(out, "  he says {said:?}: {:?}", life.say(&sid, said).await).unwrap();
     }
