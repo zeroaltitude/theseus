@@ -714,6 +714,7 @@ fn core_tools<'a>() -> impl Iterator<Item = &'a str> {
         .chain(crate::config_change::NAMES)
         .chain(crate::config_change::mcp_attach::NAMES)
         .chain(crate::mcp::restart::NAMES)
+        .chain(crate::partner_tools::NAMES)
         .chain(crate::config_change::prompt_file::NAMES)
         .chain(crate::aws::NAMES)
         .chain(crate::google::NAMES)

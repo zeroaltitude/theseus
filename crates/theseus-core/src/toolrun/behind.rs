@@ -337,6 +337,10 @@ async fn waited(rt: &ToolRuntime, tc: &TurnCtx<'_>, c: &Called) -> Result<(Strin
         }
         // An MCP server started again, and what the start came to (issue 70).
         crate::mcp::restart::RESTART => Box::pin(crate::mcp::restart::run(rt, tc, input, id)).await,
+        // A partner asked, or its owner left a message (374).
+        t if crate::partner_tools::NAMES.contains(&t) => {
+            Box::pin(crate::partner_tools::run(rt, (t, input), id)).await
+        }
         crate::extend::PROPOSE => Box::pin(crate::extend::propose(rt, tc, input, id)).await,
         // The allow tool's second reading is one Jev call (chat-acts-are-tools, S43-1).
         crate::chat_acts::ALLOW => Box::pin(rt.chat_acts.allow(tc, input)).await,
@@ -349,6 +353,7 @@ async fn waited(rt: &ToolRuntime, tc: &TurnCtx<'_>, c: &Called) -> Result<(Strin
 pub(crate) fn is_waited(tool: &str) -> bool {
     tool == crate::extend::PROPOSE
         || tool == crate::mcp::restart::RESTART
+        || crate::partner_tools::NAMES.contains(&tool)
         || tool == crate::chat_acts::ALLOW
         || crate::config_change::mcp_attach::is_async(tool)
         || crate::rex::is_tool(tool)
@@ -797,6 +802,7 @@ fn cut_by_a_restart(
         crate::extend::PROPOSE => crate::extend::proposed_by_call(tc, correlation_id),
         crate::web::request::REQUEST => crate::web::request::again(),
         crate::mcp::restart::RESTART => crate::mcp::restart::again(),
+        t if crate::partner_tools::NAMES.contains(&t) => crate::partner_tools::again(),
         _ => Err(super::resume::INTERRUPTED.into()),
     };
     match known {

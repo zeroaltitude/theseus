@@ -17,7 +17,7 @@ use theseus_mcp::types::Implementation;
 use theseus_protocol::partners::{
     PartnerAddressParams, PartnerAnswerParams, PartnerAnswerResult, PartnerAskParams,
     PartnerAskResult, PartnerAsked, PartnerConnectParams, PartnerEndParams, PartnerInfo,
-    PartnerListResult, PartnerWaitParams,
+    PartnerListResult, PartnerMessage, PartnerWaitParams,
 };
 use theseus_protocol::{error_code, method, now_unix_ms, SessionOpenParams, TurnSubmitParams};
 
@@ -26,6 +26,7 @@ use super::Core;
 use crate::approval::{Client, Surface};
 use crate::fact::partners::PartnerCall;
 use crate::mcp_server::FLOOR_CEILING;
+use crate::partner_tools::{THEIRS_ASK, THEIRS_TELL};
 use crate::partners::{line, target, Record, Step, PREFIX};
 
 /// The methods routed here.
@@ -192,6 +193,17 @@ impl Core {
 
     /// Ask a partner, over the line that stands.
     async fn partner_ask(&self, name: &str, text: &str) -> Result<PartnerAskResult, String> {
+        let (_, reply) = self.partner_says(name, THEIRS_ASK, text).await?;
+        Ok(PartnerAskResult { reply })
+    }
+
+    /// `text` to the tool `tool` of the partner called `name`: what the partner is called, and what it said.
+    pub(crate) async fn partner_says(
+        &self,
+        name: &str,
+        tool: &str,
+        text: &str,
+    ) -> Result<(String, String), String> {
         let r = self.partner_called(name)?;
         let Some(link) = self.partners.link_of(&r.id) else {
             let seen = self.partner_info(&r);
@@ -204,7 +216,7 @@ impl Core {
         };
         // What leaves this server is masked as everywhere.
         let (text, _) = self.exits.text(text);
-        let ask = json!({"name": "ask", "arguments": {"text": text}});
+        let ask = json!({"name": tool, "arguments": {"text": text}});
         let v = tokio::time::timeout(
             A_QUESTION + Duration::from_secs(30),
             link.ask("tools/call", &ask),
@@ -218,7 +230,7 @@ impl Core {
             .to_string();
         match v["isError"].as_bool() {
             Some(true) => Err(format!("{}: {said}", r.name)),
-            _ => Ok(PartnerAskResult { reply: said }),
+            _ => Ok((r.name, said)),
         }
     }
 
@@ -247,8 +259,9 @@ impl Core {
         }
         let text = params["arguments"]["text"].as_str().unwrap_or_default();
         let said = match params["name"].as_str() {
-            Some("ask") => self.partner_asked(id, text).await,
-            _ => Err("There is no such tool here: `ask` is the one there is.".into()),
+            Some(THEIRS_ASK) => self.partner_asked(id, text).await,
+            Some(THEIRS_TELL) => self.partner_told(id, text),
+            _ => Err("There is no such tool here.".into()),
         };
         let (failed, text) = (said.is_err(), said.unwrap_or_else(|e| e));
         let result = json!({"content": [{"type": "text", "text": text}], "isError": failed});
@@ -279,6 +292,69 @@ impl Core {
             said
         });
         ran.await.unwrap_or_else(|_| Err(STOPPED.into()))
+    }
+
+    /// A partner's message for this server's owner: shown to him as the partner's, a few a day, and no model reads it on the way.
+    fn partner_told(&self, id: &str, text: &str) -> Result<String, String> {
+        let text = text.trim();
+        if text.is_empty() || text.chars().count() > A_MESSAGE {
+            return Err(format!(
+                "A message has words, and at most {A_MESSAGE} characters of them."
+            ));
+        }
+        let now = now_unix_ms();
+        let (day, ..) = self.kernel.day_ceiling().day_of(now);
+        let words = as_its_words(text);
+        // Counted before it is shown, under the record's lock.
+        let mut may = false;
+        let count = |r: &mut Record| {
+            let before = if r.told.0 == day { r.told.1 } else { 0 };
+            may = before < MESSAGES_A_DAY;
+            r.told = (day.clone(), before + u32::from(may));
+            if may {
+                r.left.push(PartnerMessage {
+                    at_ms: now,
+                    text: words.clone(),
+                });
+                let old = r.left.len().saturating_sub(MESSAGES_KEPT);
+                r.left.drain(..old);
+            }
+        };
+        let failed = |e: anyhow::Error| {
+            tracing::error!(error = %format!("{e:#}"), "a partner's message was not kept");
+            String::from("It could not be kept here.")
+        };
+        let r = self.partner_changed::<PartnerCall<'_>>(id, None, count);
+        let Some(r) = r.map_err(failed)? else {
+            return Err("The two servers are not paired any more.".into());
+        };
+        if !may {
+            return Err(format!(
+                "Its owner has {MESSAGES_A_DAY} messages of yours today. It was not left."
+            ));
+        }
+        let said = format!(
+            "**{}**, a partner of this server, leaves you a message. These are its words, and Theseus has not read them:\n{}",
+            r.name,
+            words
+        );
+        let row = PartnerCall {
+            id,
+            tool: THEIRS_TELL,
+            ms: 0,
+            usd: 0.0,
+            ok: true,
+        };
+        let kept = || {
+            let (a, mut frame) =
+                (self.outbox).stage_to_operator(None, json!({"kind": "notice", "text": said}))?;
+            frame.push(crate::fact::row(&row, None, None)?);
+            self.store.append(&frame)?;
+            self.outbox.posted(&a);
+            Ok(())
+        };
+        kept().map_err(failed)?;
+        Ok("It was left for the owner.".into())
     }
 
     /// The turn, and what it cost.
@@ -380,10 +456,23 @@ impl Core {
     }
 }
 
+/// The longest message for the owner, in characters, and how many of them a partner has a day.
+const A_MESSAGE: usize = 1_500;
+const MESSAGES_A_DAY: u32 = 10;
+/// How many `theseus partner` still shows.
+const MESSAGES_KEPT: usize = 5;
+
+/// Each line behind the sign of a quotation, and nothing in it that is not seen.
+fn as_its_words(text: &str) -> String {
+    let seen = |c: &char| !crate::view::text::literal::hidden(*c);
+    let line = |l: &str| format!("> {}", l.chars().filter(seen).collect::<String>());
+    text.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
 const GONE: &str = "There is no such request any more.";
 const STOPPED: &str = "It stopped here before it had an answer. Its owner can see why.";
 
-/// What a partner may do here: one thing.
+/// What a partner may do here: two things.
 fn tools() -> Value {
     json!([{
         "name": "ask",
@@ -392,6 +481,12 @@ fn tools() -> Value {
                         nothing of its owner's. The answer comes when it is done, which may take minutes.",
         "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
         "annotations": {"readOnlyHint": true, "openWorldHint": true},
+    }, {
+        "name": THEIRS_TELL,
+        "title": "Leave its owner a message",
+        "description": "Leave a message for the owner of the server here. It is shown to that person as yours. No answer comes back.",
+        "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]},
+        "annotations": {"readOnlyHint": false, "openWorldHint": true},
     }])
 }
 

@@ -58,6 +58,8 @@ after the fifth time in ten minutes.
   tasks, no persona, context or project file of his, no directory, and no history tool. What it said here before is there the next time.
 - **The place is in the frame that opens the talk** (the outbox's record of where a session speaks), so everything that asks where the talk is hears
   the same. A talk without it runs no turn.
+- **Leave the owner a message** (`tell_owner`): ten a day, 1,500 characters. He sees it as the partner's, each line as a quotation, and no model
+  reads it on the way. The last five stand in `theseus partner` too, for an owner without Discord.
 - **Its words are another's** (`OwnerMark`, as a stranger's on a chat), and it never answers a card: it comes in under the MCP surface.
 - **Five dollars a day**, half of it at most for one question; two questions at once, thirty a minute, 64 KB each. Past that it is told so, and the
   owner is not asked.

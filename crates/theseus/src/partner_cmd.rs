@@ -187,6 +187,10 @@ fn listed(l: &PartnerListResult) -> String {
             p.today_usd,
             p.day_usd
         );
+        for m in &p.left {
+            let words = m.text.replace('\n', "\n    ");
+            out += &format!("    left you a message, {}:\n    {words}\n", at(m.at_ms));
+        }
     }
     if l.partners.is_empty() {
         out += "No partners yet. `theseus partner connect ADDRESS` asks another server.\n";

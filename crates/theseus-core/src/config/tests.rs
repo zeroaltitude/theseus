@@ -443,6 +443,7 @@ fn example_template_lists_every_tool_under_policy_tools() {
         .chain(crate::lsp::NAMES.map(String::from))
         .chain(crate::sudo::NAMES.map(String::from))
         .chain(crate::mcp::restart::NAMES.map(String::from))
+        .chain(crate::partner_tools::NAMES.map(String::from))
         .chain(crate::rex::NAMES.map(String::from))
         .collect();
     for t in &tools {

@@ -18,7 +18,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use theseus_kernel::{usd_to_micros, Micros};
 use theseus_mcp::link::{Link, Me};
-use theseus_protocol::partners::{PartnerAsked, PartnerInfo};
+use theseus_protocol::partners::{PartnerAsked, PartnerInfo, PartnerMessage};
 use theseus_store::{kinds, NewRecord, Store as _};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -64,6 +64,12 @@ pub struct Record {
     /// What its questions cost on the last day it asked any.
     #[serde(default)]
     pub spent: (String, Micros),
+    /// How many messages it left for the owner on the last day it left any.
+    #[serde(default)]
+    pub told: (String, u32),
+    /// The last of them, the newest last.
+    #[serde(default)]
+    pub left: Vec<PartnerMessage>,
     #[serde(default)]
     pub ended_at_ms: Option<u64>,
 }
@@ -82,6 +88,8 @@ impl Record {
             day_usd: DAY_USD,
             proven: false,
             spent: Default::default(),
+            told: Default::default(),
+            left: vec![],
             ended_at_ms: None,
         }
     }
@@ -373,6 +381,7 @@ impl Core {
             failed: failed.map(|f| f.1),
             today_usd: theseus_kernel::micros_to_usd(today),
             day_usd: r.day_usd,
+            left: r.left.clone(),
         }
     }
 

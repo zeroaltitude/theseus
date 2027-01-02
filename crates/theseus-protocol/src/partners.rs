@@ -51,6 +51,17 @@ pub struct PartnerInfo {
     /// What its questions cost today, and may.
     pub today_usd: f64,
     pub day_usd: f64,
+    /// The last messages it left for the owner, the newest last. Its words, each line behind a `>`.
+    #[serde(default)]
+    pub left: Vec<PartnerMessage>,
+}
+
+/// A message a partner left for the owner.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PartnerMessage {
+    pub at_ms: u64,
+    pub text: String,
 }
 
 /// `partner.connect`: ask the server at `address` (`host:port`) to pair.

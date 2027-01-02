@@ -1863,6 +1863,8 @@ impl ToolRuntime {
             // Run again after a restart: whether the server was started again is not known, and it is
             // never asked again (issue 70).
             crate::mcp::restart::RESTART => crate::mcp::restart::again(),
+            // Nor is what was sent to a partner (374).
+            t if crate::partner_tools::NAMES.contains(&t) => crate::partner_tools::again(),
             // The history of those changes, and the undo of one (issue 22).
             history::HISTORY => history::run(self, tc, &call.input),
             // Its own settings, by name (issue 22): the gate asked first when the turn read outside text.
@@ -2085,6 +2087,7 @@ pub fn build_runtime(
         r.register(Arc::new(crate::mcp::offer::Offer));
         // An MCP server started again from the owner's own conversation (issue 70), where one can exist.
         crate::mcp::restart::register(cfg, &mut r);
+        crate::partner_tools::register(cfg, &mut r);
         // Jev's waiting people, offered as cards the owner answers with a press (theseus-p4k9).
         crate::proposals_offer::register(cfg, &mut r);
         // The owner's Confirm alerts button, offered where an AWS account is bound (issue 59).

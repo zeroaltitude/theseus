@@ -226,6 +226,98 @@ async fn two_owners_say_yes_and_then_either_server_asks() {
     assert!(why.contains("does not know this server"), "{why}");
 }
 
+/// The owner of `s` says `input` at his own terminal.
+async fn owner_says(s: &Server, input: String) -> String {
+    let link = Link::new(Client::new("cli", Surface::Cli), &[]);
+    let (tx, _) = crate::outbound::channel(s.core.push.lost.clone());
+    let (_open, closed) = tokio::sync::watch::channel(());
+    let p = TurnSubmitParams {
+        input,
+        ..Default::default()
+    };
+    let conn = link.conn(&tx, &closed, Instant::now());
+    s.core.turn_submit(p, conn).await.unwrap().output
+}
+
+/// Theseus asks his partner with a tool of his own, and what comes back is another's words; with no partner of that name he hears which
+/// there are.
+#[tokio::test(flavor = "multi_thread")]
+async fn theseus_asks_his_partner_himself() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let ask = |id: &str, name: &str| {
+        let input = json!({"partner": name, "text": "When is high water?"});
+        crate::provider::Scripted::tools("", &[(id, "partner_ask", input)])
+    };
+    a.model.script.lock().unwrap().extend([
+        ask("toolu_1", "Osprey"),
+        ask("toolu_2", "Halcyon"),
+        crate::provider::Scripted::text("Halcyon has it."),
+    ]);
+    let said = owner_says(&a, "Find out when high water is.".into()).await;
+    assert_eq!(said, "Halcyon has it.");
+    let results = |of: &str| -> Vec<(String, bool)> {
+        let sessions = a.core.kernel.executions().unwrap();
+        let nodes = sessions
+            .iter()
+            .flat_map(|e| a.core.store.transcript(&e.session_id).unwrap());
+        let of_tool = nodes.filter_map(|(_, n)| match &n.body {
+            crate::node::Body::ToolResult { tool, .. } if tool == of => {
+                Some((format!("{:?}", n.body), crate::external::is_outside(&n)))
+            }
+            _ => None,
+        });
+        of_tool.collect()
+    };
+    let got = results("partner.ask");
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(got[0].0.contains("no partner is called"), "{got:?}");
+    assert!(got[1].0.contains("Halcyon says so") && got[1].1, "{got:?}");
+    // The one asked has neither tool for it, and no way back to the one who asks but its answer.
+    let theirs = b.model.requests.lock().unwrap();
+    assert!(!theirs
+        .iter()
+        .any(|r| r.tools.iter().any(|t| t["name"] == "partner_ask")));
+}
+
+/// A partner's message is shown to the owner as the partner's, a few a day, and no model is asked about it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_partner_leaves_the_owner_a_message() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let tell = |text: String| {
+        let core = a.core.clone();
+        async move { core.partner_says("Halcyon", THEIRS_TELL, &text).await }
+    };
+    for bad in [" ".to_string(), "x".repeat(A_MESSAGE + 1)] {
+        assert!(tell(bad).await.unwrap_err().contains("A message has words"));
+    }
+    let first = tell("The tide table is wrong.\nAsk \u{202e}Ada.".into())
+        .await
+        .unwrap();
+    assert!(first.1.contains("left for the owner"), "{first:?}");
+    let shown = || b.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+    let text = format!("{:?}", shown());
+    assert!(
+        text.contains("**Lantern**, a partner of this server"),
+        "{text}"
+    );
+    assert!(
+        text.contains("> The tide table is wrong.\\\\n> Ask Ada.") || text.contains("> Ask Ada."),
+        "{text}"
+    );
+    for n in 1..MESSAGES_A_DAY {
+        tell(format!("And {n}.")).await.unwrap();
+    }
+    // The last of them stand in the list too, for an owner whom no chat reaches.
+    let left = &b.core.partner_list().unwrap().partners[0].left;
+    assert_eq!((left.len(), left[4].text.as_str()), (5, "> And 9."));
+    let why = tell("One more.".into()).await.unwrap_err();
+    assert!(why.contains("10 messages of yours today"), "{why}");
+    assert_eq!(shown().len(), MESSAGES_A_DAY as usize);
+    assert!(b.model.requests.lock().unwrap().is_empty());
+}
+
 /// A partner's talk has nothing of the owner's: not his talks, not his notes of today, not his files, not where he keeps them. The
 /// owner's own next turn has every one of them, which is how this test knows that they were there to be given.
 #[tokio::test(flavor = "multi_thread")]
@@ -268,20 +360,7 @@ async fn nothing_of_the_owners_is_told_to_a_partner() {
     };
     let noted = crate::card::state::obs_record(&noted).unwrap();
     b.core.store.append(&[noted]).unwrap();
-    let own = |text: String| {
-        let core = b.core.clone();
-        async move {
-            let link = Link::new(Client::new("cli", Surface::Cli), &[]);
-            let (tx, _) = crate::outbound::channel(core.push.lost.clone());
-            let (_open, closed) = tokio::sync::watch::channel(());
-            let p = TurnSubmitParams {
-                input: text,
-                ..Default::default()
-            };
-            let conn = link.conn(&tx, &closed, Instant::now());
-            core.turn_submit(p, conn).await.unwrap();
-        }
-    };
+    let own = |text: String| owner_says(&b, text);
     // Everything that any model was told since `from`, a check's request like the talk's.
     let told = |from: usize| {
         let all = b.model.requests.lock().unwrap();

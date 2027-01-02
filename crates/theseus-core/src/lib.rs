@@ -124,6 +124,7 @@ pub mod pack_names;
 pub mod page_images;
 pub mod parked;
 mod part;
+pub mod partner_tools;
 pub mod partners;
 pub mod payload;
 pub mod peer;
