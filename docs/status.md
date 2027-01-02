@@ -563,6 +563,7 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
     174).
   - **The S3 backup is on** (since install #6, October 6; the operator's yes of October 5): the durability tender
     ships the store's synced frames and blobs to his bucket and table, each session listing only its own prefix,
+    and the settings beside the store when one changed ([back-up-and-restore.md](back-up-and-restore.md)),
     and health and the cockpit's AWS card say how far it has shipped; a restore drill gave back the same sessions
     and nodes (Item 198).
 - **Budgets and policy, explained.** `theseus budgets` lists every budget with what is spent and reserved, and

@@ -14,6 +14,10 @@
 //! next start ships only what comes after it (the `store.restored` row
 //! first), never the whole store again. A tender cursor that was beside the
 //! store before is moved aside, never deleted.
+//!
+//! **The settings** ([`super::settings`]) come back beside the store, or
+//! alone ([`settings_from_s3`]), on a running daemon too: nothing that is
+//! there is written over.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,6 +31,7 @@ use super::bucket;
 use super::cursor::{self, Paths, Saved};
 use super::fetch::{self, Fetch, Rows, Source};
 use super::read::{self, Reader};
+use super::settings;
 use crate::aws::{Account, Aws};
 use crate::restore::RestoreReport;
 
@@ -94,6 +99,8 @@ pub struct S3Report {
     pub seeded_at: Option<u64>,
     /// Where a tender cursor that was beside the store went.
     pub cursor_aside: Option<String>,
+    /// The lines about the settings beside it.
+    pub settings: String,
 }
 
 /// Seams a test sets: how many rows a `Query` page asks for, and the most
@@ -102,6 +109,32 @@ pub struct S3Report {
 pub struct Knobs {
     pub page: Option<u32>,
     pub chunk: Option<u64>,
+}
+
+/// The reads of `url`'s deployment, in the restore's own session.
+async fn reader(aws: &Aws, url: &str, knobs: &Knobs) -> Result<(Reader, String)> {
+    let (bucket, deployment) = parse_url(url)?;
+    let account = account_for(aws, &bucket)?.clone();
+    let creds = read::session(&account, &deployment)
+        .await
+        .map_err(anyhow::Error::msg)
+        .context("the restore's session")?;
+    let region = account.cfg.region.clone();
+    let reader = Reader {
+        account,
+        bucket,
+        region,
+        creds,
+        chunk: knobs.chunk.unwrap_or(read::CHUNK),
+        page: knobs.page,
+    };
+    Ok((reader, deployment))
+}
+
+/// The settings alone, into `state_dir`: those of `at` (Unix ms).
+pub async fn settings_from_s3(aws: &Aws, url: &str, state_dir: &Path, at: u64) -> Result<String> {
+    let (reader, deployment) = reader(aws, url, &Knobs::default()).await?;
+    settings::restore(&reader, &deployment, state_dir, at).await
 }
 
 /// Restore the store in `state_dir` from `url`. Refused while a daemon
@@ -115,7 +148,7 @@ pub async fn from_s3(
     force: bool,
     knobs: &Knobs,
 ) -> Result<S3Report> {
-    let (bucket_name, deployment) = parse_url(url)?;
+    let (bucket_name, _) = parse_url(url)?;
     if tokio::net::UnixStream::connect(socket).await.is_ok() {
         bail!(
             "a theseusd is serving on {}; stop it first (`theseus shutdown`): the store is \
@@ -154,18 +187,7 @@ pub async fn from_s3(
             target.display()
         );
     }
-    let creds = read::session(&account, &deployment)
-        .await
-        .map_err(anyhow::Error::msg)
-        .context("the restore's session")?;
-    let reader = Reader {
-        account: account.clone(),
-        bucket: bucket_name,
-        region: account.cfg.region.clone(),
-        creds,
-        chunk: knobs.chunk.unwrap_or(read::CHUNK),
-        page: knobs.page,
-    };
+    let (reader, deployment) = reader(aws, url, knobs).await?;
     let wal_rows = reader
         .query(&format!("{deployment}#wal"))
         .await
@@ -207,6 +229,9 @@ pub async fn from_s3(
     } else {
         None
     };
+    let settings = settings::restore(&reader, &deployment, state_dir, u64::MAX)
+        .await
+        .context("the store is restored, its settings are not: --settings-at now brings them")?;
     Ok(S3Report {
         url: url.to_string(),
         account: account.id.clone(),
@@ -216,6 +241,7 @@ pub async fn from_s3(
         same_deployment,
         seeded_at,
         cursor_aside,
+        settings,
     })
 }
 
@@ -364,7 +390,8 @@ pub fn lines(r: &S3Report) -> String {
 /// What follows the local restore's lines: the tender's cursor, and the
 /// warning when the config ships into the restored prefix.
 pub fn after_lines(r: &S3Report) -> String {
-    let mut text = String::new();
+    let mut text = r.settings.clone();
+    text.push_str("this machine gets a new identity at its first start\n");
     if let Some(a) = &r.cursor_aside {
         text.push_str(&format!(
             "the durability tender's cursor that was beside the store is kept at {a}\n"
