@@ -185,6 +185,7 @@ async fn no_secrets_value_goes_and_the_setting_is_named() {
         "sessions.json",
         "identity/key",
         "identity.key",
+        "personas/tern/soul.md.from-s3-1",
         "personas/tern/api_key.txt",
     ] {
         lab.write(&format!("state/{at}"), kept);
@@ -344,29 +345,7 @@ fn every_name_in_the_state_folder_is_decided() {
     ] {
         read(&crates.join(c).join("src"), &mut texts);
     }
-    let mut found = BTreeSet::new();
-    for (path, text) in &texts {
-        for base in [
-            "state",
-            "state_dir",
-            "state_dir()",
-            "state_root()",
-            "state_dir_in_use(cfg)",
-        ] {
-            for (at, hit) in text.match_indices(&format!("{base}.join(")) {
-                if text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
-                    continue;
-                }
-                let arg = &text[at + hit.len()..];
-                let arg = arg.strip_prefix("format!(").unwrap_or(arg);
-                if let Some(name) = arg.strip_prefix('"') {
-                    found.insert(name.split(['"', '{', '/']).next().unwrap().to_string());
-                } else if let Some(name) = constant(arg, path, &texts) {
-                    found.insert(name);
-                }
-            }
-        }
-    }
+    let mut found = names(&texts);
     for known in [
         "store",
         "AGENTS.md",
@@ -386,7 +365,7 @@ fn every_name_in_the_state_folder_is_decided() {
     }
     let mut cfg = Config::example();
     cfg.server.state_dir = "/harbour/state".into();
-    let (_, floor) = (0, crate::toolrun::floor_without_prompt_files(&cfg));
+    let floor = crate::toolrun::floor_without_prompt_files(&cfg);
     found.extend(
         floor
             .iter()
@@ -428,6 +407,34 @@ fn every_name_in_the_state_folder_is_decided() {
     ] {
         assert!(!GO.contains(&never) && decided(never), "{never}");
     }
+}
+
+/// The names the sources join to the state folder, whatever it is called there.
+fn names(texts: &[(PathBuf, String)]) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for (path, text) in texts {
+        for base in [
+            "state",
+            "state_dir",
+            "state_dir()",
+            "state_root()",
+            "state_dir_in_use(cfg)",
+        ] {
+            for (at, hit) in text.match_indices(&format!("{base}.join(")) {
+                if text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let arg = &text[at + hit.len()..];
+                let arg = arg.strip_prefix("format!(").unwrap_or(arg);
+                if let Some(name) = arg.strip_prefix('"') {
+                    found.insert(name.split(['"', '{', '/']).next().unwrap().to_string());
+                } else if let Some(name) = constant(arg, path, texts) {
+                    found.insert(name);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// Every source file but the tests, without its white space and its test modules.

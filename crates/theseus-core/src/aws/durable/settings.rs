@@ -22,7 +22,7 @@ use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context as _, Error};
+use anyhow::{Context as _, Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_protocol::now_unix_ms;
@@ -85,6 +85,8 @@ pub const STAY: &[(&str, &str)] = &[
 
 /// What stands where a value was. The loader refuses it as a reference and prints it: a start says what is missing.
 pub const LEFT_OUT: &str = "left out of the copy: fill this in";
+/// What a restored file is called beside one that was there; it is not copied again.
+const BESIDE: &str = ".from-s3-";
 /// A longer file is not one a person wrote.
 const MAX_BYTES: u64 = 4 << 20;
 
@@ -116,6 +118,7 @@ pub struct Settings {
 }
 
 type Files = Vec<(String, PathBuf)>;
+type Texts = BTreeMap<String, String>;
 
 impl Settings {
     pub fn of(cfg: &Config, board: Arc<SecretBoard>) -> Self {
@@ -146,7 +149,7 @@ impl Settings {
         }
     }
 
-    /// Every file under `path`, in order. Hidden entries, and links to folders below the first, are not followed.
+    /// Every file under `path`, in order. Hidden entries and links to folders are not followed.
     fn walk(name: &str, path: &Path, out: &mut Files) {
         if !path.is_dir() {
             if path.exists() {
@@ -158,7 +161,8 @@ impl Settings {
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
             let (n, p) = (e.file_name().to_string_lossy().into_owned(), e.path());
-            if !n.starts_with('.') && !(p.is_symlink() && p.is_dir()) {
+            let aside = n.starts_with('.') || n.contains(BESIDE);
+            if !aside && !(p.is_symlink() && p.is_dir()) {
                 Self::walk(&format!("{name}/{n}"), &p, out);
             }
         }
@@ -199,7 +203,7 @@ impl Settings {
     }
 
     /// The set as it is now, and the texts by digest. A file that cannot go as it is now stays as `last` had it.
-    fn gather(&self, files: &Files, last: &Set) -> (Set, BTreeMap<String, String>) {
+    fn gather(&self, files: &Files, last: &Set) -> (Set, Texts) {
         let (mut set, mut texts) = (Set::default(), BTreeMap::new());
         set.to.clone_from(&last.to);
         for (name, path) in files {
@@ -246,15 +250,17 @@ fn fit(
         }
     }
     // A comment, or a page in words: only what begins as a known kind of key does.
-    for (i, line) in text.clone().split('\n').enumerate() {
+    let mut keys: Vec<String> = Vec::new();
+    for (i, line) in text.split('\n').enumerate() {
         if line.trim_start().starts_with("-----BEGIN") {
             return Err("it holds a key");
         }
         for w in words(line).filter(|w| known_start(w)) {
-            text = text.replace(w, LEFT_OUT);
+            keys.push(w.into());
             left.push(format!("line {}", i + 1));
         }
     }
+    let text = keys.iter().fold(text, |t, w| t.replace(w, LEFT_OUT));
     let (text, known) = scrubber.scrub(&text);
     if known > 0 {
         left.push(format!("{known} value(s) Theseus knows as secrets"));
@@ -350,12 +356,7 @@ impl Shipper {
         Ok(())
     }
 
-    async fn send_settings(
-        &mut self,
-        last: &Set,
-        set: &Set,
-        texts: &BTreeMap<String, String>,
-    ) -> Result<(), Halt> {
+    async fn send_settings(&mut self, last: &Set, set: &Set, texts: &Texts) -> Result<(), Halt> {
         for (sha, text) in texts {
             if !last.files.iter().any(|f| f.sha256 == *sha) {
                 let key = format!("{}settings/files/{sha}", self.prefix);
@@ -392,12 +393,7 @@ const LAST: &str = "settings.json";
 
 /// The settings of the newest set at or before `at`, written under `state`: never over a file that is
 /// there, whose copy gets a name of its own beside it. The lines that say what went where, and what is the owner's to do.
-pub async fn restore(
-    reader: &Reader,
-    deployment: &str,
-    state: &Path,
-    at: u64,
-) -> anyhow::Result<String> {
+pub async fn restore(reader: &Reader, deployment: &str, state: &Path, at: u64) -> Result<String> {
     let found = reader.query(&format!("{deployment}#settings")).await;
     let found = found.map_err(Error::msg)?;
     let time = |r: &super::read::Row| r.get("sk")?.as_str()?.parse::<u64>().ok();
@@ -407,9 +403,8 @@ pub async fn restore(
     let row = found.iter().rfind(|r| time(r).is_some_and(|t| t <= at));
     let row = row.with_context(|| format!("the oldest settings are of {}", utc(oldest)))?;
     let row: Kept = serde_json::from_value(json!(row))?;
-    let body = reader
-        .get(&row.name, row.bytes, &Digest::Hex(row.sha256))
-        .await;
+    let sha = Digest::Hex(row.sha256);
+    let body = reader.get(&row.name, row.bytes, &sha).await;
     let set: Set = serde_json::from_slice(&body.map_err(Error::msg)?)?;
     let (when, n, dir) = (utc(set.at_unix_ms), set.files.len(), state.display());
     let mut said = vec![format!("settings of {when}: {n} file(s), into {dir}")];
@@ -429,22 +424,14 @@ pub async fn restore(
         };
         let to = blocking(|| place(state.join(&name), &bytes, now));
         let to = to.with_context(|| format!("writing {name}"))?;
+        let at = to.display();
         if to != state.join(&name) {
-            said.push(format!(
-                "  {name} was there and stays; the copy's is {}",
-                to.display()
-            ));
+            said.push(format!("  {name} was there and stays; the copy's is {at}"));
         } else if let Some(was) = name.strip_prefix("elsewhere") {
-            said.push(format!(
-                "  {} was at {was}: yours to bring there",
-                to.display()
-            ));
+            said.push(format!("  {at} was at {was}: yours to bring there"));
         }
         if name == SETTINGS {
-            start = Some(format!(
-                "theseusd --config {} --state-dir {dir}",
-                to.display()
-            ));
+            start = Some(format!("theseusd --config {at} --state-dir {dir}"));
             // A key in a file or a variable of the old machine is not in the copy.
             let doc: toml::Table = String::from_utf8_lossy(&bytes).parse()?;
             let keys = doc.get("secrets").and_then(|s| s.as_table());
@@ -454,11 +441,8 @@ pub async fn restore(
             }
         }
     }
-    said.extend(
-        missing
-            .iter()
-            .map(|m| format!("  not in the copy, yours to fill in: {m}")),
-    );
+    let lacks = |m: &String| format!("  not in the copy, yours to fill in: {m}");
+    said.extend(missing.iter().map(lacks));
     said.extend(start.map(|s| format!("  to start on them: {s}")));
     Ok(said.join("\n") + "\n")
 }
@@ -469,7 +453,7 @@ fn place(mut to: PathBuf, bytes: &[u8], now: u64) -> std::io::Result<PathBuf> {
         if fs::read(&to).is_ok_and(|b| b == bytes) {
             return Ok(to);
         }
-        to.as_mut_os_string().push(format!(".from-s3-{now}"));
+        to.as_mut_os_string().push(format!("{BESIDE}{now}"));
     }
     fs::create_dir_all(to.parent().unwrap_or(&to))?;
     let mut new = fs::OpenOptions::new();

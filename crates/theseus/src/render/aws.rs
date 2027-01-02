@@ -157,15 +157,9 @@ fn durability_lines(
         ),
         None => "nothing unshipped".to_string(),
     };
-    let out = &d.settings_left_out;
-    let mut left: Vec<String> = out.iter().take(4).cloned().collect();
-    if out.len() > 4 {
-        left.push(format!("and {} more", out.len() - 4));
-    }
-    let left = if left.is_empty() {
-        String::new()
-    } else {
-        format!("; not in them: {}", left.join(", "))
+    let left = match d.settings_left_out.as_slice() {
+        [] => String::new(),
+        out => format!("; not in them: {}", out.join(", ")),
     };
     let settings = match d.settings_unix_ms {
         Some(t) => format!(
@@ -511,10 +505,9 @@ mod tests {
             "{a:?}"
         );
         let d = a.durability.as_mut().unwrap();
-        d.settings_left_out = vec!["a".into(); 6];
+        d.settings_left_out = vec!["a".into(), "b".into()];
         d.settings_unix_ms = None;
-        assert!(durability(&a)[0]
-            .ends_with("the settings are not in yet; not in them: a, a, a, a, and 2 more"));
+        assert!(durability(&a)[0].ends_with("the settings are not in yet; not in them: a, b"));
         let lines = durability(&tended("stopped", Some("the cursor is past the WAL's end")));
         assert!(
             lines[0].starts_with(
