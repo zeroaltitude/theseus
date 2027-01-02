@@ -135,9 +135,11 @@ pub struct StoredList {
 }
 
 /// The digest of a tool list, as offered: each tool's name, description,
-/// and schema, in the server's order.
+/// and schema, by name, so that another order is no change.
 pub fn digest(tools: &[Listed]) -> String {
     let mut h = Sha256::new();
+    let mut tools: Vec<&Listed> = tools.iter().collect();
+    tools.sort_by(|a, b| a.name.cmp(&b.name));
     for t in tools {
         let one = serde_json::json!([t.name, t.description, t.input_schema]);
         h.update(one.to_string().as_bytes());
@@ -278,9 +280,14 @@ impl Connect for Spawn {
             let mut made = theseus_mcp::Client::connect(transport?, opts.clone()).await;
             if asked && cfg.url.is_none() && matches!(made, Err(theseus_mcp::Error::Closed(_))) {
                 // Some older servers end on any request before `initialize`.
+                // Known before it is up: a slow one may not be in this start.
                 opts.handshake = true;
+                me.older().insert(known.clone(), Instant::now());
                 let again = me.spawn(&server, &cfg, env)?;
                 made = theseus_mcp::Client::connect(again, opts).await;
+                if made.is_err() {
+                    me.older().remove(&known);
+                }
             }
             let (client, events) = made.map_err(|e| e.to_string())?;
             match theseus_mcp::supports(&client.server_info().protocol_version) {
@@ -1236,7 +1243,7 @@ impl McpBoard {
         };
         if new != old {
             let (added, removed, changed) = diff(&before, &tools);
-            // The same tools in another order are no change to say.
+            // A digest stored before it went by name is no change to say.
             let differs = [&added, &removed, &changed].iter().any(|l| !l.is_empty());
             if differs && (!old.is_empty() || !before.is_empty()) {
                 // A server that signs in chooses its tools' names: each is

@@ -3,11 +3,18 @@
 //! `_meta`, and over HTTP again in headers, which a server holds against the
 //! body (`Mcp-Method`, `Mcp-Name`, and `Mcp-Param-*` for an argument whose
 //! schema says `x-mcp-header`).
+//!
+//! A server's side of it is plain functions, for every door that answers in this
+//! revision: a request's headers and message in, a status and a body out
+//! ([`answer`]), and a tool call's result as the revision words it
+//! ([`finish`]). Who may come in, and what a call does, is the door's.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use reqwest::header::HeaderMap;
 use serde_json::{json, Value};
 
+use crate::jsonrpc;
 use crate::types::Implementation;
 
 /// The keys of a request's `_meta`, and the one of an answer's.
@@ -166,6 +173,125 @@ pub fn headers(method: &str, params: &Value, of_tool: &[ParamHeader]) -> Vec<(St
         h.push((format!("mcp-param-{}", name.to_ascii_lowercase()), text));
     }
     h
+}
+
+/// How long a client may keep what it read of a server: a new daemon may offer
+/// other tools.
+const HOLDS_MS: u64 = 300_000;
+
+/// What a door says of itself.
+pub struct Door<'a> {
+    pub server: &'a Implementation,
+    pub instructions: Option<&'a str>,
+    /// The revisions it answers, the newest first.
+    pub speaks: &'a [&'a str],
+    /// Its tools, as `tools/list` gives them, in one order always.
+    pub tools: &'a (dyn Fn() -> Value + Sync),
+}
+
+/// Whether a message is this revision's: it says its version in `_meta`, or
+/// this one in its header.
+pub fn is_stateless(headers: &HeaderMap, params: &Value) -> bool {
+    !params["_meta"][VERSION].is_null()
+        || text(headers, "mcp-protocol-version") == Some(crate::LATEST_PROTOCOL_VERSION)
+}
+
+/// Who asks, by their own word: nothing is decided by it.
+pub fn client_of(params: &Value) -> Implementation {
+    let said: Implementation =
+        serde_json::from_value(params["_meta"][CLIENT_INFO].clone()).unwrap_or_default();
+    Implementation::new(
+        &jsonrpc::clip(&said.name, 64),
+        &jsonrpc::clip(&said.version, 32),
+    )
+}
+
+/// The answer to a request, as an HTTP status and a body; None for a
+/// `tools/call` in order, which the door runs and then [`finish`]es. The door
+/// sends nothing unasked, so it has no `subscriptions/listen`.
+pub fn answer(
+    door: &Door<'_>,
+    headers: &HeaderMap,
+    id: &Value,
+    method: &str,
+    params: &Value,
+) -> Option<(u16, Value)> {
+    if let Err((code, why, data)) = refused(door, headers, method, params) {
+        let mut body = jsonrpc::error_response(id.clone(), code, &why);
+        if !data.is_null() {
+            body["error"]["data"] = data;
+        }
+        return Some((400, body));
+    }
+    let mut result = match method {
+        "tools/call" => return None,
+        "tools/list" => json!({ "tools": (door.tools)() }),
+        DISCOVER => json!({ "supportedVersions": door.speaks, "capabilities": { "tools": {} } }),
+        _ => {
+            let why = format!("this server offers no {}", jsonrpc::clip(method, 80));
+            let code = jsonrpc::code::METHOD_NOT_FOUND;
+            return Some((404, jsonrpc::error_response(id.clone(), code, &why)));
+        }
+    };
+    if let Some(i) = door.instructions.filter(|_| method == DISCOVER) {
+        result["instructions"] = json!(i);
+    }
+    // For the one who asked alone: it is behind a key.
+    result["ttlMs"] = json!(HOLDS_MS);
+    result["cacheScope"] = json!("private");
+    let mut body = jsonrpc::response(id.clone(), result);
+    finish(&mut body, door.server);
+    Some((200, body))
+}
+
+/// A result, if `body` has one, as this revision words it: complete, and whose.
+pub fn finish(body: &mut Value, server: &Implementation) {
+    if let Some(r) = body.get_mut("result") {
+        r["resultType"] = json!("complete");
+        r["_meta"] = json!({ SERVER_INFO: server });
+    }
+}
+
+fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+/// Why a request is not taken: its JSON-RPC error.
+fn refused(
+    door: &Door<'_>,
+    headers: &HeaderMap,
+    method: &str,
+    params: &Value,
+) -> Result<(), (i64, String, Value)> {
+    let meta = &params["_meta"];
+    let none = |key: &str| {
+        let code = jsonrpc::code::INVALID_PARAMS;
+        (code, format!("_meta needs {key}"), Value::Null)
+    };
+    let asked = meta[VERSION].as_str().ok_or_else(|| none(VERSION))?;
+    for (header, body) in [
+        ("mcp-protocol-version", Some(asked)),
+        ("mcp-method", Some(method)),
+        ("mcp-name", name_of(method, params)),
+    ] {
+        let Some(body) = body else { continue };
+        let said = text(headers, header).and_then(decode);
+        if said.as_deref() != Some(body) {
+            let why = format!("Header mismatch: {header} does not say what the body says");
+            return Err((code::HEADER_MISMATCH, why, Value::Null));
+        }
+    }
+    if asked != crate::LATEST_PROTOCOL_VERSION {
+        return Err((
+            code::UNSUPPORTED_VERSION,
+            "Unsupported protocol version".into(),
+            json!({"supported": door.speaks, "requested": jsonrpc::clip(asked, 40)}),
+        ));
+    }
+    match meta[CAPABILITIES].is_object() {
+        true => Ok(()),
+        false => Err(none(CAPABILITIES)),
+    }
 }
 
 #[cfg(test)]

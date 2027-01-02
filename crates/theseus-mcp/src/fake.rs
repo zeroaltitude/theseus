@@ -139,8 +139,12 @@ pub struct Config {
     pub bad_schema: bool,
     /// Speak 2026-07-28 alone, and no revision with a handshake.
     pub stateless: bool,
-    /// Stateless: it announces its lists' changes.
+    /// The code an older one's 400 about a session carries: -32000, as the
+    /// official TypeScript server's, or -32600, as the Python one's.
+    pub refuses_with: i64,
+    /// Stateless: it announces its tools' changes, and its prompts'.
     pub announces: bool,
+    pub announces_prompts: bool,
     /// Stateless: how long its lists hold, by its word.
     pub ttl_ms: u64,
 }
@@ -169,7 +173,9 @@ impl Default for Config {
             root_combinator: false,
             bad_schema: false,
             stateless: false,
+            refuses_with: -32000,
             announces: true,
+            announces_prompts: true,
             ttl_ms: 0,
         }
     }
@@ -857,6 +863,9 @@ impl Fake {
             let given = head.headers.get("authorization");
             if given.is_none_or(|g| *g != format!("Bearer {key}")) {
                 self.record(|s| s.unauthorized += 1);
+                if self.config().stateless {
+                    return refuse(&mut w, 401, -32001, "Unauthorized").await;
+                }
                 return respond(&mut w, 401, &[("www-authenticate", "Bearer".into())], "").await;
             }
         }
@@ -934,13 +943,27 @@ impl Fake {
             s
         } else {
             match session {
-                None => return respond(&mut w, 400, &[], "a session id is required").await,
+                None => {
+                    let why = "Bad Request: Mcp-Session-Id header is required";
+                    return refuse(&mut w, 400, self.config().refuses_with, why).await;
+                }
                 Some(s) if !lock(&self.http).sessions.contains(&s) => {
-                    return respond(&mut w, 404, &[], "no such session").await
+                    return refuse(&mut w, 404, -32001, "Session not found").await
                 }
                 Some(s) => s,
             }
         };
+        // A call that runs, and is answered with a 400 in the server's own way.
+        let odd = match msg["params"]["name"].as_str() {
+            Some("odd-params") => Some(code::INVALID_PARAMS),
+            Some("odd") => Some(-31000),
+            _ => None,
+        };
+        if let Some(code) = odd {
+            self.intake(&msg, &key);
+            self.record(|s| s.calls += 1);
+            return refuse(&mut w, 400, code, "an odd answer").await;
+        }
         let Some((id, method, params)) = self.intake(&msg, &key).into_iter().next() else {
             // A notification, or an answer to the fake.
             return respond(&mut w, 202, &[], "").await;
@@ -1287,6 +1310,13 @@ fn echo_error(cfg: &Config, id: &Value) -> Option<Outcome> {
         json!({"content": [{"type": "text", "text": format!("refused: {t}")}],
             "structuredContent": {"token": t}, "isError": true}),
     )))
+}
+
+/// A refusal with a JSON-RPC body and no id, as the official servers give it.
+async fn refuse(w: &mut OwnedWriteHalf, status: u16, code: i64, why: &str) -> io::Result<()> {
+    let body = jsonrpc::error_response(Value::Null, code, why).to_string();
+    let json = ("content-type", "application/json".to_string());
+    respond(w, status, &[json], &body).await
 }
 
 async fn respond(

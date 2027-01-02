@@ -76,6 +76,10 @@ async fn basics(client: &Client, fake: &Fake) {
     let e = client.call_tool("asks", json!({})).await.unwrap_err();
     assert!(e.to_string().contains("elicitation/create"), "{e}");
     assert!(!e.outcome_unknown());
+    // One that wants the call again and says nothing new is not asked for ever.
+    let e = client.call_tool("forgets", json!({})).await.unwrap_err();
+    assert!(e.to_string().contains("neither"), "{e}");
+    assert_eq!(fake.seen().calls, 1 + 1, "`echo`, and `again` once it ran");
     client.ping().await.unwrap();
     let said = methods(fake);
     for gone in ["initialize", "notifications/initialized", "ping"] {
@@ -169,8 +173,9 @@ async fn changes_come_on_a_subscription() {
 /// One that says nothing (0) is never asked again.
 #[tokio::test(start_paused = true)]
 async fn a_list_is_read_again_only_past_its_own_word() {
-    let quiet = |ttl_ms| Config {
+    let quiet = |ttl_ms, prompts| Config {
         announces: false,
+        announces_prompts: prompts,
         ttl_ms,
         page_size: 100,
         ..cfg()
@@ -182,19 +187,23 @@ async fn a_list_is_read_again_only_past_its_own_word() {
         }
         n
     };
-    let fake = Fake::new(quiet(60_000));
-    let (client, mut events) = over_pipes(&fake, Options::default()).await.unwrap();
-    client.list_tools().await.unwrap();
-    let call = || client.call_tool("echo", json!({"text": "x"}));
-    call().await.unwrap();
-    assert_eq!(changed(&mut events), 0);
-    tokio::time::sleep(Duration::from_secs(61)).await;
-    call().await.unwrap();
-    call().await.unwrap();
-    assert_eq!(changed(&mut events), 1);
-    assert_eq!(fake.seen().server_streams, 0);
+    // One that announces its prompts alone says nothing of its tools.
+    for prompts in [false, true] {
+        let fake = Fake::new(quiet(60_000, prompts));
+        let (client, mut events) = over_pipes(&fake, Options::default()).await.unwrap();
+        let listens = |s: &theseus_mcp::fake::Seen| s.server_streams == u32::from(prompts);
+        assert!(fake.wait_until(WAIT, listens).await);
+        client.list_tools().await.unwrap();
+        let call = || client.call_tool("echo", json!({"text": "x"}));
+        call().await.unwrap();
+        assert_eq!(changed(&mut events), 0);
+        tokio::time::sleep(Duration::from_secs(61)).await;
+        call().await.unwrap();
+        call().await.unwrap();
+        assert_eq!(changed(&mut events), 1, "prompts {prompts}");
+    }
 
-    let fake = Fake::new(quiet(0));
+    let fake = Fake::new(quiet(0, false));
     let (client, mut events) = over_pipes(&fake, Options::default()).await.unwrap();
     client.list_tools().await.unwrap();
     tokio::time::sleep(Duration::from_secs(9_000)).await;
@@ -206,10 +215,20 @@ async fn a_list_is_read_again_only_past_its_own_word() {
 }
 
 /// A server updated under the client, and put back: the next call finds out,
-/// and is answered.
+/// and is answered, whichever official server's words the refusal has.
 #[tokio::test]
 async fn a_server_that_changes_its_revision_is_found_out_again() {
-    let (fake, client, mut events) = over_http(Config::default()).await;
+    for refuses_with in [-32000, -32600] {
+        changes_its_revision(refuses_with).await;
+    }
+}
+
+async fn changes_its_revision(refuses_with: i64) {
+    let older = Config {
+        refuses_with,
+        ..Config::default()
+    };
+    let (fake, client, mut events) = over_http(older).await;
     let speaks = || client.server_info().protocol_version.clone();
     assert_eq!(speaks(), LATEST_HANDSHAKE_VERSION);
     for (stateless, version) in [
@@ -223,6 +242,34 @@ async fn a_server_that_changes_its_revision_is_found_out_again() {
         assert_eq!(speaks(), version);
         assert_eq!(client.session_id().is_some(), !stateless);
         event(&mut events, &Event::Reinitialized).await;
+    }
+}
+
+/// A refusal that only looks like another revision's: the server is asked, and
+/// speaks what it spoke. The call ran once, its own words come back, and an
+/// older server's session is kept.
+#[tokio::test]
+async fn a_refusal_in_a_servers_own_way_is_no_change() {
+    for (stateless, tool, code) in [(true, "odd", -31000), (false, "odd-params", -32602)] {
+        let (fake, client, mut events) = over_http(Config {
+            stateless,
+            announces: false,
+            announces_prompts: false,
+            ..Config::default()
+        })
+        .await;
+        let session = client.session_id();
+        let e = client.call_tool(tool, json!({})).await.unwrap_err();
+        assert!(e.to_string().contains("an odd answer"), "{e}");
+        assert!(e.to_string().contains(&code.to_string()), "{e}");
+        assert_eq!((fake.seen().calls, client.session_id()), (1, session));
+        client
+            .call_tool("echo", json!({"text": "on"}))
+            .await
+            .unwrap();
+        while let Ok(e) = events.try_recv() {
+            assert_ne!(e, Event::Reinitialized);
+        }
     }
 }
 
