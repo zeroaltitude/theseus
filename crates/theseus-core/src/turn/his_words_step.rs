@@ -38,14 +38,19 @@ impl TurnRunner {
     /// `his_words` of a message a running turn takes in: its records go to the turn's frame, its post to `shown`.
     pub(super) fn his_steer(
         &self,
-        sid: &str,
         m: &Steered,
-        files: Vec<String>,
+        node: &Node,
         (records, shown): (&mut Vec<NewRecord>, &mut Vec<(Arc<AtOnce>, Action)>),
     ) -> Result<()> {
+        let files = match &node.body {
+            Body::UserMessage { attachments, .. } => {
+                attachments.iter().map(|a| a.name.clone()).collect()
+            }
+            _ => vec![],
+        };
         // After `m.at_once.take()`: the answer beside the turn may have posted them.
         let who = (m.arrival.as_deref(), &*m.at_once);
-        if let Some((a, his)) = self.his_words(sid, who, &m.text, files)? {
+        if let Some((a, his)) = self.his_words(&node.session_id, who, &m.text, files)? {
             records.extend(his);
             shown.push((m.at_once.clone(), a));
         }
