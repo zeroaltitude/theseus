@@ -1,7 +1,8 @@
 //! What the owner is told of the copy, by the ordinary way of a notice: that his newest settings cannot go into it, and
 //! that the whole of it stands still. Each once while it lasts, a restart included (a META mark, in the notice's own
 //! frame). The heartbeat looks, a minute apart, at the tender's line as health has it, so a tender that waits for its
-//! key, stopped, or never began is seen like one that AWS refuses.
+//! key, stopped, or never began is seen like one that AWS refuses. A notice that still waits to be sent when it is over
+//! is taken back.
 
 use std::time::{Duration, Instant};
 
@@ -15,8 +16,8 @@ use crate::owner_note::{detailed, note, Kind};
 const LONG: Duration = Duration::from_secs(3600);
 /// The most one look counts: between two that lie further apart the machine slept.
 const LOOK: Duration = Duration::from_secs(120);
+/// The marks: since when (Unix ms), and the notice's post.
 const STAYS: &str = "aws.settings_stay";
-/// Holds since when, in Unix ms.
 const BEHIND: &str = "aws.backup_behind";
 
 /// What the looks found, in memory: after a start the hour begins anew.
@@ -26,17 +27,23 @@ pub struct Looks {
     shipped: Option<u64>,
     /// Since when it stands still, and how long of it Theseus looked on.
     behind: Option<(u64, Duration)>,
-    stays: bool,
+    /// The pass whose settings stayed first.
+    stays: Option<u64>,
+    passes: u64,
 }
 
 impl Looks {
-    /// Whether the settings stay for the second time, and since when the copy stands still for too long.
-    fn see(&mut self, s: &AwsDurabilityStatus, now: Instant, now_ms: u64) -> (bool, Option<u64>) {
+    /// Whether the settings stay after another pass too, and since when the copy stands still for too long.
+    fn see(&mut self, t: &super::super::Tended, now: Instant, now_ms: u64) -> (bool, Option<u64>) {
+        let Some(s) = &t.durability else {
+            return (false, None);
+        };
         let moved = self.shipped != s.last_shipped_unix_ms;
-        // A long first copy, or a log that never rests, is on its way.
+        // A long pass is on its way, and a log that never rests too. Passes that end soon, each refused at some point,
+        // are not, whatever went before it.
         let good = match s.state.as_str() {
             "caught_up" => true,
-            "shipping" => moved && s.error.is_none(),
+            "shipping" => moved && s.error.is_none() && self.passes == t.passes,
             "waiting" => moved,
             _ => false,
         };
@@ -46,9 +53,12 @@ impl Looks {
             .map_or((now_ms, Duration::ZERO), |(t, d)| (t, d + step));
         self.behind = (!good).then_some((since, looked));
         let stays = super::settings::stay(&s.settings_left_out).is_some();
-        let twice = std::mem::replace(&mut self.stays, stays) && stays;
-        (self.last, self.shipped) = (Some(now), s.last_shipped_unix_ms);
-        (twice, (!good && looked >= LONG).then_some(since))
+        self.stays = stays.then(|| self.stays.unwrap_or(t.passes));
+        let twice = self.stays.is_some_and(|first| first != t.passes);
+        (self.last, self.shipped, self.passes) = (Some(now), s.last_shipped_unix_ms, t.passes);
+        // One that has stopped for good gets no better by waiting.
+        let long = looked >= LONG || s.state == "stopped";
+        (twice, (!good && long).then_some(since))
     }
 }
 
@@ -110,55 +120,66 @@ impl crate::Core {
         };
         let (s, (twice, behind)) = {
             let mut t = account.tended.lock().unwrap();
+            let mut looks = std::mem::take(&mut t.looks);
+            let seen = looks.see(&t, now, now_ms);
+            t.looks = looks;
             let Some(s) = t.durability.clone() else {
                 return;
             };
-            let seen = t.looks.see(&s, now, now_ms);
             (s, seen)
         };
-        let told = |k| self.store.get_meta::<u64>(k).ok().flatten();
+        let told = |k| self.store.get_meta::<(u64, String)>(k).ok().flatten();
         let whole = s.state == "caught_up";
-        match super::settings::stay(&s.settings_left_out) {
-            Some(line) if twice && told(STAYS).is_none() => {
-                self.tell_of_backup(STAYS, Some(now_ms), Some(stay_text(line)))
-            }
-            None if whole && s.settings_unix_ms.is_some() && told(STAYS).is_some() => {
-                self.tell_of_backup(STAYS, None, None)
+        match (super::settings::stay(&s.settings_left_out), told(STAYS)) {
+            (Some(line), None) if twice => self.backup_told(STAYS, now_ms, &stay_text(line)),
+            (None, Some((_, post))) if whole && s.settings_unix_ms.is_some() => {
+                self.backup_over(STAYS, &post, None);
             }
             _ => {}
         }
         match (behind, told(BEHIND)) {
             (Some(since), None) => {
                 let error = s.error.as_deref().unwrap_or("no reason given");
-                self.tell_of_backup(
-                    BEHIND,
-                    Some(since),
-                    Some(behind_text(since, &s.state, error)),
-                );
+                self.backup_told(BEHIND, since, &behind_text(since, &s.state, error));
             }
-            (None, Some(since)) if whole => {
-                self.tell_of_backup(BEHIND, None, Some(again_text(since)))
+            (None, Some((since, post))) if whole => {
+                self.backup_over(BEHIND, &post, Some(&again_text(since)));
             }
             _ => {}
         }
     }
 
-    /// The mark set or taken away, and what he is told with it, in one frame.
-    fn tell_of_backup(&self, key: &str, mark: Option<u64>, text: Option<String>) {
+    /// He is told, and the mark that he was, in one frame.
+    fn backup_told(&self, key: &str, since: u64, text: &str) {
+        self.backup_frame(Some(text), |post| {
+            let post = post.map(|a| a.correlation_id.as_str());
+            NewRecord::json(kinds::META, Some(key), &(since, post.unwrap_or_default()))
+        });
+    }
+
+    /// It is over: the mark goes, and he hears `text` where he had heard of it.
+    fn backup_over(&self, key: &str, post: &str, text: Option<&str>) {
+        let back = self.unless_closed(|| self.outbox.take_back(post));
+        let back = back.is_none_or(|b| b.unwrap_or_default());
+        self.backup_frame(text.filter(|_| !back), |_| Ok(NewRecord::delete_meta(key)));
+    }
+
+    fn backup_frame(
+        &self,
+        text: Option<&str>,
+        mark: impl FnOnce(Option<&theseus_kernel::Action>) -> anyhow::Result<NewRecord>,
+    ) {
         let written = self.unless_closed(|| -> anyhow::Result<()> {
-            let mut frame = vec![match mark {
-                Some(t) => NewRecord::json(kinds::META, Some(key), &t)?,
-                None => NewRecord::delete_meta(key),
-            }];
-            let mut post = None;
+            let (mut frame, mut post) = (Vec::new(), None);
             if let Some(text) = text {
-                let text = self.tools.scrubber.scrub(&text).0;
+                let text = self.tools.scrubber.scrub(text).0;
                 let (a, records) = self
                     .outbox
                     .stage_to_operator(None, json!({"kind": "notice", "text": text}))?;
                 frame.extend(records);
                 post = Some(a);
             }
+            frame.push(mark(post.as_ref())?);
             self.store.append(&frame)?;
             post.iter().for_each(|a| self.outbox.posted(a));
             Ok(())

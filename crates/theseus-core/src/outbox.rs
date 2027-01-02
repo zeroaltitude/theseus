@@ -1414,6 +1414,25 @@ impl Outbox {
         Ok(())
     }
 
+    /// A post that is old news before it was sent: settled, never sent. False when it went, or may be going.
+    pub fn take_back(&self, post: &str) -> Result<bool> {
+        let open = self.kernel.outbox_action(post)?;
+        let open = open.filter(|a| !a.state.is_settled() && a.state != ActionState::Dispatched);
+        if open.is_none() {
+            return Ok(false);
+        }
+        let said = json!({"taken_back": "it was over before this was sent"});
+        self.settle(
+            post,
+            Outcome::Succeeded,
+            Receipt::NeverPosted,
+            None,
+            said,
+            "harness",
+        )?;
+        Ok(true)
+    }
+
     /// Whoever delivers looks at what is open again.
     pub fn look_again(&self) {
         self.bump();

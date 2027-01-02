@@ -482,6 +482,8 @@ pub struct Tended {
     pub reconcile: Option<String>,
     /// The durability tender's line (step 15), when it ships here.
     pub durability: Option<theseus_protocol::AwsDurabilityStatus>,
+    /// How many passes of the tender have ended.
+    pub passes: u64,
     /// What the looks at that line found ([`durable::told`]).
     pub looks: durable::told::Looks,
     /// Its hands and the hour's meter (step 40 part 2), as their last event
