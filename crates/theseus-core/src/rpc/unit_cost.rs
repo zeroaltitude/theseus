@@ -79,7 +79,6 @@ mod tests {
             cache_read_input_tokens: 50_000,
             cache_creation_input_tokens: 3_000,
             cache_creation_1h_input_tokens: 1_000,
-            ..Default::default()
         };
         let price = catalog.get(model).unwrap();
         let cost = theseus_kernel::micros_to_usd(price.cost_micros(&usage));
