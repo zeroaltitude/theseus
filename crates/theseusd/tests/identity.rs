@@ -23,8 +23,15 @@ impl Rig {
         let dir = tempfile::tempdir().unwrap();
         let path = |p: &str| dir.path().join(p);
         let key = path("who/key.json").display().to_string();
+        let above = dir.path().display().to_string();
         let model = FakeModel::start(move |p| match p {
             p if p.contains("Read the key") => vec![("fs_read", json!({ "path": key }))],
+            p if p.contains("Search for it") => {
+                vec![(
+                    "fs_grep",
+                    json!({ "pattern": "seed", "path": above, "all": true }),
+                )]
+            }
             p if p.contains("Print the key") => vec![("proc_run", json!({ "argv": ["cat", key] }))],
             _ => vec![],
         });
@@ -262,6 +269,32 @@ fn a_bad_key_is_loud_and_a_scratch_daemon_makes_none_unasked() {
     assert!(refused.unwrap_err().contains("others may read"));
     assert!(r.log().contains("has no identity"), "{}", r.log());
     assert_eq!(std::fs::read(&key).unwrap(), before, "it was replaced");
+    drop(d);
+
+    // A search of the folder above, which no rule stops, finds the files, and no key in them: not of this one, which is used
+    // again after a chmod, and not of one that was set aside, which another machine may still use.
+    let text = String::from_utf8(before).unwrap();
+    let seeds = |text: &str| -> Vec<String> {
+        let v: Value = serde_json::from_str(text).unwrap();
+        (0..2)
+            .map(|n| v["keys"][n]["seed"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (mine, mut aside) = (seeds(&text), text.clone());
+    for (s, of) in mine.iter().zip(["Q", "R"]) {
+        aside = aside.replace(
+            s.as_str(),
+            &format!("{}harbour0lamp+tide/in4=", of.repeat(20)),
+        );
+    }
+    std::fs::write(r.path("who/set-aside-1-0.json"), &aside).unwrap();
+    let d = r.start("config.toml", "state");
+    let found = r.turn("Search for it.");
+    assert!(found.contains("set-aside-1-0.json"), "{found}");
+    assert!(found.contains("[redacted:identity-key-unused-"), "{found}");
+    for s in mine.iter().chain(&seeds(&aside)) {
+        assert!(!found.contains(s.as_str()), "{found}");
+    }
     drop(d);
     let _d = r.start("plain.toml", "other");
     assert_eq!(r.identity()["identity"]["state"], "none");

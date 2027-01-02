@@ -387,6 +387,8 @@ pub struct ToolRuntime {
     pub public_roots: Vec<PathBuf>,
     /// The folder of the identity's private key ([`crate::identity::refuses`]).
     pub(crate) identity: PathBuf,
+    /// What takes that key out of a kept output.
+    pub(crate) unkept: std::sync::OnceLock<Arc<crate::identity::unkept::Unkept>>,
     /// The jobs turns wait on (Tier 7.1): the drain leaves each one's
     /// completion to its turn, and wakes it.
     pub job_waits: Arc<JobWaits>,
@@ -666,6 +668,7 @@ impl ToolRuntime {
             behind: Default::default(),
             public_roots: Vec::new(),
             identity: PathBuf::from("/no/identity"),
+            unkept: std::sync::OnceLock::new(),
             job_waits: Arc::default(),
             reads: Arc::default(),
             outputs: crate::outputs::Outputs::off(),
@@ -2255,6 +2258,7 @@ pub fn build_runtime(
         behind: Default::default(),
         public_roots: crate::places::public_roots(cfg),
         identity,
+        unkept: std::sync::OnceLock::new(),
         job_waits: Arc::new(waits::JobWaits::steered(terms.steers.clone())),
         admission: crate::turn::admission::Admission::new(
             cfg.kernel.admission_ceiling,

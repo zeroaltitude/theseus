@@ -27,7 +27,10 @@ could read, what is a link, and what does not read is said in health and in the 
 in silence would be a new identity in silence.
 
 - **No copy Theseus makes has it:** not the continuous copy to S3, not an export, not the ledger or the store (they know the public
-  half), not the log.
+  half), not the log. The record keeps what a command prints as it was, and his own shell can print this file. So the seeds, and
+  nothing else, are taken out of every frame where the store writes it, whoever wrote it, and out of a long output that is kept as
+  a file (`identity/unkept.rs`); and the owner is told, once. They are found as they stand in the file, and in base64, percent- or
+  JSON-encoded. A program that prints them in a form of its own, a hex dump say, is not stopped by this.
 - **A snapshot of the whole disk does have it.** So does `cp -a ~`. If such copies are made of the disk your home is on, name a
   folder on a disk that is not copied (`identity_dir`), owned by the user Theseus runs as, mode 0700.
 
@@ -36,15 +39,17 @@ be signed by a lost one, so **to a peer that knew the old one it is simply a str
 server, I only lost my key". A peer must not take that word. The owner pairs it again, comparing fingerprints, and that is the
 only way back. `origin: restored` and `before` in its answer are its own claim, good for finding out what happened, never a proof.
 
-**A copied disk is no second Theseus.** The file knows a hash of its machine's id (`/etc/machine-id`; on EC2 the instance's id too, since
-a clone carries the first along). On another machine the key is set aside unused, a new one is made, and the owner is told. Elsewhere
+**A copied disk is no second Theseus.** The file knows a hash of its machine's id, and beside it one of the EC2 instance's, since a
+clone carries `/etc/machine-id` along. Where one of them was read and **differs**, this is another machine: the key is set aside
+unused, a new one is made, and the owner is told. An id that can't be read at one start says nothing: the key goes on, and health
+says that it is not sure of the machine. A key set aside by mistake is put back by hand as `key.json`, on its own machine. Elsewhere
 than on EC2 a clone that keeps its `/etc/machine-id` is **not** noticed: give a clone a new one (`systemd-machine-id-setup`).
 
 ## Who can read the private half
 
 Nobody through Theseus: no answer of the protocol, no tool (a file tool is refused outright, not asked about: a yes would put the key in a
-conversation), no command under the mask, no L1 job. Its value is held as every secret is, so an output that shows it is masked before it
-reaches a model or a channel.
+conversation), no command under the mask, no L1 job. The seeds of every key in the folder, one set aside or refused too, are held as
+every secret is, so an output or a search that shows one is masked before it reaches a model or a channel.
 
 **What can:** a program that runs as the same user without the mask. That is the owner's own shell, and the shell commands of work he asked
 for (build 325). It can read the file, as it can read `~/.ssh`. Hiding only this folder from such a command would take a namespace

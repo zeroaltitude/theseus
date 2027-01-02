@@ -8,7 +8,8 @@
 //!   every mask (`toolrun`), refused to every tool whatever the owner says ([`refuses`]), and held by the scrubber.
 //! - **Never mended in silence.** A file or folder that others can read, that is somebody else's, or that does not read is
 //!   said in health, and used no more. Only where there is none is one made, whole before it has its name.
-//! - **Bound to its machine** ([`machine`]): a key found on another one is set aside, never used, and a new one made.
+//! - **Bound to its machine** ([`Machine`]): a key found on another one is set aside, never used, and a new one made.
+//! - **In no record** ([`unkept`]): what prints it is written down without it.
 //! - **Each use has a name** ([`Purpose`]), which is in what is signed: a signature for one never passes for another.
 
 use std::fs::{self, File};
@@ -34,8 +35,14 @@ use crate::Core;
 /// The key file's name in its folder, and the name it is written under first.
 const FILE: &str = "key.json";
 const NEW: &str = "key.json.new";
-/// What this state knows of its identity: the public half alone.
+/// What this state knows of its identity: the public half alone; and the identity whose key was printed, once he was told.
 const KNOWN: &str = "identity.known";
+const PRINTED: &str = "identity.printed";
+/// A longer file in the folder is no key's.
+const MAX_FILE: u64 = 64 * 1024;
+
+pub(crate) mod unkept;
+use unkept::Unkept;
 
 /// The algorithms: this module alone names them, and a third one is added here.
 mod pair {
@@ -119,8 +126,9 @@ struct Kept {
     /// What its seeds make, so that one that changed on the disk is not taken for another identity.
     id: String,
     made_ms: u64,
-    /// [`machine`]'s word for where it was made; none where that could not be told.
-    machine: Option<String>,
+    /// Where it was made.
+    #[serde(default)]
+    machine: Machine,
     keys: Vec<KeptKey>,
 }
 
@@ -199,20 +207,55 @@ pub(crate) fn refuses<'a>(
     })
 }
 
-/// A word for this machine that says nothing about it: a hash of its id. A copy of a whole disk carries that id along, so
-/// on EC2 the instance's own stands beside it, which the board says there and any user may read.
-fn machine() -> Option<String> {
-    let read = |p: &str| {
-        let s = fs::read_to_string(p).ok()?.trim().to_string();
-        (!s.is_empty() && s != "uninitialized").then_some(s)
-    };
-    let id = ["/etc/machine-id", "/var/lib/dbus/machine-id"]
-        .into_iter()
-        .find_map(read);
-    let board = read("/sys/class/dmi/id/board_asset_tag").filter(|t| t.starts_with("i-"));
-    (id.is_some() || board.is_some())
-        .then(|| sha256(&["theseus-identity-machine", &or(id), &or(board)].map(str::as_bytes)))
-        .map(hex::encode)
+/// What tells this machine from another and says nothing about it: a hash of each id it has. A copy of a whole disk carries
+/// `/etc/machine-id` along, so on EC2 the instance's own id stands beside it, which the board says there and any user may read.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Machine {
+    id: Option<String>,
+    board: Option<String>,
+}
+
+impl Machine {
+    fn here() -> Self {
+        let read = |p: &&str| {
+            let s = fs::read_to_string(p).ok()?.trim().to_string();
+            (!s.is_empty() && s != "uninitialized").then_some(s)
+        };
+        let hash = |s: String| hex::encode(sha256(&[b"theseus-identity-machine", s.as_bytes()]));
+        let id = ["/etc/machine-id", "/var/lib/dbus/machine-id"];
+        let board = read(&"/sys/class/dmi/id/board_asset_tag").filter(|t| t.starts_with("i-"));
+        Machine {
+            id: id.iter().find_map(read).map(hash),
+            board: board.map(hash),
+        }
+    }
+
+    /// Whether an id that both have differs. One that could not be read says nothing: a lost key breaks every pairing.
+    fn is_another(&self, now: &Machine) -> bool {
+        let differ = |a: &Option<String>, b: &Option<String>| a.is_some() && b.is_some() && a != b;
+        differ(&self.id, &now.id) || differ(&self.board, &now.board)
+    }
+
+    /// Whether a key made here would be known for a copy on another machine, as it stands `now`.
+    fn tells(&self, now: &Machine) -> bool {
+        let there = |a: &Option<String>, b: &Option<String>| a.is_none() || b.is_some();
+        *self != Machine::default() && there(&self.id, &now.id) && there(&self.board, &now.board)
+    }
+}
+
+/// Every seed a file in `dir` holds: of the key in use, of one set aside or refused, and of a file that is not whole.
+fn seeds_in(dir: &Path) -> Vec<String> {
+    let mut seeds = Vec::new();
+    for f in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = f.path();
+        if fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE) {
+            let bytes = Zeroizing::new(fs::read(&p).unwrap_or_default());
+            let text = Zeroizing::new(String::from_utf8_lossy(&bytes).into_owned());
+            let after = text.split("\"seed\"").skip(1);
+            seeds.extend(after.filter_map(|s| s.split('"').nth(1).map(str::to_string)));
+        }
+    }
+    seeds
 }
 
 fn or(s: Option<String>) -> String {
@@ -242,18 +285,18 @@ pub fn start(cfg: &crate::Config) -> Stand {
                    folder outside it";
         return Stand::Broken(why.into());
     }
-    open(&dir, machine())
+    open(&dir, Machine::here())
 }
 
 /// The identity in `dir`, made there when there is none, on the machine that `machine` names.
-fn open(dir: &Path, machine: Option<String>) -> Stand {
+fn open(dir: &Path, machine: Machine) -> Stand {
     match opened(dir, machine) {
         Ok(i) => Stand::Ready(Box::new(i)),
         Err(e) => Stand::Broken(format!("{e:#}")),
     }
 }
 
-fn opened(dir: &Path, machine: Option<String>) -> Result<Identity> {
+fn opened(dir: &Path, machine: Machine) -> Result<Identity> {
     match fs::DirBuilder::new().mode(0o700).create(dir) {
         Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
             return Err(e).with_context(|| format!("{} could not be made", dir.display()))
@@ -268,9 +311,9 @@ fn opened(dir: &Path, machine: Option<String>) -> Result<Identity> {
     let mut moved = false;
     if fs::symlink_metadata(&path).is_ok() {
         own(&path, false)?;
-        let (kept, identity) = read(&path)?;
-        let (then, now) = (kept.machine.as_ref(), machine.as_ref());
-        if then.is_none() || now.is_none() || then == now {
+        let (kept, mut identity) = read(&path)?;
+        if !kept.machine.is_another(&machine) {
+            identity.bound = kept.machine.tells(&machine);
             return Ok(identity);
         }
         let aside = format!(
@@ -326,7 +369,7 @@ fn read(path: &Path) -> Result<(Kept, Identity)> {
         .map(|k| Zeroizing::new(B64.decode(&k.seed).unwrap_or_default()))
         .collect();
     let pair = pair::Pair::read([&seeds[0], &seeds[1]]);
-    let identity = pair.map(|p| Identity::of(p, kept.made_ms, kept.machine.is_some()));
+    let identity = pair.map(|p| Identity::of(p, kept.made_ms));
     match identity.filter(|i| i.id() == kept.id) {
         Some(i) => Ok((kept, i)),
         None => bail!("{said} does not hold the key it names"),
@@ -334,13 +377,14 @@ fn read(path: &Path) -> Result<(Kept, Identity)> {
 }
 
 /// A new pair, whole on the disk before it has its name.
-fn make(dir: &Path, machine: Option<String>, moved: bool) -> Result<Identity> {
+fn make(dir: &Path, machine: Machine, moved: bool) -> Result<Identity> {
     let pair = pair::Pair::make().context("the system gave no key")?;
     let seeds = pair.seeds().context("the new key could not be kept")?;
     let made_ms = theseus_protocol::now_unix_ms();
     let identity = Identity {
         moved,
-        ..Identity::of(pair, made_ms, machine.is_some())
+        bound: machine.tells(&machine),
+        ..Identity::of(pair, made_ms)
     };
     let keys = pair::NAMES.iter().zip(&seeds).map(|(a, s)| KeptKey {
         algorithm: (*a).into(),
@@ -372,7 +416,7 @@ fn make(dir: &Path, machine: Option<String>, moved: bool) -> Result<Identity> {
 }
 
 impl Identity {
-    fn of(pair: pair::Pair, made_ms: u64, bound: bool) -> Self {
+    fn of(pair: pair::Pair, made_ms: u64) -> Self {
         let [a, b] = pair.public();
         let [an, bn] = pair::NAMES.map(str::as_bytes);
         let sha256 = sha256(&[b"theseus-identity", an, a, bn, b]);
@@ -381,7 +425,7 @@ impl Identity {
             sha256,
             made_ms,
             moved: false,
-            bound,
+            bound: false,
         }
     }
 
@@ -435,10 +479,11 @@ impl Identity {
 impl Core {
     /// Take up the identity the start found or made, once the store is open: this state knows it, or learns of it, and then
     /// there is a row, and a word to the owner where the one it knew is gone.
-    pub fn take_identity(&self, stand: Stand) {
+    pub fn take_identity(self: &std::sync::Arc<Self>, stand: Stand) {
         let (state, why, identity) = match stand {
             Stand::Ready(i) => {
-                let loose = "no id of this machine could be read: a copy of its disk would have the same identity";
+                let loose = "an id of this machine could not be read, now or when the key was made: the key is used, and a copy \
+                             of its disk on another machine is not noticed";
                 ("ready", (!i.bound).then(|| loose.to_string()), Some(i))
             }
             Stand::Broken(why) => ("broken", Some(why), None),
@@ -452,12 +497,8 @@ impl Core {
             why,
             ..Default::default()
         };
+        self.hold_seeds(identity.as_deref());
         if let Some(i) = &identity {
-            for (name, seed) in pair::NAMES.iter().zip(i.pair.seeds().into_iter().flatten()) {
-                // Held as every secret is: what prints the file is masked before it leaves.
-                let value = crate::secrets::Secret::new(B64.encode(seed.as_slice()));
-                self.secrets.hold(&format!("identity-key-{name}"), value);
-            }
             let k = self.known_identity(i).unwrap_or_else(|e| {
                 tracing::error!(error = %format!("{e:#}"), "the identity was not written down");
                 i.known(None)
@@ -467,6 +508,67 @@ impl Core {
             said.fingerprint = i.groups();
         }
         let _ = self.identity.set(Standing { said, identity });
+    }
+
+    /// Hold the seeds of every key in the folder as every secret is held, so that what prints one is masked before it leaves;
+    /// and keep them, and only them, out of what is written down here.
+    fn hold_seeds(self: &std::sync::Arc<Self>, i: Option<&Identity>) {
+        let used = i.and_then(|i| i.pair.seeds()).into_iter().flatten();
+        let mut seeds: Vec<(String, String)> = (used.zip(pair::NAMES))
+            .map(|(s, name)| (B64.encode(s.as_slice()), format!("identity-key-{name}")))
+            .collect();
+        for s in seeds_in(&dir(&self.cfg)) {
+            if crate::scrub::protectable(&s) && seeds.iter().all(|(v, _)| *v != s) {
+                seeds.push((s, format!("identity-key-unused-{}", seeds.len())));
+            }
+        }
+        if seeds.is_empty() {
+            return;
+        }
+        for (value, name) in &seeds {
+            (self.secrets).hold(name, crate::secrets::Secret::new(value.clone()));
+        }
+        let unkept = std::sync::Arc::new(Unkept::new(seeds));
+        let (store, met) = (unkept.clone(), unkept.clone());
+        (self.store.inner()).keep_out(Box::new(move |text| store.out_of(text)));
+        let _ = self.tools.unkept.set(unkept);
+        let core = std::sync::Arc::downgrade(self);
+        tokio::spawn(async move {
+            met.met.notified().await;
+            let said = core.upgrade().map(|c| c.say_printed());
+            if let Some(Err(e)) = said {
+                tracing::error!(error = %format!("{e:#}"), "the owner was not told that the identity key was printed");
+            }
+        });
+    }
+
+    /// One word to the owner, once for an identity: something printed its key.
+    fn say_printed(&self) -> Result<()> {
+        let id = (self.identity.get()).map_or(String::new(), |s| s.said.id.clone());
+        tracing::warn!(
+            id,
+            "an identity key was printed: it was taken out of the record"
+        );
+        if self.store.get_meta::<String>(PRINTED)?.as_ref() == Some(&id) {
+            return Ok(());
+        }
+        let text = note(
+            Kind::Alert,
+            "Something printed the private key of this Theseus",
+            "A command or a message had it in its text. It was taken out before it was recorded or sent, so no \
+             copy has it, but the program that printed it has seen it.",
+            &format!(
+                "If that was not you, stop Theseus, move the folder {} away and start again: it makes a new identity, and every \
+                 server it was paired with has to be paired again. This is said once.",
+                dir(&self.cfg).display()
+            ),
+        );
+        let body = serde_json::json!({"kind": "notice", "text": text});
+        let (post, mut frame) = self.outbox.stage_to_operator(None, body)?;
+        frame.push(NewRecord::json(kinds::META, Some(PRINTED), &id)?);
+        self.store.append(&frame)?;
+        self.outbox.posted(&post);
+        Ok(())
     }
 
     fn known_identity(&self, i: &Identity) -> Result<Known> {
@@ -485,15 +587,18 @@ impl Core {
             crate::fact::row(&row, None, None)?,
         ];
         let because = match k.origin.as_str() {
-            "restored" => Some("This state came from a copy, and a copy never holds the identity key."),
-            "moved" => Some("The key that was here was made on another machine. It is set aside and never used."),
+            "restored" => Some(format!(
+                "The key this state knew is not in {}: a copy of a state never brings it along.",
+                dir(&self.cfg).display()
+            )),
+            "moved" => Some("The key that was here was made on another machine. It is set aside and never used.".into()),
             _ => None,
         };
         let post = because.map(|b| {
             let text = note(
                 Kind::Fyi,
                 "Theseus has a new identity",
-                b,
+                &b,
                 &format!(
                     "It is {}. A server that knew the old one does not know this one, and can't tell it from a stranger's: \
                      pair it again there. Nothing else changes.",

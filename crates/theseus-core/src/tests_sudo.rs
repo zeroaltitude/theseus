@@ -284,7 +284,7 @@ impl Rig {
     }
 }
 
-fn files_holding(p: &Path, needle: &[u8], out: &mut Vec<PathBuf>) {
+pub(crate) fn files_holding(p: &Path, needle: &[u8], out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(p) else { return };
     for e in rd.flatten() {
         let path = e.path();
