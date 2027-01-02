@@ -50,11 +50,14 @@ after the fifth time in ten minutes.
 ## What a partner may do
 
 - **Ask.** Each question is a talk of its own with one turn. Its principal and its place are `partner:<id>`.
-- **Its place is a shared one**, by the rule for every place nobody has named (`places.rs`), and its ceiling leaves the web, its own talk and the
-  search for tools. No file, no command, no memory of the owner's, no settings, no task, no other partner: so nothing it asks for can act, no card
-  ever comes of it, and no question is passed on.
+- **Its place is a shared one**, by the rule for every place nobody has named (`places.rs`), and its ceiling leaves the web and the search for
+  tools. No file, no command, no settings, no task, no other partner. A call that would need the owner's yes (an address in his own network, say)
+  is refused, and he is not asked.
+- **It is told nothing of the owner's.** The place rule does not do this: since 2026-11-22 every turn sees everything, wherever it is. So a
+  partner's talk is built from itself alone (`turn/partner_step.rs`): no recall, no newest exchanges of other places, no notes of his of today, no
+  tasks, no persona, context or project file of his, no directory, and no history tool. What it said here before is there the next time.
 - **The place is in the frame that opens the talk** (the outbox's record of where a session speaks), so everything that asks where the talk is hears
-  the same: the gate, the compiler, recall, the index. A talk without it runs no turn.
+  the same. A talk without it runs no turn.
 - **Its words are another's** (`OwnerMark`, as a stranger's on a chat), and it never answers a card: it comes in under the MCP surface.
 - **Five dollars a day**, half of it at most for one question; two questions at once, thirty a minute, 64 KB each. Past that it is told so, and the
   owner is not asked.

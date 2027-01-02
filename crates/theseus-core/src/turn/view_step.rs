@@ -284,7 +284,8 @@ impl TurnRunner {
         }
         let memory_page = memory_page_at(src.sizes.here).into_owned();
         let (frame, now) = frame_and_now(spec, (&memory_page, &who), &message, harness);
-        let selectors = table(src, frame, now);
+        let mut selectors = table(src, frame, now);
+        super::partner_step::only_its_own(&place, &mut selectors);
         let parts = Parts {
             selectors: &selectors,
             gate: &permit,

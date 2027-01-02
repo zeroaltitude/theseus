@@ -15,7 +15,16 @@ struct Server {
 }
 
 fn core_in(dir: &Path, name: &str, listen: bool, model: Arc<FakeProvider>) -> Arc<Core> {
-    let mut cfg = crate::Config::example();
+    core_with(crate::Config::example(), dir, name, listen, model)
+}
+
+fn core_with(
+    mut cfg: crate::Config,
+    dir: &Path,
+    name: &str,
+    listen: bool,
+    model: Arc<FakeProvider>,
+) -> Arc<Core> {
     cfg.server.state_dir = dir.join("state").to_string_lossy().into_owned();
     cfg.server.identity_dir = Some(dir.join("who").to_string_lossy().into_owned());
     cfg.server.name = Some(name.into());
@@ -31,12 +40,18 @@ fn core_in(dir: &Path, name: &str, listen: bool, model: Arc<FakeProvider>) -> Ar
 
 impl Server {
     fn new(name: &str, listen: bool) -> Self {
+        Self::with(name, listen, |_, _| {})
+    }
+
+    fn with(name: &str, listen: bool, more: impl Fn(&mut crate::Config, &Path)) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        let mut cfg = crate::Config::example();
+        more(&mut cfg, dir.path());
         let model = Arc::new(FakeProvider {
             reply: format!("{name} says so"),
             ..FakeProvider::scripted(vec![])
         });
-        let core = core_in(dir.path(), name, listen, model.clone());
+        let core = core_with(cfg, dir.path(), name, listen, model.clone());
         Self { core, model, dir }
     }
 
@@ -148,22 +163,14 @@ async fn two_owners_say_yes_and_then_either_server_asks() {
     let asked = b.model.requests.lock().unwrap().last().cloned().unwrap();
     let text = format!("{asked:?}");
     assert!(text.contains("When is high water?"));
-    for tool in [
-        "fs_read",
-        "proc_run",
-        "task_create",
-        "wake_at",
-        "channel_post",
-        "config_propose",
-        "look_",
-        "vault",
-        "mcp_",
-    ] {
-        assert!(
-            !text.contains(&format!("name: \"{tool}")),
-            "{tool} was offered"
-        );
-    }
+    // (A test's request has every tool it is offered: none is left to be looked for.)
+    let all = b.model.requests.lock().unwrap();
+    let offered = all
+        .iter()
+        .flat_map(|r| r.tools.iter().filter_map(|t| t["name"].as_str()));
+    let offered: std::collections::BTreeSet<&str> = offered.collect();
+    assert_eq!(offered, ["http_fetch", "web_search"].into());
+    drop(all);
     let exec = b
         .core
         .kernel
@@ -213,6 +220,114 @@ async fn two_owners_say_yes_and_then_either_server_asks() {
         .await
         .unwrap_err();
     assert!(why.contains("does not know this server"), "{why}");
+}
+
+/// A partner's talk has nothing of the owner's: not his talks, not his notes of today, not his files, not where he keeps them. The
+/// owner's own next turn has every one of them, which is how this test knows that they were there to be given.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_of_the_owners_is_told_to_a_partner() {
+    const HIS: [&str; 6] = [
+        "the heron nests by the sluice",
+        "keeps a praying mantis",
+        "house.md",
+        "a voice like slate",
+        "speak of the almanac",
+        "Directory: ",
+    ];
+    let (a, b) = (
+        Server::new("Lantern", false),
+        Server::with("Halcyon", true, |cfg, dir| {
+            let file = |name: &str, words: &str| {
+                let at = dir.join(name);
+                std::fs::write(&at, words).unwrap();
+                json!([at])
+            };
+            let of_all = file(HIS[2], "the lock sticks in the frost");
+            cfg.context.files = serde_json::from_value(of_all).unwrap();
+            let soul = json!({"files": file("soul.md", HIS[3])});
+            cfg.personas
+                .insert("clerk".into(), serde_json::from_value(soul).unwrap());
+            cfg.context.default_persona = Some("clerk".into());
+            cfg.every_profile_says(HIS[4]);
+        }),
+    );
+    let noted = theseus_protocol::CardObservation {
+        id: "cob_1".into(),
+        session: "ses_x".into(),
+        nodes: vec!["nod_1".into()],
+        kind: theseus_protocol::ObservationKind::Fact,
+        text: HIS[1].into(),
+        at_ms: now_unix_ms(),
+        contradicts: None,
+        state: theseus_protocol::ObservationState::Open,
+        proposal: None,
+    };
+    let noted = crate::card::state::obs_record(&noted).unwrap();
+    b.core.store.append(&[noted]).unwrap();
+    let own = |text: String| {
+        let core = b.core.clone();
+        async move {
+            let link = Link::new(Client::new("cli", Surface::Cli), &[]);
+            let (tx, _) = crate::outbound::channel(core.push.lost.clone());
+            let (_open, closed) = tokio::sync::watch::channel(());
+            let p = TurnSubmitParams {
+                input: text,
+                ..Default::default()
+            };
+            let conn = link.conn(&tx, &closed, Instant::now());
+            core.turn_submit(p, conn).await.unwrap();
+        }
+    };
+    // Everything that any model was told since `from`, a check's request like the talk's.
+    let told = |from: usize| {
+        let all = b.model.requests.lock().unwrap();
+        all[from..]
+            .iter()
+            .map(|r| format!("{r:?}\n"))
+            .collect::<String>()
+    };
+    let so_far = || b.model.requests.lock().unwrap().len();
+    own(format!("Mark this: {}.", HIS[0])).await;
+    let from = so_far();
+    own("And what of the bird?".into()).await;
+    let his = told(from);
+    for secret in HIS {
+        assert!(his.contains(secret), "the owner is not told {secret:?}");
+    }
+
+    pair(&a, &b).await;
+    let first = so_far();
+    for ask in ["Where does it nest?", "What did he say of the sluice?"] {
+        let from = so_far();
+        a.core.partner_ask("Halcyon", ask).await.unwrap();
+        let text = told(from);
+        assert!(text.contains(ask));
+        // What it said itself is there the next time.
+        assert!(from == first || text.contains("Where does it nest?"));
+        for secret in HIS.into_iter().chain(["what of the bird"]) {
+            assert!(!text.contains(secret), "a partner is told {secret:?}");
+        }
+    }
+}
+
+/// What would need the owner's yes is refused in a partner's talk, and he is not asked; the talk goes on and has its answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_partner_puts_no_question_to_the_owner() {
+    let (a, b) = (Server::new("Lantern", false), Server::new("Halcyon", true));
+    pair(&a, &b).await;
+    let fetch = json!({"url": "http://192.168.7.9/"});
+    b.model.script.lock().unwrap().extend([
+        crate::provider::Scripted::tools("", &[("toolu_1", "http_fetch", fetch)]),
+        crate::provider::Scripted::text("I may not look there."),
+    ]);
+    let r = a
+        .core
+        .partner_ask("Halcyon", "What is at 192.168.7.9?")
+        .await;
+    assert_eq!(r.unwrap().reply, "I may not look there.");
+    let asked = format!("{:?}", b.model.requests.lock().unwrap());
+    assert!(asked.contains("would need a yes of the owner"), "{asked}");
+    assert!(b.core.kernel.pending_confirms().unwrap().is_empty());
 }
 
 /// A no of either owner, and either server going away at either moment, leave nothing with anybody.

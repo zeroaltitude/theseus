@@ -6,7 +6,8 @@
 //! - **Two become partners only when both owners have said so**, the one that was asked first. Until then there is one [`Open`]
 //!   request, in memory; a no, a break or ten minutes leave nothing.
 //! - **A partner is a shared place** ([`target`]): a talk with one has `partner:<id>` as its place from the frame that opens it, so the
-//!   place rule's answer for a place it does not know holds everywhere that asks: no files, no commands, no memories of the owner's.
+//!   place rule's answer for a place it does not know holds everywhere that asks: no files, no commands. What every other turn is told
+//!   of the owner, it is not (`turn::partner_step`), and a call that would ask him is refused ([`refuses`]).
 //! - **Its words are another's**, never the owner's (`rpc::partners`), and it has so many dollars a day.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -338,13 +339,12 @@ impl Core {
 
     /// The place a partner's talks have: its name, and the few tools that fit one.
     fn place_partner(&self, r: &Record) {
-        let tools = ["web", "http", "context", "tools"].map(String::from);
+        let tools = ["web", "http", "tools"].map(String::from);
         self.runner.place_rule.bind_more(crate::places::BoundPlace {
             target: target(&r.id),
             name: r.name.clone(),
             ceiling: Some(theseus_protocol::PlaceCeiling {
                 tools: Some(tools.into()),
-                posture_floor: Some("approve".into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -479,6 +479,18 @@ impl Core {
 pub(crate) fn is_partners(kernel: &theseus_kernel::Kernel, execution: &str) -> bool {
     let e = kernel.execution(execution).ok().flatten();
     e.is_some_and(|e| e.authority.principal.starts_with(PREFIX))
+}
+
+/// Why a call decided as `d` does not run in a partner's talk, if it is one: the owner would be asked, and another server puts no
+/// question to him.
+pub(crate) fn refuses(
+    tc: &crate::toolrun::TurnCtx<'_>,
+    d: &crate::policy::Decision,
+) -> Option<&'static str> {
+    let asks = d.posture == crate::policy::Posture::Approve;
+    (asks && is_partners(tc.kernel, tc.execution_id)).then_some(
+        "this would need a yes of the owner of this server, and another server asks him for none",
+    )
 }
 
 #[cfg(test)]

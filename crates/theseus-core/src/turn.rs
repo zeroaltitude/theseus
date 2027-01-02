@@ -109,6 +109,7 @@ pub mod nudge_step;
 mod open_steps_step;
 pub mod overage;
 mod own_file_step;
+mod partner_step;
 mod persona_engage;
 pub(crate) mod persona_step;
 mod picks_step;
@@ -1976,6 +1977,7 @@ impl TurnRunner {
         (spec.session_text, t.own_file) = self.session_block_and_own(t.tc.dir, t.tc.place());
         spec.walk = self.walk(sid, t.tc.place().class);
         self.helper_spec(&mut spec, sid);
+        self.partner_spec(t, target, &mut spec);
         self.families_ready(t, &spec.model).await;
         // A turn the route pack does not wait for waits for its tool picks here, as long as the route would have
         // (issue 137); one that waits takes them where that wait ends (`compile_first`).

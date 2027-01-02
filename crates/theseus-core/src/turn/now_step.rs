@@ -284,6 +284,13 @@ impl TurnRunner {
     /// Every part, each by its own renderer, as the turn's first compile sees it.
     pub(super) async fn now_rendered(&self, t: &Turn<'_>, session: &SessionRecord) -> Rendered {
         let mut r = Rendered::default();
+        // A partner is given nothing of the owner's (374): the date alone.
+        if self.with_partner(t.tc.session_id) {
+            r.others_read = true;
+            let date = || super::env_tail::date_line(self.kernel.now_ms());
+            r.set(Name::Env, self.cfg.project.tail_facts().then(date));
+            return r;
+        }
         r.set(Name::Env, self.env_text(t).await);
         // DEFCON as the tender holds it now: fixed strings and the level's own words, nothing from outside. One of
         // the tail's facts, beside the date: `[project] tail_facts` carries both or neither (no key of its own).

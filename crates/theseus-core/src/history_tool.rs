@@ -439,6 +439,10 @@ impl Board {
         let Some(core) = self.core.get().and_then(Weak::upgrade) else {
             return fail("context.history is not ready: the core is not built");
         };
+        // A partner's talk (374) reads nothing of the owner's, whatever its place offers.
+        if core.runner.with_partner(tc.session_id) {
+            return fail("context.history is not offered to another server");
+        }
         let a = match parse(input) {
             Ok(a) => a,
             Err(e) => return fail(&e),

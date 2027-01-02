@@ -1726,6 +1726,7 @@ impl TurnRunner {
         (s.session_text, t.own_file) = self.session_block_and_own(t.tc.dir, t.tc.place());
         s.walk = self.walk(t.tc.session_id, t.tc.place().class);
         self.helper_spec(&mut s, t.tc.session_id);
+        self.partner_spec(t, target, &mut s);
         self.defer_tools(t, &mut s);
         if t.route.fan_out {
             self.defer_cued(t, &mut s);
