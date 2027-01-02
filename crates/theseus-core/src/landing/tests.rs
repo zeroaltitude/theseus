@@ -586,6 +586,45 @@ async fn behind_an_open_card_the_line_itself_is_told_and_a_promised_turn_is_kept
     );
 }
 
+/// KEY: after "Shall this land?" his yes is to what he was told. A guarded file that came with a later commit, or that he was told of
+/// and that changed since, stops it once more and asks with its name; his old word does not answer that. What else came lands.
+#[tokio::test]
+async fn his_land_it_covers_the_guarded_files_he_was_told_of() {
+    let y = yard(|_| {});
+    let main = y.main();
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let mut l = y.calls("owner");
+    l.step = Step::Stopped(super::tool::STEERED.into());
+    let _ = y.core.land(l, y.at.clone()).await;
+    let asks = |l: &Landing| {
+        let heard = y.heard(l);
+        let named = heard.contains("was not told of") && heard.contains(LIMITS.0);
+        assert!(named && y.main() == main, "{heard}");
+    };
+    y.writes(&[LIMITS, ("guard.txt", "x\n")], "one more thing");
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    asks(&l);
+    // Called again on the same word of his: as if that question had come after it.
+    let later = y.core.kernel.now_ms() + 3_600_000;
+    book::of(&y.core.store, &l.call, |l| l.ended_ms = later).unwrap();
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    asks(&l);
+    // He says it again, and the file he was told of has changed.
+    let more = format!("{}crates/demo/src/more.rs 2600 so is this\n", LIMITS.1);
+    y.writes(&[(LIMITS.0, &more)], "and another");
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    asks(&l);
+    // Once more, and nothing guarded came since.
+    y.writes(&[("oars.txt", "long\n")], "and the oars");
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    assert_ne!(y.main(), main, "{}", y.heard(&l));
+    assert!(y.told()[0].contains(LIMITS.0), "{:?}", y.told());
+}
+
 /// The word of a landing is for whoever called: the reply of the turn it wakes shows no line of it, as it does of another wake.
 #[tokio::test]
 async fn no_place_shows_the_words_of_a_landings_wake() {

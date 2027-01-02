@@ -100,6 +100,10 @@ Main's own `scripts/keel-guard.py` names the guarded files that a change touches
 
 - **The owner's request counts as his word on them.** A project he gave and his standing wish do not. `owner_proof/press.rs` reads it from the record again before the gate runs.
   It counts for that one commit, and for a file only as that commit has it. The line he gets names each such file.
+- **Where he was asked first** ("Shall this land?", for work that read something which may steer it), **his yes is to what he was told.**
+  The commit is looked at as the question is put, and its guarded files are named in it. As it lands, a guarded file that was not named,
+  or that changed since, stops it once more and is asked about by name (`landing_word` in `pass.rs`). Until he has written again, calling
+  it once more changes nothing. What else came with later commits lands.
 - **The clone's key must be on main's list of signers** (`scripts/keel-signers`, `signers.rs`). Owning an install does not make
   somebody a signer of the project it pushes to. If you keep a project of your own from this code, put your key on your list, in one
   commit on your own main. A main with no list asks no such question.

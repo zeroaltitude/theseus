@@ -13,11 +13,13 @@ use super::gate::{self, Judged};
 use super::install::Stage;
 use super::public::Found;
 use super::{blocking, git, lock, public, remote_of, short, signers, Place, LAND};
+use crate::exchange::{mark, OWNER};
 use crate::node::{Node, Origin};
 use crate::owner_proof::door::{self, Guarded};
 use crate::owner_proof::press::Pressed;
 use crate::places::PlaceClass;
 use crate::rpc::Core;
+use crate::session::SessionRecord;
 
 /// How long the pass rests before it looks again at what it waits for: the lock, Jev, the new daemon's word.
 const EVERY: Duration = Duration::from_secs(60);
@@ -65,6 +67,9 @@ enum Try {
     Later(String),
     Stopped(String),
 }
+
+/// How the reason begins of one that holds more than he said yes to.
+const UNTOLD: &str = "it changes guarded files that he was not told of when he said yes";
 
 /// Why one ended that its caller, or he, took back.
 pub(super) const CALLED_OFF: &str = "it was called off";
@@ -287,18 +292,9 @@ impl Core {
                 )))
             }
         }
-        // His request is his word on what is guarded in it, for as long as the record shows that it led here.
-        let pressed = match m.guarded.is_empty() {
-            true => None,
-            false => match Pressed::asked(&self.store, &self.kernel, &l.call)? {
-                Ok(his) => Some(his),
-                Err(why) => {
-                    return Ok(Try::Stopped(format!(
-                        "it changes guarded files ({}), and {why}",
-                        m.guarded.join(", ")
-                    )))
-                }
-            },
+        let pressed = match self.landing_word(l, p, &m).await? {
+            Ok(word) => word,
+            Err(why) => return Ok(Try::Stopped(why)),
         };
         // Signed first, so that what the gate judges and what is built beside it are the very commit that main takes.
         let at = p.clone();
@@ -351,6 +347,85 @@ impl Core {
                 Try::Later(format!("whether main took it is not known yet: {why}"))
             }
         })
+    }
+
+    /// What stands for his word on what is guarded in `m`, or why nothing does. His request does, for as long as the record shows that
+    /// it led here. Where he was asked about this work before, his yes is to what he was told: the files named then, as they were.
+    async fn landing_word(
+        &self,
+        l: &Landing,
+        p: &Place,
+        m: &Merge,
+    ) -> Result<Result<Option<Pressed>, String>> {
+        if m.guarded.is_empty() {
+            return Ok(Ok(None));
+        }
+        let his = match Pressed::asked(&self.store, &self.kernel, &l.call)? {
+            Ok(his) => his,
+            Err(why) => {
+                let files = m.guarded.join(", ");
+                return Ok(Err(format!(
+                    "it changes guarded files ({files}), and {why}"
+                )));
+            }
+        };
+        let asked = |w: &str| w == super::tool::STEERED || w.starts_with(UNTOLD);
+        let mut all = book::read(&self.store)?;
+        all.retain(|o| matches!(&o.step, Step::Stopped(w) if asked(w)));
+        let spoke = self.landing_heard_him(&l.session)?;
+        let (at, main, commit, files) = (
+            p.clone(),
+            m.main.clone(),
+            m.commit.clone(),
+            m.guarded.clone(),
+        );
+        let untold = blocking(move || {
+            let changed =
+                |c: &str| at.git_ok(&at.repo, &["diff", "--name-only", &format!("{main}...{c}")]);
+            let own = changed(&commit)?;
+            // The same work, also where its commits were written anew: one that touches a file of it. One that is gone may be it.
+            let same = |o: &&Landing| {
+                changed(&o.commit).map_or(true, |f| f.lines().any(|f| own.lines().any(|o| o == f)))
+            };
+            let Some(o) = all.iter().rev().find(same) else {
+                return Ok(vec![]);
+            };
+            let as_in = |c: &str, f: &str| {
+                at.git_ok(&at.repo, &["rev-parse", &format!("{c}:{f}")])
+                    .ok()
+            };
+            let told = |f: &String| {
+                spoke >= o.ended_ms
+                    && o.guarded.contains(f)
+                    && as_in(&o.commit, f) == as_in(&commit, f)
+            };
+            Ok(files.into_iter().filter(|f| !told(f)).collect())
+        });
+        let untold: Vec<String> = untold.await?;
+        Ok(match untold.is_empty() {
+            true => Ok(Some(his)),
+            false => Err(format!(
+                "{UNTOLD}: {}. Ask him with their names, and land it again once he has said so, not before",
+                untold.join(", ")
+            )),
+        })
+    }
+
+    /// When he last wrote in `session`, or in one that it works for.
+    fn landing_heard_him(&self, session: &str) -> Result<u64> {
+        let (mut at, mut last) = (Some(session.to_string()), 0);
+        while let Some(s) = at {
+            for (_, n) in self.store.transcript(&s)?.iter().rev() {
+                let said = mark(&self.store, &n.id)?.and_then(|m| m.person());
+                if said.as_deref() == Some(OWNER) {
+                    last = last.max(n.created_at_ms);
+                    break;
+                }
+            }
+            let rec = self.store.get_session::<SessionRecord>(&s)?;
+            at = rec.and_then(|r| r.task).map(|t| t.parent_session);
+        }
+        Ok(last)
     }
 
     /// Main took `merge` of `l`: its step and its row, in one frame, so that no stop leaves one without the other.
