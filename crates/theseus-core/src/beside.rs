@@ -22,10 +22,11 @@ use theseus_store::pages::{ledger_kind, ledger_kind_session};
 use theseus_store::{kinds, Page};
 
 use crate::ledger::LedgerRow;
+use crate::rpc::Core;
 use crate::store::Store;
 
 /// The record's key; a new one when [`of`] changes what a row counts, and the past is read again.
-const KEY: &str = "spend.beside.5";
+const KEY: &str = "spend.beside.6";
 pub(crate) const STEP: u64 = 6 * 3_600_000;
 /// Rows read at a time, and the most a start reads again.
 const PAGE: usize = 512;
@@ -161,7 +162,8 @@ pub(crate) fn project_of(store: &Store, session: &str) -> Option<Option<String>>
     talks(store, session).then(|| crate::project::involved::attached(store, session))
 }
 
-fn talks(store: &Store, session: &str) -> bool {
+/// Whether what is said in `session` is a talk of its own, and no task's or routine's work.
+pub(crate) fn talks(store: &Store, session: &str) -> bool {
     let rec = store.get_session::<crate::session::SessionRecord>(session);
     rec.ok()
         .flatten()
@@ -189,10 +191,14 @@ struct Kept {
 
 impl Kept {
     /// What `row` says of its turn's books.
-    fn turns(&mut self, store: &Store, at: u64, row: &LedgerRow) {
+    fn turns(&mut self, core: &Core, at: u64, row: &LedgerRow) {
         match (row.kind.as_str(), &row.turn_id) {
             ("server.started", _) => {
                 for (turn, calls) in std::mem::take(&mut self.open) {
+                    let its = self.newest.iter().find(|(_, t)| **t == turn);
+                    if let Some(s) = its.map(|(s, _)| s.clone()) {
+                        self.follow(core, (&s, &turn), at);
+                    }
                     for c in calls {
                         self.for_project(Some(&turn), &c.whose, c.cost.micros);
                         self.lost.push(c);
@@ -201,22 +207,15 @@ impl Kept {
             }
             ("session.project", Some(_)) => {
                 let Some(s) = &row.session_id else { return };
-                let project = row.data["project"].as_str().map(str::to_string);
+                let project = row.data["project"].as_str();
                 for turn in row.data["turns"].as_array().into_iter().flatten() {
-                    let Some(turn) = turn.as_str() else { continue };
-                    if !self.said.contains_key(turn) {
-                        let Some(new) = self.cost_so_far(store, (s, turn), at) else {
-                            continue;
-                        };
-                        self.said.insert(turn.into(), new);
-                    }
-                    if let Some(said) = self.said.get_mut(turn) {
-                        (said.project, said.filed) = (project.clone(), true);
+                    if let Some(turn) = turn.as_str() {
+                        self.file(&core.store, (s, turn), at, project);
                     }
                 }
             }
             ("session.project", None) => {
-                if let Some(s) = row.session_id.as_ref().filter(|s| talks(store, s)) {
+                if let Some(s) = row.session_id.as_ref().filter(|s| talks(&core.store, s)) {
                     match row.data["project"].as_str() {
                         Some(p) => self.attached.insert(s.clone(), p.into()),
                         None => self.attached.remove(s),
@@ -225,29 +224,22 @@ impl Kept {
             }
             ("turn.started", Some(turn)) => {
                 let Some(s) = &row.session_id else { return };
-                let before = self.newest.insert(s.clone(), turn.clone());
-                let before = before.and_then(|t| self.said.get(&t)).filter(|t| t.filed);
-                let by_hand = before.filter(|_| goes_on(store, turn, row)).cloned();
+                self.newest.insert(s.clone(), turn.clone());
+                self.open.entry(turn.clone()).or_default();
                 let project = match row.data.get("project") {
                     Some(p) => p.as_str(),
                     None => self.attached.get(s).map(String::as_str),
                 };
-                let said = Said {
-                    project: project.map(str::to_string),
-                    filed: by_hand.is_some(),
-                    session: s.clone(),
-                    at: row.at_unix_ms,
-                    micros: 0,
-                };
-                let said = match by_hand {
-                    Some(b) => Said {
-                        project: b.project,
-                        ..said
-                    },
-                    None if said.project.is_none() => return,
-                    None => said,
-                };
-                self.said.insert(turn.clone(), said);
+                if let Some(project) = project.map(str::to_string) {
+                    let said = Said {
+                        project: Some(project),
+                        filed: false,
+                        session: s.clone(),
+                        at: row.at_unix_ms,
+                        micros: 0,
+                    };
+                    self.said.insert(turn.clone(), said);
+                }
             }
             ("provider.call", Some(turn)) => {
                 let call = of(row).map(|(whose, cost)| Call {
@@ -260,10 +252,40 @@ impl Kept {
             }
             (_, Some(turn)) => {
                 self.open.remove(turn);
+                if let Some(s) = &row.session_id {
+                    self.follow(core, (s, turn), at);
+                }
                 let usd = row.data["cost_usd"].as_f64().unwrap_or(0.0);
                 self.for_project(Some(turn), "", usd_to_micros(usd));
             }
             _ => {}
+        }
+    }
+
+    /// A turn that ended by the row `at` goes with the talk it is part of, by the Log's own cut, where he filed that by hand.
+    fn follow(&mut self, core: &Core, (session, turn): (&str, &str), at: u64) {
+        let by_hand = |s: &&Said| s.filed;
+        let mut its = self.said.values().filter(|s| s.session == session);
+        if !its.any(|s| s.filed) || self.said.get(turn).filter(by_hand).is_some() {
+            return;
+        }
+        let from = core.goes_on_from(turn, at).ok().flatten();
+        let from = from.and_then(|t| self.said.get(&t)).filter(by_hand);
+        if let Some(project) = from.map(|s| s.project.clone()) {
+            self.file(&core.store, (session, turn), at, project.as_deref());
+        }
+    }
+
+    /// `turn` is filed by hand, by what the row `at` says, with what it cost before.
+    fn file(&mut self, store: &Store, its: (&str, &str), at: u64, project: Option<&str>) {
+        if !self.said.contains_key(its.1) {
+            let Some(new) = self.cost_so_far(store, its, at) else {
+                return;
+            };
+            self.said.insert(its.1.into(), new);
+        }
+        if let Some(said) = self.said.get_mut(its.1) {
+            (said.project, said.filed) = (project.map(str::to_string), true);
         }
     }
 
@@ -283,7 +305,7 @@ impl Kept {
         let mut micros: u64 = lost.map(|c| c.cost.micros).sum();
         let (mut from, mut more) = (0, true);
         while more {
-            let got = page_of(store, from, None, Some(session)).ok()??;
+            let got = page_of(store, from, None, Some((session, x.start_ms))).ok()??;
             let its = (got.0.iter())
                 .filter(|(p, r)| *p < at && r.turn_id.as_deref() == Some(turn))
                 .map(|(_, r)| match r.kind.as_str() {
@@ -327,7 +349,8 @@ impl Beside {
     }
 
     /// Reads the next page: whether it was the last. None while the ledger's index is rebuilt.
-    pub(crate) fn read_on(&self, store: &Store) -> Result<Option<bool>> {
+    pub(crate) fn read_on(&self, core: &Core) -> Result<Option<bool>> {
+        let store = &core.store;
         let mut kept = self.kept.lock().unwrap();
         let k = kept.get_or_insert_with(|| {
             let was = store.get_meta::<Kept>(KEY).ok().flatten();
@@ -340,7 +363,7 @@ impl Beside {
         };
         for (at, r) in &rows {
             if TURNS.contains(&r.kind.as_str()) {
-                k.turns(store, *at, r);
+                k.turns(core, *at, r);
             } else if let Some((whose, cost)) = of(r) {
                 // What is not a conversation's own is Upkeep's, whatever turn it was for.
                 if whose.starts_with("ses_") {
@@ -400,8 +423,9 @@ impl Beside {
     }
 
     /// What was paid from `since` to `until`, both included: none while the past is still being read.
-    pub(crate) fn window(&self, store: &Store, since: u64, until: u64) -> Result<Option<Costs>> {
-        if self.read_on(store)? != Some(true) {
+    pub(crate) fn window(&self, core: &Core, since: u64, until: u64) -> Result<Option<Costs>> {
+        let store = &core.store;
+        if self.read_on(core)? != Some(true) {
             return Ok(None);
         }
         let mut out = Costs::new();
@@ -448,22 +472,22 @@ fn page(store: &Store, after: u64, within: Option<(u64, u64)>) -> Result<Option<
     page_of(store, after, within, None)
 }
 
-/// Those of one session alone, where one is named.
+/// Those of one session alone from a moment on, where one is named.
 fn page_of(
     store: &Store,
     after: u64,
     within: Option<(u64, u64)>,
-    session: Option<&str>,
+    of: Option<(&str, u64)>,
 ) -> Result<Option<Rows>> {
     const SLACK: u64 = 60_000;
     let got = store.ledger_page(&Page {
         kind: kinds::LEDGER,
         tags: (kinds().chain(TURNS.into_iter().filter(|_| within.is_none())))
-            .map(|k| session.map_or_else(|| ledger_kind(k), |s| ledger_kind_session(k, s)))
+            .map(|k| of.map_or_else(|| ledger_kind(k), |(s, _)| ledger_kind_session(k, s)))
             .collect(),
         after: Some(after),
         before: None,
-        since_ms: within.map(|w| w.0.saturating_sub(SLACK)),
+        since_ms: (within.map(|w| w.0).or(of.map(|o| o.1))).map(|t| t.saturating_sub(SLACK)),
         until_ms: within.map(|w| w.1 + SLACK),
         limit: PAGE,
     })?;
@@ -472,12 +496,4 @@ fn page_of(
         let rows = rows.filter_map(|r| Some((r.position, r.decode().ok()?)));
         (rows.collect(), g.last, g.more)
     }))
-}
-
-/// Whether `turn` goes on from the one before it, as the Log cuts a talk; its exchange says it, and its start until that stands.
-fn goes_on(store: &Store, turn: &str, start: &LedgerRow) -> bool {
-    match crate::exchange::exchange(store, turn) {
-        Ok(Some(x)) => x.opened_by == crate::exchange::Opener::Continuation,
-        _ => start.data["continuation"] == true,
-    }
 }

@@ -758,7 +758,7 @@ async fn one_talk_is_filed_by_hand_with_all_it_cost() {
     let him = || Answerer::from("the CLI");
     // What the turns themselves cost here is the test model's, a part of a cent.
     let sums = || {
-        r.core.beside.read_on(&r.core.store).unwrap();
+        r.core.beside.read_on(&r.core).unwrap();
         r.core.keep_task_costs().unwrap();
         [&old, &new].map(|p| {
             let t = crate::task_graph::get(&r.core.store, p).unwrap().unwrap();
@@ -785,6 +785,15 @@ async fn one_talk_is_filed_by_hand_with_all_it_cost() {
     file(second, (&old, &new), him()).unwrap();
     paid(second, "profile.asked", json!({"cost_usd": 8.0}));
     paid("turn_on", "turn.started", json!({"continuation": true}));
+    let on = crate::exchange::exchange(&r.core.store, second).unwrap();
+    let on = crate::exchange::Exchange {
+        turn_id: "turn_on".into(),
+        opened_by: crate::exchange::Opener::Continuation,
+        ask: None,
+        ..on.unwrap()
+    };
+    let on = crate::exchange::exchange_record(&on).unwrap();
+    r.core.store.append(&[on]).unwrap();
     paid("turn_on", "turn.ended", json!({"cost_usd": 16.0}));
     paid("turn_next", "turn.started", json!({"continuation": false}));
     paid("turn_next", "turn.ended", json!({"cost_usd": 32.0}));

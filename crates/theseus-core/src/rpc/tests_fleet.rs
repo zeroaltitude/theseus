@@ -39,7 +39,7 @@ fn micros(usd: f64) -> i64 {
 #[test]
 fn every_place_and_task_has_one_row_and_the_sums_are_the_rivers() {
     let (r, by) = world();
-    while r.core.beside.read_on(&r.core.store).unwrap() == Some(false) {}
+    while r.core.beside.read_on(&r.core).unwrap() == Some(false) {}
     let new = r.open(
         SessionKind::Task,
         "operator",
