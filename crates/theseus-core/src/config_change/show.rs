@@ -68,7 +68,7 @@ pub(crate) fn effective(text: &str) -> Result<Value, String> {
 }
 
 /// Whether a string is a vault reference, or a URL that carries a credential.
-fn credential_like(s: &str) -> bool {
+pub(crate) fn credential_like(s: &str) -> bool {
     if s.starts_with("op://") {
         return true;
     }

@@ -157,8 +157,26 @@ fn durability_lines(
         ),
         None => "nothing unshipped".to_string(),
     };
+    let out = &d.settings_left_out;
+    let mut left: Vec<String> = out.iter().take(4).cloned().collect();
+    if out.len() > 4 {
+        left.push(format!("and {} more", out.len() - 4));
+    }
+    let left = if left.is_empty() {
+        String::new()
+    } else {
+        format!("; not in them: {}", left.join(", "))
+    };
+    let settings = match d.settings_unix_ms {
+        Some(t) => format!(
+            "the settings are in: {}, as of {}{left}",
+            plural(d.settings_files, "file"),
+            theseus_protocol::human_time::ago(now_ms, t),
+        ),
+        None => format!("the settings are not in yet{left}"),
+    };
     vec![
-        format!("aws: {account} {state} · {shipped} · {lag}"),
+        format!("aws: {account} {state} · {shipped} · {lag} · {settings}"),
         format!(
             "aws: {account} durability since the start: {}, {}, {}, {}, {} · to s3://{}/{} \
              and the table {}",
@@ -407,6 +425,8 @@ mod tests {
                 blobs: 0,
                 rows: 1500,
                 bytes: 2_097_152,
+                settings_unix_ms: Some(NOW - 7_200_000),
+                settings_files: 12,
                 error: error.map(String::from),
                 ..Default::default()
             }),
@@ -430,7 +450,7 @@ mod tests {
             lines,
             [
                 "aws: 111122223333 durability caught_up · shipped to position 1,234, 3m ago \
-                 · nothing unshipped",
+                 · nothing unshipped · the settings are in: 12 files, as of 2h ago",
                 "aws: 111122223333 durability since the start: 2 segments, 1 tail, 0 blobs, \
                  1,500 rows, 2,097,152 bytes · to s3://theseus-111122223333-us-west-2/\
                  durability/theseus-lab/ and the table theseus-durability",
@@ -454,7 +474,8 @@ mod tests {
             lines[0],
             "aws: 111122223333 durability waiting for the WAL's sync: position 1240 is \
              written, not yet synced · shipped to position 1,234, 3m ago · lag 2 min: the \
-             oldest record not yet shipped was written 2m ago"
+             oldest record not yet shipped was written 2m ago · the settings are in: 12 files, \
+             as of 2h ago"
         );
         assert!(!lines[0].contains("WARNING"), "{lines:?}");
         let mut a = tended("waiting", Some("for the start to settle"));
@@ -481,6 +502,19 @@ mod tests {
             ),
             "{lines:?}"
         );
+        // What is not in the settings is named; before the first copy, that is said.
+        let mut a = tended("caught_up", None);
+        let d = a.durability.as_mut().unwrap();
+        d.settings_left_out = vec!["secrets.model_key in theseus.toml".into()];
+        assert!(
+            durability(&a)[0].ends_with("; not in them: secrets.model_key in theseus.toml"),
+            "{a:?}"
+        );
+        let d = a.durability.as_mut().unwrap();
+        d.settings_left_out = vec!["a".into(); 6];
+        d.settings_unix_ms = None;
+        assert!(durability(&a)[0]
+            .ends_with("the settings are not in yet; not in them: a, a, a, a, and 2 more"));
         let lines = durability(&tended("stopped", Some("the cursor is past the WAL's end")));
         assert!(
             lines[0].starts_with(

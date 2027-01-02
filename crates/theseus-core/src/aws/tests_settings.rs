@@ -1,0 +1,470 @@
+//! The settings in the continuous copy (`durable/settings.rs`), against the tender's fake with state (`tests_durable`):
+//! sent by the real tender, brought back by the real restore. The names and values are invented.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use theseus_store::{kinds, NewRecord, Wal, WalConfig};
+
+use super::durable::cursor::Paths;
+use super::durable::settings::{Settings, GO, LEFT_OUT, STAY};
+use super::durable::{restore, Halt, Hooks, Shipper};
+use super::tests::{board, KEY_ID, SECRET};
+use super::tests_durable::{layer, tuning, Fake, PREFIX};
+use super::Aws;
+use crate::secrets::{Secret, SecretBoard};
+use crate::Config;
+
+const URL: &str = "s3://theseus-111122223333-us-west-2/durability/theseus-lab/";
+const REFERENCES: &str = "# by hand\n[secrets]\nanthropic_api_key = \"op://harbour/model/key\"\n";
+
+/// A machine: a state folder with a log, the settings beside it in a folder of their own, and the bucket.
+struct Lab {
+    dir: tempfile::TempDir,
+    fake: Fake,
+    aws: Arc<Aws>,
+    board: Arc<SecretBoard>,
+    wal: Wal,
+}
+
+impl Lab {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Fake::start();
+        let config = WalConfig {
+            fsync: false,
+            ..WalConfig::default()
+        };
+        let wal = Wal::open(&dir.path().join("state/store/wal"), config).unwrap();
+        let lab = Lab {
+            aws: layer(&fake),
+            fake,
+            board: board(),
+            wal,
+            dir,
+        };
+        lab.write("etc/own.toml", REFERENCES);
+        lab.write("state/bindings.toml", "format = 2\n");
+        lab.write("state/AGENTS.md", "Say what you ran.\n");
+        lab.write("state/personas/tern/soul.md", "A calm voice.\n");
+        lab.write("state/personas/tern/notes/day.md", "The tide was low.\n");
+        lab.log("a first record");
+        lab
+    }
+
+    fn path(&self, at: &str) -> PathBuf {
+        self.dir.path().join(at)
+    }
+
+    fn write(&self, at: &str, text: &str) {
+        let p = self.path(at);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    fn log(&self, text: &str) {
+        let rec = NewRecord::bytes(kinds::SESSION, Some("sess-1"), text.as_bytes().to_vec());
+        self.wal.append(&[rec]).unwrap();
+    }
+
+    fn cfg(&self) -> Config {
+        let mut cfg = Config::example();
+        cfg.server.state_dir = self.path("state").display().to_string();
+        cfg.config_file = Some(self.path("etc/own.toml"));
+        cfg
+    }
+
+    /// The tender as a start opens it.
+    fn shipper(&self) -> Shipper {
+        let settings = Some(Arc::new(Settings::of(&self.cfg(), self.board.clone())));
+        let hooks = Hooks {
+            settings,
+            ..Hooks::default()
+        };
+        let account = self.aws.accounts().next().unwrap().clone();
+        Shipper::open(
+            account,
+            Paths::for_store(&self.path("state/store")),
+            tuning(),
+            hooks,
+        )
+        .unwrap()
+    }
+
+    fn puts(&self) -> usize {
+        self.fake.ops("PutObject").len()
+    }
+
+    fn sets(&self) -> Vec<String> {
+        self.fake.keys(&format!("{PREFIX}settings/sets/"))
+    }
+
+    fn texts(&self) -> BTreeSet<String> {
+        let keys = self.fake.keys(&format!("{PREFIX}settings/files/"));
+        keys.iter()
+            .map(|k| String::from_utf8(self.fake.object(k).unwrap()).unwrap())
+            .collect()
+    }
+
+    async fn back(&self, into: &Path, at: u64) -> String {
+        restore::settings_from_s3(&self.aws, URL, into, at)
+            .await
+            .unwrap()
+    }
+}
+
+/// The settings go with the store at the start, under the tender's own prefix; nothing goes while nothing changes, not
+/// even at a new start; a changed file goes alone, and the one before it stays.
+#[tokio::test]
+async fn the_settings_go_with_the_store_and_again_only_when_they_change() {
+    let lab = Lab::new();
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    assert_eq!(s.status().settings_files, 5, "{:?}", s.status());
+    assert!(s.status().settings_left_out.is_empty(), "{:?}", s.status());
+    assert!(lab.texts().contains(REFERENCES), "{:?}", lab.texts());
+    assert_eq!((lab.texts().len(), lab.sets().len()), (5, 1));
+    let sent = lab.puts();
+    lab.log("a second record");
+    s.pass().await.unwrap();
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    assert_eq!(lab.puts(), sent + 1, "the log's tail alone");
+    assert!(s.status().settings_unix_ms.is_some(), "a start says it too");
+    lab.write("etc/own.toml", &format!("{REFERENCES}[kernel]\n"));
+    s.pass().await.unwrap();
+    assert_eq!(lab.puts(), sent + 3, "the file and its set");
+    assert_eq!((lab.texts().len(), lab.sets().len()), (6, 2));
+    assert!(lab.texts().contains(REFERENCES), "the one before stays");
+    let s = lab.fake.state.lock().unwrap();
+    assert!(s.objects.keys().all(|k| k.starts_with(PREFIX)));
+    assert!(s.items.keys().all(|(pk, _)| pk.starts_with("theseus-lab#")));
+}
+
+/// No secret's value leaves: not one that stands in the settings or in a comment, not one the vault gave that stands in a
+/// page, and no file that holds keys or is a cache of them, wherever it is. Health names the setting, never the value.
+#[tokio::test]
+async fn no_secrets_value_goes_and_the_setting_is_named() {
+    let lab = Lab::new();
+    let inline = [
+        "hunter2",
+        "plain-words-pass",
+        "ghp_0Example1Example2Example3",
+        "npm_0Comment1Comment2Comment3",
+    ];
+    lab.write("etc/own.toml", &format!(
+        "# the old one was {}\n[secrets]\nanthropic_api_key = \"op://harbour/model/key\"\nbrave_api_key = '{}'\n\
+         [mcp.servers.notes]\nurl = \"https://me:{}@notes.example/mcp\"\n\
+         [mcp.servers.forge]\ncommand = [\"forge\", \"--token={}\"]\n\
+         [signing]\nkey = \"0123456789abcdef0123456789abcdef01234567\"\n",
+        inline[3], inline[0], inline[1], inline[2],
+    ));
+    lab.board.publish(
+        [(
+            "harbour".to_string(),
+            Ok(Secret::new("tide-table-77".into())),
+        )]
+        .into(),
+        "test",
+    );
+    lab.write(
+        "state/AGENTS.md",
+        "Say tide-table-77 at the gate. Open task-forum-number-2026-1.\n",
+    );
+    // Keys, and caches of what the vault said, a file each.
+    let kept = "kept-value-0001";
+    for at in [
+        "secrets/brave-api-key",
+        "owner-proof.json",
+        "mcp-server-key",
+        "hosts/agent",
+        "signing/k",
+        "store/mcp-oauth/notes.json",
+        "vault-cache.json",
+        "sessions.json",
+        "personas/tern/api_key.txt",
+    ] {
+        lab.write(&format!("state/{at}"), kept);
+    }
+    std::os::unix::fs::symlink(
+        lab.path("state/owner-proof.json"),
+        lab.path("state/personas/tern/way.md"),
+    )
+    .unwrap();
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    let out = s.status().settings_left_out.join("\n");
+    for named in [
+        "secrets.brave_api_key in theseus.toml",
+        "mcp.servers.notes.url in theseus.toml",
+        "mcp.servers.forge.command in theseus.toml",
+        "line 1 in theseus.toml",
+        "1 value(s) Theseus knows as secrets in AGENTS.md",
+        "personas/tern/api_key.txt (",
+        "personas/tern/way.md (",
+    ] {
+        assert!(out.contains(named), "{named} in {out}");
+    }
+    let state = lab.fake.state.lock().unwrap();
+    let all: Vec<String> = state
+        .objects
+        .values()
+        .map(|(b, _)| String::from_utf8_lossy(b).into_owned())
+        .collect();
+    for v in inline
+        .iter()
+        .chain([&kept, &"tide-table-77", &SECRET, &KEY_ID])
+    {
+        assert!(!all.iter().any(|t| t.contains(v)), "{v} left");
+        assert!(!out.contains(v), "{v} in health: {out}");
+    }
+    let config = all.iter().find(|t| t.contains("[signing]")).unwrap();
+    assert_eq!(config.matches(LEFT_OUT).count(), 4, "{config}");
+    assert!(config.contains("op://harbour/model/key") && config.contains("0123456789abcdef"));
+    assert!(all.iter().any(|t| t.contains("task-forum-number-2026-1")));
+}
+
+/// A lost machine: its settings come back into an empty folder and load, yesterday's too. What is there already is never
+/// written over, and what the copy does not have is said.
+#[tokio::test]
+async fn the_settings_come_back_beside_the_store_and_over_nothing() {
+    let lab = Lab::new();
+    lab.write(
+        "etc/own.toml",
+        &format!("{REFERENCES}brave_api_key = \"file:/gone/brave\"\n"),
+    );
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    let first = s.status().settings_unix_ms.unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    lab.write("etc/own.toml", &format!("{REFERENCES}narrative = 3\n"));
+    lab.write("state/AGENTS.md", "Say less.\n");
+    s.pass().await.unwrap();
+
+    let into = lab.path("new");
+    let said = lab.back(&into, first).await;
+    let config = std::fs::read_to_string(into.join("theseus.toml")).unwrap();
+    Config::parse(&config).unwrap();
+    assert!(
+        said.contains("5 file(s)")
+            && said.contains("secrets.brave_api_key, read from file:/gone/brave"),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("--config {}/theseus.toml", into.display())),
+        "{said}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(into.join("personas/tern/notes/day.md")).unwrap(),
+        "The tide was low.\n"
+    );
+
+    // The newest, over yesterday's: what differs lies beside it.
+    let said = lab.back(&into, u64::MAX).await;
+    assert_eq!(
+        std::fs::read_to_string(into.join("AGENTS.md")).unwrap(),
+        "Say what you ran.\n"
+    );
+    assert!(said.contains("AGENTS.md was there and stays"), "{said}");
+    let beside = |e: std::fs::DirEntry| e.file_name().to_string_lossy().contains(".from-s3-");
+    let beside = std::fs::read_dir(&into)
+        .unwrap()
+        .flatten()
+        .filter_map(|e| beside(e).then_some(()))
+        .count();
+    assert_eq!(
+        beside, 2,
+        "the settings and the instructions, not what is the same"
+    );
+    let e = restore::settings_from_s3(&lab.aws, URL, &into, first - 1)
+        .await
+        .unwrap_err();
+    assert!(
+        e.to_string().starts_with("the oldest settings are of 20"),
+        "{e}"
+    );
+}
+
+/// Settings that do not parse, half written, keep the copy before them in the set; a refusal by S3 is the tender's own
+/// failure, and the next pass sends what it kept back.
+#[tokio::test]
+async fn a_broken_file_keeps_the_copy_before_it_and_a_refusal_is_told() {
+    let lab = Lab::new();
+    let mut s = lab.shipper();
+    s.pass().await.unwrap();
+    lab.write("etc/own.toml", "[secrets\nbrave_api_key = \"hunter2\"");
+    s.pass().await.unwrap();
+    assert_eq!(
+        s.status().settings_left_out,
+        ["theseus.toml (it does not parse; the copy before it stands)"]
+    );
+    lab.back(&lab.path("new"), u64::MAX).await;
+    assert_eq!(
+        std::fs::read_to_string(lab.path("new/theseus.toml")).unwrap(),
+        REFERENCES
+    );
+
+    lab.write("etc/own.toml", &format!("{REFERENCES}[kernel]\n"));
+    lab.fake.state.lock().unwrap().refuse = Some("PutObject".into());
+    let Err(Halt::Retry(why)) = s.pass().await else {
+        panic!("refused")
+    };
+    assert!(why.starts_with("the settings: "), "{why}");
+    assert_eq!(
+        (s.status().state.as_str(), s.status().error.as_deref()),
+        ("failing", Some(why.as_str()))
+    );
+    lab.fake.state.lock().unwrap().refuse = None;
+    s.pass().await.unwrap();
+    assert!(s.status().error.is_none() && s.status().settings_left_out.is_empty());
+}
+
+/// Every name the program makes in the state folder is decided: it goes, or it stays with a reason. The names are read
+/// from the sources (`state.join("…")`, whatever the folder is called there), and from the floor.
+#[test]
+fn every_name_in_the_state_folder_is_decided() {
+    let decided = |name: &str| {
+        let copy = |n: &str| {
+            name.strip_prefix(n)
+                .is_some_and(|r| r.is_empty() || r.starts_with(['-', '.']))
+        };
+        GO.contains(&name) || STAY.iter().any(|(n, why)| copy(n) && !why.is_empty())
+    };
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut texts = Vec::new();
+    for c in [
+        "theseus-core",
+        "theseusd",
+        "theseus-discord",
+        "theseus-kernel",
+        "theseus-lspd",
+    ] {
+        read(&crates.join(c).join("src"), &mut texts);
+    }
+    let mut found = BTreeSet::new();
+    for (path, text) in &texts {
+        for base in [
+            "state",
+            "state_dir",
+            "state_dir()",
+            "state_root()",
+            "state_dir_in_use(cfg)",
+        ] {
+            for (at, hit) in text.match_indices(&format!("{base}.join(")) {
+                if text[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let arg = &text[at + hit.len()..];
+                let arg = arg.strip_prefix("format!(").unwrap_or(arg);
+                if let Some(name) = arg.strip_prefix('"') {
+                    found.insert(name.split(['"', '{', '/']).next().unwrap().to_string());
+                } else if let Some(name) = constant(arg, path, &texts) {
+                    found.insert(name);
+                }
+            }
+        }
+    }
+    for known in [
+        "store",
+        "AGENTS.md",
+        "outputs",
+        "learning",
+        "crashes",
+        "hosts",
+        "signing",
+        "lsp",
+        "personas",
+        "mcp-server-key",
+    ] {
+        assert!(
+            found.contains(known),
+            "the reading misses {known}: {found:?}"
+        );
+    }
+    let mut cfg = Config::example();
+    cfg.server.state_dir = "/harbour/state".into();
+    let (_, floor) = (0, crate::toolrun::floor_without_prompt_files(&cfg));
+    found.extend(
+        floor
+            .iter()
+            .filter_map(|p| p.strip_prefix("/harbour/state").ok())
+            .map(|p| {
+                p.components()
+                    .next()
+                    .unwrap()
+                    .as_os_str()
+                    .to_string_lossy()
+                    .into_owned()
+            }),
+    );
+    // The durability cursor's own files, and a planted folder of a debug build.
+    let own = [
+        "cursor.json",
+        "blobs.shipped",
+        "settings.json",
+        "planted-own-job",
+        "",
+    ];
+    let open: Vec<_> = found
+        .iter()
+        .filter(|n| !decided(n) && !own.contains(&n.as_str()))
+        .collect();
+    assert!(open.is_empty(), "new in the state folder: {open:?}. If a person or Theseus wrote it and nothing can make it \
+        again, it goes into `GO` (aws/durable/settings.rs); else into `STAY`, with the reason. Never a secret into `GO`");
+    for never in [
+        "secrets",
+        "op-token",
+        "owner-proof.json",
+        "mcp-server-key",
+        "hosts",
+        "signing",
+        "crashes",
+        "store",
+    ] {
+        assert!(!GO.contains(&never) && decided(never), "{never}");
+    }
+}
+
+/// Every source file but the tests, without its white space and its test modules.
+fn read(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let (p, name) = (e.path(), e.file_name().to_string_lossy().into_owned());
+        if name.starts_with("tests") || name == "test_support" || name == "test_support.rs" {
+            continue;
+        }
+        if p.is_dir() {
+            read(&p, out);
+        } else if name.ends_with(".rs") {
+            let text = std::fs::read_to_string(&p).unwrap();
+            let text = text.split("#[cfg(test)]\nmod ").next().unwrap();
+            let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
+            out.push((
+                p,
+                code.flat_map(|l| l.chars().filter(|c| !c.is_whitespace()).chain(['\n']))
+                    .filter(|c| *c != '\n')
+                    .collect(),
+            ));
+        }
+    }
+}
+
+/// The value of the constant `arg` begins with: the file's own, or that of the module it names.
+fn constant(arg: &str, path: &Path, texts: &[(PathBuf, String)]) -> Option<String> {
+    let name = arg
+        .split(|c: char| !(c.is_alphanumeric() || "_:".contains(c)))
+        .next()?;
+    let parts: Vec<&str> = name.split("::").collect();
+    let (last, module) = (*parts.last()?, parts.len().checked_sub(2).map(|i| parts[i]));
+    if last.is_empty() || last.chars().any(|c| c.is_lowercase()) {
+        return None;
+    }
+    let of = |p: &Path| match module {
+        None => p == path,
+        Some(m) => p.ends_with(format!("{m}.rs")) || p.ends_with(format!("{m}/mod.rs")),
+    };
+    texts.iter().filter(|(p, _)| of(p)).find_map(|(_, t)| {
+        let (_, rest) = t.split_once(&format!("const{last}:&str=\""))?;
+        Some(rest.split('"').next()?.to_string())
+    })
+}

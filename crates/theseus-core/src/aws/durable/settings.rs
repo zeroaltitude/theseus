@@ -1,0 +1,473 @@
+//! The settings in the continuous copy: the files that make a lost machine whole again beside its store.
+//!
+//! - **Which files** is [`GO`], and only that; [`STAY`] has every other name of the state folder, each with its reason. A
+//!   test reads the program's own sources and fails for a name that is on neither.
+//! - **When**: at each of the tender's passes (a change of the log, or a minute), and nothing is read or sent when no file
+//!   changed. The first pass waits until every secret is read or has failed: a value Theseus does not know yet cannot be
+//!   taken out.
+//! - **Where**: `settings/files/<sha256>` is a file as it goes, kept once for each text it ever had;
+//!   `settings/sets/<when>.json` says which files belonged together ([`Set`]), and a row (`<deployment>#settings`, by time)
+//!   names it, so the files of any earlier moment are found.
+//! - **No secret's value goes** ([`fit`]): the settings hold references, and the loader refuses a value under `[secrets]`. A
+//!   value that stands there anyway is replaced by [`LEFT_OUT`], and health and the restore name the setting, never the
+//!   value. What the floor calls a secret, or a file named like a key, is not sent at all.
+//! - **The way back** ([`restore`]) writes beside the restored store and over nothing: a file that is there already stays,
+//!   and the copy's lies next to it.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::hash::{Hash as _, Hasher as _};
+use std::io::Write as _;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::{Context as _, Error};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use theseus_protocol::now_unix_ms;
+use theseus_store::blocking;
+
+use super::read::{Digest, Reader};
+use super::{cursor, retry, rows, s3, Halt, Shipper};
+use crate::arrangement::utc;
+use crate::aws::value_shape::credential_shaped;
+use crate::config::sensitivity::{key_reason, SECRET_REASON};
+use crate::config::{expand, Config};
+use crate::import::notes_dir::looks_like_a_secret;
+use crate::scrub::shape::secret_shaped;
+use crate::scrub::Scrubber;
+use crate::secrets::{check_local, is_local, SecretBoard, SecretRef};
+
+/// The settings' name in the copy, whatever file `--config` names.
+const SETTINGS: &str = "theseus.toml";
+const BINDINGS: &str = "bindings.toml";
+
+/// What goes: the owner's own writing and Theseus's, which nothing else could make again. The pages of `[context] files`
+/// go too, wherever they are. Earlier versions are kept in S3, so a file's own copies (`bindings.toml.bak-…`) stay.
+pub const GO: &[&str] = &[
+    SETTINGS,
+    crate::config_copy::FILE, // the daemon's copy of the settings, when they are a note in the vault
+    BINDINGS,
+    crate::project_context::USER_FILE, // the owner's instructions
+    "personas",                        // each persona's soul, memory and card
+    "persona",                         // the same, of an older build
+];
+
+/// What stays, and why (the test's half of the list); a name stands for its copies too (`store-cold-…`, `owner-proof.json`).
+#[cfg(test)]
+pub const STAY: &[(&str, &str)] = &[
+    // The store goes by a road of its own. The sign-ins it holds (`store/mcp-oauth`) go by none.
+    ("store", "its log and blobs are sent by themselves"),
+    ("spool", "the store holds what came of it"),
+    ("index", "built again from the store"),
+    ("learning", "written again from the store"),
+    ("packs", "written again from the store"),
+    ("durability", "how far this machine's copy is"),
+    ("outputs", "tools' whole output, as it was printed"),
+    ("extensions", "frozen copies: loaded again from source"),
+    ("lsp", "`theseus lsp setup` writes it again"),
+    ("self", "build trees, gates and locks"),
+    ("theseus.sock", "a socket"),
+    // Secrets, and caches of them: filled again from where they came, and one more place to lose them from. What was
+    // read from the vault and a provider's sessions are in memory alone today; should one get a file, it goes here.
+    ("secrets", "the keys given to `theseus init`"),
+    ("op-token", "the vault's own token"),
+    ("owner-proof", "the authenticator's key"),
+    ("mcp-server-key", "whoever reads it is a client"),
+    ("hosts", "the work hosts' keys, in an agent"),
+    ("signing", "the signing keys, unlocked"),
+    ("crash", "a panic's words can quote a secret"),
+    ("crashes", "a panic's words can quote a secret"),
+];
+
+/// What stands where a value was. The loader refuses it as a reference and prints it: a start says what is missing.
+pub const LEFT_OUT: &str = "left out of the copy: fill this in";
+/// A longer file is not one a person wrote.
+const MAX_BYTES: u64 = 4 << 20;
+
+/// A file of a set; and, by its key, a set in its row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// Its path under the state folder; `elsewhere/<its path>` for one outside it.
+    pub name: String,
+    pub sha256: String,
+    pub bytes: u64,
+}
+
+/// The files that belonged together at one moment.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Set {
+    pub at_unix_ms: u64,
+    /// The bucket and prefix it is under.
+    pub to: String,
+    pub files: Vec<Kept>,
+    /// What is not in it, a line each: a setting whose value was left out, or a file, and why.
+    pub not_in: Vec<String>,
+}
+
+/// The files the daemon's settings name, and what may not leave.
+pub struct Settings {
+    roots: Vec<(String, PathBuf)>,
+    secrets: Vec<PathBuf>,
+    board: Arc<SecretBoard>,
+}
+
+type Files = Vec<(String, PathBuf)>;
+
+impl Settings {
+    pub fn of(cfg: &Config, board: Arc<SecretBoard>) -> Self {
+        let state = cfg.state_dir();
+        let mut roots: Files = Vec::new();
+        for n in GO {
+            let path = match *n {
+                SETTINGS => cfg.config_file.clone(),
+                crate::config_copy::FILE => cfg.config_copy.clone(),
+                BINDINGS => Some(cfg.discord.bindings_path(&state)),
+                n => Some(state.join(n)),
+            };
+            roots.extend(path.map(|p| (n.to_string(), p)));
+        }
+        let pages = cfg.context.files.iter().map(|f| expand(f.path()));
+        for p in pages.filter(|p| !p.is_dir()) {
+            if !roots.iter().any(|(_, r)| p.starts_with(r)) {
+                roots.push((format!("elsewhere{}", p.display()), p));
+            }
+        }
+        let mut secrets = crate::toolrun::secret_floor(cfg);
+        let files = cfg.secrets.values().filter_map(|r| r.strip_prefix("file:"));
+        secrets.extend(files.map(expand));
+        Self {
+            roots,
+            secrets,
+            board,
+        }
+    }
+
+    /// Every file under `path`, in order. Hidden entries, and links to folders below the first, are not followed.
+    fn walk(name: &str, path: &Path, out: &mut Files) {
+        if !path.is_dir() {
+            if path.exists() {
+                out.push((name.to_string(), path.to_path_buf()));
+            }
+            return;
+        }
+        let mut entries: Vec<_> = fs::read_dir(path).into_iter().flatten().flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let (n, p) = (e.file_name().to_string_lossy().into_owned(), e.path());
+            if !n.starts_with('.') && !(p.is_symlink() && p.is_dir()) {
+                Self::walk(&format!("{name}/{n}"), &p, out);
+            }
+        }
+    }
+
+    /// The files there are, and what tells that none changed without reading one. A secret that came to be known counts
+    /// as a change: it may stand in a file.
+    fn look(&self) -> (Files, u64) {
+        let (mut files, mut h) = (Vec::new(), std::hash::DefaultHasher::new());
+        for (name, path) in &self.roots {
+            Self::walk(name, path, &mut files);
+        }
+        self.board.ready_names().hash(&mut h);
+        for (name, path) in &files {
+            let m = fs::metadata(path).ok();
+            let m = m.map(|m| (m.len(), m.mtime(), m.mtime_nsec(), m.ino()));
+            (name, m).hash(&mut h);
+        }
+        (files, h.finish())
+    }
+
+    /// A file as it goes, or why it does not.
+    fn read(&self, name: &str, path: &Path) -> Result<(String, Vec<String>), &'static str> {
+        let real = fs::canonicalize(path).map_err(|_| "it cannot be read")?;
+        for p in [path, &real] {
+            let named = p.file_name().unwrap_or_default().to_string_lossy();
+            if looks_like_a_secret(&named) || self.secrets.iter().any(|s| p.starts_with(s)) {
+                return Err("it is a secret, or named like one");
+            }
+        }
+        if fs::metadata(&real).is_ok_and(|m| m.len() > MAX_BYTES) {
+            return Err("it is longer than 4 MiB");
+        }
+        let bytes = fs::read(&real).map_err(|_| "it cannot be read")?;
+        let text = String::from_utf8(bytes).map_err(|_| "it is not text")?;
+        let scrubber = Scrubber::from_board(self.board.clone());
+        fit(text, name.ends_with(".toml"), &scrubber)
+    }
+
+    /// The set as it is now, and the texts by digest. A file that cannot go as it is now stays as `last` had it.
+    fn gather(&self, files: &Files, last: &Set) -> (Set, BTreeMap<String, String>) {
+        let (mut set, mut texts) = (Set::default(), BTreeMap::new());
+        set.to.clone_from(&last.to);
+        for (name, path) in files {
+            match self.read(name, path) {
+                Ok((text, left_out)) => {
+                    let sha256 = hex::encode(s3::sha256(text.as_bytes()));
+                    let left = left_out.iter();
+                    set.not_in.extend(left.map(|k| format!("{k} in {name}")));
+                    set.files.push(Kept {
+                        name: name.clone(),
+                        sha256: sha256.clone(),
+                        bytes: text.len() as u64,
+                    });
+                    texts.insert(sha256, text);
+                }
+                Err(why) => {
+                    let before = last.files.iter().find(|f| f.name == *name);
+                    let stands = before.map_or("", |_| "; the copy before it stands");
+                    set.not_in.push(format!("{name} ({why}{stands})"));
+                    set.files.extend(before.cloned());
+                }
+            }
+        }
+        (set, texts)
+    }
+}
+
+/// A text with no secret's value in it, and where one was: by the setting's name, or the line.
+fn fit(
+    mut text: String,
+    toml: bool,
+    scrubber: &Scrubber,
+) -> Result<(String, Vec<String>), &'static str> {
+    let mut left = Vec::new();
+    if toml {
+        for (key, value) in held(&text, scrubber)? {
+            for q in ['"', '\''] {
+                text = text.replace(&format!("{q}{value}{q}"), &format!("{q}{LEFT_OUT}{q}"));
+            }
+            left.push(key);
+        }
+        if !held(&text, scrubber)?.is_empty() {
+            return Err("it holds a secret's value that could not be taken out");
+        }
+    }
+    // A comment, or a page in words: only what begins as a known kind of key does.
+    for (i, line) in text.clone().split('\n').enumerate() {
+        if line.trim_start().starts_with("-----BEGIN") {
+            return Err("it holds a key");
+        }
+        for w in words(line).filter(|w| known_start(w)) {
+            text = text.replace(w, LEFT_OUT);
+            left.push(format!("line {}", i + 1));
+        }
+    }
+    let (text, known) = scrubber.scrub(&text);
+    if known > 0 {
+        left.push(format!("{known} value(s) Theseus knows as secrets"));
+    }
+    Ok((text, left))
+}
+
+/// The words a token could be: long, and with a digit.
+fn words(line: &str) -> impl Iterator<Item = &str> {
+    let apart = |c: char| c.is_whitespace() || "\"'`=,:;()<>".contains(c);
+    line.split(apart)
+        .filter(|w| w.len() >= 20 && w.bytes().any(|b| b.is_ascii_digit()))
+}
+
+/// Whether the shape of a known kind of key is there with a word's first character and not without it: `task-…` has `sk-`.
+fn known_start(w: &str) -> bool {
+    let (head, rest) = (w.get(..11), w.get(1..11));
+    head.is_some_and(secret_shaped) && !rest.is_some_and(secret_shaped)
+}
+
+/// The settings of a document that hold a secret's value, each with its name. What is a secret is the program's own
+/// knowledge: whatever under `[secrets]` is no reference, a key that names a secret and holds something else, an address
+/// with a sign-in in it, a value the vault gave, and the shapes of keys.
+pub(crate) fn held(text: &str, scrubber: &Scrubber) -> Result<Vec<(String, String)>, &'static str> {
+    let doc: toml::Table = text.parse().map_err(|_| "it does not parse")?;
+    let names = doc.get("secrets").and_then(|s| s.as_table());
+    let mut out = Vec::new();
+    let mut todo = vec![(String::new(), false, toml::Value::Table(doc.clone()))];
+    while let Some((at, secret, v)) = todo.pop() {
+        match v {
+            toml::Value::Table(t) => todo.extend(t.into_iter().map(|(k, v)| {
+                // `key` is a key's public name too (`[signing] key`, a persona's).
+                let names_one = k != "key" && key_reason(&k) == Some(SECRET_REASON);
+                let at = if at.is_empty() {
+                    k
+                } else {
+                    format!("{at}.{k}")
+                };
+                (at, secret || names_one, v)
+            })),
+            toml::Value::Array(a) => todo.extend(a.into_iter().map(|v| (at.clone(), secret, v))),
+            toml::Value::String(s) if s != LEFT_OUT && !s.is_empty() => {
+                let local = is_local(&s) && check_local(&s).is_ok();
+                let fine = local || SecretRef::parse(&s).is_ok();
+                let named = names.is_some_and(|n| n.contains_key(&s));
+                let address = crate::config_change::show::credential_like(&s);
+                let value = secret || address || words(&s).any(credential_shaped);
+                if !fine && (value && !named || scrubber.scrub(&s).1 > 0) {
+                    out.push((at, s));
+                }
+            }
+            _ => {}
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+impl Shipper {
+    /// Send the settings when a file changed: what S3 has not, the set, and its row. A failure is the pass's.
+    pub(super) async fn ship_settings(&mut self) -> Result<(), Halt> {
+        let settings = self.hooks.settings.clone();
+        let Some(settings) = settings.filter(|s| s.board.is_settled()) else {
+            return Ok(());
+        };
+        let (files, stamp) = blocking(|| settings.look());
+        if self.settings_seen == Some(stamp) {
+            return Ok(());
+        }
+        let to = format!("{}/{}", self.status.bucket, self.prefix);
+        let (last, (mut set, texts)) = blocking(|| {
+            let kept = fs::read(self.paths.state.join(LAST)).unwrap_or_default();
+            let mut last: Set = serde_json::from_slice(&kept).unwrap_or_default();
+            if last.to != to {
+                (last, last.to) = (Set::default(), to);
+            }
+            let now = settings.gather(&files, &last);
+            (last, now)
+        });
+        set.at_unix_ms = last.at_unix_ms;
+        if last.at_unix_ms == 0 || (&last.files, &last.not_in) != (&set.files, &set.not_in) {
+            set.at_unix_ms = now_unix_ms().max(last.at_unix_ms + 1);
+            self.send_settings(&last, &set, &texts).await?;
+        }
+        self.status.settings_unix_ms = Some(set.at_unix_ms);
+        self.status.settings_files = set.files.len() as u64;
+        self.status.settings_left_out = set.not_in;
+        self.settings_seen = Some(stamp);
+        Ok(())
+    }
+
+    async fn send_settings(
+        &mut self,
+        last: &Set,
+        set: &Set,
+        texts: &BTreeMap<String, String>,
+    ) -> Result<(), Halt> {
+        for (sha, text) in texts {
+            if !last.files.iter().any(|f| f.sha256 == *sha) {
+                let key = format!("{}settings/files/{sha}", self.prefix);
+                self.put_settings(&key, text.as_bytes()).await?;
+            }
+        }
+        let (at, when) = (set.at_unix_ms, utc(set.at_unix_ms).replace([' ', ':'], "-"));
+        let key = format!("{}settings/sets/{when}-{at}.json", self.prefix);
+        let body = serde_json::to_vec_pretty(set).map_err(|e| Halt::Retry(e.to_string()))?;
+        self.put_settings(&key, &body).await?;
+        let attrs = [
+            ("name", json!(key)),
+            ("sha256", json!(hex::encode(s3::sha256(&body)))),
+            ("bytes", json!(body.len())),
+        ];
+        let pk = format!("{}#settings", self.deployment);
+        let row = rows::item(pk, format!("{at:015}"), &attrs);
+        self.flush_rows(vec![row]).await?;
+        blocking(|| cursor::write_whole(&self.paths, LAST, &body))
+            .map_err(retry("saving the settings' set"))
+    }
+
+    async fn put_settings(&mut self, key: &str, bytes: &[u8]) -> Result<(), Halt> {
+        let sha = s3::b64(&s3::sha256(bytes));
+        let put = self.bucket.put(key, bytes, &sha).await;
+        put.map_err(|e| Halt::Retry(format!("the settings: {e}")))?;
+        self.shipped("settings", bytes.len() as u64);
+        Ok(())
+    }
+}
+
+/// The last set sent, beside the cursor.
+const LAST: &str = "settings.json";
+
+/// The settings of the newest set at or before `at`, written under `state`: never over a file that is
+/// there, whose copy gets a name of its own beside it. The lines that say what went where, and what is the owner's to do.
+pub async fn restore(
+    reader: &Reader,
+    deployment: &str,
+    state: &Path,
+    at: u64,
+) -> anyhow::Result<String> {
+    let found = reader.query(&format!("{deployment}#settings")).await;
+    let found = found.map_err(Error::msg)?;
+    let time = |r: &super::read::Row| r.get("sk")?.as_str()?.parse::<u64>().ok();
+    let Some(oldest) = found.first().and_then(time) else {
+        return Ok("settings: none in this copy (an older build made it)\n".into());
+    };
+    let row = found.iter().rfind(|r| time(r).is_some_and(|t| t <= at));
+    let row = row.with_context(|| format!("the oldest settings are of {}", utc(oldest)))?;
+    let row: Kept = serde_json::from_value(json!(row))?;
+    let body = reader
+        .get(&row.name, row.bytes, &Digest::Hex(row.sha256))
+        .await;
+    let set: Set = serde_json::from_slice(&body.map_err(Error::msg)?)?;
+    let (when, n, dir) = (utc(set.at_unix_ms), set.files.len(), state.display());
+    let mut said = vec![format!("settings of {when}: {n} file(s), into {dir}")];
+    let (mut missing, mut start, now) = (set.not_in, None, now_unix_ms());
+    for f in set.files {
+        let (name, sha) = (f.name, Digest::Hex(f.sha256.clone()));
+        // A name of S3's never leads out of the state folder.
+        let inside = |c| matches!(c, Component::Normal(_));
+        anyhow::ensure!(Path::new(&name).components().all(inside), "{name:?}?");
+        let key = format!("{}settings/files/{}", super::prefix(deployment), f.sha256);
+        let bytes = match reader.get(&key, f.bytes, &sha).await {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                missing.push(format!("{name} ({e})"));
+                continue;
+            }
+        };
+        let to = blocking(|| place(state.join(&name), &bytes, now));
+        let to = to.with_context(|| format!("writing {name}"))?;
+        if to != state.join(&name) {
+            said.push(format!(
+                "  {name} was there and stays; the copy's is {}",
+                to.display()
+            ));
+        } else if let Some(was) = name.strip_prefix("elsewhere") {
+            said.push(format!(
+                "  {} was at {was}: yours to bring there",
+                to.display()
+            ));
+        }
+        if name == SETTINGS {
+            start = Some(format!(
+                "theseusd --config {} --state-dir {dir}",
+                to.display()
+            ));
+            // A key in a file or a variable of the old machine is not in the copy.
+            let doc: toml::Table = String::from_utf8_lossy(&bytes).parse()?;
+            let keys = doc.get("secrets").and_then(|s| s.as_table());
+            for (k, v) in keys.into_iter().flatten() {
+                let from = v.as_str().filter(|r| is_local(r));
+                missing.extend(from.map(|r| format!("the key secrets.{k}, read from {r}")));
+            }
+        }
+    }
+    said.extend(
+        missing
+            .iter()
+            .map(|m| format!("  not in the copy, yours to fill in: {m}")),
+    );
+    said.extend(start.map(|s| format!("  to start on them: {s}")));
+    Ok(said.join("\n") + "\n")
+}
+
+/// Write `bytes` at `to`, or beside another file that stands there.
+fn place(mut to: PathBuf, bytes: &[u8], now: u64) -> std::io::Result<PathBuf> {
+    if to.symlink_metadata().is_ok() {
+        if fs::read(&to).is_ok_and(|b| b == bytes) {
+            return Ok(to);
+        }
+        to.as_mut_os_string().push(format!(".from-s3-{now}"));
+    }
+    fs::create_dir_all(to.parent().unwrap_or(&to))?;
+    let mut new = fs::OpenOptions::new();
+    let new = new.write(true).create_new(true).mode(0o600);
+    new.open(&to)?.write_all(bytes)?;
+    Ok(to)
+}

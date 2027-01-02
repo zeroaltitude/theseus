@@ -16,6 +16,8 @@
 //!   carries its SHA-256, which S3 checks. It reads the WAL only through the
 //!   follower, and ships bytes, never frames re-encoded, so a change to the
 //!   frame's layout ships as it is.
+//! - **The settings too** ([`settings`]): the files the owner and Theseus
+//!   wrote beside the store, when one changed, with no secret's value in them.
 //! - **Only synced frames** (theseus-mgw.12): the follower reads up to the
 //!   last position the writer's sync covered ([`Hooks::synced_to`], the
 //!   store's `synced_to`, read at each batch), so a frame a power loss takes
@@ -70,6 +72,7 @@ pub mod read;
 pub mod restore;
 pub mod rows;
 pub mod s3;
+pub mod settings;
 
 use cursor::{Inflight, Part, Paths, Saved, Upload};
 use rows::Table;
@@ -189,7 +192,7 @@ impl Default for Tuning {
 }
 
 /// What telemetry hears: bytes shipped, by object (`segment`, `tail`,
-/// `blob`, `rows`: rows count one each), and the lag each catch-up closed.
+/// `blob`, `settings`, `rows`: rows count one each), and the lag each catch-up closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Measure {
     Shipped { object: &'static str, bytes: u64 },
@@ -209,6 +212,8 @@ pub struct Hooks {
     /// from some row onward is caught against a head shipped before it
     /// (`theseus ledger verify --anchor`). None records none.
     pub ledger_head: Option<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
+    /// The settings that go beside the store ([`settings`]). None sends none.
+    pub settings: Option<Arc<settings::Settings>>,
 }
 
 /// Why a pass stopped.
@@ -277,6 +282,8 @@ pub struct Shipper {
     /// The last pass stopped before a frame not yet synced: its first
     /// position.
     held: Option<u64>,
+    /// The settings' files as the last set sent found them.
+    settings_seen: Option<u64>,
     /// A test's crash: fail just after S3 took this part, before the cursor
     /// records it.
     #[cfg(test)]
@@ -346,6 +353,7 @@ impl Shipper {
             status,
             hooks,
             held: None,
+            settings_seen: None,
             #[cfg(test)]
             crash_after_part: None,
             #[cfg(test)]
@@ -410,9 +418,12 @@ impl Shipper {
     }
 
     /// Ship what the WAL and `blobs/` hold that S3 does not yet, and their
-    /// rows. Ok once caught up.
+    /// rows, then the settings that changed. Ok once caught up.
     pub async fn pass(&mut self) -> Result<(), Halt> {
-        let r = self.ship_all().await;
+        let r = match self.ship_all().await {
+            Ok(()) => self.ship_settings().await,
+            stopped => stopped,
+        };
         match &r {
             Ok(()) => match self.held {
                 Some(position) => {
@@ -1091,6 +1102,10 @@ impl crate::Core {
             measure: Some(measure),
             synced_to: Some(synced_to),
             ledger_head: Some(ledger_head),
+            settings: Some(Arc::new(settings::Settings::of(
+                &self.cfg,
+                self.secrets.clone(),
+            ))),
         };
         let alive = move || weak.strong_count() > 0;
         tokio::spawn(run(account, paths, Tuning::default(), hooks, alive));
