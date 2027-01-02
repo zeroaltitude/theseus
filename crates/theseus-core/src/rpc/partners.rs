@@ -401,10 +401,11 @@ fn clean(said: &str) -> String {
 fn heard(name: &str, v: &Value) -> Result<PartnerAskResult, String> {
     let said = clean(v["content"][0]["text"].as_str().unwrap_or_default());
     match v["isError"].as_bool() {
-        Some(true) => Err(format!(
-            "{name}: {}",
-            said.chars().take(AN_ERROR).collect::<String>()
-        )),
+        Some(true) => {
+            // plain cut: another server's words, which hold no key of this one's, for the owner who asked.
+            let why: String = said.chars().take(AN_ERROR).collect();
+            Err(format!("{name}: {why}"))
+        }
         _ => Ok(PartnerAskResult { reply: said }),
     }
 }
