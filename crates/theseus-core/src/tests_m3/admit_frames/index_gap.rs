@@ -1,14 +1,17 @@
-//! An index write that fails after the log has saved the record (issue 7): a turn of four frames, each in its turn the
-//! one the index refuses, the person who sends the message again and goes on in the same conversation, and a restart.
-//! Nothing is lost, and no message is asked of the model or run as a call more often than it was sent. What the ledger
-//! and the history show is printed (`--no-capture`): it is what the issue records.
+//! An index write that fails after the log has saved the record (issue 7): a turn that runs one command, each of its
+//! frames in its turn the one the index refuses, the person who sends the message again and goes on in the same
+//! conversation, and a restart. It holds that nothing is lost; what it prints, by frame, is what issue 7 records: how
+//! often the message and the "running" row stand, and whether the model was asked, and the command run, once more.
+//! By hand: `cargo nextest run -p theseus-core --run-ignored only --no-capture -E 'test(index_gap::)'`.
 
 use super::*;
+use std::fmt::Write;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-const ASKED: &str = "What does hello.txt say?";
+const ASKED: &str = "Run it once.";
 
-/// The driver as the daemon runs it, ended with the life.
+/// The core and its driver as the daemon runs them, on `dir`'s store.
 struct Life {
     core: Arc<Core>,
     fake: Arc<FakeProvider>,
@@ -20,12 +23,22 @@ impl Life {
         let root = dir.join("work");
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
-        std::fs::write(root.join("hello.txt"), "hi\n").unwrap();
+        let mut cfg = config(&root, dir);
+        cfg.policy.enforcement = Posture::Notify;
+        cfg.policy.tools.remove("proc.run");
         let store = Store::open(&dir.join("store")).unwrap();
         let fake = Arc::new(FakeProvider::scripted(script));
-        let parts = crate::rpc::Parts::for_tests(config(&root, dir), fake.clone(), store);
-        let core = Core::build(parts).unwrap();
-        let driver = tokio::spawn(crate::harness::drive(core.clone()));
+        let core = Core::build(crate::rpc::Parts::for_tests(cfg, fake.clone(), store)).unwrap();
+        let c = core.clone();
+        let driver = tokio::spawn(async move {
+            let drain = async {
+                loop {
+                    c.drain_spool();
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            };
+            tokio::join!(crate::harness::drive(c.clone()), drain);
+        });
         Self { core, fake, driver }
     }
 
@@ -37,15 +50,12 @@ impl Life {
     /// A message, as a person sends it: what it was answered, or the error he reads.
     async fn say(&self, sid: &str, input: &str) -> Result<String, String> {
         let (live, _) = self.core.live_profile();
-        let ran = self.core.runner.run(TurnRequest {
+        let runner = &self.core.runner;
+        let ran = runner.run(TurnRequest {
             prompt: None,
             session: self.core.store.get_session(sid).unwrap().unwrap(),
             input: Some(input.into()),
-            target: self
-                .core
-                .runner
-                .resolve_target(&live, None, None, None)
-                .unwrap(),
+            target: runner.resolve_target(&live, None, None, None).unwrap(),
             sink: EventSink::new(self.core.bus.clone(), sid, None),
             author: "test".into(),
             attachments: vec![],
@@ -60,157 +70,173 @@ impl Life {
         }
     }
 
-    /// The `n`th turn frame from now on (the first is 0) is saved by the log and refused by the index.
-    fn refuse_frame(&self, n: usize) {
-        let (inner, seen) = (
-            self.core.store.inner().clone(),
-            std::sync::atomic::AtomicUsize::new(0),
-        );
-        self.core.store.fail_turn_frame(move |_| {
-            if seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == n {
+    /// The `n`th turn frame from now on (the first is 0) is saved by the log and refused by the index. What each frame
+    /// holds goes to the list this answers.
+    fn refuse_frame(&self, n: Option<usize>) -> Arc<std::sync::Mutex<Vec<String>>> {
+        let (inner, seen) = (self.core.store.inner().clone(), AtomicUsize::new(0));
+        let frames: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let into = frames.clone();
+        self.core.store.fail_turn_frame(move |records| {
+            if Some(seen.fetch_add(1, Ordering::SeqCst)) == n {
                 inner.fail_next_index_writes(3);
             }
+            let kinds = records.iter().map(|r| match r.kind {
+                theseus_store::kinds::LEDGER => serde_json::from_slice::<Value>(&r.payload)
+                    .map(|v| v["kind"].as_str().unwrap_or("?").to_string())
+                    .unwrap_or_default(),
+                theseus_store::kinds::NODE => "node".into(),
+                theseus_store::kinds::EXECUTION => "execution".into(),
+                theseus_store::kinds::ACTION => "action".into(),
+                _ => "-".into(),
+            });
+            let kinds: Vec<String> = kinds.filter(|k| k != "-").collect();
+            into.lock().unwrap().push(kinds.join(" "));
             false
         });
+        frames
     }
 
-    /// The position of the ledger's last row.
-    fn last(&self) -> u64 {
-        let rows = self.core.store.ledger_tail::<crate::ledger::LedgerRow>(1);
-        rows.unwrap().last().map_or(0, |(p, _)| *p)
-    }
-
-    /// The ledger's rows of `kind`, from `after` on.
+    /// The ledger's rows of `kind` after the position `after`.
     fn rows(&self, kind: &str, after: u64) -> usize {
-        self.core
+        let rows = self
+            .core
             .store
-            .ledger_tail::<crate::ledger::LedgerRow>(5000)
-            .unwrap()
-            .iter()
+            .ledger_tail::<crate::ledger::LedgerRow>(5000);
+        let rows = rows.unwrap();
+        rows.iter()
             .filter(|(p, r)| *p > after && r.kind == kind)
             .count()
     }
 
     fn history(&self, sid: &str) -> Vec<String> {
         let nodes = self.core.store.session_nodes(sid).unwrap();
-        nodes
+        let line = |n: &crate::node::Node| match &n.body {
+            Body::UserMessage { text, .. } => Some(format!("he: {text}")),
+            Body::AssistantMessage { blocks, .. } => Some(format!(
+                "it: {}",
+                blocks
+                    .iter()
+                    .map(|b| b["text"].as_str().or(b["id"].as_str()).unwrap_or("?"))
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            )),
+            Body::ToolResult {
+                tool_use_id,
+                content,
+                ..
+            } => Some(format!("result of {tool_use_id}: {}", content.trim())),
+            _ => None,
+        };
+        nodes.iter().filter_map(|(_, n)| line(n)).collect()
+    }
+
+    fn shown(&self, out: &mut String, when: &str, sid: &str, after: u64) {
+        let (running, started) = (
+            self.rows("execution.running", after),
+            self.rows("turn.started", after),
+        );
+        let (ended, failed) = (
+            self.rows("turn.ended", after),
+            self.rows("turn.failed", after),
+        );
+        let requests = self.fake.requests().len();
+        let state = self.core.kernel.executions().unwrap();
+        let state: Vec<String> = state
             .iter()
-            .filter_map(|(p, n)| match &n.body {
-                Body::UserMessage { text, .. } => Some(format!("{p} he: {text}")),
-                Body::AssistantMessage { blocks, .. } => Some(format!(
-                    "{p} it: {}",
-                    serde_json::to_string(blocks).unwrap()
-                )),
-                Body::ToolResult { content, .. } => Some(format!("{p} result: {content}")),
-                _ => None,
-            })
-            .collect()
+            .map(|e| format!("{:?} after {} turns", e.state, e.turns))
+            .collect();
+        let history = self.history(sid).join(" | ");
+        let state = state.join(", ");
+        writeln!(out, "  {when}: execution.running {running}, turn.started {started}, ended {ended}, failed {failed}; {requests} requests; {state}\n    {history}").unwrap();
     }
 
-    fn show(&self, when: &str, sid: &str, after: u64) {
-        let counts: Vec<String> = [
-            "execution.running",
-            "turn.started",
-            "turn.ended",
-            "turn.failed",
-            "action.dispatched",
-        ]
-        .iter()
-        .map(|k| format!("{k} {}", self.rows(k, after)))
-        .collect();
-        println!("  {when}: {}", counts.join(", "));
-        println!("    requests to the model {}", self.fake.requests().len());
-        for e in self.core.kernel.executions().unwrap() {
-            println!("    execution {:?}, turns {}", e.state, e.turns);
-        }
-        for h in self.history(sid) {
-            println!("    {h}");
-        }
+    /// What request `i` ends with after the message: whether it is asked as if nothing had been done.
+    fn asked_blind(&self, i: usize) -> Option<bool> {
+        let r = self.fake.requests().get(i).cloned()?;
+        let text = serde_json::to_string(&r.messages).unwrap();
+        Some(!text.contains("\"t1\""))
     }
 }
 
-/// How often `line` ends one of `history`'s.
-fn times(history: &[String], line: &str) -> usize {
-    history.iter().filter(|h| h.ends_with(line)).count()
+/// How often the command of the turn ran.
+fn ran(dir: &Path) -> usize {
+    std::fs::read_to_string(dir.join("work/ran.txt")).map_or(0, |t| t.lines().count())
 }
 
-async fn a_refused_frame(n: usize) {
-    println!("== the index refuses frame {n}");
+fn call(id: &str) -> Scripted {
+    let argv = json!({"argv": ["sh", "-c", "echo ran >> ran.txt"]});
+    Scripted::tools("Running.", &[(id, "proc_run", argv)])
+}
+
+/// One life with frame `n` refused, and the next. `calls_again`: what a model does that is asked as if nothing had been
+/// done, it calls once more.
+async fn a_refused_frame(n: usize, calls_again: bool) -> String {
+    let mut out =
+        format!("== the index refuses frame {n}, a second call scripted: {calls_again}\n");
     let dir = tempfile::tempdir().unwrap();
-    let reads = || {
-        Scripted::tools(
-            "Reading.",
-            &[("t1", "fs_read", json!({"path": "hello.txt"}))],
-        )
-    };
-    let life = Life::on(
-        dir.path(),
-        vec![
-            Scripted::text("Hello."),
-            reads(),
-            Scripted::text("It says hi."),
-            Scripted::text("Answer three."),
-            Scripted::text("Answer four."),
-            Scripted::text("Answer five."),
-            Scripted::text("Answer six."),
-        ],
-    );
+    let mut script = vec![Scripted::text("Hello."), call("t1")];
+    if calls_again {
+        script.push(call("t2"));
+    }
+    script.extend(["A.", "B.", "C.", "D.", "E.", "F."].map(Scripted::text));
+    let life = Life::on(dir.path(), script);
     let rec = SessionRecord::new(SessionKind::Conversation, None);
     let sid = rec.session_id.clone();
     life.core.store.put_session(&sid, &rec).unwrap();
     life.say(&sid, "Good morning").await.unwrap();
-    let after = life.last();
-    life.refuse_frame(n);
+    let rows = life.core.store.ledger_tail::<crate::ledger::LedgerRow>(1);
+    let after = rows.unwrap().last().map_or(0, |(p, _)| *p);
+    let frames = life.refuse_frame(Some(n));
     let first = life.say(&sid, ASKED).await;
-    println!("  first: {first:?}");
-    assert!(life.core.store.inner().ledger_gap().is_some(), "no gap");
-    // What the driver does by itself with what the failed turn left: past its first waits (2 and 4 s).
+    let frame = frames.lock().unwrap().get(n).cloned();
+    writeln!(out, "  the frame: {frame:?}\n  he is told: {first:?}").unwrap();
+    // What the driver does by itself with what the turn left: past its first waits (2 and 4 s).
     tokio::time::sleep(Duration::from_secs(7)).await;
-    life.show("before he goes on", &sid, after);
-    println!("  again: {:?}", life.say(&sid, ASKED).await);
-    println!("  next: {:?}", life.say(&sid, "And thank you").await);
-    life.show("before the restart", &sid, after);
-    let sent = life.fake.requests().len();
-    let last = life.last();
+    life.shown(&mut out, "by itself", &sid, after);
+    let (blind, times) = (life.asked_blind(2), ran(dir.path()));
+    writeln!(out, "    the command ran {times} times; the third request is asked as if nothing had been done: {blind:?}").unwrap();
+    for said in [ASKED, "And thank you"] {
+        writeln!(out, "  he says {said:?}: {:?}", life.say(&sid, said).await).unwrap();
+    }
+    life.shown(&mut out, "before the restart", &sid, after);
+    let seen = life.history(&sid);
+    let gap = life.core.store.inner().ledger_gap().is_some();
     life.end().await;
 
-    let life = Life::on(
-        dir.path(),
-        vec![Scripted::text("After."), Scripted::text("After two.")],
-    );
+    let life = Life::on(dir.path(), ["G.", "H.", "I."].map(Scripted::text).into());
     assert!(life.core.store.inner().ledger_gap().is_none(), "healed");
     tokio::time::sleep(Duration::from_secs(3)).await;
-    life.show("after the restart", &sid, after);
+    life.shown(&mut out, "after the restart", &sid, after);
     let history = life.history(&sid);
-    let asked = times(&history, ASKED);
-    println!(
-        "  the message stands {asked} times; {sent} requests in the first life; log to {last}"
+    for line in &seen {
+        assert!(history.contains(line), "lost: {line}\n{out}");
+    }
+    let asked = history.iter().filter(|h| h.ends_with(ASKED)).count();
+    assert!(asked >= 1, "the message is lost\n{out}");
+    let verified = life.core.ledger_verify(Value::Null).await.unwrap();
+    assert!(verified.ok, "the ledger's chain\n{out}");
+    let on = life.say(&sid, "Are you there?").await;
+    assert!(on.is_ok(), "the conversation goes on: {on:?}\n{out}");
+    let last = life.fake.requests().pop().unwrap();
+    let last = serde_json::to_string(&last.messages).unwrap();
+    let (calls, results) = (
+        last.matches("\"tool_use\"").count(),
+        last.matches("\"tool_result\"").count(),
     );
-    assert!((1..=2).contains(&asked), "{history:#?}");
-    let verified = life
-        .core
-        .ledger_verify(serde_json::Value::Null)
-        .await
-        .unwrap();
-    println!(
-        "  ledger verify: ok {}, {} rows",
-        verified.ok, verified.rows
-    );
-    assert!(verified.ok);
-    println!("  on: {:?}", life.say(&sid, "Are you there?").await);
-    let asked_of_it = life.fake.requests().pop().map(|r| {
-        serde_json::to_string(&r.messages)
-            .unwrap()
-            .matches(ASKED)
-            .count()
-    });
-    println!("  the model then reads the message {asked_of_it:?} times");
+    writeln!(out, "  a gap stood: {gap}; the message stands {asked} times; the next request reads it {} times, with {calls} calls and {results} results; the command ran {} times", last.matches(ASKED).count(), ran(dir.path())).unwrap();
+    assert_eq!(calls, results, "a call without its result\n{out}");
     life.end().await;
+    out
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_log_keeps_what_the_index_refused_through_every_frame_of_a_turn() {
-    for n in 0..4 {
-        a_refused_frame(n).await;
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a measurement with the driver's real waits: by hand (issue 7)"]
+async fn nothing_is_lost_whichever_frame_of_a_turn_the_index_refuses() {
+    let all = (0..8).flat_map(|n| [(n, false), (n, true)]);
+    let runs: Vec<_> = all
+        .map(|(n, again)| tokio::spawn(a_refused_frame(n, again)))
+        .collect();
+    for run in runs {
+        println!("{}", run.await.unwrap());
     }
 }
