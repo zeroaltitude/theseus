@@ -26,6 +26,6 @@ failed_at_ms?: number, failed?: string,
  */
 today_usd: number, day_usd: number, 
 /**
- * The last messages it left for the owner, the newest last. Its words, each line behind a `>`.
+ * The last of what Theseus said to it, and of what it left for the owner; the newest last.
  */
-left: Array<PartnerMessage>, };
+last: Array<PartnerMessage>, };
