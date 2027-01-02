@@ -183,7 +183,7 @@ pub fn prepare(
     }
     // Who came first goes first.
     let waits = every.iter().any(|p| p.state == State::Queued);
-    let in_line = waits || !has_room(&every, tc.session_id);
+    let in_line = waits || !has_room(&every, tc.session_id, &|_| false);
     Ok(Prepared::New { yes, in_line })
 }
 
@@ -234,14 +234,20 @@ pub fn plan_records(
 /// After the open: its row, and its first line to the conversation.
 pub fn opened(tc: &crate::toolrun::TurnCtx<'_>, p: &Pursuit) {
     tc.record(&crate::fact::pursuit::PursuitOpened { pursuit: p });
-    let e = tc.kernel.execution(&p.execution).ok().flatten();
-    let bound = e.and_then(|e| p.bound(tc.kernel, &e));
-    let asks = bound.is_some_and(|b| b.at <= p.budget_micros);
     let line = match p.state {
         State::Queued => Line::InLine,
-        _ => Line::Opened { asks },
+        _ => Line::Opened {
+            asks: asks_at_budget(tc.kernel, p),
+        },
     };
     crate::pursuit_lines::stage(tc.outbox, tc.store, p, &line);
+}
+
+/// Whether `p` stops and asks at its budget, instead of telling him and going on.
+fn asks_at_budget(kernel: &theseus_kernel::Kernel, p: &Pursuit) -> bool {
+    let e = kernel.execution(&p.execution).ok().flatten();
+    let bound = e.and_then(|e| p.bound(kernel, &e));
+    bound.is_some_and(|b| b.at <= p.budget_micros)
 }
 
 /// The owner's yes, as the pursuit holds it.
@@ -532,27 +538,28 @@ pub fn his_sum(quote: &str, message: &str) -> Option<f64> {
 const NOT_ITS_OWN: &str = "Not started: a pursuit cannot open a pursuit. Start its pieces as tasks without `pursue`; they spend \
     from its budget.";
 
-/// Whether one more of `every` may be at work in the conversation `here`.
-fn has_room(every: &[Pursuit], here: &str) -> bool {
-    let works = |p: &&Pursuit| p.state == State::InProgress;
+/// Whether one more of `every` may be at work in the conversation `here`. One that he `held` is not at work.
+fn has_room(every: &[Pursuit], here: &str, held: &dyn Fn(&str) -> bool) -> bool {
+    let works = |p: &&Pursuit| p.state == State::InProgress && !held(&p.session);
     let mine = |p: &&Pursuit| works(p) && p.conversation == here;
     every.iter().filter(works).count() < MAX_OPEN
         && every.iter().filter(mine).count() < MAX_OPEN_HERE
 }
 
 /// Each pursuit in line that there is room for takes its first turn, oldest first; one whose conversation is full holds up no
-/// other, and one that he holds stays. At the start and on the heartbeat. How many started.
+/// other, and one that he holds stays. At the start and on the heartbeat. Those that started.
 pub fn next_in_line(
     store: &Store,
     kernel: &theseus_kernel::Kernel,
     held: &dyn Fn(&str) -> bool,
-) -> anyhow::Result<u32> {
+) -> anyhow::Result<Vec<Pursuit>> {
     let mut every = open(store)?;
     every.sort_by_key(|p| p.opened_ms);
-    let mut started = 0;
+    let mut started = vec![];
     for i in 0..every.len() {
         let p = &every[i];
-        if p.state != State::Queued || held(&p.session) || !has_room(&every, &p.conversation) {
+        if p.state != State::Queued || held(&p.session) || !has_room(&every, &p.conversation, held)
+        {
             continue;
         }
         // A Stop, or a close from its conversation, closes it under the same lock.
@@ -564,7 +571,7 @@ pub fn next_in_line(
         kernel.wake(&now.execution, "queue")?;
         every[i].state = State::InProgress;
         store.append(&[every[i].record()?])?;
-        started += 1;
+        started.push(every[i].clone());
     }
     Ok(started)
 }
@@ -988,7 +995,7 @@ impl crate::rpc::Core {
 
     /// The pursuit of execution `id` takes its turn now where it sleeps beside what became of a task of its that it has not read.
     /// Not one that asks, is held, or is in a turn, whose end sees it.
-    fn unread_wakes(&self, id: &str) {
+    pub(crate) fn unread_wakes(&self, id: &str) {
         let wake = || -> anyhow::Result<()> {
             let e = self.kernel.execution(id)?;
             let sleeps = |e: &theseus_kernel::Execution| {
@@ -1016,8 +1023,18 @@ impl crate::rpc::Core {
             return;
         }
         match next_in_line(&self.store, &self.kernel, &|s| self.runner.task_paused(s)) {
-            Ok(0) => {}
-            Ok(_) => self.admission.notify_waiters(),
+            Ok(started) => {
+                for p in &started {
+                    let asks = asks_at_budget(&self.kernel, p);
+                    crate::pursuit_lines::stage(
+                        &self.outbox,
+                        &self.store,
+                        p,
+                        &Line::Opened { asks },
+                    );
+                    self.admission.notify_waiters();
+                }
+            }
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "the pursuits in line were not read")
             }
@@ -1245,7 +1262,12 @@ mod tests {
     #[test]
     fn there_is_room_for_six_here_and_eight_in_all_and_one_that_waits_on_him_takes_none() {
         let mut here: Vec<Pursuit> = (0..MAX_OPEN_HERE).map(|n| p("ses_dm", n)).collect();
+        let has_room = |all: &[Pursuit], here: &str| super::has_room(all, here, &|_| false);
         assert!(!has_room(&here, "ses_dm") && has_room(&here, "ses_other"));
+        assert!(
+            super::has_room(&here, "ses_dm", &|s| s == "ses_task3"),
+            "he holds one"
+        );
         here[0].state = State::WaitingHuman;
         assert!(has_room(&here, "ses_dm"));
         let each = |n| p(&format!("ses_{n}"), n);

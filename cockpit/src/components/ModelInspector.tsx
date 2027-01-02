@@ -11,6 +11,7 @@ import { Bot, Brain, ChevronRight, Wrench } from 'lucide-react'
 import type { CatalogList, CompilationInfo, LedgerEntry, SessionHistory } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { deckReads } from '@/lib/deckread'
+import { useAsOf } from '@/lib/timemachine'
 import { useLedger } from '@/lib/derive'
 import { cn, ms, stamp, tokens, usd } from '@/lib/format'
 import { manifestHref } from '@/lib/explorer'
@@ -28,7 +29,7 @@ export function ModelInspector({ sessionId }: { sessionId: string }) {
   const key = params.get('msg')
   const close = () => setParams((p) => { p.delete('msg'); return p }, { replace: true })
   const openCall = (id: string) => setParams((p) => { p.delete('msg'); p.set('call', id); return p }, { replace: true })
-  const { data: hist } = useRpc<SessionHistory>('session.history', { session_id: sessionId, n: deckReads(params) }, 5000, { enabled: !!key })
+  const { data: hist } = useRpc<SessionHistory>('session.history', { session_id: sessionId, n: deckReads(params, useAsOf((x) => x.t) !== null) }, 5000, { enabled: !!key })
   const { data: tail } = useLedger(5000, 0, undefined, undefined, !!key)
   const { data: cat } = useRpc<CatalogList>('catalog.list', undefined, 60_000, { enabled: !!key })
   const { data: comps } = useRpc<{ compilations: CompilationInfo[] }>('compilation.list', { session_id: sessionId, n: 50 }, 10_000, { enabled: !!key })
