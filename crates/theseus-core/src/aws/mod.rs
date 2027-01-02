@@ -112,6 +112,8 @@ mod tests_secret_shapes;
 #[cfg(test)]
 mod tests_session_mints;
 #[cfg(test)]
+mod tests_settings;
+#[cfg(test)]
 mod tests_synced;
 #[cfg(test)]
 mod tests_tag;
@@ -480,6 +482,10 @@ pub struct Tended {
     pub reconcile: Option<String>,
     /// The durability tender's line (step 15), when it ships here.
     pub durability: Option<theseus_protocol::AwsDurabilityStatus>,
+    /// How many passes of the tender have ended.
+    pub passes: u64,
+    /// What the looks at that line found ([`durable::told`]).
+    pub looks: durable::told::Looks,
     /// Its hands and the hour's meter (step 40 part 2), as their last event
     /// left them (`hands::watch`).
     pub hands: Option<theseus_protocol::AwsHandsStatus>,

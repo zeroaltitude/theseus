@@ -210,6 +210,10 @@ pub fn conversational(body: &Value) -> bool {
 /// question, and so its key, is the same.
 pub const AGAIN_OF_KEY: &str = "again_of";
 
+/// On a notice that takes the place of an earlier one: that one's post. Its message goes once the new one is there, so that one
+/// question stands, and the newest pings.
+pub const INSTEAD_KEY: &str = "instead_of";
+
 /// How a card's question closed, as its settle says.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Closed {
@@ -1408,6 +1412,25 @@ impl Outbox {
             self.settle(id, how, Receipt::NeverPosted, None, said, by)?;
         }
         Ok(())
+    }
+
+    /// A post that is old news before it was sent: settled, never sent. False when it went, or may be going.
+    pub fn take_back(&self, post: &str) -> Result<bool> {
+        let open = self.kernel.outbox_action(post)?;
+        let open = open.filter(|a| !a.state.is_settled() && a.state != ActionState::Dispatched);
+        if open.is_none() {
+            return Ok(false);
+        }
+        let said = json!({"taken_back": "it was over before this was sent"});
+        self.settle(
+            post,
+            Outcome::Succeeded,
+            Receipt::NeverPosted,
+            None,
+            said,
+            "harness",
+        )?;
+        Ok(true)
     }
 
     /// Whoever delivers looks at what is open again.

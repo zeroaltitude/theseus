@@ -928,6 +928,7 @@ impl Core {
                 log_dir: crate::mcp::log_dir(store.dir()),
                 cwd: tools.ctx.cwd.clone(),
                 base_env: tools.proc_env.clone(),
+                older: Default::default(),
                 l1: crate::mcp::l1::L1Spawn {
                     exe: self_exe(),
                     sandbox: tools.sandbox.clone(),

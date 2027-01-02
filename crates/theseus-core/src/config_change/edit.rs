@@ -15,6 +15,8 @@ use serde_json::Value as Json;
 use toml::de::{DeTable, DeValue};
 use toml::Value;
 
+use crate::config::unshown::place;
+
 /// One named change: a setting's path and its new value, or its removal.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Change {
@@ -94,8 +96,8 @@ fn bare(k: &str) -> bool {
 
 /// The text with every change made, or why it cannot be made faithfully.
 pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
-    let original: Value =
-        toml::from_str::<Value>(text).map_err(|e| format!("the file does not parse: {e}"))?;
+    let original: Value = toml::from_str::<Value>(text)
+        .map_err(|e| format!("the file does not parse: {}", place(text, e)))?;
     let mut expect = original;
     let mut out = text.to_string();
     for c in changes {
@@ -112,6 +114,7 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
         };
     }
     let mut got: Value = toml::from_str(&out).map_err(|e| {
+        let e = place(&out, e);
         format!("the edited file would not parse ({e}): edit this setting in the file by hand")
     })?;
     // An empty table is the same as none: a removal leaves a bare header.
@@ -202,7 +205,8 @@ enum Found {
 }
 
 fn find(text: &str, path: &[String]) -> Result<Found, String> {
-    let doc = DeTable::parse(text).map_err(|e| format!("the file does not parse: {e}"))?;
+    let doc =
+        DeTable::parse(text).map_err(|e| format!("the file does not parse: {}", place(text, e)))?;
     let mut cur: &DeTable<'_> = doc.get_ref();
     for (i, seg) in path.iter().enumerate() {
         let hit = cur.iter().find(|(k, _)| {

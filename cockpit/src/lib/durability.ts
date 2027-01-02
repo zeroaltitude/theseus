@@ -18,6 +18,8 @@ export type DurabilityView = {
   /** The counts since the start, and where it ships. */
   counts: string
   where: string
+  /** The settings' files beside the store, how old their newest copy is, and what is not in it. */
+  settings: string
 }
 
 const STATE: Record<string, [string, Tone]> = {
@@ -38,7 +40,8 @@ const secs = (ms: number) => {
 
 /** The tender's status as the card shows it, at `now` (unix ms). */
 export function durabilityView(d: AwsDurabilityStatus, now: number): DurabilityView {
-  const [label, tone] = STATE[d.state] ?? [d.state, 'idle' as Tone]
+  // With an error it is the settings that could not go as they are now.
+  const [label, tone] = d.state === 'caught_up' && d.error ? ['caught up, but not the settings', 'wait' as Tone] : STATE[d.state] ?? [d.state, 'idle' as Tone]
   const shipped = d.last_shipped_unix_ms !== undefined
     ? `to position ${n(d.shipped_to_position)}, ${mins(now - d.last_shipped_unix_ms)} ago`
     : d.shipped_to_position === 0 ? 'nothing shipped yet' : `to position ${n(d.shipped_to_position)} (before this start)`
@@ -53,5 +56,7 @@ export function durabilityView(d: AwsDurabilityStatus, now: number): DurabilityV
     lag,
     counts: [plural(d.segments, 'segment'), plural(d.tails, 'tail'), plural(d.blobs, 'blob'), plural(d.rows, 'row'), plural(d.bytes, 'byte')].join(', '),
     where: `s3://${d.bucket}/${d.prefix} and the table ${d.table}`,
+    settings: (d.settings_unix_ms !== undefined ? `${plural(d.settings_files, 'file')}, as of ${mins(now - d.settings_unix_ms)} ago` : 'not in yet')
+      + (d.settings_left_out?.length ? `; not in them: ${d.settings_left_out.join(', ')}` : ''),
   }
 }

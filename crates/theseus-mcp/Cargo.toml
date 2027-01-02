@@ -27,6 +27,10 @@ path = "src/bin/theseus-mcp-fake.rs"
 name = "server"
 required-features = ["server"]
 
+[[test]]
+name = "server_alone"
+required-features = ["server"]
+
 [[example]]
 name = "server"
 required-features = ["server"]
@@ -42,7 +46,7 @@ reqwest.workspace = true
 tracing.workspace = true
 thiserror.workspace = true
 libc = "0.2"
-axum = { version = "0.8", optional = true }
+axum = { version = "0.8", optional = true, features = ["http2"] }
 # The sign-in (issue 55): PKCE's verifier and challenge, and tokens held so
 # that they are wiped when dropped.
 sha2 = "0.10"
@@ -51,6 +55,7 @@ base64.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = "3"
 
 [lints]

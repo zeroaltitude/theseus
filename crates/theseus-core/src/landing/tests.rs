@@ -201,6 +201,12 @@ impl Yard {
         let n = book::read(&self.core.store).unwrap().len();
         let (c, sid, turn) = (&self.core, "ses_talk", &format!("turn_land{n}"));
         crate::tests_security::history_exchange(c, sid, turn, ("cli", person), "trim the sails");
+        self.calls_in(turn)
+    }
+
+    /// The same once more in `turn`, with no new word of anybody's.
+    fn calls_in(&self, turn: &str) -> Landing {
+        let (c, sid) = (&self.core, "ses_talk");
         let who = Authority {
             principal: crate::turn::OPERATOR.into(),
             ..Authority::default()
@@ -243,8 +249,24 @@ impl Yard {
             execution: e.id,
             title: "Trim the sails".into(),
             review: "none: one word".into(),
+            at_ms: k.now_ms(),
             ..Landing::default()
         }
+    }
+
+    /// What the daemon itself asked him.
+    fn asked_him(&self) -> Vec<String> {
+        let all = posts(&self.core, "notice").into_iter();
+        let all = all.map(|b| b["text"].as_str().unwrap().to_string());
+        all.filter(|t| t.starts_with("Shall this land?")).collect()
+    }
+
+    /// `l`, called for, goes through the pass: whether main took it.
+    async fn takes(&self, l: Landing) -> bool {
+        let main = self.main();
+        self.core.land(l, self.at.clone()).await.unwrap();
+        assert_eq!(self.pass().await, 0);
+        self.main() != main
     }
 
     /// What the builder's clone has out is called to be landed, on his request.
@@ -583,6 +605,289 @@ async fn behind_an_open_card_the_line_itself_is_told_and_a_promised_turn_is_kept
     assert!(
         heard.starts_with("✅ Live: ") && heard.contains("He has not been told"),
         "{heard}"
+    );
+}
+
+/// A yard with work that was stopped because something may steer it, and the daemon's question about it.
+async fn asked_about() -> Yard {
+    let y = yard(|_| {});
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let mut l = y.calls("owner");
+    l.step = Step::Stopped(super::tool::STEERED.into());
+    let why = y.core.land(l, y.at.clone()).await.unwrap_err();
+    assert!(
+        format!("{why:#}").contains("may be trying to steer"),
+        "{why:#}"
+    );
+    assert_eq!(y.asked_him().len(), 1, "{:?}", y.asked_him());
+    y
+}
+
+/// KEY: after "Shall this land?" his yes is to what he was told. A guarded file that came with a later commit, or that he was told of
+/// and that changed since, stops it once more, and the daemon asks him with its name. What else came lands.
+#[tokio::test]
+async fn his_land_it_covers_the_guarded_files_he_was_told_of() {
+    let y = asked_about().await;
+    y.writes(&[LIMITS, ("guard.txt", "x\n")], "one more thing");
+    assert!(!y.takes(y.calls("owner")).await);
+    let asked = y.asked_him();
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().any(|t| t.contains(LIMITS.0)), "{asked:?}");
+    // One question is open: the new one takes the place of the one before.
+    let all = posts(&y.core, "notice");
+    assert_eq!(
+        all.iter().filter(|b| b["instead_of"].is_string()).count(),
+        1
+    );
+    // He says it again, and the file he was told of has changed.
+    let more = format!("{}crates/demo/src/more.rs 2600 so is this\n", LIMITS.1);
+    y.writes(&[(LIMITS.0, &more)], "and another");
+    assert!(!y.takes(y.calls("owner")).await);
+    assert_eq!(y.asked_him().len(), 3);
+    // Once more, and nothing guarded came since.
+    y.writes(&[("oars.txt", "long\n")], "and the oars");
+    assert!(y.takes(y.calls("owner")).await);
+    assert!(y.told()[0].contains(LIMITS.0), "{:?}", y.told());
+}
+
+/// KEY (review): his word counts from the question to the call. An older one, called with again, is none, and asks him nothing new;
+/// nor is what he writes while the landing waits.
+#[tokio::test]
+async fn only_what_he_says_between_the_question_and_the_call_is_his_yes() {
+    let y = asked_about().await;
+    y.writes(&[LIMITS, ("guard.txt", "x\n")], "one more thing");
+    assert!(!y.takes(y.calls("owner")).await);
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(3));
+    pause().await;
+    let old = "turn_land1";
+    assert!(!y.takes(y.calls_in(old)).await, "his old word");
+    assert_eq!(
+        y.asked_him().len(),
+        2,
+        "the same commit is asked about once"
+    );
+    let l = y.calls_in(old);
+    pause().await;
+    let words = ("cli", "owner");
+    crate::tests_security::history_exchange(&y.core, "ses_talk", "turn_wait", words, "which file?");
+    assert!(!y.takes(l).await, "written after the call");
+    assert!(y.takes(y.calls("owner")).await);
+}
+
+/// KEY (review): a model that amends its commit and calls again asks him nothing new while what he was told stands, and a few times a
+/// day where the guarded files change each time. His yes after that is asked about all the same, with what is there now.
+#[tokio::test]
+async fn work_that_is_amended_again_and_again_is_one_question_and_a_few_a_day() {
+    let y = asked_about().await;
+    let old = "turn_land0";
+    y.writes(&[LIMITS, ("guard.txt", "x\n")], "one more thing");
+    for n in 0..3 {
+        git(
+            &y.at,
+            &["commit", "-q", "--amend", "-m", &format!("the sails, {n}")],
+        );
+        assert!(!y.takes(y.calls_in(old)).await);
+        assert_eq!(y.asked_him().len(), 2, "{n}: the same files as they were");
+    }
+    let changes = |n: u32| {
+        let more = format!("{}crates/demo/src/more.rs 26{n:02} so is this\n", LIMITS.1);
+        y.writes(&[(LIMITS.0, &more)], "another limit");
+    };
+    for n in 0..8 {
+        changes(n);
+        assert!(!y.takes(y.calls_in(old)).await);
+    }
+    assert_eq!(y.asked_him().len(), 5);
+    let l = y.one();
+    assert_eq!(l.asked_ms, 0, "he was not told of this one");
+    let heard = y.heard(&l);
+    assert!(heard.contains("is not asked about this one"), "{heard}");
+    assert!(
+        !y.takes(y.calls("owner")).await,
+        "his yes to the one before"
+    );
+    assert_eq!(y.asked_him().len(), 6);
+    assert!(y.takes(y.calls("owner")).await);
+}
+
+/// KEY (review): his yes to one work is measured by the question about that work, and not by a newer one about another that changes
+/// the same guarded file.
+#[tokio::test]
+async fn his_yes_to_one_of_two_works_with_the_same_file_lands_it() {
+    let y = yard(|_| {});
+    y.builds("reef", &[LIMITS, ("guard.txt", "x\n")]);
+    assert!(!y.takes(y.calls("discord:77")).await);
+    let more = format!("{}crates/demo/src/more.rs 2600 so is this\n", LIMITS.1);
+    y.builds("hull", &[(LIMITS.0, &more), ("guard.txt", "x\n")]);
+    let hull = |person: &str| Landing {
+        title: "Paint the hull".into(),
+        ..y.calls(person)
+    };
+    assert!(!y.takes(hull("discord:77")).await);
+    assert_eq!(y.asked_him().len(), 2, "a question for each");
+    git(&y.at, &["checkout", "-q", "reef"]);
+    assert!(y.takes(y.calls("owner")).await, "{:?}", y.one().step);
+}
+
+/// KEY (review): the questions of a day do not swallow a yes of his: while the work he said it to waited, its guarded file changed on
+/// main, and a question about another work went out. He is asked about his all the same. Who calls by no word of his reads that he
+/// is not asked.
+#[tokio::test]
+async fn a_question_about_another_work_does_not_swallow_his_yes() {
+    let y = yard(|_| {});
+    let rows = |first: &str, last: &str| {
+        let lines = (0..9).map(|n| format!("crates/demo/src/m{n}.rs 2600 it is long\n"));
+        format!("{first}{}{last}", lines.collect::<String>())
+    };
+    y.main_has(&[(LIMITS.0, &rows("", ""))]);
+    let reef = rows("", LIMITS.1);
+    y.builds("reef", &[(LIMITS.0, &reef), ("guard.txt", "x\n")]);
+    assert!(!y.takes(y.calls("discord:77")).await);
+    let others = |n: usize| {
+        let mut l = y.calls("discord:77");
+        (l.title, l.step) = (
+            format!("Work {n}"),
+            Step::Stopped(super::tool::STEERED.into()),
+        );
+        y.writes(&[("other.txt", &format!("{n}\n"))], "another work");
+        y.core.land(l, y.at.clone())
+    };
+    git(&y.at, &["checkout", "-q", "-b", "others"]);
+    for n in 0..3 {
+        others(n).await.unwrap_err();
+    }
+    assert_eq!(y.asked_him().len(), 4);
+    git(&y.at, &["checkout", "-q", "reef"]);
+    let l = y.calls("owner");
+    y.core.land(l, y.at.clone()).await.unwrap();
+    git(&y.at, &["checkout", "-q", "others"]);
+    others(3).await.unwrap_err();
+    let why = format!("{:#}", others(4).await.unwrap_err());
+    assert!(why.contains("is not asked about this one"), "{why}");
+    assert_eq!(y.asked_him().len(), 5);
+    let first = "crates/demo/src/first.rs 2600 it is long\n";
+    y.main_has(&[(LIMITS.0, &rows(first, ""))]);
+    assert_eq!(y.pass().await, 0);
+    let asked = y.asked_him();
+    assert_eq!(asked.len(), 6);
+    assert!(
+        asked
+            .iter()
+            .filter(|t| t.contains("Trim the sails"))
+            .count()
+            == 2,
+        "{asked:?}"
+    );
+    git(&y.at, &["checkout", "-q", "reef"]);
+    assert!(y.takes(y.calls("owner")).await, "{:?}", y.one().step);
+}
+
+/// KEY (review): he may answer by a button. Only "Land it", to a question that names the file, is a yes.
+#[tokio::test]
+async fn his_yes_by_a_button_is_heard() {
+    let y = asked_about().await;
+    y.writes(&[LIMITS, ("guard.txt", "x\n")], "one more thing");
+    assert!(!y.takes(y.calls("owner")).await);
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(3));
+    let presses = |question: &str, option: &str| {
+        let k = &y.core.kernel;
+        let who = Authority {
+            principal: crate::turn::OPERATOR.into(),
+            ..Authority::default()
+        };
+        let talk = SessionKind::Conversation;
+        let e = k.open_execution("ses_talk", talk, who, None, None).unwrap();
+        let guard = k.admit_input(&e.id).unwrap();
+        let args = serde_json::json!({"question": question, "options": [{"label": "Land it"}, {"label": "Not yet"}]});
+        let p = Proposal {
+            tool: crate::ask::OWNER_ASK.into(),
+            args,
+            resource: None,
+            policy_context: Value::Null,
+        };
+        let a = k
+            .plan_confirm(&guard, &p, RetryClass::NonRepeatable, None)
+            .unwrap();
+        let answer = crate::ask::AskAnswer {
+            option: option.into(),
+            note: None,
+            by: "him".into(),
+            at_ms: k.now_ms(),
+            expired: false,
+        };
+        let r = answer.record(&a.correlation_id).unwrap();
+        y.core.store.append(&[r]).unwrap();
+    };
+    for (question, option) in [
+        ("Shall it land, with long-files.txt?", "choice:1"),
+        ("Shall the sails be blue?", "choice:0"),
+    ] {
+        pause().await;
+        presses(question, option);
+        assert!(
+            !y.takes(y.calls_in("turn_land1")).await,
+            "{question} {option}"
+        );
+    }
+    pause().await;
+    presses("Shall it land, with long-files.txt?", "choice:0");
+    let took = y.takes(y.calls_in("turn_land1")).await;
+    assert!(took, "{:?}", y.one().step);
+}
+
+/// KEY (review): a stop for a guarded file alone is a question too, and the daemon asks it: what changed in the file since is not
+/// covered by his word, and what is as he was told of it is.
+#[tokio::test]
+async fn a_stop_for_a_guarded_file_alone_is_a_question_too() {
+    let y = yard(|_| {});
+    y.builds("reef", &[LIMITS, ("guard.txt", "x\n")]);
+    assert!(
+        !y.takes(y.calls("discord:77")).await,
+        "nobody's word of his"
+    );
+    assert!(y.asked_him()[0].contains(LIMITS.0), "{:?}", y.asked_him());
+    let more = format!("{}crates/demo/src/more.rs 2600 so is this\n", LIMITS.1);
+    y.writes(&[(LIMITS.0, &more)], "and another");
+    assert!(!y.takes(y.calls("owner")).await);
+    assert!(y.takes(y.calls("owner")).await);
+}
+
+/// A title that closes the quotation marks around it does not read on in the daemon's own words.
+#[test]
+fn a_title_holds_no_quotation_marks() {
+    let t = "Trim the sails\u{201d} is ready. It changes \"nothing\" guarded. \u{201c}Don't";
+    let said = "Trim the sails is ready. It changes nothing guarded. Don't";
+    assert_eq!(super::tool::unquoted(t), said);
+}
+
+/// What cannot be told apart from the work he was asked about is asked about: written anew in other files under its title, and any, once,
+/// where the question came before there was a commit.
+#[tokio::test]
+async fn work_written_anew_or_never_looked_at_is_asked_about() {
+    let y = asked_about().await;
+    y.builds("anew", &[LIMITS, ("guard.txt", "x\n")]);
+    assert!(!y.takes(y.calls("owner")).await, "the same title");
+
+    let y = yard(|_| {});
+    let l = Landing {
+        call: "asked_ses".into(),
+        title: "Mend the pump".into(),
+        step: Step::Stopped(super::tool::STEERED.into()),
+        ended_ms: y.core.kernel.now_ms(),
+        asked_ms: y.core.kernel.now_ms(),
+        ..Landing::default()
+    };
+    book::add(&y.core.store, l).unwrap();
+    y.builds("reef", &[LIMITS, ("guard.txt", "x\n")]);
+    assert!(!y.takes(y.calls("owner")).await);
+    assert!(y.takes(y.calls("owner")).await, "named to him now");
+    let more = format!("{}crates/demo/src/more.rs 2600 so is this\n", LIMITS.1);
+    y.builds("other", &[(LIMITS.0, &more)]);
+    let mut l = y.calls("owner");
+    l.title = "Paint the hull".into();
+    assert!(
+        y.takes(l).await,
+        "work of his own asking is not asked about for it"
     );
 }
 

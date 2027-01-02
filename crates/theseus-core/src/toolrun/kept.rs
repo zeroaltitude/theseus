@@ -168,6 +168,13 @@ impl ToolRuntime {
             }
             (None, None) => anyhow::bail!("its output could not be told from its text"),
         };
+        // The identity's key is in no kept file either (372).
+        if let Some(u) = self.unkept.get() {
+            let text = std::fs::read(&to)?;
+            if let Some(clean) = u.out_of(&String::from_utf8_lossy(&text)) {
+                self.outputs.keep_text(&clean, &to)?;
+            }
+        }
         Ok((to.display().to_string(), before))
     }
 }

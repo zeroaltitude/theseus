@@ -109,6 +109,7 @@ pub mod sensitivity;
 pub mod signing;
 pub mod sudo;
 pub mod tui;
+pub(crate) mod unshown;
 pub mod vault;
 pub mod work_hosts;
 pub use mcp::{McpConfig, McpServerConfig};
@@ -1690,11 +1691,16 @@ impl Config {
             .map(|(key, _)| key)
     }
 
+    fn checked(text: &str) -> Result<Self> {
+        let cfg = Self::from_toml(text).context("parsing config TOML")?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
     /// Parse and validate a config document. The warnings name what it sets
     /// that does nothing; the caller logs them at startup.
     pub fn parse(text: &str) -> Result<(Self, Vec<String>)> {
-        let cfg = Self::from_toml(text).context("parsing config TOML")?;
-        cfg.validate()?;
+        let cfg = Self::checked(text).map_err(|e| unshown::mask(text, e))?;
         let mut warnings = retired_keys::warnings(&cfg);
         warnings.extend(cfg.persona_warnings());
         warnings.extend(cfg.option_profile_warnings());
@@ -2173,7 +2179,7 @@ impl Config {
 
     /// Deserialize a document and resolve its implicit profile and provider.
     fn from_toml(text: &str) -> Result<Self, toml::de::Error> {
-        let mut doc: toml::Table = text.parse()?;
+        let mut doc: toml::Table = text.parse().map_err(|e| unshown::place(text, e))?;
         let told = on_or_off::read(&mut doc);
         let ignored = retired_keys::strip(&mut doc);
         // The document as written unless an old key had to be read apart, so an
@@ -2189,7 +2195,7 @@ impl Config {
         };
         let mut cfg: Config = toml::from_str(read).map_err(|e| match renamed::explain(text) {
             Some(said) => <toml::de::Error as serde::de::Error>::custom(said),
-            None => e,
+            None => unshown::place(read, e),
         })?;
         cfg.ignored_keys = ignored;
         cfg.reworded = told;

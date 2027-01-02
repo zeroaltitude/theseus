@@ -710,3 +710,98 @@ async fn the_read_lists_private_conversations_and_finds_one_by_its_name() {
     assert!(find("no such conversation").is_err());
     assert_eq!(of(&r, &first), Some(old), "a look detaches nothing");
 }
+
+/// One talk is filed by hand (367): it alone, over its conversation's project, with all it cost, and both sums are right at
+/// once. Choosing again undoes it. What goes on from it goes with it, and the next talk does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_talk_is_filed_by_hand_with_all_it_cost() {
+    let r = rig();
+    let sid = session(&r.core);
+    let (old, new) = (project(&r, OLD), project(&r, NEW));
+    turn(&r.core, &sid, "before all this").await;
+    change(&r, &sid, ("none", &old), "the CLI").unwrap();
+    turn(&r.core, &sid, "good morning").await;
+    turn(&r.core, &sid, "and the tide?").await;
+    let paid = |turn: &str, kind: &str, data: serde_json::Value| {
+        let row = json!({"at_unix_ms": 1, "kind": kind, "session_id": sid, "turn_id": turn, "data": data});
+        r.core.store.append_ledger(&row).unwrap();
+    };
+    let ids: Vec<String> = crate::test_support::ledger_rows_100k(&r.core, "turn.started")
+        .into_iter()
+        .filter_map(|row| row.turn_id)
+        .collect();
+    let mut ids = ids;
+    ids.sort_by_key(|t| {
+        let x = crate::exchange::exchange(&r.core.store, t)
+            .unwrap()
+            .unwrap();
+        x.start_ms
+    });
+    let [early, first, second] = &ids[..] else {
+        panic!("{ids:?}")
+    };
+    for (turn, usd) in [(early, 1.0), (first, 2.0), (second, 4.0)] {
+        paid(turn, "profile.asked", json!({"cost_usd": usd}));
+        // What Jev judged of it is Upkeep's.
+        paid(turn, "judge.call", json!({"cost_micros": 64_000_000}));
+    }
+    let file = |turn: &str, (was, to): (&str, &str), who: Answerer| {
+        let p = ProjectAttachParams {
+            session: sid.clone(),
+            turns: vec![turn.into()],
+            project: Some(to.into()),
+            was: Some(was.into()),
+            ..Default::default()
+        };
+        r.core.project_attach(&p, who)
+    };
+    let him = || Answerer::from("the CLI");
+    // What the turns themselves cost here is the test model's, a part of a cent.
+    let sums = || {
+        r.core.beside.read_on(&r.core).unwrap();
+        r.core.keep_task_costs().unwrap();
+        [&old, &new].map(|p| {
+            let t = crate::task_graph::get(&r.core.store, p).unwrap().unwrap();
+            t.cost_discussions_usd.map(|c| c.0.round())
+        })
+    };
+    assert_eq!(sums(), [Some(6.0), None]);
+    let said = file(first, (&old, &new), him()).unwrap().said;
+    assert!(said.contains(NEW), "{said}");
+    assert_eq!(sums(), [Some(4.0), Some(2.0)]);
+    assert_eq!(of(&r, &sid), Some(old.clone()), "the conversation stays");
+    // One from before it was attached, which nothing was kept of.
+    file(early, ("none", &new), him()).unwrap();
+    assert_eq!(sums(), [Some(4.0), Some(3.0)]);
+    let stale = file(first, (&old, "none"), him()).unwrap_err();
+    assert!(
+        stale.message.contains("changed since you looked"),
+        "{stale:?}"
+    );
+    let agent = who(Surface::Cli, Some("an-agent"), None);
+    file(first, (&new, "none"), agent).unwrap_err();
+    file("turn_of_another", ("none", &new), him()).unwrap_err();
+    // What it pays later goes with it, and so does what goes on from it.
+    file(second, (&old, &new), him()).unwrap();
+    paid(second, "profile.asked", json!({"cost_usd": 8.0}));
+    paid("turn_on", "turn.started", json!({"continuation": true}));
+    let on = crate::exchange::exchange(&r.core.store, second).unwrap();
+    let on = crate::exchange::Exchange {
+        turn_id: "turn_on".into(),
+        opened_by: crate::exchange::Opener::Continuation,
+        ask: None,
+        ..on.unwrap()
+    };
+    let on = crate::exchange::exchange_record(&on).unwrap();
+    r.core.store.append(&[on]).unwrap();
+    paid("turn_on", "turn.ended", json!({"cost_usd": 16.0}));
+    paid("turn_next", "turn.started", json!({"continuation": false}));
+    paid("turn_next", "turn.ended", json!({"cost_usd": 32.0}));
+    assert_eq!(sums(), [Some(32.0), Some(31.0)]);
+    // And back: by choosing again.
+    file(first, (&new, "none"), him()).unwrap();
+    file(early, (&new, "none"), him()).unwrap();
+    assert_eq!(sums(), [Some(32.0), Some(28.0)]);
+    file(first, ("none", &old), him()).unwrap();
+    assert_eq!(sums(), [Some(34.0), Some(28.0)]);
+}

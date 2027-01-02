@@ -27,4 +27,10 @@ shipped_to_position: number, last_shipped_unix_ms?: number,
  * Since the daemon started: sealed segments, tails of the open one,
  * blobs, index rows, and the bytes of them all.
  */
-segments: number, tails: number, blobs: number, rows: number, bytes: number, error?: string, };
+segments: number, tails: number, blobs: number, rows: number, bytes: number, error?: string, 
+/**
+ * The settings beside the store: when the newest copy of them was made
+ * (none before the first), how many files, and what is not in it, a
+ * line each: a setting whose value was left out, or a file, and why.
+ */
+settings_unix_ms?: number, settings_files: number, settings_left_out?: Array<string>, };
