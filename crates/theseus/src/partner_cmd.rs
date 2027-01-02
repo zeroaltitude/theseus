@@ -11,6 +11,7 @@ use theseus_client::Conn;
 use theseus_protocol::method;
 use theseus_protocol::partners::{
     PartnerAnswerResult, PartnerAskResult, PartnerAsked, PartnerInfo, PartnerListResult,
+    PartnerSaid,
 };
 
 use crate::cmd::output;
@@ -187,9 +188,14 @@ fn listed(l: &PartnerListResult) -> String {
             p.today_usd,
             p.day_usd
         );
-        for m in &p.left {
+        for m in &p.last {
+            let did = match m.what {
+                PartnerSaid::Asked => "Theseus asked it",
+                PartnerSaid::Told => "Theseus left its owner a message",
+                PartnerSaid::Left => "it left you a message",
+            };
             let words = m.text.replace('\n', "\n    ");
-            out += &format!("    left you a message, {}:\n    {words}\n", at(m.at_ms));
+            out += &format!("    {did}, {}:\n    {words}\n", at(m.at_ms));
         }
     }
     if l.partners.is_empty() {

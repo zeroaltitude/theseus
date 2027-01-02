@@ -339,7 +339,7 @@ async fn waited(rt: &ToolRuntime, tc: &TurnCtx<'_>, c: &Called) -> Result<(Strin
         crate::mcp::restart::RESTART => Box::pin(crate::mcp::restart::run(rt, tc, input, id)).await,
         // A partner asked, or its owner left a message (374).
         t if crate::partner_tools::NAMES.contains(&t) => {
-            Box::pin(crate::partner_tools::run(rt, (t, input), id)).await
+            Box::pin(crate::partner_tools::run(rt, tc, (t, input), id)).await
         }
         crate::extend::PROPOSE => Box::pin(crate::extend::propose(rt, tc, input, id)).await,
         // The allow tool's second reading is one Jev call (chat-acts-are-tools, S43-1).

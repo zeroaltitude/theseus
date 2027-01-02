@@ -67,9 +67,9 @@ pub struct Record {
     /// How many messages it left for the owner on the last day it left any.
     #[serde(default)]
     pub told: (String, u32),
-    /// The last of them, the newest last.
+    /// The last words that went between the two, but for its questions, the newest last.
     #[serde(default)]
-    pub left: Vec<PartnerMessage>,
+    pub last: Vec<PartnerMessage>,
     #[serde(default)]
     pub ended_at_ms: Option<u64>,
 }
@@ -89,7 +89,7 @@ impl Record {
             proven: false,
             spent: Default::default(),
             told: Default::default(),
-            left: vec![],
+            last: vec![],
             ended_at_ms: None,
         }
     }
@@ -381,7 +381,7 @@ impl Core {
             failed: failed.map(|f| f.1),
             today_usd: theseus_kernel::micros_to_usd(today),
             day_usd: r.day_usd,
-            left: r.left.clone(),
+            last: r.last.clone(),
         }
     }
 

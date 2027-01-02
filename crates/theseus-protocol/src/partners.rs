@@ -51,16 +51,31 @@ pub struct PartnerInfo {
     /// What its questions cost today, and may.
     pub today_usd: f64,
     pub day_usd: f64,
-    /// The last messages it left for the owner, the newest last. Its words, each line behind a `>`.
+    /// The last of what Theseus said to it, and of what it left for the owner; the newest last.
     #[serde(default)]
-    pub left: Vec<PartnerMessage>,
+    pub last: Vec<PartnerMessage>,
 }
 
-/// A message a partner left for the owner.
+/// Who said it, to whom.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum PartnerSaid {
+    /// Theseus asked the partner.
+    #[default]
+    Asked,
+    /// Theseus left a message for its owner.
+    Told,
+    /// The partner left a message for the owner here.
+    Left,
+}
+
+/// Words that went between two partners, each line behind a `>`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct PartnerMessage {
     pub at_ms: u64,
+    pub what: PartnerSaid,
     pub text: String,
 }
 

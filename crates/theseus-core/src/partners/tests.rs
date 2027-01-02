@@ -50,7 +50,7 @@ fn a_days_money_is_shared_by_what_runs_and_opens_again() {
         proven: true,
         spent: Default::default(),
         told: Default::default(),
-        left: vec![],
+        last: vec![],
         ended_at_ms: None,
     };
     assert_eq!(r.left("d1", 0), Some(2_000_000));

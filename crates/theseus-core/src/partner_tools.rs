@@ -1,9 +1,11 @@
 //! `partner.ask` and `partner.tell` (374): Theseus asks another server that his is paired with, or leaves a message for its owner.
 //!
 //! - **The same road as `theseus partner ask`** (`rpc::partners`): over the line that stands, and the words of a refusal are its.
-//! - **Nobody is asked first, and no word here says when it is fitting** (the owner, 2027-01-01). Both are public tools in no place, so
-//!   they are there in the owner's own places and in his tasks. Each call is a notice like any act, and a line in the Log.
-//! - **What comes back is another's words**: outside text, by `external::PLACED`.
+//! - **Whose turn.** The owner's own in a private place, or a task's of his: what is sent is written by a model that has seen everything of
+//!   his. Nothing but the keys that are masked everywhere is kept from it: what it writes is what goes.
+//! - **Nobody is asked first, and no word here says when it is fitting** (the owner, 2027-01-01). But he is shown every word before it goes:
+//!   a notice, wherever the turn is, and `theseus partner`. What cannot be written down for him is not sent.
+//! - **What comes back is another's words**, a refusal too: between the marks of outside text, and its node marked (`external::PLACED`).
 //! - **Neither is ever sent twice.** A call that a restart broke off is not known, and is not made again.
 //! - A server without a name cannot be paired, and has neither tool.
 
@@ -13,7 +15,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use theseus_tools::{Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
-use crate::toolrun::ToolRuntime;
+use crate::config_change::wall;
+use crate::toolrun::{ToolRuntime, TurnCtx};
+use crate::view::text::labels::wrap_outside;
 
 pub const ASK: &str = "partner.ask";
 pub const TELL: &str = "partner.tell";
@@ -104,6 +108,12 @@ impl Tool for Words {
     }
 }
 
+/// Why this turn may not, or none: what leaves is written by a model that has seen everything of the owner's, so it is his own turn's to
+/// send, or a task's of his (`wall`). A guest in a channel he trusts, a bot and a routine are not him.
+fn refusal(tc: &TurnCtx<'_>, tool: &str) -> Option<String> {
+    wall::refusal(tc).map(|why| wall::words(why, tool, "send words to another server"))
+}
+
 /// What a call that a restart broke off answers.
 pub fn again() -> Result<(String, Value), String> {
     let said = "Theseus stopped while this was under way, so whether it reached the other server is not known. It was not sent again.";
@@ -113,9 +123,13 @@ pub fn again() -> Result<(String, Value), String> {
 /// Run one of the two. The wait is a task that a cancel reaches; what was sent stays sent.
 pub async fn run(
     rt: &ToolRuntime,
+    tc: &TurnCtx<'_>,
     (tool, input): (&str, &Value),
     correlation_id: &str,
 ) -> Result<(String, Value), String> {
+    if let Some(why) = refusal(tc, tool) {
+        return Err(why);
+    }
     let i = parse(input)?;
     let core = rt.config_change.core().ok_or("Theseus is stopping")?;
     let theirs = match tool {
@@ -126,7 +140,11 @@ pub async fn run(
         tokio::spawn(async move { core.partner_says(&i.partner, theirs, &i.text).await });
     let _stoppable = rt.stops.track(correlation_id, task.abort_handle());
     match (&mut task).await {
-        Ok(said) => said.map(|(name, text)| (text, json!({"partner": name}))),
+        // An answer or a refusal, it is the other server's words.
+        Ok(said) => said.map(|(name, text)| {
+            let of = format!("the partner {name}");
+            (wrap_outside(Some(&of), &text), json!({"partner": name}))
+        }),
         Err(e) if e.is_cancelled() => Err(crate::extend::STOPPED.into()),
         Err(e) => Err(format!("the call failed: {e}")),
     }

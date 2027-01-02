@@ -17,7 +17,7 @@ use theseus_mcp::types::Implementation;
 use theseus_protocol::partners::{
     PartnerAddressParams, PartnerAnswerParams, PartnerAnswerResult, PartnerAskParams,
     PartnerAskResult, PartnerAsked, PartnerConnectParams, PartnerEndParams, PartnerInfo,
-    PartnerListResult, PartnerMessage, PartnerWaitParams,
+    PartnerListResult, PartnerMessage, PartnerSaid, PartnerWaitParams,
 };
 use theseus_protocol::{error_code, method, now_unix_ms, SessionOpenParams, TurnSubmitParams};
 
@@ -191,19 +191,46 @@ impl Core {
         }
     }
 
-    /// Ask a partner, over the line that stands.
+    /// The owner asks a partner himself, over the line that stands.
     async fn partner_ask(&self, name: &str, text: &str) -> Result<PartnerAskResult, String> {
-        let (_, reply) = self.partner_says(name, THEIRS_ASK, text).await?;
-        Ok(PartnerAskResult { reply })
+        let (_, link, text) = self.partner_line(name, text)?;
+        match says(&link, THEIRS_ASK, &text).await {
+            Ok(reply) => Ok(PartnerAskResult { reply }),
+            Err(why) => Err(format!("{name}: {why}")),
+        }
     }
 
-    /// `text` to the tool `tool` of the partner called `name`: what the partner is called, and what it said.
+    /// Theseus himself says `text` to a partner: its name, and what it said, be that a refusal. The owner is shown every word that leaves
+    /// before it does, and what cannot be shown does not leave.
     pub(crate) async fn partner_says(
         &self,
         name: &str,
         tool: &str,
         text: &str,
     ) -> Result<(String, String), String> {
+        let (r, link, text) = self.partner_line(name, text)?;
+        let did = match tool {
+            THEIRS_ASK => format!("Theseus asks **{}**, a partner of this server:", r.name),
+            _ => format!("Theseus leaves a message for the owner of **{}**:", r.name),
+        };
+        let what = match tool {
+            THEIRS_ASK => PartnerSaid::Asked,
+            _ => PartnerSaid::Told,
+        };
+        self.partner_shown(&r.id, what, &did, &text).map_err(|e| {
+            tracing::error!(error = %format!("{e:#}"), "what was to go to a partner was not written down");
+            "It could not be written down for the owner, so it was not sent.".to_string()
+        })?;
+        let said = says(&link, tool, &text).await.unwrap_or_else(|why| why);
+        Ok((r.name, said))
+    }
+
+    /// The line to the partner called `name`, and `text` as it may leave: masked as everywhere.
+    fn partner_line(
+        &self,
+        name: &str,
+        text: &str,
+    ) -> Result<(Record, Arc<theseus_mcp::link::Link>, String), String> {
         let r = self.partner_called(name)?;
         let Some(link) = self.partners.link_of(&r.id) else {
             let seen = self.partner_info(&r);
@@ -214,24 +241,33 @@ impl Core {
             };
             return Err(format!("{} is not connected: {why}.", r.name));
         };
-        // What leaves this server is masked as everywhere.
-        let (text, _) = self.exits.text(text);
-        let ask = json!({"name": tool, "arguments": {"text": text}});
-        let v = tokio::time::timeout(
-            A_QUESTION + Duration::from_secs(30),
-            link.ask("tools/call", &ask),
-        )
-        .await;
-        let v = v.map_err(|_| format!("{} did not answer in time.", r.name))?;
-        let v = v.map_err(|e| format!("{} did not answer: {e}.", r.name))?;
-        let said = v["content"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        match v["isError"].as_bool() {
-            Some(true) => Err(format!("{}: {said}", r.name)),
-            _ => Ok((r.name, said)),
+        if text.trim().is_empty() || text.len() > theseus_mcp::link::ASK_MAX {
+            return Err(NO_WORDS.into());
         }
+        Ok((r, link, self.exits.text(text).0.into_owned()))
+    }
+
+    /// Words that went between the two are shown to the owner, and kept as the last of them, in one frame.
+    fn partner_shown(
+        &self,
+        id: &str,
+        what: PartnerSaid,
+        did: &str,
+        text: &str,
+    ) -> anyhow::Result<()> {
+        let words = as_its_words(text);
+        let keep = |r: &mut Record| {
+            r.last.push(PartnerMessage {
+                at_ms: now_unix_ms(),
+                what,
+                text: words.clone(),
+            });
+            let old = r.last.len().saturating_sub(WORDS_KEPT);
+            r.last.drain(..old);
+        };
+        self.partner_changed::<PartnerCall<'_>>(id, None, keep)?;
+        let body = json!({"kind": "notice", "announce": true, "text": format!("{did}\n{words}")});
+        self.outbox.to_operator(None, body).map(drop)
     }
 
     /// One message of partner `id`, on its own line: the revision's questions, and the one tool there is.
@@ -276,7 +312,7 @@ impl Core {
             return Err("The two servers are not paired any more.".into());
         };
         if text.trim().is_empty() || text.len() > theseus_mcp::link::ASK_MAX {
-            return Err("A question has words, and at most 64 KB of them.".into());
+            return Err(NO_WORDS.into());
         }
         let now = now_unix_ms();
         let (day, ..) = self.kernel.day_ceiling().day_of(now);
@@ -288,7 +324,7 @@ impl Core {
             let (said, cost) = core.partner_turn(&of, asked, hold).await;
             core.partners.ran(&of.id, hold);
             let ms = began.elapsed().as_millis() as u64;
-            core.partner_spent(&of.id, &day, cost, ms, said.is_ok());
+            core.partner_spent(&of.id, THEIRS_ASK, (&day, cost), ms, said.is_ok());
             said
         });
         ran.await.unwrap_or_else(|_| Err(STOPPED.into()))
@@ -302,23 +338,13 @@ impl Core {
                 "A message has words, and at most {A_MESSAGE} characters of them."
             ));
         }
-        let now = now_unix_ms();
-        let (day, ..) = self.kernel.day_ceiling().day_of(now);
-        let words = as_its_words(text);
+        let (day, ..) = self.kernel.day_ceiling().day_of(now_unix_ms());
         // Counted before it is shown, under the record's lock.
         let mut may = false;
         let count = |r: &mut Record| {
             let before = if r.told.0 == day { r.told.1 } else { 0 };
             may = before < MESSAGES_A_DAY;
             r.told = (day.clone(), before + u32::from(may));
-            if may {
-                r.left.push(PartnerMessage {
-                    at_ms: now,
-                    text: words.clone(),
-                });
-                let old = r.left.len().saturating_sub(MESSAGES_KEPT);
-                r.left.drain(..old);
-            }
         };
         let failed = |e: anyhow::Error| {
             tracing::error!(error = %format!("{e:#}"), "a partner's message was not kept");
@@ -333,27 +359,13 @@ impl Core {
                 "Its owner has {MESSAGES_A_DAY} messages of yours today. It was not left."
             ));
         }
-        let said = format!(
-            "**{}**, a partner of this server, leaves you a message. These are its words, and Theseus has not read them:\n{}",
-            r.name,
-            words
+        let did = format!(
+            "**{}**, a partner of this server, leaves you a message. These are its words, and Theseus has not read them:",
+            r.name
         );
-        let row = PartnerCall {
-            id,
-            tool: THEIRS_TELL,
-            ms: 0,
-            usd: 0.0,
-            ok: true,
-        };
-        let kept = || {
-            let (a, mut frame) =
-                (self.outbox).stage_to_operator(None, json!({"kind": "notice", "text": said}))?;
-            frame.push(crate::fact::row(&row, None, None)?);
-            self.store.append(&frame)?;
-            self.outbox.posted(&a);
-            Ok(())
-        };
-        kept().map_err(failed)?;
+        self.partner_shown(id, PartnerSaid::Left, &did, text)
+            .map_err(failed)?;
+        self.partner_spent(id, THEIRS_TELL, (&day, 0), 0, true);
         Ok("It was left for the owner.".into())
     }
 
@@ -438,10 +450,10 @@ impl Core {
     }
 
     /// A question's row, and its cost on the partner's day.
-    fn partner_spent(&self, id: &str, day: &str, cost: Micros, ms: u64, ok: bool) {
+    fn partner_spent(&self, id: &str, tool: &str, (day, cost): (&str, Micros), ms: u64, ok: bool) {
         let row = PartnerCall {
             id,
-            tool: "ask",
+            tool,
             ms,
             usd: micros_to_usd(cost),
             ok,
@@ -459,14 +471,47 @@ impl Core {
 /// The longest message for the owner, in characters, and how many of them a partner has a day.
 const A_MESSAGE: usize = 1_500;
 const MESSAGES_A_DAY: u32 = 10;
-/// How many `theseus partner` still shows.
-const MESSAGES_KEPT: usize = 5;
+/// How many of the words that went between the two `theseus partner` still shows.
+const WORDS_KEPT: usize = 5;
+/// The longest that is shown of one of them, in characters: the whole of a question stands in the talk it was asked in.
+const WORDS_SHOWN: usize = 1_500;
+const NO_WORDS: &str = "A question has words, and at most 64 KB of them.";
 
-/// Each line behind the sign of a quotation, and nothing in it that is not seen.
+/// `text` to the tool `tool` at the other end of `link`: what it answers, or why there is no answer. Either may be the other server's words.
+async fn says(link: &theseus_mcp::link::Link, tool: &str, text: &str) -> Result<String, String> {
+    let ask = json!({"name": tool, "arguments": {"text": text}});
+    let v = tokio::time::timeout(
+        A_QUESTION + Duration::from_secs(30),
+        link.ask("tools/call", &ask),
+    )
+    .await;
+    let v = v.map_err(|_| "it did not answer in time.")?;
+    let v = v.map_err(|e| format!("it did not answer: {e}."))?;
+    let said = v["content"][0]["text"].as_str().unwrap_or_default();
+    match v["isError"].as_bool() {
+        Some(true) => Err(said.to_string()),
+        _ => Ok(said.to_string()),
+    }
+}
+
+/// Each line behind the sign of a quotation, with nothing in it that is not seen, and no link that says another address than it has.
 fn as_its_words(text: &str) -> String {
     let seen = |c: &char| !crate::view::text::literal::hidden(*c);
-    let line = |l: &str| format!("> {}", l.chars().filter(seen).collect::<String>());
-    text.lines().map(line).collect::<Vec<_>>().join("\n")
+    let line = |l: &str| {
+        format!(
+            "> {}",
+            l.chars()
+                .filter(seen)
+                .collect::<String>()
+                .replace("](", "] (")
+        )
+    };
+    let all = text.chars().count();
+    let mut shown: String = text.chars().take(WORDS_SHOWN).collect();
+    if all > WORDS_SHOWN {
+        shown += &format!("\n({} characters more)", all - WORDS_SHOWN);
+    }
+    shown.lines().map(line).collect::<Vec<_>>().join("\n")
 }
 
 const GONE: &str = "There is no such request any more.";
