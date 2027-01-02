@@ -1323,7 +1323,7 @@ impl Outbox {
             e.is_some_and(|e| e.kind == theseus_kernel::SessionKind::Task)
         };
         match kind_of(a) {
-            "reply" | "mcp_sign_in" | "google_sign_in" | "aws_alerts" => false,
+            "reply" | "his_words" | "mcp_sign_in" | "google_sign_in" | "aws_alerts" => false,
             "card" | "card_question" => of_task(),
             "settle" => {
                 let card = body["card"].as_str().unwrap_or_default();

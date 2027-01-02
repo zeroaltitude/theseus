@@ -96,6 +96,7 @@ mod fallback_step;
 mod families_step;
 mod fill_step;
 pub(crate) mod helper_step;
+mod his_words_step;
 mod inbound_step;
 mod instructions_step;
 mod join_step;
@@ -1881,7 +1882,12 @@ impl TurnRunner {
         } else if let Some(text) = &input {
             let files = self.accept_files(t, attachments);
             let first_file = files.first().map(|a| a.name.clone());
+            let names = files.iter().map(|a| a.name.clone()).collect();
             let node = t.user_node(&author, text, files);
+            let (slot, mark) = (t.tc.sink.at_once.clone(), t.tc.sink.arrival.clone());
+            let (shown, his_words) =
+                (self.his_words(sid, (mark.as_deref(), &slot), text, names)?)
+                    .map_or((None, vec![]), |(a, records)| (Some(a), records));
             self.title_input(session, text, first_file.as_deref());
             // The turn's admission rides in the input's frame (theseus-2uby),
             // and so does a new target, under the record's lock; the same one
@@ -1899,6 +1905,7 @@ impl TurnRunner {
                 .into_iter()
                 .chain(crate::taken::records(&t.tc.sink.messages, &node.id))
                 .chain(beside)
+                .chain(his_words)
                 .collect();
             let written = match &moved {
                 Some(runs_on) => t.tc.store.with_session(sid, |mut r| {
@@ -1931,6 +1938,7 @@ impl TurnRunner {
             }
             // Stored: the next request on its client's lane may run (theseus-klo2).
             crate::rpc::ordered::applied();
+            self.his_words_posted(&slot, shown.as_ref());
             t.tc.node_written(&node);
             if let Some(n) = &note {
                 t.tc.node_written(n);

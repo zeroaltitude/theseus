@@ -76,30 +76,37 @@ impl Shared {
         let kind = InteractionResponseType::DeferredUpdateMessage;
         self.respond(i, kind, None, false).await;
         let his = i.author_id().is_some_and(|u| self.is_owner(u.get()));
-        let said = match which {
-            _ if !his => Ok(NOT_HIS.to_string()),
-            'M' => cards::more(&self.core, &what).map(|p| match p {
-                None => TWICE.into(),
-                Some(p) if p.left == 0 => {
-                    format!("📇 The last: {}.", cards::people_count(p.people))
-                }
-                Some(p) => format!("📇 {}.", cards::people_count(p.people)),
-            }),
-            'O' => cards::each(&self.core, &what).map(|n| match n {
-                None => TWICE.into(),
-                Some(n) => format!("📇 {}, a card each.", cards::people_count(n)),
-            }),
-            'A' | 'R' => match cards::still(&self.core, &what) {
-                Ok((people, _)) => Ok(self.proposal_answer(which == 'A', &people, discord).await),
-                Err(e) => Err(e),
-            },
-            _ => Ok(STALE.to_string()),
+        if !his {
+            return self.followup(i, NOT_HIS).await;
+        }
+        // The proposals, and whole conversations for a quote: read off the threads that serve Discord.
+        let core = self.core.clone();
+        let read = tokio::task::spawn_blocking(move || read(&core, which, &what)).await;
+        let said = match read.unwrap_or_else(|e| Err(e.into())) {
+            Ok(Read::People(people)) => self.proposal_answer(which == 'A', &people, discord).await,
+            Ok(Read::Said(said)) => said,
+            Ok(Read::Erased) => {
+                self.take_quote_out(i).await;
+                return;
+            }
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "a press on a proposal card failed");
+                "⚠️ The proposals could not be read just now, so nothing was answered.".into()
+            }
         };
-        let said = said.unwrap_or_else(|e| {
-            tracing::warn!(error = %format!("{e:#}"), "a press on a proposal card failed");
-            "⚠️ The proposals could not be read just now, so nothing was answered.".into()
-        });
         self.followup(i, &said).await;
+    }
+
+    /// The pressed card quotes a message that was erased since: its words go, and its buttons.
+    async fn take_quote_out(&self, i: &Interaction) {
+        let Some(m) = &i.message else { return };
+        let edit = (self.http.update_message(m.channel_id, m.id))
+            .content(Some(ERASED))
+            .components(Some(&[]));
+        if let Err(e) = edit.await {
+            tracing::warn!(error = %e, "an erased message's words still stand on a proposal card");
+            self.followup(i, ERASED).await;
+        }
     }
 
     /// The proposals of `people` answered as the presser's act, and what that did.
@@ -171,6 +178,37 @@ impl Shared {
         }
     }
 }
+
+/// What a press is for, once the store is read.
+enum Read {
+    People(Vec<OntologyPersonProposals>),
+    Said(String),
+    Erased,
+}
+
+fn read(core: &theseus_core::Core, which: char, what: &str) -> anyhow::Result<Read> {
+    if which != 'M' && cards::quote_gone(core, what)? {
+        return Ok(Read::Erased);
+    }
+    Ok(match which {
+        'A' | 'R' => Read::People(cards::still(core, what)?.0),
+        'M' => Read::Said(match cards::more(core, what)? {
+            None => TWICE.into(),
+            Some(p) if p.left == 0 => format!("📇 The last: {}.", cards::people_count(p.people)),
+            Some(p) => format!("📇 {}.", cards::people_count(p.people)),
+        }),
+        'O' => Read::Said(match cards::each(core, what)? {
+            None => TWICE.into(),
+            Some(n) => format!("📇 {}, a card each.", cards::people_count(n)),
+        }),
+        _ => Read::Said(STALE.into()),
+    })
+}
+
+/// What stands on a card whose quote was erased.
+const ERASED: &str =
+    "📇 A message this card quoted was erased since, so its words are gone from here. Nothing was \
+                      answered; ask for fresh cards.";
 
 /// What a press is told when nobody on its card waits as it showed them.
 const STALE: &str = "This card is out of date: its people were answered already, or their proposals changed since it \

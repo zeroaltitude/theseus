@@ -6,7 +6,7 @@
 // is refused here, in the chat's own words, and no call is made.
 import { useEffect, useRef, useState } from 'react'
 import { Paperclip, SendHorizontal, X } from 'lucide-react'
-import type { Attachment, SessionInfo, SessionMode, SessionModeResult } from '@protocol'
+import type { Attachment, SessionInfo, SessionMode, SessionModeResult, TurnSubmitResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { BLANK, reading, resume, useComposing } from '@/lib/composing'
 import { addDraft, dropDraft, failDraft } from '@/lib/drafts'
@@ -26,7 +26,7 @@ export function Composer({ sid, session, running, focus = false, to, onSent }: {
   const { act, post, on } = useOpsAct()
   const { data: mode } = useRpc<SessionModeResult>('session.mode', { session_id: sid }, 0, { enabled: !!sid })
   // What is typed belongs to the session (`lib/composing.ts`): it outlives this box.
-  const { text, files, cs } = useComposing((s) => (sid ? s.book[sid] : undefined) ?? BLANK)
+  const { text, files, cs, unseen } = useComposing((s) => (sid ? s.book[sid] : undefined) ?? BLANK)
   const put = useComposing((s) => s.put)
   const setCs = (next: ComposerState) => { if (sid) put(sid, { cs: next }) }
   const setText = (next: string) => { if (sid) put(sid, { text: next }) }
@@ -52,6 +52,7 @@ export function Composer({ sid, session, running, focus = false, to, onSent }: {
   /** Whether it went: what is refused here leaves his words in the box. */
   const send = (input: string, steer: boolean, pressed: boolean): boolean => {
     setError(null)
+    if (sid && unseen) put(sid, { unseen: undefined })
     const refused = attachRefusal(files)
     if (refused) { setError(refused); return false }
     const draft = sid ? addDraft(sid, input) : null
@@ -59,6 +60,7 @@ export function Composer({ sid, session, running, focus = false, to, onSent }: {
     const sent = files
     const { params, clearOnOk } = submitOf({ sid, input, turnProfile, steer, attachments: sent })
     post('join', 'turn.submit', params)
+      .then((r) => { if (sid && (r as TurnSubmitResult | null)?.words_unseen) put(sid, { unseen: true }) })
       .then(() => { setFiles((was) => withoutSent(was, sent)); if (draft != null) dropDraft(draft); if (clearOnOk && sid) setTurnProfile(sid, null) })
       .catch((e: any) => { if (draft != null) failDraft(draft, e?.message ?? String(e)); else setError(e?.message ?? String(e)) })
     return true
@@ -99,6 +101,7 @@ export function Composer({ sid, session, running, focus = false, to, onSent }: {
   return (
     <>
       {error && <div className="mx-2 mb-1 rounded-md bg-fault/10 px-2.5 py-1 text-[12px] text-fault ring-1 ring-fault/30">{error}</div>}
+      {unseen && <div className="mx-2 mb-1 rounded-md bg-wait/10 px-2.5 py-1 text-[12px] text-wait ring-1 ring-wait/30">others there did not see your words</div>}
       {cs.kind === 'queued' && <div className="mx-2 mb-1 rounded-md bg-wait/10 px-2.5 py-1 text-[12px] text-wait ring-1 ring-wait/30">queued: {cs.text.slice(0, 80)}</div>}
       <div className="border-t border-line bg-hull/80 p-2">
         {files.length > 0 && (

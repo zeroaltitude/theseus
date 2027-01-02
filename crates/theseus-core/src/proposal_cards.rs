@@ -121,6 +121,21 @@ pub fn each(core: &Core, id: &str) -> Result<Option<usize>> {
     })
 }
 
+/// Whether a message the card `id` quotes was erased since: the card is not to be answered with its words on it.
+pub fn quote_gone(core: &Core, id: &str) -> Result<bool> {
+    let key = format!("{}.quoted", card_key(id));
+    let quoted: Vec<String> = core.store.get_meta(&key)?.unwrap_or_default();
+    let gone = |id: &String| {
+        let n = core.store.get_node(id)?;
+        anyhow::Ok(n.is_none_or(|(_, n)| matches!(n.body, crate::node::Body::Erased { .. })))
+    };
+    Ok(quoted
+        .iter()
+        .map(gone)
+        .collect::<Result<Vec<_>>>()?
+        .contains(&true))
+}
+
 fn card_key(id: &str) -> String {
     format!("people.card.{id}")
 }
@@ -155,6 +170,7 @@ fn put(core: &Core, people: &[&Person], q: &Quoting) -> Result<()> {
             (list_text(people, all, q), vec![all, "One by one"])
         }
     };
+    (core.store).put_meta(&format!("{}.quoted", card_key(&id)), &q.quoted.take())?;
     let row: Vec<[String; 2]> = (row.iter())
         .map(|w| [format!("prop:{}:{id}", &w[..1]), w.to_string()])
         .collect();
@@ -211,6 +227,8 @@ struct Quoting<'a> {
     never: Vec<String>,
     secret: exclude::Exclude,
     cuts: Cuts,
+    /// The messages quoted since this was last taken.
+    quoted: std::cell::RefCell<Vec<String>>,
 }
 
 impl<'a> Quoting<'a> {
@@ -227,6 +245,7 @@ impl<'a> Quoting<'a> {
             never: never.map(|n| spaced(&n)).collect(),
             secret: exclude::Exclude::new(secret),
             cuts: Cuts::live(),
+            quoted: Default::default(),
         })
     }
 
@@ -275,10 +294,14 @@ impl<'a> Quoting<'a> {
             }
             let text = crate::scrub::leave_unmaskable_out(self.cuts.mask(&l.text).text());
             let sentences = sentences(&text);
-            // Where the message says the whole name, a word of it alone may be somebody else's.
-            let whole = name.len() > 1 && sentences.iter().any(|s| named(s, &name, true).is_some());
+            // Where the message says the whole name, a word of it alone may be somebody else's; and so is a word that
+            // it gives somebody else anywhere ("Pell Marsh").
+            let whole =
+                name.len() > 1 && (sentences.iter()).any(|s| named(s, &name, true, &[]).is_some());
+            let shared: Vec<&str> = sentences.iter().flat_map(|s| theirs(s, &name)).collect();
             for s in sentences {
-                let at = named(s, &name, whole).filter(|_| out.len() < most && !never(&spaced(s)));
+                let at = named(s, &name, whole, &shared)
+                    .filter(|_| out.len() < most && !never(&spaced(s)));
                 let Some(at) = at else {
                     continue;
                 };
@@ -289,6 +312,7 @@ impl<'a> Quoting<'a> {
                         theseus_protocol::now_unix_ms(),
                     );
                     out.push((words, self.place(&n.session_id), day));
+                    self.quoted.borrow_mut().push(l.node.clone());
                 }
             }
         }
@@ -352,21 +376,34 @@ fn sentences(text: &str) -> Vec<&str> {
 
 /// Where `s` names the person, written as the name is: the `whole` name, or a word of it that can hardly be anything
 /// else. He decides by it, so a doubtful one is none: the word has its capital, not merely as the first of the
-/// sentence ("Will you come"), and no capitalised word that is not of the name beside it ("Pell Marsh").
-fn named(s: &str, name: &[&str], whole: bool) -> Option<usize> {
+/// sentence ("Will you come"), and the message gives it to nobody else (`shared`, as [`theirs`] finds them).
+fn named(s: &str, name: &[&str], whole: bool, shared: &[&str]) -> Option<usize> {
     let said: Vec<&str> = people::name_words(s).collect();
-    let capital = |w: &str| w.starts_with(char::is_uppercase);
-    let other = |w: Option<&&str>| w.is_some_and(|w| capital(w) && !name.contains(w));
     let alone = |i: usize| {
-        let (w, before) = (said[i], i.checked_sub(1).and_then(|b| said.get(b)));
+        let w = said[i];
         let sure = if capital(w) { i > 0 } else { name.len() == 1 };
-        name.contains(&w) && w.len() > 2 && sure && !other(before) && !other(said.get(i + 1))
+        name.contains(&w) && w.len() > 2 && sure && !shared.contains(&w)
     };
     let at = match whole {
         true => said.windows(name.len()).position(|w| w == name),
         false => (0..said.len()).find(|i| alone(*i)),
     }?;
     Some(said[at].as_ptr() as usize - s.as_ptr() as usize)
+}
+
+fn capital(w: &str) -> bool {
+    w.starts_with(char::is_uppercase)
+}
+
+/// The words of `name` that `s` has beside a capitalised word that is not of it: somebody else's there, or so they may be.
+fn theirs<'s>(s: &'s str, name: &[&str]) -> Vec<&'s str> {
+    let said: Vec<&str> = people::name_words(s).collect();
+    let other = |w: Option<&&str>| w.is_some_and(|w| capital(w) && !name.contains(w));
+    (0..said.len())
+        .filter(|&i| name.contains(&said[i]))
+        .filter(|&i| other(said.get(i + 1)) || i > 0 && other(said.get(i - 1)))
+        .map(|i| said[i])
+        .collect()
 }
 
 /// About `max` characters of `s` around `at`, without the marks that draw, link or mention.
@@ -404,7 +441,12 @@ mod tests {
     fn a_word_of_the_name_alone_is_no_name_where_it_may_be_another() {
         fn at<'s>(s: &'s str, name: &str) -> Option<&'s str> {
             let name: Vec<&str> = people::name_words(name).collect();
-            named(s, &name, false).map(|i| &s[i..])
+            let shared: Vec<&str> = sentences(s)
+                .into_iter()
+                .flat_map(|s| theirs(s, &name))
+                .collect();
+            let found = |s: &&'s str| named(s, &name, false, &shared).is_some();
+            sentences(s).into_iter().find(found)
         }
         for (said, name) in [
             ("Pell Marsh slept", "Pell Garrow"),
@@ -418,23 +460,25 @@ mod tests {
         ] {
             assert_eq!(at(said, name), None, "{said} for {name}");
         }
-        assert_eq!(
-            at("Pell Marsh met Pell there", "Pell Garrow"),
-            Some("Pell there")
-        );
-        assert_eq!(
-            at("they asked Will's crew", "Will Stone"),
-            Some("Will's crew")
-        );
-        assert_eq!(
-            at("user pgarrow approved", "pgarrow"),
-            Some("pgarrow approved")
-        );
+        for said in [
+            "They met Pell Marsh. Later Pell signed.",
+            "Later Pell signed. They met Pell Marsh.",
+            "They met Pell Marsh. And then Pell signed.",
+            "And then Pell signed. They met Pell Marsh.",
+        ] {
+            assert_eq!(at(said, "Pell Garrow"), None, "{said}");
+        }
+        let signed = "They met Ivo Marsh. And then Pell signed.";
+        assert_eq!(at(signed, "Pell Garrow"), Some("And then Pell signed."));
+        let crew = "they asked Will's crew";
+        assert_eq!(at(crew, "Will Stone"), Some(crew));
+        let login = "user pgarrow approved";
+        assert_eq!(at(login, "pgarrow"), Some(login));
     }
 
     #[test]
     fn the_whole_name_is_its_words_in_a_row() {
-        let whole = |s: &str| named(s, &["Wren", "Hale"], true).is_some();
+        let whole = |s: &str| named(s, &["Wren", "Hale"], true, &[]).is_some();
         assert!(whole("Wren-Hale's team") && !whole("Hale met Wren") && !whole("Wrenley Hale"));
     }
 }

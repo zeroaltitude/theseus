@@ -425,6 +425,7 @@ impl TurnRunner {
             fallback: t.fallback.as_ref().map(|f| f.fallback.clone()),
             later: self.later_of(&t, jobs, late > 0 && t.stop_reason != "stopped"),
             outside_roots: None,
+            words_unseen: None,
             nudged: t.nudge.result(t.tool_calls),
             promised: None,
             files: self.files_left(&t),

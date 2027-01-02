@@ -223,8 +223,8 @@ export function shutWhy(t: Talk, s: SessionInfo | undefined, bound: boolean, pas
 
 /** Who reads what he writes in a place, as far as it is known; `others`: somebody else may. */
 export function readBy(p: PlaceInfo | undefined): { others: boolean; words: string } {
-  if (p?.class === 'shared') return { others: true, words: 'others there see his answer, not your words' }
-  if (p?.others?.length) return { others: true, words: `${p.others.join(', ')} can see his answer, not your words` }
+  if (p?.class === 'shared') return { others: true, words: 'others there see your words and his answer' }
+  if (p?.others?.length) return { others: true, words: `${p.others.join(', ')} can see your words and his answer` }
   // Of a channel he bound private, who can view it is read from Discord; until it is, nobody knows.
   if (!p?.place.startsWith('discord:channel:') || p.others) return { others: false, words: 'only you two read it' }
   return { others: true, words: p.trusted_guild ? 'you trust its whole server, so who can see it is not read' : p.unchecked ? 'who can see it could not be read' : 'who can see it is not read yet' }

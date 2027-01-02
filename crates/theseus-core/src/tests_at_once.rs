@@ -60,6 +60,45 @@ impl Rig {
         turn
     }
 
+    /// The owner's own message, typed on `surface`.
+    fn submit_marked(
+        &self,
+        sid: &str,
+        input: &str,
+        surface: &str,
+    ) -> tokio::task::JoinHandle<theseus_protocol::TurnSubmitResult> {
+        let core = self.core.clone();
+        let mark = crate::exchange::OwnerMark {
+            node: String::new(),
+            in_person: true,
+            owner_handle: None,
+            peer: crate::exchange::Peer::Person,
+            agent: None,
+            surface: surface.into(),
+            place: String::new(),
+            arrived_session: sid.into(),
+            ran_session: sid.into(),
+            author: None,
+            at_ms: 0,
+        };
+        let (live, _) = core.live_profile();
+        let req = crate::turn::TurnRequest {
+            prompt: None,
+            sink: crate::bus::EventSink::new(core.bus.clone(), sid, None)
+                .from_owner(true)
+                .with_arrival(Some(mark)),
+            session: core.store.get_session(sid).unwrap().unwrap(),
+            input: Some(input.into()),
+            target: core.runner.resolve_target(&live, None, None, None).unwrap(),
+            author: "web#1".into(),
+            attachments: vec![],
+            arrived: None,
+            reply_to: None,
+            answer_at: None,
+        };
+        tokio::spawn(async move { core.runner.run(req).await.unwrap() })
+    }
+
     fn will_say(&self, texts: &[&str]) {
         let mut b = self.fake.beside.lock().unwrap();
         b.extend(texts.iter().map(|t| t.to_string()));
@@ -562,4 +601,53 @@ async fn the_question_that_opened_the_turn_is_looked_at_with_work_for_the_other(
     let asked = checks(&r);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(asked[0].contains("measure the tide"), "{asked:?}");
+}
+
+/// What he writes from the web into a channel others read, while a turn of it runs, is posted there once and before the
+/// answer to it: with the answer beside the turn (a channel of his that another reads), and where the turn itself takes
+/// it in (a shared one). Not what he writes at his terminal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_words_from_the_web_stand_before_the_answer_to_them() {
+    use crate::places::{BoundPlace, Viewed};
+    let place = "discord:channel:314159265358979323";
+    for (private, surface, kinds) in [
+        (true, "web", vec!["his_words", "answer", "reply"]),
+        (false, "web", vec!["his_words", "reply"]),
+        (false, "cli", vec!["reply"]),
+    ] {
+        let said = |t| Scripted::text(t);
+        let script = slow_turn(vec![said("Six metres."), said("Pier four."), said("Yes.")]);
+        let r = rig(script, 3_000, 60);
+        r.will_say(&["DONE\nPier four."]);
+        let sid = r.session(false);
+        // At work before the place is bound: a shared one offers it no such tool.
+        let turn = r.at_work(&sid).await;
+        r.core.runner.place_rule.bind(vec![BoundPlace {
+            target: place.into(),
+            name: "#lab".into(),
+            private,
+            ..Default::default()
+        }]);
+        let ben = Viewed::Others(vec!["ben".into()]);
+        r.core.runner.place_rule.viewed(place, ben);
+        let bare = place.strip_prefix("discord:").unwrap();
+        r.core.outbox.bind_place(bare, &sid).unwrap();
+        let his = r.submit_marked(&sid, "which pier?", surface).await.unwrap();
+        turn.await.unwrap();
+        assert_eq!(his.words_unseen, None);
+        let posts = r.core.outbox.open_for(place);
+        let got: Vec<&str> = (posts.iter().map(crate::outbox::kind_of))
+            .filter(|k| ["his_words", "answer", "reply"].contains(k))
+            .collect();
+        assert_eq!(got, kinds, "private: {private}, {surface}");
+        if surface == "web" {
+            let first = crate::outbox::body_of(&posts[0]);
+            assert_eq!(first["text"], "which pier?");
+        }
+        let heard = talk(&r, &sid);
+        let once = heard
+            .iter()
+            .filter(|(w, t)| *w == "he" && t == "which pier?");
+        assert_eq!(once.count(), 1, "in the conversation once: {heard:?}");
+    }
 }
