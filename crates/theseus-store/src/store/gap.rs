@@ -1,6 +1,7 @@
 //! The index gap's state: where the log's frames outrun the index, since when,
 //! for how many batches, and why. The log keeps recording through it and
-//! nothing is refused; what the gap costs is that no checkpoint claims past it,
+//! refuses nothing, though the caller whose frame opened it is answered with
+//! an error; what the gap costs is that no checkpoint claims past it,
 //! so the next open replays from the last good checkpoint. It is never
 //! invisible: health carries it and the owner is told once (theseus-lu5n; the
 //! owner, 2026-11-09, on keeping the daemon recording and telling him instead

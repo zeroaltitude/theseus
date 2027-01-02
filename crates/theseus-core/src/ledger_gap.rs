@@ -40,17 +40,18 @@ pub fn gap_of(g: theseus_store::IndexGap) -> LedgerGap {
 }
 
 /// The owner's post: the rule, when it tripped and why, the batches since,
-/// that nothing was refused, and what the next open does.
+/// that a turn may have been told as failed, and what a restart does.
 pub fn notice_text(g: &LedgerGap) -> String {
     let l = crate::wake::local(g.since_ms);
     let n = g.batches_since;
-    // An FYI: no caller was refused, and the watcher found it on its own (issue 100).
+    // An FYI: the watcher found it on its own (issue 100). The turn whose frame the index refused was told as failed, though its
+    // record stands in the log (issue 7).
     let said = note(
         Kind::Fyi,
         "Theseus's index missed a write; its record did not",
-        "Everything is still recorded and nothing was refused. A search may miss what is newest until Theseus restarts, which \
-         puts it right.",
-        "Nothing to do now: any restart mends it. You are told once.",
+        "Everything is recorded. One turn may have been told as failed: send it again if you need the answer. A restart puts \
+         the index right.",
+        "Until then a search may miss what is newest. You are told once.",
     );
     crate::owner_note::detailed(
         &said,
@@ -169,20 +170,20 @@ mod tests {
     }
 
     #[test]
-    fn the_notice_names_the_rule_the_batches_and_that_nothing_was_refused() {
+    fn the_notice_names_the_rule_the_batches_and_the_turn_that_may_have_failed() {
         let t = notice_text(&gap(3));
         assert!(crate::owner_note::is_headed(&t), "{t}");
         assert!(t.contains(RULE), "{t}");
         assert!(t.contains(", 3 writes · "), "{t}");
         assert!(t.contains("disk full"), "{t}");
         assert!(
-            t.contains("Everything is still recorded and nothing was refused."),
+            t.contains(
+                "Everything is recorded. One turn may have been told as failed: send it again if you need the answer. A \
+                 restart puts the index right."
+            ),
             "{t}"
         );
-        assert!(
-            t.contains("until Theseus restarts, which puts it right"),
-            "{t}"
-        );
+        assert!(!t.contains("refused"), "a turn was: {t}");
         assert!(notice_text(&gap(1)).contains(", 1 write · "));
     }
 
