@@ -85,6 +85,9 @@ impl Names {
     }
 }
 
+/// What stands beside the turns, in dollars, and how much of it, in micros, is the most some calls may have cost.
+type Beside = (f64, Option<u64>);
+
 impl Core {
     /// Fills `out`'s groups with the parts' names, each with its flows, and says what stands beside the turns.
     pub(super) fn spend_by_part(
@@ -108,7 +111,7 @@ impl Core {
         sorter: &mut Sorter<'_>,
         p: &LedgerSpendParams,
         turns: &[Booked],
-    ) -> Result<(Names, Option<(f64, Option<u64>)>), RpcFailure> {
+    ) -> Result<(Names, Option<Beside>), RpcFailure> {
         let mut names = Names::default();
         let mut so_far: HashMap<&str, f64> = HashMap::new();
         let mut seen = HashSet::new();
