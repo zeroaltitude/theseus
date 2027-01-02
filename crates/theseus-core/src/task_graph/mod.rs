@@ -590,6 +590,8 @@ impl NewTask<'_> {
             review: None,
             cost_usd: None,
             cost_with_parts_usd: None,
+            cost_tasks_usd: None,
+            cost_discussions_usd: None,
             created_at_ms: now_ms,
             updated_at_ms: now_ms,
         }

@@ -16,4 +16,4 @@ to?: number,
 /**
  * Only the turns whose row comes after this one: what is new since the last read (`LogResult::last`).
  */
-after?: number, };
+after?: number, project?: string, };

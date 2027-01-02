@@ -23,6 +23,10 @@ pub struct LogReadParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub after: Option<u64>,
+    /// Only what was said for this project, whenever it was: the newest turns, each with all it cost (366).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

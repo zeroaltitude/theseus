@@ -281,6 +281,14 @@ pub struct TaskRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional, type = "number"))]
     pub cost_with_parts_usd: Option<Dollars>,
+    /// A project's two parts, which make its whole: its tasks with its weekly reviews, and what was said for it, which is
+    /// each turn of a conversation that was attached to it when that turn began. A task that was started there is a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub cost_tasks_usd: Option<Dollars>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional, type = "number"))]
+    pub cost_discussions_usd: Option<Dollars>,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
 }

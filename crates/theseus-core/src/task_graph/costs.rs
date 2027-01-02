@@ -90,6 +90,15 @@ impl Sums<'_> {
     }
 }
 
+fn costs(t: &TaskRecord) -> [Option<Dollars>; 4] {
+    [
+        t.cost_usd,
+        t.cost_with_parts_usd,
+        t.cost_tasks_usd,
+        t.cost_discussions_usd,
+    ]
+}
+
 impl Core {
     /// Every record that has ended, and every project, with what it cost: how many were put right. None while what was paid
     /// outside the turns' books is not read to its end.
@@ -143,19 +152,28 @@ impl Core {
                 }
             }
         }
+        let mut said: HashMap<String, u64> = HashMap::new();
+        for (_, s) in self.beside.said() {
+            *said.entry(s.project).or_default() += s.micros;
+        }
         let mut kept = 0;
         for t in &all {
             let project = t.kind == TaskKind::Project;
             if !t.state.is_closed() && !project {
                 continue;
             }
-            let whole = sums.whole(&t.id, 64);
-            let (own, whole) = match project {
-                true => (whole, None),
-                false => (sums.itself(&t.id), whole),
+            let parts = sums.whole(&t.id, 64);
+            let now = match (project, said.get(&t.id).copied()) {
+                (false, _) => [sums.itself(&t.id), parts, None, None],
+                (true, said) => [
+                    parts.into_iter().chain(said).reduce(u64::saturating_add),
+                    None,
+                    parts,
+                    said,
+                ],
             };
-            let now = [own, whole].map(|m| m.map(Dollars::of_micros));
-            if now == [t.cost_usd, t.cost_with_parts_usd] || own.is_none() && whole.is_none() {
+            let now = now.map(|m| m.map(Dollars::of_micros));
+            if now == costs(t) || now == [None; 4] {
                 continue;
             }
             // The lock every writer of it takes, and the record as it is by then.
@@ -167,7 +185,12 @@ impl Core {
                 continue;
             };
             if t.state.is_closed() || project {
-                [t.cost_usd, t.cost_with_parts_usd] = now;
+                [
+                    t.cost_usd,
+                    t.cost_with_parts_usd,
+                    t.cost_tasks_usd,
+                    t.cost_discussions_usd,
+                ] = now;
                 self.store.append(&[super::as_it_is(&t)?])?;
                 kept += 1;
             }

@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use theseus_kernel::{ExecState, Execution};
+use theseus_kernel::{micros_to_usd, ExecState, Execution};
 use theseus_protocol::fleet::FleetState;
 use theseus_protocol::log::{LogBoat, LogReadParams, LogResult, LogTurn};
 use theseus_protocol::ship::DeckTurn;
@@ -64,6 +64,9 @@ fn who(
 
 impl Core {
     pub(super) fn log_read(&self, p: &LogReadParams) -> Result<LogResult, RpcFailure> {
+        if let Some(project) = &p.project {
+            return self.said_for(project);
+        }
         let now = p.until_ms.unwrap_or_else(now_unix_ms);
         let mut sorter = Sorter::new(self);
         let mut out = LogResult::default();
@@ -114,6 +117,29 @@ impl Core {
         }
         (out.turns).sort_by_key(|t| (t.turn.at_ms - t.turn.ms.min(t.turn.at_ms), t.turn.position));
         out.boats = self.log_boats(&mut sorter, (p.since_ms, now), work)?;
+        Ok(out)
+    }
+
+    /// The newest turns that were said for `project`, and when the newest that is left out began.
+    fn said_for(&self, project: &str) -> Result<LogResult, RpcFailure> {
+        let (mut sorter, mut out) = (Sorter::new(self), LogResult::default());
+        let said = self.beside.said().into_iter().rev();
+        for (turn_id, s) in said.filter(|(_, s)| s.project == project) {
+            if out.turns.len() == PAGE {
+                out.older = Some((0, s.at));
+                break;
+            }
+            let belongs = sorter.of(&s.session, Some(&turn_id));
+            let turn = DeckTurn {
+                turn_id,
+                session_id: s.session,
+                at_ms: s.at,
+                usd: micros_to_usd(s.micros),
+                ..Default::default()
+            };
+            out.turns.push(self.log_turn(turn, belongs)?);
+        }
+        out.turns.reverse();
         Ok(out)
     }
 

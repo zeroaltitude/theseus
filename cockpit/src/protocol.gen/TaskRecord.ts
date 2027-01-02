@@ -57,4 +57,4 @@ due_at_ms?: number,
 /**
  * A project's weekly review: the id of its routine (`ses_…`).
  */
-review?: string, cost_usd?: number, cost_with_parts_usd?: number, created_at_ms: number, updated_at_ms: number, };
+review?: string, cost_usd?: number, cost_with_parts_usd?: number, cost_tasks_usd?: number, cost_discussions_usd?: number, created_at_ms: number, updated_at_ms: number, };

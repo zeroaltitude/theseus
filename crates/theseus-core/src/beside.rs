@@ -16,7 +16,7 @@ use std::sync::Mutex;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use theseus_kernel::usd_to_micros;
+use theseus_kernel::{usd_to_micros, SessionKind};
 use theseus_protocol::Usage;
 use theseus_store::pages::ledger_kind;
 use theseus_store::{kinds, Page};
@@ -25,7 +25,7 @@ use crate::ledger::LedgerRow;
 use crate::store::Store;
 
 /// The record's key; a new one when [`of`] changes what a row counts, and the past is read again.
-const KEY: &str = "spend.beside.2";
+const KEY: &str = "spend.beside.3";
 pub(crate) const STEP: u64 = 6 * 3_600_000;
 /// Rows read at a time, and the most a start reads again.
 const PAGE: usize = 512;
@@ -57,12 +57,14 @@ const OWN: [&str; 7] = [
     "completion.late_after_cancel",
 ];
 
-/// The rows that tell which turn booked its calls, and which never will.
-const TURNS: [&str; 4] = [
+/// The rows that tell which turn booked its calls and which never will, and for which project a turn was ([`Said`]).
+const TURNS: [&str; 6] = [
     "provider.call",
     "turn.ended",
     "turn.failed",
     "server.started",
+    "turn.started",
+    "session.project",
 ];
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -125,6 +127,28 @@ struct Call {
     cost: Cost,
 }
 
+/// A turn of a conversation that was attached to a project when it began (366): that project for good, and all it cost.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Said {
+    pub project: String,
+    pub session: String,
+    pub at: u64,
+    pub micros: u64,
+}
+
+/// The project a turn of `session` that begins now is for: none of a task's or a routine's, whose costs are a task's.
+pub(crate) fn project_of(store: &Store, session: &str) -> Option<String> {
+    crate::project::involved::attached(store, session).filter(|_| talks(store, session))
+}
+
+fn talks(store: &Store, session: &str) -> bool {
+    let rec = store.get_session::<crate::session::SessionRecord>(session);
+    rec.ok()
+        .flatten()
+        .is_some_and(|r| r.kind != SessionKind::Task)
+        && crate::routine::spec_of(store, session).is_none()
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
     through: u64,
@@ -133,6 +157,11 @@ struct Kept {
     open: BTreeMap<String, Vec<Call>>,
     /// The calls of the turns that were cut off.
     lost: Vec<Call>,
+    /// The turns that were said for a project, by turn, and of each session its newest, where that is one.
+    said: BTreeMap<String, Said>,
+    newest: BTreeMap<String, String>,
+    /// What each conversation is attached to, as its changes say: for the turns from before a turn's start said it.
+    attached: BTreeMap<String, String>,
     /// Rows read since it was written.
     #[serde(skip)]
     unkept: usize,
@@ -140,11 +169,43 @@ struct Kept {
 
 impl Kept {
     /// What `row` says of its turn's books.
-    fn turns(&mut self, row: &LedgerRow) {
+    fn turns(&mut self, store: &Store, row: &LedgerRow) {
         match (row.kind.as_str(), &row.turn_id) {
             ("server.started", _) => {
-                let cut = std::mem::take(&mut self.open).into_values().flatten();
-                self.lost.extend(cut);
+                for (turn, calls) in std::mem::take(&mut self.open) {
+                    for c in calls {
+                        self.for_project(Some(&turn), &c.whose, c.cost.micros);
+                        self.lost.push(c);
+                    }
+                }
+            }
+            ("session.project", _) => {
+                if let Some(s) = row.session_id.as_ref().filter(|s| talks(store, s)) {
+                    match row.data["project"].as_str() {
+                        Some(p) => self.attached.insert(s.clone(), p.into()),
+                        None => self.attached.remove(s),
+                    };
+                }
+            }
+            ("turn.started", Some(turn)) => {
+                let Some(s) = &row.session_id else { return };
+                let project = match row.data.get("project") {
+                    Some(p) => p.as_str(),
+                    None => self.attached.get(s).map(String::as_str),
+                };
+                let Some(project) = project.map(str::to_string) else {
+                    self.newest.remove(s);
+                    return;
+                };
+                let (session, at) = (s.clone(), row.at_unix_ms);
+                self.newest.insert(s.clone(), turn.clone());
+                let said = Said {
+                    project,
+                    session,
+                    at,
+                    micros: 0,
+                };
+                self.said.insert(turn.clone(), said);
             }
             ("provider.call", Some(turn)) => {
                 let call = of(row).map(|(whose, cost)| Call {
@@ -154,8 +215,22 @@ impl Kept {
                 });
                 self.open.entry(turn.clone()).or_default().extend(call);
             }
-            (_, Some(turn)) => drop(self.open.remove(turn)),
+            (_, Some(turn)) => {
+                self.open.remove(turn);
+                let usd = row.data["cost_usd"].as_f64().unwrap_or(0.0);
+                self.for_project(Some(turn), "", usd_to_micros(usd));
+            }
             _ => {}
+        }
+    }
+
+    /// What `turn`, or else the newest turn of `whose` session, cost goes to the project it was said for, if to any.
+    fn for_project(&mut self, turn: Option<&String>, whose: &str, micros: u64) {
+        let session = whose.split('|').next().unwrap_or_default();
+        let newest = self.newest.get(session);
+        let turn = turn.filter(|t| self.said.contains_key(*t)).or(newest);
+        if let Some(said) = turn.and_then(|t| self.said.get_mut(t)) {
+            said.micros += micros;
         }
     }
 
@@ -191,8 +266,9 @@ impl Beside {
         };
         for r in &rows {
             if TURNS.contains(&r.kind.as_str()) {
-                k.turns(r);
+                k.turns(store, r);
             } else if let Some((whose, cost)) = of(r) {
+                k.for_project(r.turn_id.as_ref(), &whose, cost.micros);
                 let step = k.steps.entry(r.at_unix_ms / STEP).or_default();
                 add(step, whose, &cost);
             }
@@ -221,6 +297,15 @@ impl Beside {
             }
         }
         Some(out)
+    }
+
+    /// The turns that were said for a project, the oldest first.
+    pub(crate) fn said(&self) -> Vec<(String, Said)> {
+        let kept = self.kept.lock().unwrap();
+        let said = kept.iter().flat_map(|k| &k.said);
+        let mut said: Vec<_> = said.map(|(t, s)| (t.clone(), s.clone())).collect();
+        said.sort_by_key(|(_, s)| s.at);
+        said
     }
 
     /// What was paid from `since` to `until`, both included: none while the past is still being read.

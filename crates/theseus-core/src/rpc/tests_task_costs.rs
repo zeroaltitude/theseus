@@ -211,6 +211,77 @@ fn a_record_says_its_own_cost_and_with_its_parts_and_a_project_the_whole() {
     assert_eq!(w.says("alone"), own(33.0));
 }
 
+/// A turn is for the project its conversation was attached to as it began, and for no other after that; what it paid beside its
+/// books goes with it. A task it started is a task. A turn from before its start said so goes by the attachment's own row.
+#[test]
+fn what_is_said_for_a_project_is_its_discussions_and_stays_with_it() {
+    let mut w = world();
+    let talk = (w.r).open(SessionKind::Conversation, "operator", "talk", None);
+    w.by.insert("talk", talk);
+    let harbour = json!({"project": "tsk_harbour"});
+    let began = |w: &World, name: &str, turn: &str, data: serde_json::Value| {
+        w.row(name, "turn.started", Some(turn), data);
+    };
+    let ended = |w: &World, name: &str, turn: &str, usd: f64| {
+        w.row(name, "turn.ended", Some(turn), json!({"cost_usd": usd}));
+    };
+    began(&w, "talk", "trn_early", json!({}));
+    ended(&w, "talk", "trn_early", 128.0);
+    w.row("talk", "session.project", None, harbour.clone());
+    // A task of his that he put there by hand: its turns are a task's.
+    w.row("open", "session.project", None, harbour.clone());
+    began(&w, "open", "trn_task", json!({}));
+    ended(&w, "open", "trn_task", 256.0);
+    began(&w, "talk", "trn_old", json!({}));
+    ended(&w, "talk", "trn_old", 0.5);
+    began(&w, "talk", "trn_new", harbour.clone());
+    let moved = json!({"project": "tsk_elsewhere", "was": "tsk_harbour"});
+    w.row("talk", "session.project", None, moved);
+    w.row(
+        "talk",
+        "profile.asked",
+        Some("trn_new"),
+        json!({"cost_usd": 0.01}),
+    );
+    w.row(
+        "talk",
+        "turn.answered_beside",
+        None,
+        json!({"cost_usd": 0.02}),
+    );
+    ended(&w, "talk", "trn_new", 1.0);
+    // The next one is cut off by a restart, and the one after it is for no project.
+    began(&w, "talk", "trn_cut", harbour);
+    w.row(
+        "talk",
+        "provider.call",
+        Some("trn_cut"),
+        json!({"cost_usd": 2.0}),
+    );
+    w.row("", "server.started", None, json!({}));
+    began(&w, "talk", "trn_none", json!({"project": null}));
+    ended(&w, "talk", "trn_none", 512.0);
+    w.row("talk", "profile.asked", None, json!({"cost_usd": 1_024.0}));
+    w.keep();
+    let t = get(&w.r.core.store, "tsk_harbour").unwrap().unwrap();
+    let [whole, tasks, said] =
+        [t.cost_usd, t.cost_tasks_usd, t.cost_discussions_usd].map(|c| c.unwrap().0);
+    assert_eq!((tasks, said), (95.75, 3.53));
+    assert_eq!(whole, 99.28);
+    let p = theseus_protocol::log::LogReadParams {
+        project: Some("tsk_harbour".into()),
+        ..Default::default()
+    };
+    let read = w.r.core.log_read(&p).unwrap();
+    let turns: Vec<_> = (read.turns.iter())
+        .map(|t| (t.turn.turn_id.as_str(), t.turn.usd))
+        .collect();
+    assert_eq!(
+        turns,
+        [("trn_old", 0.5), ("trn_new", 1.03), ("trn_cut", 2.0)]
+    );
+}
+
 /// The end itself writes the number: no reader sees an ended task without it, where its turns have booked any.
 #[test]
 fn the_frame_that_ends_a_task_says_what_it_cost() {

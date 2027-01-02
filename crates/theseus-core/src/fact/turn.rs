@@ -38,6 +38,8 @@ pub struct TurnStarted<'a> {
     pub attachments: usize,
     /// Who asked: a client (`web#3`), or `harness`.
     pub author: &'a str,
+    /// The project its conversation is attached to as it begins: its cost is that project's for good (`beside::Said`).
+    pub project: Option<String>,
     /// What it waited for, in microseconds from its arrival: its secrets
     /// (theseus-qa0), arrival to admission (the secrets included), and
     /// admission and the turn lock alone.
@@ -54,7 +56,7 @@ impl Fact for TurnStarted<'_> {
 
     fn row(&self) -> Value {
         let t = self.target;
-        let mut row = json!({"input_chars": self.input_chars, "profile": t.profile, "provider": t.provider, "model": t.model, "execution_id": self.execution_id, "kernel_turn": self.kernel_turn, "continuation": self.continuation, "author": self.author});
+        let mut row = json!({"input_chars": self.input_chars, "profile": t.profile, "provider": t.provider, "model": t.model, "execution_id": self.execution_id, "kernel_turn": self.kernel_turn, "continuation": self.continuation, "author": self.author, "project": self.project});
         if self.attachments > 0 {
             row["attachments"] = json!(self.attachments);
         }

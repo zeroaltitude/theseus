@@ -18,6 +18,7 @@ import { FullWidth } from '../frame/Columns'
 import { CHANGE, besideOf, costNotes, costOf, dayWords, isOver, nameOf, nextOf, starterLine, STARTER_WORDS, type Book, type Entry, type Starter } from './model'
 import { outlineOf, type Group, type Row, type Tie } from './outline'
 import { opsHref } from './ops'
+import { Discussions } from './Discussions'
 import { ChooseToggle, Tick, type Choosing } from './Inbox'
 import { At, Empty, GoTo, Money, Soon, State, When } from './parts'
 
@@ -70,8 +71,9 @@ export function Outline({ rank, led, show, book, projects, records, c, now, sel,
             <dd className="wk-fact-s" title="every task and subtask of the project; its runs are no tasks">tasks; {g.milestones_total ? `${g.milestones_done} of ${g.milestones_total} milestones` : 'no milestones'}{g.overdue > 0 && <span className="text-wait">, {g.overdue} past its date</span>}</dd></div>
           <div><dt title={COST_WHOLE}>Cost on record</dt>
             <dd title={COST_WHOLE}>{record?.cost_usd != null ? <span className="num">{usd(record.cost_usd, 2)}</span> : cost.listed === 0 ? 'No runs yet' : cost.usd == null ? 'Not known' : <span className="num">{usd(cost.usd, 2)}</span>}</dd>
-            <dd className="wk-fact-s">{record?.cost_usd != null ? ['its tasks, and what it spent itself', cost.reviewUsd > 0 && `${usd(cost.reviewUsd, 2)} of it weekly reviews`].filter(Boolean).join('; ') : cost.usd == null ? `no sum: ${cost.missing} of ${cost.listed} listed ${cost.listed === 1 ? 'run' : 'runs'} ${cost.missing === 1 ? 'has' : 'have'} no cost on record` : [cost.listed > 0 && `${cost.counted} listed ${cost.counted === 1 ? 'run' : 'runs'}`, cost.reviewUsd > 0 && `${usd(cost.reviewUsd, 2)} of it weekly reviews`, ...costNotes(cost)].filter(Boolean).join('; ')}</dd></div>
+            <dd className="wk-fact-s">{record?.cost_usd != null ? [record.cost_discussions_usd == null ? 'its tasks' : `${usd(record.cost_tasks_usd ?? 0, 2)} its tasks, ${usd(record.cost_discussions_usd, 2)} discussions`, cost.reviewUsd > 0 && `${usd(cost.reviewUsd, 2)} of it weekly reviews`].filter(Boolean).join('; ') : cost.usd == null ? `no sum: ${cost.missing} of ${cost.listed} listed ${cost.listed === 1 ? 'run' : 'runs'} ${cost.missing === 1 ? 'has' : 'have'} no cost on record` : [cost.listed > 0 && `${cost.counted} listed ${cost.counted === 1 ? 'run' : 'runs'}`, cost.reviewUsd > 0 && `${usd(cost.reviewUsd, 2)} of it weekly reviews`, ...costNotes(cost)].filter(Boolean).join('; ')}</dd></div>
         </dl>
+        {record?.cost_discussions_usd != null && <Discussions project={record.id} now={now} />}
         {record && <TaskActs r={record} projects={projects} records={records} className="wk-head-acts" />}
         {p.acceptance.length > 0 && <details className="wk-accept"><summary>What done means</summary><ul>{p.acceptance.map((a, i) => <li key={i}>{a}</li>)}</ul></details>}
       </header>
@@ -101,7 +103,7 @@ export function Outline({ rank, led, show, book, projects, records, c, now, sel,
   )
 }
 
-const COST_WHOLE = 'What its record keeps: every run of its tasks, each counted once, and what the project spent itself. Until that is there, what the runs listed here cost.'
+const COST_WHOLE = 'What its record keeps: every run of its tasks and every discussion about it, each counted once. A task that a discussion started counts as a task. Until that is there, what the runs listed here cost.'
 
 /** How many open tasks there are to choose from. */
 const g0 = (groups: readonly Group[]): number => groups.flatMap((g) => g.rows).filter((r) => r.kind === 'entry' && r.entry.record && !r.entry.task && !isOver(r.entry.stand)).length

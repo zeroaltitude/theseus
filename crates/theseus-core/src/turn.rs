@@ -670,6 +670,7 @@ impl<'a> Turn<'a> {
             input_chars: input.map(|s| s.chars().count()),
             attachments: files,
             author,
+            project: crate::beside::project_of(self.tc.store, self.tc.session_id),
             secrets_us: waits.secrets_us,
             lock_us: waits.lock_us,
             admit_us: waits.admit_us,
