@@ -361,7 +361,7 @@ async fn a_first_message_past_the_window_fails_at_once_without_a_retry() {
     assert_eq!(te.class, WINDOW_CLASS);
     let message = format!("{:#}", te.source);
     assert!(
-        message.contains("nothing earlier in the session can be dropped"),
+        message.contains("nothing earlier in it can be dropped"),
         "{message}"
     );
     assert_eq!(r.fake.requests().len(), 1);

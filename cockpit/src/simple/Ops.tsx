@@ -509,7 +509,7 @@ function Detail({ stages, needs, item, row, session, rows, records, confirms, no
           <Details stages={stages} needs={needs} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={onPick} onTalk={() => onTab?.('talk')} />
         </div>
       )}
-      {item && !sid && <div className="p-3 text-[12.5px] text-ink-faint">It belongs to no session: answering it is all there is to do.</div>}
+      {item && !sid && <div className="p-3 text-[12.5px] text-ink-faint">It belongs to no place and no task: answering it is all there is to do.</div>}
     </Panel>
     </div>
   )

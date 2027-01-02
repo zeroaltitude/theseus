@@ -92,7 +92,7 @@ impl Core {
     pub(super) fn voice_show(&self, p: VoiceShowParams) -> Result<VoiceShowResult, RpcFailure> {
         if let Some(id) = &p.session_id {
             if self.store.get_session::<SessionRecord>(id)?.is_none() {
-                return Err(RpcFailure::invalid(anyhow!("no session {id}")));
+                return Err(RpcFailure::invalid(anyhow!("nothing has the id {id}")));
             }
         }
         let who = self.voice_of(p.session_id.as_deref());

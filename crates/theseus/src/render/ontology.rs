@@ -51,8 +51,8 @@ pub fn ontology_categories_lines(categories: &[OntologyCategory]) -> Vec<String>
         };
         let held = match c.members {
             0 => String::new(),
-            1 => "  1 session".into(),
-            n => format!("  {n} sessions"),
+            1 => "  1 conversation".into(),
+            n => format!("  {n} conversations"),
         };
         out.push(format!("{pad}{} ({}){held}{guide}", c.name, c.id));
         if !c.handles.is_empty() {
@@ -117,9 +117,9 @@ pub fn person_row_lines(g: &OntologyPersonProposals) -> Vec<String> {
         },
         g.sessions,
         if g.sessions == 1 {
-            "session"
+            "conversation"
         } else {
-            "sessions"
+            "conversations"
         },
         n,
         if n == 1 { "proposal" } else { "proposals" },
@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(lines[0], "People: 2 people, 6 proposals.");
         assert_eq!(
             lines[1],
-            "Marlo Quill (person, new)  2 sessions, 3 proposals  0.62-0.95 act/confirm  real 0.91  with \"Marlo\" \
+            "Marlo Quill (person, new)  2 conversations, 3 proposals  0.62-0.95 act/confirm  real 0.91  with \"Marlo\" \
              as Marlo Quill?"
         );
         assert_eq!(lines[2], "    Keeps the tide tables.; in \"Moorings\"");

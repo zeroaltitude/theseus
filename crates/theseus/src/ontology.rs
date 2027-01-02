@@ -279,7 +279,7 @@ async fn row_accept(
         .await?;
     output(json, v, |r: OntologyProposalAcceptAllResult| {
         println!(
-            "{} of {}'s {} accepted, as {to}; each session joins at its next turn.",
+            "{} of {}'s {} accepted, as {to}; each conversation joins at its next turn.",
             r.accepted.len(),
             row.name,
             count_proposals(row.judgments.len())
@@ -376,11 +376,11 @@ async fn person(conn: &mut Conn, json: bool, cmd: PersonCmd) -> Result<()> {
             output(json, v, |m: OntologyPersonMerged| {
                 match m.undone {
                     true => println!(
-                        "undid the merge of {} into {}: {} sessions' lists as they were.",
+                        "undid the merge of {} into {}: {} conversations' lists as they were.",
                         m.absorbed, m.survivor.id, m.sessions
                     ),
                     false => println!(
-                        "merged {} into {} ({}): {} sessions moved{}.",
+                        "merged {} into {} ({}): {} conversations moved{}.",
                         m.absorbed,
                         m.survivor.name,
                         m.survivor.id,
@@ -439,7 +439,7 @@ async fn guide(conn: &mut Conn, json: bool, category: String, text: Option<Strin
         match g.text.is_empty() {
             true => println!("{}: no guidance (version {}).", g.category, g.version),
             false => println!(
-                "{}: guidance version {}, {} bytes, digest {}. A session that carries it \
+                "{}: guidance version {}, {} bytes, digest {}. A conversation that carries it \
                  reads it at its next turn.",
                 g.category,
                 g.version,

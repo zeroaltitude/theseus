@@ -28,7 +28,7 @@ test('the tree puts each child under its parent, oldest first, and an orphan is 
 
 test('a claim shows while it holds, and a waiting change asks as its card does', () => {
   const t = task('tsk_000000reef', 1, { claim: { by: 'exe_0000lagoon', session: 'ses_0000lagoon', until_ms: 1_800_000 } })
-  assert.equal(claimWords(t, 60_000), 'claimed by session lagoon · 29m left')
+  assert.equal(claimWords(t, 60_000), 'claimed by lagoon · 29m left')
   assert.equal(claimWords(t, 1_800_000), null)
   t.proposal = { acceptance: ['every marker has a depth'], abandon: false, by: 'ses_0000lagoon', card: 'act_0000card', base_version: 1, at_ms: 2 }
   assert.equal(changeWords(t), 'Change the acceptance of tsk_000000reef (the tsk_000000reef part)?')

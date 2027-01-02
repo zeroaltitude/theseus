@@ -266,7 +266,7 @@ impl Core {
         }
         let execution = self
             .execution_of(session_id)
-            .map_err(|e| format!("reading the session: {e:#}"))?;
+            .map_err(|e| format!("reading the conversation: {e:#}"))?;
         let Some(e) = execution.and_then(|id| self.kernel.execution(&id).ok().flatten()) else {
             return Ok(());
         };
@@ -281,7 +281,7 @@ impl Core {
             w => format!(" (it counts the last {})", theseus_kernel::window_words(w)),
         };
         Err(format!(
-            "this session is at its spend limit ({} of {} spent): reset its spend to go on{counts}",
+            "this conversation is at its spend limit ({} of {} spent): reset its spend to go on{counts}",
             crate::narrative::dollars(self.kernel.limit_spent(&e)),
             crate::narrative::dollars(b.limit_micros)
         ))
@@ -316,7 +316,7 @@ impl Core {
                 data["cost_usd"] = cost.map_or(Value::Null, |c| micros_to_usd(c).into());
                 data["unbooked"] = match cost {
                     None => "no price for this model".into(),
-                    Some(_) => "the session has no execution".into(),
+                    Some(_) => "the conversation has no execution".into(),
                 };
                 self.binding_ledger(call.kind.ledger(), Some(session_id), data);
             }

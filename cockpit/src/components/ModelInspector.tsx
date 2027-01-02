@@ -59,7 +59,7 @@ export function ModelInspector({ sessionId }: { sessionId: string }) {
       {timing.total_ms !== undefined && <span className="num text-[12px] text-ink-dim">{ms(timing.total_ms)}</span>}
     </>}>
       {!node ? (
-        <div className="p-6 text-[12.5px] text-ink-faint">{hist ? `Model reply ${key} is not among the messages shown. Show earlier ones on this page.` : 'reading the session…'}</div>
+        <div className="p-6 text-[12.5px] text-ink-faint">{hist ? `Model reply ${key} is not among the messages shown. Show earlier ones on this page.` : 'reading…'}</div>
       ) : (
         <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
           <div className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-faint">
@@ -101,10 +101,10 @@ export function ModelInspector({ sessionId }: { sessionId: string }) {
                 {/* A whole address, not an edit to this page's (theseus-gi8o2): this drawer is drawn on the Ship as
                     well as on the deck, and `?tab=context` is a key only the deck reads, so on the Ship the old
                     button did nothing at all. `?comp=` opens this compilation's own manifest on arrival. */}
-                <Link to={manifestHref(sessionId, comp.compilation_id)} title="the session deck's Context tab, with this compilation's manifest open"
+                <Link to={manifestHref(sessionId, comp.compilation_id)} title="the Context tab of its page, with this compilation's manifest open"
                   className="justify-self-start text-[11px] text-live hover:underline">its manifest, in the Context tab →</Link>
               </div>
-            ) : <div className="text-[12px] text-ink-faint">{d.compilation_id ? `compilation …${String(d.compilation_id).slice(-10)} (not among the session's newest 50)` : 'no compilation recorded'}</div>}
+            ) : <div className="text-[12px] text-ink-faint">{d.compilation_id ? `compilation …${String(d.compilation_id).slice(-10)} (not among the newest 50)` : 'no compilation recorded'}</div>}
           </Section>
 
           <Section title="What it said">

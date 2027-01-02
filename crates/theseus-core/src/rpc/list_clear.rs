@@ -277,7 +277,7 @@ impl Core {
                 Some(_) => {}
                 None => refused.push(ListRefusal {
                     id: id.clone(),
-                    why: format!("no session or execution {id} to clear"),
+                    why: format!("no conversation or execution {id} to clear"),
                 }),
             }
         }

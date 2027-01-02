@@ -5,7 +5,7 @@ policy.explain
 CLI (private)
   fs.read                open     posture: [policy.tools] "fs.read" = open
   proc.run               approve  posture: enforcement = notify · tightening: tightened by cli
-#lab (private, session ses_q7f3k2) · ceiling: floor approve
+#lab (private, in ses_q7f3k2) · ceiling: floor approve
   proc.run               approve  posture: enforcement = notify · tightening: tightened by cli
 #pier (shared)
   proc.run               refused  proc.run is not offered in a shared place: one others can read gets only the public tools

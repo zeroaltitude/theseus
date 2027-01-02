@@ -840,7 +840,7 @@ impl Core {
                     next = next.min(self.question_waits_or_soon(a, ttl, now));
                     continue;
                 }
-                self.decline_expired(a, ttl, "its session was retired")
+                self.decline_expired(a, ttl, "its conversation was retired")
             } else {
                 self.expire_question(a, ttl)
             };
@@ -1312,7 +1312,7 @@ impl Core {
                 .count(),
             proceed,
             place,
-            "open sessions follow the spend limit"
+            "open conversations follow the spend limit"
         );
         for f in followed {
             let rec = self.session_rec(&f.session_id);

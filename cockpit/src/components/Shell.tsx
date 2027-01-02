@@ -36,6 +36,7 @@ import { entered, groupOf, isOpen, NAV_GROUPS, parseChoices, pressed } from '@/l
 import { SHELF_NAME, isDrawer } from '@/lib/shelf'
 import { paletteFinds, searchText, stateOf } from '@/lib/sessionState'
 import { OpsPalette } from '@/ops/PaletteGroups'
+import { usePlaces } from '@/ops/usePlaces'
 import { useOpsPalette } from '@/ops/paletteStore'
 
 const NAV = [
@@ -429,7 +430,10 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
   const group = 'text-[11px] text-ink-faint [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5'
   const running = (el?.executions ?? []).filter((e) => e.state === 'running' || e.state === 'queued')
   const [typed, setTyped] = useState('')
-  const sessions = useMemo(() => paletteFinds(data?.sessions ?? [], typed), [data, typed])
+  // His places first, each by its name; then the tasks and the earlier talks.
+  const places = usePlaces().data?.places
+  const placeOf = useMemo(() => new Map((places ?? []).map((p) => [p.session, p.name])), [places])
+  const sessions = useMemo(() => paletteFinds(data?.sessions ?? [], typed).sort((a, b) => Number(placeOf.has(b.session_id)) - Number(placeOf.has(a.session_id))), [data, typed, placeOf])
   // On the Operations page ⇥ changes the scope of its verbs (theseus-jid7t.6).
   const opsOn = useOpsPalette((s) => s.feed !== null)
   const cycle = useOpsPalette((s) => s.cycle)
@@ -444,7 +448,7 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
       overlayClassName="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm"
     >
       <Command.Input
-        placeholder="Jump to a view, fly to a session or a call, act…"
+        placeholder="Jump to a view, go to a place, a task or a call, act…"
         value={typed} onValueChange={setTyped}
         className="w-full border-b border-line bg-transparent px-4 py-3.5 text-[15px] text-ink outline-none placeholder:text-ink-faint"
       />
@@ -494,13 +498,13 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
             ))}
           </Command.Group>
         )}
-        {/* Every session, whatever the Ship's filter (theseus-emqx), the retired ones after the others, each with its
+        {/* Every one, whatever the Ship's filter (theseus-emqx), the retired ones after the others, each with its
             badge; a hidden one flies in as a visitor. Its old titles match too. */}
-        <Command.Group heading="Fly to a session" className={group}>
+        <Command.Group heading="Find it on the Ship" className={group}>
           {sessions.map((s) => (
-            <Command.Item key={`f-${s.session_id}`} value={`fly ${searchText(s)}`} keywords={[stateOf(s)]} onSelect={() => go(`/ship?fly=${s.session_id}`)} className={item}>
+            <Command.Item key={`f-${s.session_id}`} value={`fly ${searchText(s)}`} keywords={[stateOf(s), placeOf.get(s.session_id) ?? '']} onSelect={() => go(`/ship?fly=${s.session_id}`)} className={item}>
               <Navigation size={14} className="shrink-0 text-gold" />
-              <span className="truncate">{s.title || s.label || 'untitled'}</span>
+              <span className="truncate">{placeOf.get(s.session_id) ?? (s.title || s.label || 'untitled')}</span>
               {s.title_was?.length ? <span className="truncate text-[11px] text-ink-faint">was: {s.title_was[0]}</span> : null}
               <span className="ml-auto flex shrink-0 items-center gap-2"><StateBadge state={s.state} retired={s.retired} />
                 <span className="num text-[11px] text-ink-faint">{s.kind === 'task' ? 'task · ' : ''}{short(s.session_id)}</span></span>
@@ -522,17 +526,17 @@ function Palette({ open, onOpenChange }: { open: boolean; onOpenChange: (v: bool
             })}
           </Command.Group>
         )}
-        <Command.Group heading="Sessions" className="text-[11px] text-ink-faint [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5">
+        <Command.Group heading="Go to a place or a task" className="text-[11px] text-ink-faint [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5">
           {sessions.map((s) => (
             <Command.Item
               key={s.session_id}
               value={searchText(s)}
-              keywords={[stateOf(s)]}
+              keywords={[stateOf(s), placeOf.get(s.session_id) ?? '']}
               onSelect={() => go(`/session/${s.session_id}`)}
               className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-ink data-[selected=true]:bg-live/10"
             >
               <Radio size={14} style={{ color: toneHex[stateTone(s.execution_state)] }} />
-              <span className="truncate">{s.title || s.label || 'untitled'}</span>
+              <span className="truncate">{placeOf.get(s.session_id) ?? (s.title || s.label || 'untitled')}</span>
               <span className="num ml-auto text-[11px] text-ink-faint">{isDrawer(s.shelf) && `in ${SHELF_NAME[s.shelf!]} · `}{short(s.session_id)} · {s.turns} turns · {usd(s.cost_usd)}</span>
             </Command.Item>
           ))}

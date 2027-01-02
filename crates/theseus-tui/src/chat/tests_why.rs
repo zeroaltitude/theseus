@@ -122,7 +122,7 @@ async fn a_turn_is_named_by_a_unique_end_of_its_id() {
 async fn an_unknown_turn_is_refused_and_nothing_is_read() {
     let mut r = Rig::with(100, 40, why_script(&[])).await;
     ask(&mut r, "/why trn_9").await;
-    r.shows("no turn of this session is named `trn_9`").await;
+    r.shows("no turn of it is named `trn_9`").await;
     assert_eq!(r.daemon.asked("context.explain").len(), 0);
     assert_eq!(r.daemon.asked("policy.explain").len(), 0);
     assert_eq!(r.daemon.asked("node.list").len(), 0);

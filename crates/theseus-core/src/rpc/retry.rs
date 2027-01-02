@@ -271,7 +271,7 @@ impl Core {
         let old = self
             .store
             .get_session::<SessionRecord>(&failed.session_id)?
-            .ok_or_else(|| bad(format!("no session {}", failed.session_id)))?;
+            .ok_or_else(|| bad(format!("nothing has the id {}", failed.session_id)))?;
         let Some(task_of) = old.task.clone() else {
             return Err(bad(format!(
                 "{} is not a task: only a failed task can be retried",

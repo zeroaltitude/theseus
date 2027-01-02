@@ -351,12 +351,12 @@ impl MemoryConfig {
             said.push(match self.arm {
                 MemoryArm::None => format!(
                     "memory.mode = \"{RETIRED_MODE}\" is retired: canary sampling is removed, and \
-                     every session now runs mode = \"live\" on arm = \"none\", which recalls \
+                     every conversation now runs mode = \"live\" on arm = \"none\", which recalls \
                      nothing"
                 ),
                 _ => format!(
                     "memory.mode = \"{RETIRED_MODE}\" is retired: canary sampling is removed, and \
-                     every session now gets live recall on arm = \"{arm}\", the sessions that were \
+                     every conversation now gets live recall on arm = \"{arm}\", the conversations that were \
                      the canary's controls included (they had none in front of the model before)"
                 ),
             });
@@ -364,7 +364,7 @@ impl MemoryConfig {
         if self.retired_shadow {
             said.push(format!(
                 "memory.mode = \"{RETIRED_SHADOW}\" is retired: recall no longer runs without \
-                 reaching the model, and every session now gets live recall on arm = \"{arm}\""
+                 reaching the model, and every conversation now gets live recall on arm = \"{arm}\""
             ));
         }
         if self.canary_fraction.is_some() {
@@ -662,7 +662,7 @@ mod tests {
             assert_eq!(said.len(), 1, "{said:?}");
             for part in [
                 format!("memory.arm = \"{arm}\" is retired and runs as arm = \"baseline\""),
-                "every session now gets live recall on arm = \"baseline\"".into(),
+                "every conversation now gets live recall on arm = \"baseline\"".into(),
                 "memory.canary_fraction is retired and ignored".into(),
             ] {
                 assert!(said[0].contains(&part), "{part}: {}", said[0]);
@@ -729,7 +729,7 @@ mod tests {
             said,
             [
                 "memory.mode = \"shadow\" is retired: recall no longer runs without reaching the \
-                 model, and every session now gets live recall on arm = \"baseline\"; set what you \
+                 model, and every conversation now gets live recall on arm = \"baseline\"; set what you \
                  mean, and remove the retired key"
             ]
         );
@@ -751,11 +751,11 @@ mod tests {
                     live: true,
                 })
         });
-        assert!(every, "every session is live on the arm");
+        assert!(every, "every conversation is live on the arm");
         assert_eq!(said.len(), 1, "{said:?}");
         for part in [
             "canary sampling is removed",
-            "every session now gets live recall on arm = \"bm25\"",
+            "every conversation now gets live recall on arm = \"bm25\"",
             "the canary's controls included",
             "memory.canary_fraction is retired and ignored",
         ] {

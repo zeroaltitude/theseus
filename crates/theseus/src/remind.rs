@@ -20,9 +20,9 @@ use crate::cmd::output;
 /// `theseus wake …`: the pending wakes, and the verbs on one.
 #[derive(clap::Subcommand, Debug)]
 pub enum WakeCmd {
-    /// Pending wakes, soonest first, with session, due time, and note (default).
+    /// Pending wakes, soonest first, with where it was asked, due time, and note (default).
     List {
-        /// Only this session's wakes.
+        /// Only this conversation's or task's wakes.
         #[arg(long, short)]
         session: Option<String>,
     },

@@ -132,7 +132,7 @@ test('drag: every refusal, with its reason', () => {
   assert.equal(refused({}), null, 'a live task onto another conversation is not refused')
   assert.match(refused({ home: 'ses_tides' })!, /already reports there/)
   assert.match(refused({ sessionId: 'ses_tides' })!, /itself/)
-  assert.match(refused({ sessionId: undefined })!, /no session/)
+  assert.match(refused({ sessionId: undefined })!, /no page/)
 })
 
 test('switch model over the picked cards: the selection scope holds the picked rows, one session.profile plan each', () => {

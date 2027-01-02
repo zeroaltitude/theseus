@@ -77,7 +77,7 @@ impl Core {
         let source = self.session(&p.session)?;
         if source.imported.is_some() {
             return Err(invalid(
-                "an imported session is the owner's history, closed and read-only: it is not forked",
+                "an imported conversation is the owner's history, closed and read-only: it is not forked",
             ));
         }
         let src_exec = match &source.execution_id {
@@ -284,7 +284,7 @@ impl Core {
             _ => None,
         };
         let Some((pos, node)) = found else {
-            return Err(invalid(format!("no node of session {sid} is at {at}")));
+            return Err(invalid(format!("no node of conversation {sid} is at {at}")));
         };
         self.fork_closed(sid, (pos, node))
     }
@@ -294,7 +294,7 @@ impl Core {
     fn fork_closed(&self, sid: &str, (pos, node): (u64, Node)) -> Result<(u64, Node), RpcFailure> {
         if !crate::fork::in_transcript(&self.store, sid, &node.session_id, pos)? {
             return Err(invalid(format!(
-                "{} is not in the transcript of session {sid}: it can be forked only at one of \
+                "{} is not in the transcript of conversation {sid}: it can be forked only at one of \
                  its own nodes or one it inherited",
                 node.id
             )));
@@ -342,7 +342,7 @@ impl Core {
             .flatten()
         else {
             return Err(invalid(format!(
-                "session {} has no compilation yet: it has taken no turn to fork",
+                "conversation {} has no compilation yet: it has taken no turn to fork",
                 source.session_id
             )));
         };
@@ -376,7 +376,7 @@ impl Core {
     ) -> Result<Compilation, RpcFailure> {
         let Some(base) = base else {
             return Err(invalid(
-                "the fork point is older than any compilation the session's chain still names",
+                "the fork point is older than any compilation the conversation's chain still names",
             ));
         };
         Ok(Compilation {

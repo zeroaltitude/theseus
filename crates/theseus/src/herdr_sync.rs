@@ -43,15 +43,15 @@ const PROMPT_LOOK: Duration = Duration::from_millis(100);
 /// `theseus herdr …`.
 #[derive(Subcommand, Debug)]
 pub enum HerdrCmd {
-    /// Give each session that needs you or is working its own pane in herdr's `theseus`
-    /// workspace, running `theseus watch <session> --interactive`, which shows the session's
+    /// Give each conversation or task that needs you or works its own pane in herdr's `theseus`
+    /// workspace, running `theseus watch <session> --interactive`, which shows its
     /// state in herdr. Run it again at any time: with nothing missing, it changes nothing.
     Sync {
-        /// Give this session a pane too, whatever its state (repeatable). SESSION is its id, or
+        /// Give this one a pane too, whatever its state (repeatable). SESSION is its id, or
         /// at least its last four characters.
         #[arg(long = "pin", value_name = "SESSION")]
         pin: Vec<String>,
-        /// Close the panes of sessions that finished (complete or cancelled).
+        /// Close the panes of those that finished (complete or cancelled).
         #[arg(long)]
         close_finished: bool,
         /// herdr's API socket. Default: $HERDR_SOCKET_PATH, else herdr's own
@@ -131,7 +131,7 @@ pub enum HerdrCmd {
         #[arg(long, value_name = "PATH")]
         herdr_socket: Option<PathBuf>,
     },
-    /// What a click on a `theseus://` link opens: the answer card, a history, or a session's pane.
+    /// What a click on a `theseus://` link opens: the answer card, a history, or a conversation's pane.
     Link {
         url: String,
         #[arg(long, value_name = "PANE")]
@@ -235,7 +235,7 @@ pub fn resolve_pins(pins: &[String], sessions: &[SessionInfo]) -> Result<HashSet
             continue;
         }
         if pin.chars().count() < 4 {
-            bail!("--pin {pin}: give a session's id, or at least its last four characters");
+            bail!("--pin {pin}: give a conversation's id, or at least its last four characters");
         }
         let ends: Vec<&SessionInfo> = sessions
             .iter()
@@ -245,9 +245,9 @@ pub fn resolve_pins(pins: &[String], sessions: &[SessionInfo]) -> Result<HashSet
             [one] => {
                 out.insert(one.session_id.clone());
             }
-            [] => bail!("--pin {pin}: no session has that id"),
+            [] => bail!("--pin {pin}: nothing has that id"),
             many => bail!(
-                "--pin {pin}: {} sessions end with it; give more of the id",
+                "--pin {pin}: {} ids end with it; give more of the id",
                 many.len()
             ),
         }
@@ -604,7 +604,7 @@ pub async fn run(
         .map(|a| count(a))
         .sum::<usize>();
     if steps.is_empty() {
-        println!("no session needs you, works, or is pinned: nothing to show in herdr");
+        println!("nothing needs you, works, or is pinned: nothing to show in herdr");
     } else if changed == 0 && count("busy") == 0 {
         println!("herdr is in sync: nothing changed");
     } else if changed == 0 {
@@ -612,7 +612,7 @@ pub async fn run(
     }
     if foreign > 0 {
         println!(
-            "{foreign} pane(s) watch sessions this daemon does not know (another daemon's?): left alone"
+            "{foreign} pane(s) watch conversations this daemon does not know (another daemon's?): left alone"
         );
     }
     Ok(())
@@ -752,11 +752,11 @@ mod tests {
         );
         let err = |p: &[&str]| pins(p).unwrap_err().to_string();
         assert!(err(&["k2"]).contains("at least its last four"));
-        assert!(err(&["ses_q7f3k2", "zzzz"]).contains("--pin zzzz: no session"));
+        assert!(err(&["ses_q7f3k2", "zzzz"]).contains("--pin zzzz: nothing has that id"));
         assert!(err(&["_k2"]).contains("at least its last four"));
         let shared = [session("ses_1aa3k2", None), session("ses_2aa3k2", None)];
         let e = resolve_pins(&["aa3k2".into()], &shared).unwrap_err();
-        assert!(e.to_string().contains("2 sessions end with it"), "{e}");
+        assert!(e.to_string().contains("2 ids end with it"), "{e}");
     }
 
     /// Needs you and working get a pane, as does a pin; ready and idle do

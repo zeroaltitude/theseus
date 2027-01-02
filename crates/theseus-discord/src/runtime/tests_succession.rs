@@ -103,7 +103,7 @@ async fn new_opens_nothing_and_the_next_message_opens_the_successor() {
     let answer = place.control(Control::New, "discord:zeroaltitude").await;
     assert!(
         answer.starts_with(
-            "🆕 A fresh session starts here with your next message. The previous one, `"
+            "🆕 A fresh conversation starts here with your next message. The previous one, `"
         ),
         "{answer}"
     );
@@ -112,8 +112,8 @@ async fn new_opens_nothing_and_the_next_message_opens_the_successor() {
     let mark = theseus_core::ladder::new_mark(&core.store, &format!("discord:{}", place.key));
     assert!(mark.unwrap().is_some(), "the /new mark is written");
     let status = place.control(Control::Status, "discord:zeroaltitude").await;
-    assert!(status.starts_with("No session yet"), "{status}");
-    assert_eq!(sessions(&core), 1, "no session before the message");
+    assert!(status.starts_with("No conversation yet"), "{status}");
+    assert_eq!(sessions(&core), 1, "no conversation before the message");
     assert_eq!(place.session_id, sid);
     assert!(place.ready().await, "the first message's step");
     let new = place.session_id.clone();

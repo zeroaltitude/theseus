@@ -58,7 +58,7 @@ export function WaitPane({ id, w, a, now, onPick, onBack }: { id: 'item' | 'besi
         <p><span className="wk-quiet !p-0">About </span>{about ? <button type="button" className="pl-link" onClick={() => onPick(about.id)}>{about.title}</button> : <b>{nameOfWait(w)}</b>}</p>
         <p className="wk-doors">
           <Link to={opsHref(w.key)} className="brass-button">Open on Ops <ArrowUpRight size={13} aria-hidden /></Link>
-          {sid && <Link to={`/session/${sid}`} className="brass-button"><MessagesSquare size={13} aria-hidden /> Its session</Link>}
+          {sid && <Link to={`/session/${sid}`} className="brass-button"><MessagesSquare size={13} aria-hidden /> Its transcript</Link>}
         </p>
       </div>
     </Panel>

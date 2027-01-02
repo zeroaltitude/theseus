@@ -321,7 +321,7 @@ async fn an_import_shows_its_progress_on_work_changed_and_ends() {
     for n in std::mem::take(&mut cli.notes) {
         take(&n, &mut labels);
     }
-    while labels.last().map(String::as_str) != Some("done · 12 sessions") {
+    while labels.last().map(String::as_str) != Some("done · 12 conversations") {
         let line = tokio::time::timeout(Duration::from_secs(30), cli.lines.next_line())
             .await
             .expect("the job's end in 30 s")
@@ -337,7 +337,7 @@ async fn an_import_shows_its_progress_on_work_changed_and_ends() {
             "batch 1 of 4",
             "batch 2 of 4",
             "batch 3 of 4",
-            "done · 12 sessions"
+            "done · 12 conversations"
         ]
     );
     assert!(root_seen, "the root arrived with its job");

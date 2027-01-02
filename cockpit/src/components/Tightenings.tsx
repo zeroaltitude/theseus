@@ -31,7 +31,7 @@ export function Tightenings({ tight, title, now, onOpen, log, disabled }: {
             <div className="text-[12.5px]"><span className="num text-tool">{t.tool}</span> <span className="text-ink-dim">asks first ({t.posture})</span></div>
             <div className="num text-[11px] text-ink-faint">
               pressed by {t.by} via {t.via} · {ago(t.at_ms, now)}
-              {t.session_id && <> · in <button type="button" onClick={() => onOpen(t.session_id!, t.correlation_id ?? undefined)} title={`open the session it was pressed in (${t.session_id})`}
+              {t.session_id && <> · in <button type="button" onClick={() => onOpen(t.session_id!, t.correlation_id ?? undefined)} title={`open where it was pressed (${t.session_id})`}
                 className="underline decoration-dotted underline-offset-2 hover:text-live">{title(t.session_id)}</button></>}
             </div>
           </div>

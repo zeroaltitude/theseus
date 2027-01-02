@@ -1189,7 +1189,7 @@ pub async fn wait_any(
     timeout_ms: Option<u64>,
 ) -> Result<()> {
     if until != "blocked" {
-        bail!("`wait --any` waits for `--until blocked`: any session that needs you");
+        bail!("`wait --any` waits for `--until blocked`: anything that needs you");
     }
     let timeout = Duration::from_millis(timeout_ms.unwrap_or(600_000).min(86_400_000));
     let found = tokio::time::timeout(timeout, find_blocked(conn)).await;

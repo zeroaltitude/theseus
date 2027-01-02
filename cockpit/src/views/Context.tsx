@@ -92,7 +92,7 @@ function Holdings({ go }: { go: (tab: Tab, patch?: Patch) => void }) {
   const day = (ms: number) => (Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString().slice(0, 10) : '—')
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-      <StatTile label="own sessions" icon={<MessagesSquare size={12} />} value={h?.sessions ?? 0} format={count}
+      <StatTile label="places and tasks" icon={<MessagesSquare size={12} />} value={h?.sessions ?? 0} format={count}
         hint={`${count(h?.turns ?? 0)} turns · open one’s context`} onClick={() => go('turn')} />
       <StatTile label="imported episodes" icon={<Library size={12} />} value={imported.s} format={count}
         hint={imported.s ? `${imported.src} sources · ${day(first)} to ${day(last)}${imported.e ? ` · ${count(imported.e)} erased` : ''}` : 'no import yet'} onClick={() => go('episodes')} />
@@ -393,11 +393,11 @@ function EpisodeDetail({ id, listed, close, onTopic }: { id: string; listed?: Im
               <Field label="import" mono>{e.tag}</Field>
               <Field label="file and line" mono>{e.file.split('/').pop()}:{e.line}</Field>
               <Field label="imported" mono>{when(e.imported_at_ms)}</Field>
-              <Field label="session" mono>{e.session_id.slice(0, 14)}…</Field>
+              <Field label="id" mono>{e.session_id.slice(0, 14)}…</Field>
             </div>
           </>
         ) : <div className="text-[11.5px] text-ink-faint">reading its labels…</div>}
-        <div className="text-[11px] text-ink-faint">An imported session is the owner’s own history: closed and read-only, it takes no turn, and reaches a model only as recall’s testimony.</div>
+        <div className="text-[11px] text-ink-faint">An imported conversation is the owner’s own history: closed and read-only, it takes no turn, and reaches a model only as recall’s testimony.</div>
         <>
             {summary && (
               <div>

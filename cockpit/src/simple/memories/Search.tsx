@@ -69,7 +69,7 @@ function NotePage({ i }: { i: RecallItem }) {
       <p className="max-w-[70ch] whitespace-pre-wrap p-5 text-[15px] leading-relaxed text-ink">{i.text}</p>
       <div className="flex flex-wrap gap-4 border-t border-line px-5 py-2.5 text-[12.5px]">
         {i.session_id.startsWith('ses_ep') ? <Link to={episodeHere(i.session_id)} className="text-live hover:underline">Open the conversation</Link> : <>
-          <Link to={sessionHref(i.session_id)} className="text-live hover:underline">Open the session</Link>
+          <Link to={sessionHref(i.session_id)} className="text-live hover:underline">Open the transcript</Link>
           <Link to={turnHere(i.session_id)} className="text-live hover:underline">What its newest turn was shown</Link>
         </>}
       </div>
@@ -107,7 +107,7 @@ function Holdings() {
   return (
     <Panel help="simple.memories.holdings" title="What Theseus holds">
       <div className="sf-figures p-3">
-        <Stat n={count(h?.sessions ?? 0)} label="conversations with Theseus" title={`${count(h?.turns ?? 0)} turns in all`} />
+        <Stat n={count(h?.turns ?? 0)} label="turns with Theseus" title="every time he was asked something or went on, in every place and task" />
         <Stat n={count(episodes)} label="imported conversations" />
         <Stat n={count(people)} label="people" onClick={people ? () => nav(listAll('person', '')) : undefined} />
         <Stat n={count(topics)} label="topics" onClick={topics ? () => nav(listAll('topic', '')) : undefined} />
@@ -193,7 +193,7 @@ function Note({ i, episode, title, current, onPick }: { i: RecallItem; episode?:
   return (
     <li><button type="button" className="simple-row !block" aria-current={current ? 'true' : undefined} onClick={onPick}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-faint">
-        <span className="text-ink-dim">{isEp ? `imported · ${episode?.place_name ?? episode?.place_kind ?? 'an episode'}` : title ?? `session ${short(i.session_id)}`}</span>
+        <span className="text-ink-dim">{isEp ? `imported · ${episode?.place_name ?? episode?.place_kind ?? 'an episode'}` : title ?? `a conversation (${short(i.session_id)})`}</span>
         {episode?.end_ms ? <span className="num">{when(episode.end_ms).slice(0, 10)}</span> : null}
         {s && <Pill tone={s.tone}>{s.word}</Pill>}
       </div>

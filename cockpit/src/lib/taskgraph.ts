@@ -37,12 +37,12 @@ export function taskTree(records: TaskRecord[]): TreeRow[] {
   return out
 }
 
-/** `claimed by session d4e5f6 · 29m left`, while the claim holds at `now`; null once it lapsed or when none. */
+/** `claimed by d4e5f6 · 29m left`, while the claim holds at `now`; null once it lapsed or when none. */
 export function claimWords(t: TaskRecord, now: number): string | null {
   const c = t.claim
   if (!c || c.until_ms <= now) return null
   const left = c.until_ms - now
-  return `claimed by session ${taskShort(c.session)} · ${left < 60_000 ? 'under a minute' : span(left)} left`
+  return `claimed by ${taskShort(c.session)} · ${left < 60_000 ? 'under a minute' : span(left)} left`
 }
 
 const CLOSED = new Set(['done', 'failed', 'abandoned'])

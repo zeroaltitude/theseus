@@ -25,7 +25,7 @@ pub fn census_lines(r: &ContextCensusResult) -> Vec<String> {
     let mut out = Vec::new();
     let what = match &r.session_id {
         Some(s) => format!("the next request of {s}"),
-        None => format!("a fresh session's first request, place {}", r.place),
+        None => format!("a fresh conversation's first request, place {}", r.place),
     };
     let window = r
         .window
@@ -115,7 +115,7 @@ fn tool_lines(r: &ContextCensusResult) -> Vec<String> {
     tools.sort_by(|a, b| b.tokens.cmp(&a.tokens).then(a.name.cmp(&b.name)));
     let since = fmt_day(r.use_since_ms);
     let mut out = vec![format!(
-        "tools · {} · {}  (use: calls planned since {since}, {} days, across every session)",
+        "tools · {} · {}  (use: calls planned since {since}, {} days, across every conversation)",
         r.tools.len(),
         tok(r.tools_tokens),
         r.use_days,

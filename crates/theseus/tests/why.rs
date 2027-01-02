@@ -288,10 +288,7 @@ fn an_unknown_or_too_short_turn_is_refused_before_anything_else_is_read() {
         &["why", "--session", S, "zzzzzz"],
         vec![("context.explain", explain(T))],
     );
-    assert!(
-        got.contains("no turn of this session is named `zzzzzz`"),
-        "{got}"
-    );
+    assert!(got.contains("no turn of it is named `zzzzzz`"), "{got}");
     assert!(got.contains("--- exit 1"), "{got}");
     let got = run(
         &["why", "--session", S, "b7"],

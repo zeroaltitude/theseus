@@ -251,12 +251,12 @@ fn a_budget_question_asks_with_buttons_and_says_what_each_answer_does() {
     let ask = |corr: &str| {
         json!({"correlation_id": corr, "session_id": "s", "execution_id": "e", "tool": "budget.reset",
             "input": {"spent_usd": 99.48, "limit_usd": 100.0}, "by": "operator", "requested_at_ms": 1, "expires_at_ms": 0,
-            "reason": "This session has spent $99.48 of its $100 limit. Reset its spend to $0 and continue?",
+            "reason": "This conversation has spent $99.48 of its $100 limit. Reset its spend to $0 and continue?",
             "budget": {"spent_usd": 99.48, "limit_usd": 100.0, "needed_usd": 1.368, "lifetime_usd": 212.4}})
     };
     let card = card(&request(ask("act_b")), &Route::Here, ELSEWHERE);
     assert!(card.budget);
-    assert!(card.content.starts_with(&format!("{BUDGET_ASK}This session has spent $99.48 of its $100 limit. Reset its spend to $0 and continue?\n")), "{}", card.content);
+    assert!(card.content.starts_with(&format!("{BUDGET_ASK}This conversation has spent $99.48 of its $100 limit. Reset its spend to $0 and continue?\n")), "{}", card.content);
     assert!(
         card.content
             .contains("lifetime cost ($212.40) keeps counting"),
@@ -271,7 +271,7 @@ fn a_budget_question_asks_with_buttons_and_says_what_each_answer_does() {
     assert_eq!(card.line, "spend reset ($99.48 of the $100 limit)");
     for (closed, want) in [
         (Closed::new("approved", Some("discord:zeroaltitude")), "✅ **Approved** by discord:zeroaltitude · spend reset ($99.48 of the $100 limit)"),
-        (Closed::new("declined", Some("discord:zeroaltitude")), "❎ **Declined** by discord:zeroaltitude · spend reset ($99.48 of the $100 limit); the session keeps waiting, and a new message asks again"),
+        (Closed::new("declined", Some("discord:zeroaltitude")), "❎ **Declined** by discord:zeroaltitude · spend reset ($99.48 of the $100 limit); it keeps waiting, and a new message asks again"),
         (Closed::new("superseded", None), "⏭️ **Replaced**: a new message came first, and its call asks again if it still does not fit. spend reset ($99.48 of the $100 limit)"),
         // A raise withdraws it (theseus-3pj, the stale card of S1).
         (Closed { how: "withdrawn".into(), by: None, note: Some("the spend limit was raised from $100 to $200".into()) },
@@ -1192,7 +1192,7 @@ fn a_card_closed_without_an_answer_says_what_closed_it() {
     );
     assert_eq!(
         settled(&Closed::new("ended", None), "`fs.write` a", false),
-        "⏹️ **Closed**: the session's work ended · `fs.write` a"
+        "⏹️ **Closed**: the work here ended · `fs.write` a"
     );
     // `/stop` (W1): the question closed, and the conversation goes on.
     assert_eq!(
@@ -1201,7 +1201,7 @@ fn a_card_closed_without_an_answer_says_what_closed_it() {
             "`fs.write` a",
             false
         ),
-        "⏹️ **Not run**: discord:zeroaltitude stopped this session's work · `fs.write` a"
+        "⏹️ **Not run**: discord:zeroaltitude stopped the work here · `fs.write` a"
     );
     let other = Closed {
         how: "closed".into(),
@@ -1378,12 +1378,12 @@ fn a_glides_post_names_its_session_on_its_last_part() {
     let post = |text: &str| glide(&json!({"kind": "glide", "text": text, "session": "a1b2c3"}));
     assert_eq!(
         post("Deployed v2.\n"),
-        ["Deployed v2.\n-# ↪ posted from Theseus session `a1b2c3`"]
+        ["Deployed v2.\n-# ↪ posted from another conversation, `a1b2c3`"]
     );
     let parts = post(&"word ".repeat(700));
     assert_eq!(parts.len(), 2, "{parts:?}");
     assert!(parts.iter().all(|p| p.chars().count() <= DISCORD_LIMIT));
-    assert!(parts[1].ends_with("-# ↪ posted from Theseus session `a1b2c3`"));
+    assert!(parts[1].ends_with("-# ↪ posted from another conversation, `a1b2c3`"));
 }
 
 /// A task's report (DD7) is one message that names the task: a long last

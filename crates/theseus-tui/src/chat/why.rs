@@ -161,7 +161,7 @@ impl Chat {
         };
         rows.sort_by_key(|r| std::cmp::Reverse(r.position));
         let ids: Vec<&str> = rows.iter().filter_map(|r| r.turn_id.as_deref()).collect();
-        let listed = "the newest {n} turns of the session";
+        let listed = "the newest {n} turns of the conversation";
         match resolve::pick_turn(&ids, &given, listed) {
             Ok(turn) => {
                 self.why = Some(WhyRead::default());

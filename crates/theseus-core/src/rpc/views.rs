@@ -97,7 +97,7 @@ impl Core {
     fn view_preview(&self, p: &ViewPreviewParams) -> anyhow::Result<ViewPreviewResult> {
         let Some(rec) = self.runner.place_sessions(&p.place)?.into_iter().next() else {
             anyhow::bail!(
-                "no session's turns are at {}: there is nothing to preview",
+                "no conversation's turns are at {}: there is nothing to preview",
                 p.place
             );
         };

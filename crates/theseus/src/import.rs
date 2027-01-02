@@ -63,7 +63,7 @@ impl Numbered {
 
 #[derive(Subcommand, Debug)]
 pub enum ImportCmd {
-    /// Import episode files (JSON Lines, episode format 1): each episode an imported session,
+    /// Import episode files (JSON Lines, episode format 1): each episode an imported conversation,
     /// closed and private. An episode imported before is skipped; one that grew (its stored
     /// messages are an exact prefix) has only its new messages appended; one whose stored
     /// messages changed is rejected and named, never overwritten.
@@ -73,15 +73,15 @@ pub enum ImportCmd {
     },
     /// Sync OpenClaw's own session stores: what changed since the last run, read
     /// read-only by the built-in exporter (Python, standard library only), each OpenClaw session
-    /// one imported session that grows by append, scrubbed by the daemon as it is written. Then
+    /// one imported conversation that grows by append, scrubbed by the daemon as it is written. Then
     /// the people steps: the touched tags' handles, and the new messages read for people under
     /// the sweep's daily cap. State directory, the owner's sender ids and agents are `[import.openclaw]`
     /// in the config. The first run starts after the 2026-10-06 import (or --since); a nightly
     /// systemd user timer runs it (`scripts/user-service.sh sync-timer install`). The same run brings in the agents'
     /// own notes, new and changed ones, of the folders `[import.notes.folders]` names (none by default).
     Sync(crate::import_sync::SyncArgs),
-    /// Import Claude Code's sessions: each session file under DIR (default
-    /// ~/.claude/projects) an imported session, closed and private, its text scrubbed of secrets
+    /// Import Claude Code's conversations: each session file under DIR (default
+    /// ~/.claude/projects) an imported conversation, closed and private, its text scrubbed of secrets
     /// by the daemon as it is written. Thinking, bookkeeping lines and subagent files are left
     /// out and counted; a tool result is cut at 2,000 characters, saying so. A second run writes
     /// nothing new; a session file that grew since has its new messages appended. TAG
@@ -95,7 +95,7 @@ pub enum ImportCmd {
         #[arg(long)]
         tag: Option<String>,
     },
-    /// Import Codex's sessions: each rollout under DIR (default ~/.codex/sessions)
+    /// Import Codex's conversations: each rollout under DIR (default ~/.codex/sessions)
     /// as `import claude-code` imports Claude Code's. TAG defaults to the tag an earlier run
     /// made, else codex-<today>.
     Codex {
@@ -117,7 +117,7 @@ pub enum ImportCmd {
         #[arg(long)]
         tag: Option<String>,
     },
-    /// Erase every session and node of a tag: each tombstoned, and the index told to forget it.
+    /// Erase every conversation and node of a tag: each tombstoned, and the index told to forget it.
     Erase {
         #[arg(long)]
         tag: String,
@@ -125,33 +125,33 @@ pub enum ImportCmd {
         #[arg(long)]
         why: Option<String>,
     },
-    /// Each tag with its sessions, nodes, erased sessions, and sources (default).
+    /// Each tag with its conversations, nodes, erased conversations, and sources (default).
     List,
-    /// Make a tag's sessions' topic labels the ontology's topics (a tree from their slash paths)
-    /// and memberships (at most the topic kind's per session; the rest stay labels). From the
+    /// Make a tag's conversations' topic labels the ontology's topics (a tree from their slash paths)
+    /// and memberships (at most the topic kind's per conversation; the rest stay labels). From the
     /// stored labels; a second run changes nothing; the tag's erase takes them back.
     Topics {
         #[arg(long)]
         tag: String,
     },
-    /// Make a tag's sessions' people the ontology's: each message author who is
+    /// Make a tag's conversations' people the ontology's: each message author who is
     /// a person and each DM's other party, one person each with their handles (found by an
-    /// exact handle first, never by a display name alone), and each session they spoke in or
+    /// exact handle first, never by a display name alone), and each conversation they spoke in or
     /// were the DM of, a membership. From the stored records, no model call; a second run
     /// changes nothing; the tag's erase takes them back. TAG may be left out when one tag is
     /// imported.
     ///
-    /// With --propose: people from the sessions' text instead (theseus-wy7y). A model
-    /// ([people] extract_profile) reads each session's human-facing text and names its people,
+    /// With --propose: people from the conversations' text instead (theseus-wy7y). A model
+    /// ([people] extract_profile) reads each conversation's human-facing text and names its people,
     /// Jev judges each, and each kept one is a proposal (`theseus ontology proposals`), never a
     /// membership. Paced by the machine's quiet, under --cap, resumable: a second run goes on
-    /// from where the first stopped. --dry-run prints the sessions, tokens and projected cost.
+    /// from where the first stopped. --dry-run prints the conversations, tokens and projected cost.
     People {
         tag: Option<String>,
         /// Count what it would do, and write nothing.
         #[arg(long)]
         dry_run: bool,
-        /// Propose people from the sessions' text (a model and Jev; it costs money).
+        /// Propose people from the conversations' text (a model and Jev; it costs money).
         #[arg(long)]
         propose: bool,
         /// --propose's spend cap for this run, in dollars.
@@ -184,12 +184,12 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ImportCmd) -> Result<()> {
                     "erased {}: {} and {} tombstoned in {} ({:.0} ms); index: {}; topics: the \
                      memberships of {} emptied, {} taken away; {} taken away",
                     r.tag,
-                    count(r.sessions, "session"),
+                    count(r.sessions, "conversation"),
                     count(r.nodes, "node"),
                     count(r.frames, "frame"),
                     r.ms,
                     r.index,
-                    count(r.memberships, "session"),
+                    count(r.memberships, "conversation"),
                     count(r.topics, "topic"),
                     people_count(r.people),
                 );
@@ -505,7 +505,7 @@ pub fn people(r: &ImportPeopleResult) -> String {
         } else {
             ""
         },
-        count(r.sessions, "session"),
+        count(r.sessions, "conversation"),
         people_count(r.people),
         r.held,
         r.made,
@@ -514,12 +514,12 @@ pub fn people(r: &ImportPeopleResult) -> String {
             0 => String::new(),
             n => format!(", {n} excluded (the owner, agents, bots)"),
         },
-        count(r.joined, "session"),
+        count(r.joined, "conversation"),
         if r.dry_run { "to join" } else { "joined" },
         r.memberships,
         match r.capped {
             0 => String::new(),
-            n => format!(", {} capped at {}", count(n, "session"), 12),
+            n => format!(", {} capped at {}", count(n, "conversation"), 12),
         },
         count(r.frames, "frame"),
         r.ms
@@ -539,7 +539,7 @@ pub fn propose(
              with no human-facing text), about {} tokens to {} ({}); projected ${:.4} with Jev's \
              (cap ${})\n",
             p.read,
-            count(p.sessions, "session"),
+            count(p.sessions, "conversation"),
             p.done_before,
             p.no_text,
             p.tokens,
@@ -553,7 +553,7 @@ pub fn propose(
              text), {} candidates ({} excluded), {} judged by Jev, {} failed; spent ${:.4} of \
              ${} ({:.0} ms)\n",
             p.read,
-            count(p.sessions, "session"),
+            count(p.sessions, "conversation"),
             p.done_before,
             p.no_text,
             p.candidates,
@@ -579,11 +579,11 @@ pub fn topics(r: &ImportTopicsResult) -> String {
         "topics of {}: {} read, {} labels as {} ({} declared now); {} joined now, {} held \
          from the import; {} capped, {} unplaced; {} ({:.0} ms)\n",
         r.tag,
-        count(r.sessions, "session"),
+        count(r.sessions, "conversation"),
         r.labels,
         count(r.topics, "topic"),
         r.made,
-        count(r.joined, "session"),
+        count(r.joined, "conversation"),
         count(r.memberships, "membership"),
         r.capped,
         r.unplaced,
@@ -610,7 +610,7 @@ pub fn list(r: &ImportListResult) -> String {
         out.push_str(&format!(
             "{}: {}, {}, {} erased; {}\n",
             t.tag,
-            count(t.sessions, "session"),
+            count(t.sessions, "conversation"),
             count(t.nodes, "node"),
             t.erased,
             sources.join(", ")
@@ -725,7 +725,7 @@ mod tests {
         };
         assert_eq!(
             propose("tern-2026-05", true, &p, 1.0),
-            "people proposed from tern-2026-05 (dry run: no call): 2 of 4 sessions to read (1 done \
+            "people proposed from tern-2026-05 (dry run: no call): 2 of 4 conversations to read (1 done \
              before, 1 with no human-facing text), about 1633 tokens to haiku (claude-haiku-5-5); \
              projected $0.0014 with Jev's (cap $5)\n"
         );
@@ -741,7 +741,7 @@ mod tests {
         };
         assert_eq!(
             propose("tern-2026-05", false, &stopped, 40.0),
-            "people proposed from tern-2026-05: 2 of 4 sessions read (1 done before, 1 with no \
+            "people proposed from tern-2026-05: 2 of 4 conversations read (1 done before, 1 with no \
              human-facing text), 3 candidates (1 excluded), 2 judged by Jev, 0 failed; spent \
              $0.5000 of $0.4 (40 ms)\nstopped at the cap: go on from the tag's mark\n"
         );

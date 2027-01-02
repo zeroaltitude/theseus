@@ -36,7 +36,7 @@ pub enum PersonaCmd {
         #[arg(value_parser = ["up", "down"])]
         verdict: String,
         id: Option<String>,
-        /// The session it was said in.
+        /// The conversation it was said in.
         #[arg(long, short, value_name = "SESSION")]
         session: Option<String>,
     },

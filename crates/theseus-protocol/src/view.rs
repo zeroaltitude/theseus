@@ -272,7 +272,7 @@ pub struct ViewPreviewResult {
 pub fn preview_lines(r: &ViewPreviewResult) -> String {
     use std::fmt::Write;
     let mut out = format!(
-        "preview of a hypothetical next turn at {}, opened by your message in person: session {}\n",
+        "preview of a hypothetical next turn at {}, opened by your message in person: conversation {}\n",
         r.place, r.session
     );
     let checked = "unledgered history and the floor's fit";
@@ -319,7 +319,7 @@ pub fn preview_lines(r: &ViewPreviewResult) -> String {
     let e = &r.earlier;
     let _ = writeln!(
         out,
-        "  earlier turns here: {} in {} sessions, {} with no exchange",
+        "  earlier turns here: {} in {} conversations, {} with no exchange",
         e.turns, e.sessions, e.no_exchange
     );
     for n in &r.notes {

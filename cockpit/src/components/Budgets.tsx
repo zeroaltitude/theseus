@@ -189,7 +189,7 @@ function BudgetLine({ r, depth, burn, withTasks, open, onOpen, onSession, now, w
       </div>
       {open && (
         <div className="num mt-1 flex flex-col gap-0.5 text-[11px] text-ink-dim">
-          <div>execution {r.execution_id} · session {r.session_id}</div>
+          <div>execution {r.execution_id} · {r.session_id}</div>
           {r.last_reset && <div>last reset {ago(r.last_reset.at_ms, now)} ({stamp(r.last_reset.at_ms)}) by {r.last_reset.by}; the spend was {usd(r.last_reset.spent_before_usd)}</div>}
           {r.last_reset_unread && <div className="text-ink-faint">its last reset was not read: {r.last_reset_unread}</div>}
           {r.question && <div>waiting to reset: needs {usd(r.question.needs_usd)} more · {r.question.correlation_id}</div>}
@@ -213,8 +213,8 @@ export function BudgetQuestions({ past }: { past: number | null }) {
   const asks = useMemo(() => new Map((cl?.confirms ?? []).map((c) => [c.correlation_id, c])), [cl])
   if (!waiting.length) return null
   return (
-    <Panel help="money.questions" title={waiting.length === 1 ? 'A budget question waits for you · its session holds at its limit until you answer'
-      : `${waiting.length} budget questions wait for you · their sessions hold at their limits until you answer`}
+    <Panel help="money.questions" title={waiting.length === 1 ? 'A budget question waits for you · the work holds at its limit until you answer'
+      : `${waiting.length} budget questions wait for you · the work holds at its limit until you answer`}
       icon={<AlertTriangle size={13} className="text-wait" />} className="ring-1 ring-wait/40" bodyClassName="p-3"
       actions={past !== null ? <Pill tone="wait" title="the questions waiting now, not as they stood at the moment">shows the present · its acts are off</Pill> : null}>
       <div id={QUESTIONS_ID} className="flex scroll-mt-3 flex-col gap-2">

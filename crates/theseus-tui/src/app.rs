@@ -1353,7 +1353,7 @@ impl App {
         match self.shown() {
             Some(sid) => Some(sid.to_string()),
             None => {
-                self.flash = Some((Tag::Dim, "open a session first: enter".to_string()));
+                self.flash = Some((Tag::Dim, "open one first: enter".to_string()));
                 None
             }
         }
@@ -1394,7 +1394,7 @@ impl App {
             (Arm::Cancel, Some(SessionKind::Conversation)) => {
                 Some("only a task is cancelled; a conversation is stopped: s, then s again")
             }
-            (_, None) => Some("the board does not hold this session yet"),
+            (_, None) => Some("the board does not hold this conversation yet"),
             _ => None,
         };
         match refusal {
@@ -1779,8 +1779,7 @@ impl App {
                 } else {
                     self.flash = Some((
                         Tag::Dim,
-                        "paste dropped: no session is open (enter opens one, then paste)"
-                            .to_string(),
+                        "paste dropped: nothing is open (enter opens one, then paste)".to_string(),
                     ));
                 }
             }

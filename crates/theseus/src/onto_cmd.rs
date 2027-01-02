@@ -23,7 +23,7 @@ pub enum KindCmd {
     /// Add an interpreted kind to the table, NAME. Jev may assign it unless you leave `jev` out of
     /// `--assigned-by`; its categories are declared, filed or minted like a topic's.
     Add(KindAdd),
-    /// Take a kind away: it must hold no category and no session's membership, and be neither
+    /// Take a kind away: it must hold no category and no conversation's membership, and be neither
     /// given nor seeded.
     Retire { name: String },
 }
@@ -37,7 +37,7 @@ pub struct KindAdd {
     /// The origins that may assign it: operator, import, jev, sweep, dream (default operator, jev).
     #[arg(long, value_delimiter = ',')]
     pub assigned_by: Vec<String>,
-    /// How many a session holds: a number or `many` (default 3).
+    /// How many a conversation holds: a number or `many` (default 3).
     #[arg(long)]
     pub per_session: Option<String>,
     /// The kind its categories nest under (its own name, for categories that nest in themselves).
@@ -82,7 +82,7 @@ pub async fn undo(conn: &mut Conn, json: bool, write: String) -> Result<()> {
         .await?;
     output(json, v, |r: OntologyUndoResult| {
         println!(
-            "Undone {}: {} put back. They apply at the session's next turn.",
+            "Undone {}: {} put back. They apply at the conversation's next turn.",
             r.write,
             match r.keys.len() {
                 1 => "1 record".to_string(),
@@ -133,7 +133,7 @@ pub async fn kind(conn: &mut Conn, json: bool, cmd: KindCmd) -> Result<()> {
     output(json, v, |r: OntologyKindResult| {
         let k = r.kind;
         println!(
-            "{} the kind {} (precedence {}, {} a session, assigned by {}).",
+            "{} the kind {} (precedence {}, {} a conversation, assigned by {}).",
             if r.retired { "Took away" } else { "Added" },
             k.name,
             k.precedence,

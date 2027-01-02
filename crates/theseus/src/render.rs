@@ -1409,7 +1409,7 @@ pub fn stop_line(r: &theseus_protocol::ExecutionStopResult) -> String {
         );
     }
     let mut out = format!(
-        "stopped session {}'s work · {} action(s) told to stop · {} declined{} · the conversation \
+        "stopped the work of {} · {} action(s) told to stop · {} declined{} · the conversation \
          goes on",
         r.execution.session_id,
         r.stopped_actions.len(),
@@ -1501,7 +1501,7 @@ pub fn reach_lines(r: &theseus_protocol::NodeReachResult) -> Vec<Line> {
             "{}: seen by {} in {}{}",
             r.node_id,
             plural(r.totals.contexts, "context", "contexts"),
-            plural(r.totals.sessions.into(), "session", "sessions"),
+            plural(r.totals.sessions.into(), "conversation", "conversations"),
             exposed(first, last)
         ),
     )];
@@ -1842,7 +1842,7 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
     let o = &mut out;
     day::push_head(o, h);
     push(o, Tag::Plain, &format!(
-        "{} {} · protocol {} · up {}s · live profile {} ({}/{}) · providers [{}] · sessions {} · turns {} · provider errors {} · ledger rows {}",
+        "{} {} · protocol {} · up {}s · live profile {} ({}/{}) · providers [{}] · conversations and tasks {} · turns {} · provider errors {} · ledger rows {}",
         h.name, h.version, h.protocol, h.uptime_secs, h.profile, h.provider, h.model, h.providers.join(", "), imported::sessions_words(h.sessions, &h.imported), h.turns, h.provider_errors, h.ledger_rows
     ));
     imported::push_sync(o, h.imported.sync.as_ref());
@@ -1878,7 +1878,7 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
             if k.spend_limit_usd <= 0.0 {
                 return " · no spend limit a conversation".to_string();
             }
-            format!(" · spend limit ${:.2} a session, {m}", k.spend_limit_usd)
+            format!(" · spend limit ${:.2} a conversation or task, {m}", k.spend_limit_usd)
         })
     ));
     if let Some(line) = children_line(&h.children) {
@@ -2025,7 +2025,7 @@ fn binding_line(b: &theseus_protocol::BindingStatus) -> String {
             format!(
                 "{} → {}",
                 p.label,
-                p.session_id.as_deref().unwrap_or("no session")
+                p.session_id.as_deref().unwrap_or("nothing yet")
             )
         })
         .collect();
@@ -2186,7 +2186,7 @@ pub fn explain_lines(
     );
     // The rest, `Plain`.
     let mut out = vec![format!(
-        "session: {}{}",
+        "conversation: {}{}",
         e.session_id,
         e.reports_to
             .as_deref()

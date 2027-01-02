@@ -25,7 +25,9 @@ impl Core {
                 let rec = self
                     .store
                     .get_session::<SessionRecord>(id)?
-                    .ok_or_else(|| RpcFailure::invalid(anyhow::anyhow!("no session {id}")))?;
+                    .ok_or_else(|| {
+                        RpcFailure::invalid(anyhow::anyhow!("nothing has the id {id}"))
+                    })?;
                 self.runner.persona_of(&rec)
             }
             None => self

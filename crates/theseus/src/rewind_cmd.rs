@@ -33,7 +33,7 @@ pub(crate) async fn cmd(conn: &mut Conn, json: bool, cmd: crate::Cmd) -> Result<
     if to.starts_with('@') {
         let session = match session {
             Some(s) => theseus_client::resolve::session(conn, &s).await?,
-            None => anyhow::bail!("`--to @POSITION` needs the session: theseus rewind SID --to @POSITION --files-only"),
+            None => anyhow::bail!("`--to @POSITION` needs the conversation: theseus rewind SID --to @POSITION --files-only"),
         };
         if mode != Mode::FilesOnly {
             anyhow::bail!("`--to @POSITION` is a point in time, not a message: add --files-only");

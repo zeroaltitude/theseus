@@ -246,7 +246,11 @@ impl SystemJobs {
         let error = d["error"].as_str().filter(|e| !e.is_empty()).map(clip);
         let summary = format!(
             "{} new, {} appended to",
-            plural(d["imported"].as_u64().unwrap_or(0), "session", "sessions"),
+            plural(
+                d["imported"].as_u64().unwrap_or(0),
+                "conversation",
+                "conversations"
+            ),
             d["appended"].as_u64().unwrap_or(0)
         );
         let running: Vec<String> = self
@@ -289,7 +293,9 @@ impl SystemJobs {
         let key = format!("erase:{tag}");
         let title = format!("Erasing the import {tag}");
         let partial = r.kind == "import.erasing";
-        let j = self.job(&key, false, at, |id| Job::new(id, &title, "sessions", at));
+        let j = self.job(&key, false, at, |id| {
+            Job::new(id, &title, "conversations", at)
+        });
         j.last_ms = at;
         if partial {
             j.done = d["done"].as_u64().unwrap_or(j.done);
@@ -302,7 +308,7 @@ impl SystemJobs {
             j.done = j.done.max(s);
             j.summary = Some(format!(
                 "{}, {} tombstoned",
-                plural(s, "session", "sessions"),
+                plural(s, "conversation", "conversations"),
                 plural(n, "node", "nodes")
             ));
             j.end(WorkState::Done, at);
@@ -359,12 +365,12 @@ impl SystemJobs {
                 ),
                 (false, true) => format!(
                     "{} placed, {} declared",
-                    plural(j.joined, "session", "sessions"),
+                    plural(j.joined, "conversation", "conversations"),
                     plural(j.made, "person", "people")
                 ),
                 (false, false) => format!(
                     "{} placed, {} declared",
-                    plural(j.joined, "session", "sessions"),
+                    plural(j.joined, "conversation", "conversations"),
                     plural(j.made, "topic", "topics")
                 ),
             });
@@ -488,7 +494,7 @@ impl SystemJobs {
 }
 
 fn import_summary(j: &Job) -> String {
-    let mut s = plural(j.imported, "session", "sessions");
+    let mut s = plural(j.imported, "conversation", "conversations");
     if j.appended > 0 {
         s.push_str(&format!(", {} grown", j.appended));
     }

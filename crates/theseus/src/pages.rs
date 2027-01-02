@@ -31,7 +31,7 @@ pub struct PageArgs {
     /// How many rows a page holds (default 50, at most 1000).
     #[arg(short, long, value_name = "N")]
     pub n: Option<usize>,
-    /// Each session's execution instead: its state, turns, outstanding actions and budget.
+    /// Each one's execution instead: its state, turns, outstanding actions and budget.
     #[arg(long)]
     pub state: bool,
     /// The drawers to list in place of what is shown now: `done`, `failed`, `dismissed`, `wont-do`, `agents`, `quiet`,
@@ -92,7 +92,7 @@ pub async fn sessions(conn: &mut Conn, json: bool, page: &PageArgs) -> Result<()
         }
         print::lines(
             &mut std::io::stdout().lock(),
-            &render::sessions::page_footer("sessions", &command, l.older),
+            &render::sessions::page_footer("conversations", &command, l.older),
         )?;
         Ok(())
     })

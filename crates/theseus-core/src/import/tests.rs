@@ -987,7 +987,7 @@ async fn a_stopped_batch_or_erase_answers_what_it_wrote_and_that_a_rerun_finishe
         .unwrap_err();
     assert!(
         why.starts_with(&format!(
-            "the daemon stopped the erase of {TAG} between two frames: 0 sessions (0 nodes) \
+            "the daemon stopped the erase of {TAG} between two frames: 0 conversations (0 nodes) \
              were erased and counted (0 frames written); "
         )) && why.ends_with("run the erase again to finish the tag (what was erased is skipped)"),
         "{why}"

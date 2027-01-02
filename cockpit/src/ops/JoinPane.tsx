@@ -147,7 +147,7 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
         {compact
           ? (tail.length === 0 ? <div className="text-[12px] text-ink-faint">No messages yet.</div>
             : <ol className="space-y-1.5 text-[12px]">{tail.map((m) => <li key={m.id}><span className="text-ink-faint">{m.who === 'you' ? 'You' : 'Theseus'} · {ago(m.at)}</span><div className="line-clamp-3 whitespace-pre-wrap text-ink">{m.text}</div></li>)}</ol>)
-          : !sid ? <Empty>Select a session or a task.</Empty>
+          : !sid ? <Empty>Select a place or a task.</Empty>
             : <Transcript partial={(compact ? 12 : 60) <= nodes.length} nodes={nodes} planning={hist?.planning} turns={turns} live={live} drafts={drafts} tightened={tightened} deck={sid} />}
         {compact && live?.text && <div className="mt-1 whitespace-pre-wrap text-[12px] text-live">{live.text.slice(-300)}</div>}
       </div>
@@ -173,7 +173,7 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
             onDragOver={(e) => { if (on('join') && e.dataTransfer.types.includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
             onDrop={(e) => { if (!on('join') || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); e.stopPropagation(); void take(e.dataTransfer.files) }}
             onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (on('join') && f.length > 0) { e.preventDefault(); void take(f) } }}
-            disabled={!on('join')} placeholder={sid ? 'Say something to it…' : 'Select a session or a task'}
+            disabled={!on('join')} placeholder={sid ? 'Say something to it…' : 'Select a place or a task'}
             className="min-h-9 flex-1 resize-none rounded-lg bg-white/[0.04] px-3 py-2 text-[13px] text-ink outline-none ring-1 ring-line placeholder:text-ink-faint focus:ring-live/40" />
           <button onClick={() => step({ kind: 'enter', text })} disabled={!text.trim() || !on('join')} aria-label="Send"
             className={cn('grid h-9 w-9 place-items-center rounded-lg ring-1', text.trim() ? 'bg-live/15 text-live ring-live/40' : 'text-ink-faint ring-line')}><SendHorizontal size={16} /></button>

@@ -337,7 +337,7 @@ fn build(i: &WhyInput, largest_first: bool) -> Why {
     let mut w = Why::default();
     let turn = x.turn_id.as_deref().unwrap_or("(no turn yet)");
     w.head.push(format!(
-        "turn {turn} · session {}{}",
+        "turn {turn} · in {}{}",
         x.session_id,
         x.title
             .as_deref()
@@ -347,7 +347,7 @@ fn build(i: &WhyInput, largest_first: bool) -> Why {
     w.head.push(format!("place: {} ({})", x.place, x.class));
     if x.turn_id.is_none() {
         w.head
-            .push("no turn of this session has compiled a context yet".into());
+            .push("no turn here has compiled a context yet".into());
         return w;
     }
     if let Some(d) = &x.detour {
@@ -525,7 +525,7 @@ fn detour_left(d: &ContextDetour) -> Vec<String> {
 fn reason_words(r: &str) -> &str {
     match r {
         "verdict" => "by the route pack's verdict",
-        "detour" => "a detour, outside the session's compilation",
+        "detour" => "a detour, outside the conversation's compilation",
         "capped" => "held at a cap",
         "fallback" => "a refusal's fallback",
         "cache_hold" => "held to keep the cache",
@@ -632,7 +632,7 @@ fn part_source(p: &ContextPart) -> String {
         "recall" => "recalled in front of the model".into(),
         "conversation" => "the conversation so far".into(),
         // A detour's request (theseus-r5ydi).
-        "session" => "the session's own block".into(),
+        "session" => "its own block".into(),
         "persona" => "the line saying who answers".into(),
         "standing" => "the standing records of this surface".into(),
         "exchanges" => "the last exchanges, kept for the detour".into(),
@@ -725,7 +725,7 @@ fn source_words(session_id: &str, x: &ContextExplainResult, hide: bool) -> Strin
         return match src.and_then(|s| s.imported.as_ref()) {
             Some(_) => "an imported source (not shown in a shared place)".into(),
             None if session_id == x.session_id => "this conversation".into(),
-            None => "another session's note (not shown in a shared place)".into(),
+            None => "another conversation's note (not shown in a shared place)".into(),
         };
     }
     let Some(ContextSource {
@@ -734,7 +734,7 @@ fn source_words(session_id: &str, x: &ContextExplainResult, hide: bool) -> Strin
         imported,
     }) = src
     else {
-        return format!("session {session_id}");
+        return format!("conversation {session_id}");
     };
     if let Some(e) = imported {
         return format!(
@@ -750,7 +750,7 @@ fn source_words(session_id: &str, x: &ContextExplainResult, hide: bool) -> Strin
     let own = if session_id == x.session_id {
         "this conversation".to_string()
     } else {
-        format!("session {session_id}")
+        format!("conversation {session_id}")
     };
     match title {
         Some(t) => format!("{own} ({t}) in {place}"),

@@ -239,7 +239,7 @@ impl App {
         format!(
             "clear {}, {} idle over N days? enter clears, esc keeps · N: ",
             plural(b.tasks.len(), "done task", "done tasks"),
-            plural(b.sessions.len(), "session", "sessions"),
+            plural(b.sessions.len(), "conversation", "conversations"),
         )
     }
 
@@ -281,7 +281,7 @@ impl App {
                     return Vec::new();
                 }
                 let what = format!(
-                    "{} done task{} and {} session{}",
+                    "{} done task{} and {} conversation{}",
                     b.tasks.len(),
                     if b.tasks.len() == 1 { "" } else { "s" },
                     b.sessions.len(),

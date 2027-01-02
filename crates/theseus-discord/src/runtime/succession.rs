@@ -162,7 +162,10 @@ impl Place {
                 true
             }
             Err(e) => {
-                self.say(&format!("⚠️ Could not open a session here: {e:#}"), None);
+                self.say(
+                    &format!("⚠️ Could not open a conversation here: {e:#}"),
+                    None,
+                );
                 false
             }
         }
@@ -190,7 +193,7 @@ impl Place {
     pub(super) fn cannot_take_turns(&mut self, class: &str) {
         self.say(
             &format!(
-                "This place's session can't take turns any more ({class}): a fresh one starts with \
+                "The conversation here can't take turns any more ({class}): a fresh one starts with \
                  your next message. The old one stays in the web UI."
             ),
             None,
@@ -256,10 +259,10 @@ impl Place {
     /// What `/new` answers: nothing is opened until the next message.
     pub(super) fn new_answer(&self) -> String {
         if self.session_id.is_empty() {
-            return "🆕 A fresh session starts here with your next message.".into();
+            return "🆕 A fresh conversation starts here with your next message.".into();
         }
         format!(
-            "🆕 A fresh session starts here with your next message. The previous one, `{}`, \
+            "🆕 A fresh conversation starts here with your next message. The previous one, `{}`, \
              stays in the cockpit, marked replaced once the new one opens.",
             self.session_id
         )

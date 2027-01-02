@@ -136,19 +136,19 @@ fn the_card_reads_whole() {
         ),
         "Closes 58 soft signals:".into(),
         format!(
-            "- 41 act_label: a session acted near secrets, Theseus itself, persistence or privilege without asking; \
+            "- 41 act_label: a conversation acted near secrets, Theseus itself, persistence or privilege without asking; \
              raised {} to {} (2 d to 6 min old)",
             t(4_000),
             t(6)
         ),
         format!(
-            "- 16 act_labels_paired: one session drew several security labels within the hour; raised {} to {} (33 h \
+            "- 16 act_labels_paired: one conversation drew several security labels within the hour; raised {} to {} (33 h \
              to 2 h old)",
             t(2_000),
             t(130)
         ),
         format!(
-            "- 1 injection: text a session read may be steering it; raised {} (45 min old)",
+            "- 1 injection: text a conversation read may be steering it; raised {} (45 min old)",
             t(45)
         ),
         "Total: 1 hard, 58 soft. These counts and times are as of this card. Approve acknowledges the hard \

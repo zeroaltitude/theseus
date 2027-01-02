@@ -1059,7 +1059,7 @@ async fn a_promotion_names_the_learned_version_standing_in_its_place() {
         .said;
     assert!(
         s.ends_with(
-            ". loop.v101 stands in loop.v3's place live, so loop.v3 live judges in no session \
+            ". loop.v101 stands in loop.v3's place live, so loop.v3 live judges in no conversation \
              until loop.v101 moves (`theseus packs rollback loop.v101`)."
         ),
         "{s}"

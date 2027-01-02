@@ -31,7 +31,7 @@ fn task_line(t: &TaskRecord, now_ms: u64, version: bool) -> String {
     s.push_str(&format!(" · {}", t.owner));
     if let Some(c) = t.claim_at(now_ms) {
         s.push_str(&format!(
-            " · 🔒 session {} until {}",
+            " · 🔒 held by {} until {}",
             c.session_short(),
             theseus_core::push::hm(c.until_ms)
         ));
@@ -233,7 +233,7 @@ pub fn tasks_here(
     if mine.is_empty() || !of_today.is_empty() {
         out.push(super::tasks(&of_today, now_ms));
     } else {
-        out.push("-# No task sessions here today.".into());
+        out.push("-# No tasks here today.".into());
     }
     out.join("\n")
 }
@@ -343,7 +343,7 @@ mod tests {
             b,
             format!(
                 "📋 **Task board** · 1 open, 1 closed\n\
-                 • `…00reef` the tsk_000000reef part — accepted · agent · 🔒 session lagoon until {hm}\n  \
+                 • `…00reef` the tsk_000000reef part — accepted · agent · 🔒 held by lagoon until {hm}\n  \
                  • `…0north` the tsk_00000north part — done · agent\n\
                  -# Edited in place as the tasks change."
             )
@@ -361,11 +361,11 @@ mod tests {
             "{t}"
         );
         assert!(
-            t.contains(&format!("🔒 session lagoon until {hm} · v1")),
+            t.contains(&format!("🔒 held by lagoon until {hm} · v1")),
             "{t}"
         );
         assert!(!t.contains("other part"), "{t}");
-        assert!(t.ends_with("-# No task sessions here today."), "{t}");
+        assert!(t.ends_with("-# No tasks here today."), "{t}");
     }
 
     /// A lagoon task made at `at_ms`.

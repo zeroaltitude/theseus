@@ -469,7 +469,7 @@ export const judgmentHref = (write: string): string => `/judgment?id=${encodeURI
 /** The confirm for an undo, in the words of what it sends: the write's id, and what it takes back. */
 export function undoAsk(m: Minted): string {
   const what = m.siblings > 1 ? `all ${m.siblings} categories that write minted, ${m.name} among them` : `the category ${m.name} (${m.category})`
-  return `Undo the write ${m.write} (ontology.undo)?\n\nIt takes back ${what}, and puts the earlier member lists back as they were. It is labelled wrong in the learning ledger. A category another session now uses is kept, and the undo is refused.`
+  return `Undo the write ${m.write} (ontology.undo)?\n\nIt takes back ${what}, and puts the earlier member lists back as they were. It is labelled wrong in the learning ledger. A category something else now uses is kept, and the undo is refused.`
 }
 
 /** A confidence as the list shows it: `0.82`, or a dash when the ledger holds none. */

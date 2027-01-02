@@ -112,9 +112,7 @@ impl Core {
             Some(s) => {
                 let rec = self.session(s)?;
                 let Some(ex) = rec.execution_id.clone() else {
-                    return Err(invalid(format!(
-                        "session {s} has no conversation to hold it"
-                    )));
+                    return Err(invalid(format!("{s} has no conversation to hold it")));
                 };
                 (rec.session_id, ex, false)
             }

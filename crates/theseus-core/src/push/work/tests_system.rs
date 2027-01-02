@@ -97,11 +97,11 @@ fn an_import_shows_progress_batch_by_batch_and_ends() {
     );
     let v = job(&out);
     assert_eq!(v.state, WorkState::Done);
-    assert_eq!(v.attention.label, "done · 12 sessions");
+    assert_eq!(v.attention.label, "done · 12 conversations");
     assert_eq!(v.ended_at_ms, Some(T0 + 20_000));
     assert_eq!(
         work_system::line(v, T0 + 99_999_999),
-        "Importing Claude Code history · done · 12 sessions · 0:20"
+        "Importing Claude Code history · done · 12 conversations · 0:20"
     );
     // A short import ends in silence.
     assert!(out.notices.is_empty(), "{:?}", out.notices);
@@ -211,7 +211,7 @@ fn a_long_import_ends_with_an_inform_and_no_sound() {
     assert_eq!((n.urgency, n.why), (Urgency::Inform, Why::Finished));
     assert_eq!(
         n.line,
-        "✓ Importing Codex history is done after 6 min · 8 sessions"
+        "✓ Importing Codex history is done after 6 min · 8 conversations"
     );
     // An Inform is a badge for every viewer: it never rings.
     let viewer = theseus_protocol::notices::Viewer {
@@ -332,7 +332,7 @@ fn an_erase_shows_its_progress_and_its_receipt() {
     };
     let out = feed(&mut w, 1, T0, vec![frame_of(T0, 100)]);
     assert_eq!(job(&out).title, "Erasing the import cc-1");
-    assert_eq!(job(&out).attention.label, "100 of 250 sessions");
+    assert_eq!(job(&out).attention.label, "100 of 250 conversations");
     let out = feed(
         &mut w,
         2,
@@ -342,7 +342,7 @@ fn an_erase_shows_its_progress_and_its_receipt() {
     assert_eq!(job(&out).state, WorkState::Done);
     assert_eq!(
         job(&out).attention.label,
-        "done · 250 sessions, 900 nodes tombstoned"
+        "done · 250 conversations, 900 nodes tombstoned"
     );
 }
 

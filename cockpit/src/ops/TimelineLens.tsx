@@ -217,7 +217,7 @@ function MarkDetail({ mark, block, now, onClose, onOpen }: { mark: Mark; block: 
           <div className="num whitespace-pre-line text-[11px] text-ink-faint">{markLine(mark).replace(`${mark.title} · `, '')}</div>
           {block && <div className="num text-[11px] text-ink-faint" data-testid="block-line">{taskLine(block, now).replace(`${block.title} · `, '')}</div>}
         </div>
-        {session && <button onClick={() => onOpen(session)} title="⏎: its session" className="rounded-md px-2 py-1 text-[11.5px] text-live ring-1 ring-live/40 hover:brightness-125">Open</button>}
+        {session && <button onClick={() => onOpen(session)} title="⏎: its page" className="rounded-md px-2 py-1 text-[11.5px] text-live ring-1 ring-live/40 hover:brightness-125">Open</button>}
         <button onClick={onClose} className="text-[11px] text-ink-faint hover:text-ink">close</button>
       </div>
       {verbs.length > 0 ? (
@@ -253,7 +253,7 @@ function TaskDetail({ block, now, onClose, onOpen }: { block: TaskBlock; now: nu
           <div className="num whitespace-pre-line text-[11px] text-ink-faint">{taskLine(block, now).replace(`${block.title} · `, '')}</div>
           <div className="num text-[11px] text-ink-faint">{stamp(block.from_ms)} → {block.live ? 'now' : stamp(block.to_ms)}</div>
         </div>
-        {block.session_id && <button onClick={() => onOpen(block.session_id!)} title="⏎: its session" className="rounded-md px-2 py-1 text-[11.5px] text-live ring-1 ring-live/40 hover:brightness-125">Open</button>}
+        {block.session_id && <button onClick={() => onOpen(block.session_id!)} title="⏎: its page" className="rounded-md px-2 py-1 text-[11.5px] text-live ring-1 ring-live/40 hover:brightness-125">Open</button>}
         <button onClick={onClose} className="text-[11px] text-ink-faint hover:text-ink">close</button>
       </div>
       {verbs.length > 0 && (

@@ -102,7 +102,10 @@ impl Core {
             .store
             .get_session::<crate::session::SessionRecord>(session_id)?
             .ok_or_else(|| {
-                RpcFailure::new(error_code::NOT_FOUND, format!("no session {session_id}"))
+                RpcFailure::new(
+                    error_code::NOT_FOUND,
+                    format!("nothing has the id {session_id}"),
+                )
             })?;
         let view = self.runner.view_of(session_id);
         let target = self
@@ -309,7 +312,7 @@ impl Core {
             Layer::McpClient => vec![row(
                 "mcp_client",
                 format!(
-                    "an MCP client opened this session: its calls that act run at no looser than {}",
+                    "an MCP client opened this conversation: its calls that act run at no looser than {}",
                     s.mcp?.as_str()
                 ),
                 Some(crate::mcp_server::SETTING.into()),

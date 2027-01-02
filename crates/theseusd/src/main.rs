@@ -1923,7 +1923,7 @@ async fn restore(
             ));
         }
         text.push_str(&format!(
-            "{} session(s), last position {}\ninto {}\nthe store it repaired is kept at {}\n\
+            "{} conversation(s) and task(s), last position {}\ninto {}\nthe store it repaired is kept at {}\n\
              start theseusd to serve it; the ledger's last row is store.restored\n",
             r.sessions, r.last_position, r.into, r.moved_aside
         ));
@@ -2001,7 +2001,7 @@ fn restore_lines(r: &theseus_core::restore::RestoreReport) -> String {
         ));
     }
     text.push_str(&format!(
-        "{} session(s), {} node(s), {} ledger row(s)\nfrom {}\ninto {}\n",
+        "{} conversation(s) and task(s), {} node(s), {} ledger row(s)\nfrom {}\ninto {}\n",
         r.sessions, r.nodes, r.ledger_rows, r.from, r.into
     ));
     if let Some(a) = &r.moved_aside {

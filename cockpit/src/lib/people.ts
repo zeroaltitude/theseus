@@ -61,7 +61,7 @@ export function rowMeta(g: OntologyPersonProposals): string {
   return [
     g.kind || 'person',
     g.new ? 'new' : `matched ${g.key}`,
-    `${g.sessions} session${g.sessions === 1 ? '' : 's'}`,
+    `${g.sessions} conversation${g.sessions === 1 ? '' : 's'}`,
     `${n} proposal${n === 1 ? '' : 's'}`,
     `${rangeOf(g.confidence_min, g.confidence_max)} ${g.bands.join('/')}`,
     ...(real ? [real] : []),

@@ -102,7 +102,7 @@ use crate::notice::Delivery;
 use crate::run::{Connector, Runner};
 use theseus_client::seen::Seen;
 
-const USAGE: &str = "theseus-tui: every session of a running theseusd, in one terminal
+const USAGE: &str = "theseus-tui: every conversation of a running theseusd, in one terminal
 
 usage: theseus-tui [--socket PATH] [--notify HOW]
        theseus-tui [--socket PATH] chat [SESSION | -c | -r | --task ID [--inspect]]

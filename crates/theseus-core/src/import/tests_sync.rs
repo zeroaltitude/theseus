@@ -443,5 +443,5 @@ async fn consecutive_sync_records_report_the_second_runs_counts() {
         ..Default::default()
     };
     let line = super::sync_run::finished_line(&ran, &before, &after);
-    assert!(line.contains("2 new sessions, 20 messages"), "{line}");
+    assert!(line.contains("2 new conversations, 20 messages"), "{line}");
 }

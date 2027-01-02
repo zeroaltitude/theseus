@@ -23,7 +23,7 @@ export function RouteFooter({ sessionId, result, profiles }: { sessionId: string
   const correct = async (to: string) => {
     const asks = to.startsWith('persona:')
       ? `Correct this turn's persona: it should have been answered by ${to.slice(8)}? It labels the turn's persona question as yours, and the next message is answered there.`
-      : `Correct this turn's routing: it should have run on ${to}? It labels the turn's route judgment as yours, and the session's next turn runs there.`
+      : `Correct this turn's routing: it should have run on ${to}? It labels the turn's route judgment as yours, and the next turn here runs there.`
     if (!window.confirm(asks)) return
     setBusy(true)
     try {

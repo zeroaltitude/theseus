@@ -1238,7 +1238,7 @@ fn health_names_an_import_apart_from_the_owners_sessions() {
     h["imported"] = json!({"sessions": 21151, "erased": 0});
     let out = run(&["health"], vec![step("health", h)]);
     assert!(
-        out.contains(" · sessions 512 · imported 21,151 · turns 9 · "),
+        out.contains(" · conversations and tasks 512 · imported 21,151 · turns 9 · "),
         "{out}"
     );
 }

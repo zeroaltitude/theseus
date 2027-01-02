@@ -138,7 +138,7 @@ export default function Speed() {
       if (live.length) {
         return {
           value: p(live, 0.95), gate: ph?.p95, limit: ph?.limit,
-          source: `this daemon’s last ${live.length} plain turns, each counting its own frames (p95; a session’s first turn left out)${g ? `; the pointer is the gate’s bench, ${g.label} (p95)` : ''}`,
+          source: `this daemon’s last ${live.length} plain turns, each counting its own frames (p95; the first turn of each conversation left out)${g ? `; the pointer is the gate’s bench, ${g.label} (p95)` : ''}`,
           note: `live p95 ${p(live, 0.95)} of ${live.length} turns${ph ? ` · gate p95 ${ph.p95}` : ' · no bench history'}`,
           spark: live,
         }
@@ -342,7 +342,7 @@ function Overheads({ turns, title, onPick }: { turns: TurnCost[]; title: Map<str
             ...PARTS.map((pt) => ({ value: ms(t[pt]), label: pt === 'commits' ? `${PART_WORDS[pt]} (${t.storeSpans.length})` : PART_WORDS[pt], color: PART_COLORS[pt], mark: 'rect' as const })),
             { value: ms(t.harness), label: 'the harness, in all' },
             { value: ms(t.total), label: `the turn: model ${ms(t.model)}, tools ${ms(t.tools)}`, strong: false },
-          ], t.session ? 'a click opens the session' : undefined)
+          ], t.session ? 'a click opens its turn' : undefined)
         },
       },
       xAxis: { type: 'category', data: xs.map((x) => stamp(x)), ...axis, axisLabel: { ...axis.axisLabel, showMaxLabel: true, interval: Math.max(0, Math.floor(xs.length / 6)) } },
@@ -364,7 +364,7 @@ function overheadTable(turns: TurnCost[], title: Map<string, string>) {
     caption: 'each traced turn, its time and its harness overhead part by part', rows: [...turns].reverse(), rowKey: (r: R) => `${r.at}:${r.turn ?? ''}`,
     columns: [
       { key: 'at', label: 'when', cell: (r: R) => stamp(r.at) },
-      { key: 'session', label: 'session', cell: (r: R) => title.get(r.session ?? '') ?? short(r.session), title: (r: R) => title.get(r.session ?? '') ?? undefined },
+      { key: 'session', label: 'what for', cell: (r: R) => title.get(r.session ?? '') ?? short(r.session), title: (r: R) => title.get(r.session ?? '') ?? undefined },
       { key: 'total', label: 'turn', num: true, cell: (r: R) => ms(r.total) },
       { key: 'model', label: 'model', num: true, cell: (r: R) => ms(r.model) },
       { key: 'tools', label: 'tools', num: true, cell: (r: R) => ms(r.tools) },

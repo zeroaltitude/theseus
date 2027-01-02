@@ -66,7 +66,7 @@ kinds! {
     Subtask "subtask" "Subtask" "Subtasks" "◫" "🧩" "square-split" "#434b93" "#c2d6f7"
         "A part of a task. It is indented under it, and a line ties the two.";
     Run "run" "Run" "Runs" "▷" "▶️" "play" "#434858" "#9ea4b5"
-        "One go at a piece of work, by Theseus or an agent. It has a session, and a cost.";
+        "One go at a piece of work, by Theseus or an agent. It has a transcript, and a cost.";
     Panel "panel" "Panel" "Panels" "⧉" "⧉" "layers" "#7a35c9" "#d08cff"
         "Several roles at work on one question, in turns, each reading what it should and no more.";
     Role "role" "Role" "Roles" "♙" "👤" "user-round" "#983f8c" "#f7aee6"

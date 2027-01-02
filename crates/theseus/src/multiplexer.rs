@@ -73,7 +73,7 @@ pub const KEYS: [Binding; 8] = [
     Binding {
         key: "prefix+shift+s",
         action: "theseus.stop",
-        description: "stop the focused task or session",
+        description: "stop the focused task or conversation",
         runs: None,
     },
     Binding {

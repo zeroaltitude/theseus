@@ -69,7 +69,7 @@ impl TurnRunner {
         match self.store.get_meta::<Option<Sticky>>(&key) {
             Ok(held) => held.flatten(),
             Err(_) => {
-                tracing::warn!(session_id, "a session's held profile was not read");
+                tracing::warn!(session_id, "a conversation's held profile was not read");
                 None
             }
         }
@@ -120,7 +120,7 @@ impl Core {
         p: &SessionProfileParams,
         who: &Answerer,
     ) -> anyhow::Result<SessionProfileResult> {
-        let what = format!("Choosing the model of session {}", p.session_id);
+        let what = format!("Choosing the model of conversation {}", p.session_id);
         self.judge_act(
             who,
             Act::Session {
@@ -132,7 +132,7 @@ impl Core {
         let rec = self
             .store
             .get_session::<crate::session::SessionRecord>(sid)?
-            .ok_or_else(|| anyhow::anyhow!("no session {sid}"))?;
+            .ok_or_else(|| anyhow::anyhow!("nothing has the id {sid}"))?;
         // A hold on a retired session is refused; a let-go always goes, so a hold
         // can be cleared.
         anyhow::ensure!(

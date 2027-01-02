@@ -78,7 +78,7 @@ export default function Ontology() {
       <Panel help="ontology.kinds" title={<>kinds · {data.kinds.length}</>} icon={<Shapes size={13} />}>
         <div className="overflow-x-auto p-2"><table className="w-full whitespace-nowrap text-[11.5px]">
           <thead className="text-[10px] uppercase tracking-wider text-ink-faint">
-            <tr><th className="py-1 text-left">kind</th><th className="px-1 text-left">basis</th><th className="px-1 text-left">assigned by</th><th className="px-1 text-left">per session</th><th className="px-1 text-left">parent</th><th className="px-1 text-right">precedence</th><th className="px-1 text-left">rule</th><th className="px-1 text-right">v</th><th className="px-1 text-left">added by</th><th className="pl-1 text-left">what it is</th></tr>
+            <tr><th className="py-1 text-left">kind</th><th className="px-1 text-left">basis</th><th className="px-1 text-left">assigned by</th><th className="px-1 text-left">in one conversation</th><th className="px-1 text-left">parent</th><th className="px-1 text-right">precedence</th><th className="px-1 text-left">rule</th><th className="px-1 text-right">v</th><th className="px-1 text-left">added by</th><th className="pl-1 text-left">what it is</th></tr>
           </thead>
           <tbody>
             {data.kinds.map((k) => (
@@ -124,7 +124,7 @@ export default function Ontology() {
           {rows.length === 0 ? <Empty>no categories yet: a place’s are made when it binds, and a topic is added here</Empty> : (
             <div className="overflow-x-auto p-2"><table className="w-full text-[11.5px]">
               <thead className="text-[10px] uppercase tracking-wider text-ink-faint">
-                <tr><th className="py-1 text-left">category</th><th className="px-1 text-left">kind</th><th className="px-1 text-right" title="sessions whose memberships hold it; folded, with those below it">sessions</th><th className="px-1 text-left" title="the origin of the category's first row in the ledger">origin</th><th className="px-1 text-right" title="the origin's confidence in the membership its write set, when the ledger holds it">conf.</th><th className="px-1 text-left">added by</th><th className="px-1 text-left">description</th><th className="pl-1 text-left">guidance</th></tr>
+                <tr><th className="py-1 text-left">category</th><th className="px-1 text-left">kind</th><th className="px-1 text-right" title="conversations and tasks filed under it; folded, with those below it">holds</th><th className="px-1 text-left" title="the origin of the category's first row in the ledger">origin</th><th className="px-1 text-right" title="the origin's confidence in the membership its write set, when the ledger holds it">conf.</th><th className="px-1 text-left">added by</th><th className="px-1 text-left">description</th><th className="pl-1 text-left">guidance</th></tr>
               </thead>
               <tbody>
                 {filteredGroups.map((g) => (
@@ -205,7 +205,7 @@ function GuidanceEditor({ category, disabled }: { category: OntologyCategory | n
   const save = async () => {
     const what = text.trim() === ''
       ? `Take away the guidance of ${category.id}?${current ? `\n\nIt now reads:\n\n${current}` : ''}`
-      : `Set the guidance of ${category.id}${g ? ` (now v${g.version}, it becomes v${g.version + 1})` : ' (new)'}?\n\nIt will read:\n\n${text}\n\nA session that carries it recompiles once, at its next turn.`
+      : `Set the guidance of ${category.id}${g ? ` (now v${g.version}, it becomes v${g.version + 1})` : ' (new)'}?\n\nIt will read:\n\n${text}\n\nWhat it holds recompiles once, at its next turn.`
     const p: OntologyGuidanceSetParams = { category: category.id, text }
     await write<OntologyGuidance>(what, 'ontology.guidance.set', p)
   }
@@ -214,7 +214,7 @@ function GuidanceEditor({ category, disabled }: { category: OntologyCategory | n
       <div className="flex flex-col gap-2 p-3">
         <div className="num text-[11px] text-ink-faint">{category.id} · {g && g.text !== '' ? `v${g.version} · ${g.digest} · by ${g.added_by}` : 'none yet'}</div>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} disabled={disabled} aria-label={`guidance of ${category.id}`}
-          placeholder="What the model should know in a session that belongs here. Empty text takes the guidance away." className={cn(field, 'font-mono')} />
+          placeholder="What the model should know in a conversation that belongs here. Empty text takes the guidance away." className={cn(field, 'font-mono')} />
         <Refused words={refused} />
         <div className="flex items-center gap-2">
           <Act onClick={() => void save()} busy={busy} off={disabled} title="ontology.guidance.set: confirmed first, with this text">

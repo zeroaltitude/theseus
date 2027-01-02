@@ -22,6 +22,7 @@ import { ceilingWords } from '@/lib/ceiling'
 import { RESULTS, filterTools, isResult, placeSummary, sortTools, toolLine, type Result } from '@/lib/policyview'
 import { ago, cn, short } from '@/lib/format'
 import { ackAsk, ackParams, defconTitle, hardListed, signalLine, signalsListed } from '@/lib/defcon'
+import { Where } from '@/components/Where'
 import { Btn, Empty, Panel, Pill } from '@/components/ui'
 import { Tightenings } from '@/components/Tightenings'
 import { useAct } from '@/components/ConfirmCard'
@@ -66,12 +67,8 @@ export default function Policy() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-[11px] text-ink-faint" htmlFor="policy-session">for</label>
-          <select id="policy-session" value={session ?? ''} onChange={(e) => put('session', e.target.value || null)}
-            className="num max-w-72 rounded-md bg-white/5 px-2 py-1 text-[12px] text-ink outline-none ring-1 ring-line focus:ring-live/40">
-            <option value="">no session: the CLI and every bound place</option>
-            {(sl?.sessions ?? []).map((s) => <option key={s.session_id} value={s.session_id}>{s.title || s.label || short(s.session_id)} · {short(s.session_id)}</option>)}
-            {session && !titleOf.has(session) && <option value={session}>{session}</option>}
-          </select>
+          <Where id="policy-session" value={session ?? ''} all="every place" onPick={(v) => put('session', v)}
+            className="w-52 rounded-md sm:w-72 bg-white/5 px-2 py-1 text-[12px] text-ink outline-none ring-1 ring-line focus:ring-live/40" />
           <div className="flex items-center gap-1.5 rounded-md bg-white/5 px-2.5 py-1 ring-1 ring-line focus-within:ring-live/40">
             <Search size={13} className="text-ink-faint" />
             <input value={q} onChange={(e) => put('q', e.target.value || null)} placeholder="a tool, or a setting…" aria-label="search the tools" className="w-44 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-ink-faint" />
@@ -178,7 +175,7 @@ function PlaceCard({ p, open, onToggle, q, result, openTool, onTool, onSession, 
       </button>
       {p.session_id && (
         <div className="num flex flex-wrap items-center gap-x-3 px-3.5 pb-2 text-[11.5px] text-ink-dim">
-          <button type="button" onClick={() => onSession(p.session_id!)} className="hover:text-live">session {title(p.session_id)}</button>
+          <button type="button" onClick={() => onSession(p.session_id!)} className="hover:text-live">{title(p.session_id)}</button>
         </div>
       )}
       {open && (

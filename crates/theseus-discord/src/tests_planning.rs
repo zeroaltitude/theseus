@@ -279,7 +279,7 @@ async fn planning_opens_long_after_its_turn() {
     }
     r.say((ANA, "ana"), None, "/new");
     r.until("a fresh conversation", || {
-        delivered(&r, "A fresh session starts here")
+        delivered(&r, "A fresh conversation starts here")
     })
     .await;
     let before = r.posted(ANA_DM).len();

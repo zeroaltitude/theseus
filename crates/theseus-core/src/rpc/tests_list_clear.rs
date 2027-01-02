@@ -277,7 +277,7 @@ async fn a_failure_must_be_dismissed_first_and_refusals_write_nothing() {
     assert_eq!(
         whys,
         [
-            "no session or execution ses_nothing to clear",
+            "no conversation or execution ses_nothing to clear",
             "it failed and still asks for you: dismiss it first"
         ]
     );

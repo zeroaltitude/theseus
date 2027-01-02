@@ -194,7 +194,7 @@ impl Chat {
             })
             .collect();
         match hits.as_slice() {
-            [one] => TaskRef::of(one).ok_or_else(|| format!("`{given}` has no session")),
+            [one] => TaskRef::of(one).ok_or_else(|| format!("`{given}` has no transcript yet")),
             [] => Err(format!("no task `{given}` · /tasks lists them")),
             many => Err(format!("`{given}` names {} tasks", many.len())),
         }
