@@ -20,6 +20,7 @@ use theseus_protocol::today::one_line;
 use theseus_store::{kinds, NewRecord};
 
 use crate::landing::{book, git, remote_of, short, tool, Place};
+use crate::node::Body;
 use crate::project::look::last_word;
 use crate::rpc::Core;
 use crate::store::Store;
@@ -566,13 +567,19 @@ impl Core {
         let all = book::read(&self.store)?;
         let landed = all.into_iter().rev().find(|l| l.session == run);
         let guarded = landed.as_ref().is_some_and(|l| !l.guarded.is_empty());
-        let known = landed.is_some();
-        let files = landed.as_ref().map_or(vec![], |l| l.guarded.clone());
         let e = run_of(&self.kernel, &run)?;
         let id = e.as_ref().map_or("", |e| &e.id);
         // What the look before the push stopped is his to let go, also where Jev had no answer.
         let held = matches!(landed.as_ref().map(|l| &l.step), Some(book::Step::Stopped(w)) if w == tool::STEERED);
         let steered = held || tool::steered(&self.store, &self.kernel, id, false)?;
+        // Which guarded files it changes is known of the very call that the look before the push stopped, and of no other: one that
+        // stopped sooner was not looked at, and a later call is of another commit.
+        let files = match landed.as_ref().filter(|_| held) {
+            Some(l) if self.improve_called_last(&run, id)?.as_ref() == Some(&l.call) => {
+                Some(l.guarded.join(", "))
+            }
+            _ => None,
+        };
         let stopped = e.is_some_and(|e| e.state == ExecState::Cancelled);
         c.state = match landed.map(|l| l.step) {
             Some(book::Step::Waits | book::Step::Merged) => return Ok(true),
@@ -581,10 +588,10 @@ impl Core {
             Some(book::Step::NotLive(why)) => State::Stopped(why),
             _ if stopped => State::Stopped("its task was stopped".into()),
             _ if steered => {
-                let files = match &files[..] {
-                    _ if !known => "I have not looked whether it changes guarded files; your word lets those through too. ".into(),
-                    [] => String::new(),
-                    some => format!("It changes guarded files, which your word lets through too: {}. ", some.join(", ")),
+                let files = match files {
+                    None => "I have not looked whether it changes guarded files; your word lets those through too. ".into(),
+                    Some(none) if none.is_empty() => String::new(),
+                    Some(some) => format!("It changes guarded files, which your word lets through too: {some}. "),
                 };
                 let text = format!(
                     "Shall this land? I mended \u{201c}{}\u{201d}, and something I read for it may be trying to steer me, or could not be judged. Say \u{201c}land it\u{201d} \
@@ -603,6 +610,27 @@ impl Core {
         };
         (c.run, c.ended_ms) = (None, now);
         Ok(false)
+    }
+
+    /// The newest call of `work.land` in `run`, whose execution is `id`, or in a task below it.
+    fn improve_called_last(&self, run: &str, id: &str) -> Result<Option<String>> {
+        let below = self.kernel.task_tree(id)?;
+        let mut last = None;
+        for s in below.iter().map(|e| e.session_id.as_str()).chain([run]) {
+            for (_, n) in self.store.session_nodes(s)? {
+                if let Body::ToolCall {
+                    tool,
+                    correlation_id,
+                    ..
+                } = n.body
+                {
+                    if tool == crate::landing::LAND {
+                        last = last.max(Some((n.created_at_ms, correlation_id)));
+                    }
+                }
+            }
+        }
+        Ok(last.and_then(|(_, call)| call))
     }
 
     /// The day's look: its figures, and the task that reads them.
