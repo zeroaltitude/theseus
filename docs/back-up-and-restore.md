@@ -70,4 +70,5 @@ theseusd restore --from s3://…/durability/my-theseus/ --settings-at "2026-12-3
 
 This brings back the settings alone, as they were then (`now` for the newest). Theseus may go on running: the files that are
 there stay, and the earlier ones lie beside them, to compare or to put in their place. A file that is not there any more comes
-back, and each one is named: a restored `AGENTS.md` is read from then on.
+back, and each one is named: a restored `AGENTS.md` is read from then on, and a `~/.theseus/theseus.toml` goes before the one in
+`/etc/theseus` at the next start. Move away what you do not want.
