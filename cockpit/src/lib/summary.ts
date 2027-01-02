@@ -151,7 +151,12 @@ export function nodeSummary(nd: NodeInfo): string {
       return `${n(d.model)} · ${n(d.stop_reason)} · ${usd(d.cost_usd)}${calls ? ` · ${calls} tool call${calls === 1 ? '' : 's'}` : ''} · ${t.slice(0, 100)}`
     }
     case 'tool_call': return `${n(d.tool)} ${JSON.stringify(d.input ?? {}).slice(0, 100)} · ${n(d.decision?.posture ?? d.decision?.mode ?? d.result?.gate)}`
-    case 'tool_result': return `${n(d.tool)} · ${n(d.status)}${d.late ? ' · late' : ''} · ${t.slice(0, 100)}`
+    case 'tool_result': return `${n(d.tool)} · ${n(d.status)}${d.late ? ' · late' : ''}${d.cost_usd ? ` · ${usd(d.cost_usd)}` : ''} · ${t.slice(0, 100)}`
     default: return t.slice(0, 120)
   }
+}
+
+/** What each part of an answer's cost was, where that is known (`cost_split`). */
+export function splitWords(s: { input: number; cache_read: number; cache_write: number; output: number } | undefined): string | undefined {
+  return s && `${usd(s.input)} new input · ${usd(s.cache_read)} read from the cache · ${usd(s.cache_write)} written to it · ${usd(s.output)} output`
 }

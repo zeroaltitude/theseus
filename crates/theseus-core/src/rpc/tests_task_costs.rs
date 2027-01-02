@@ -374,7 +374,7 @@ fn every_row_that_carries_dollars_is_in_a_sum_or_says_why_not() {
                 "cost_micros\"",
                 "writer_usd\"",
                 "cache_usd\"",
-                "to_value(self",
+                "to_value(",
             ];
             if costs.iter().any(|c| body.contains(c)) {
                 found.insert(kind.to_string(), name);

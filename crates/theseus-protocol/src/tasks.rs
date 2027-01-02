@@ -275,25 +275,26 @@ pub struct TaskRecord {
     /// not ended, or nobody can say (a step of a run is paid within that run). A run that was made for a planned task says
     /// the same money as that task does. A project's is the whole: its tasks and what it spent itself, kept while it is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional, type = "number"))]
+    #[cfg_attr(test, ts(optional))]
     pub cost_usd: Option<Dollars>,
     /// A task's own cost and that of its parts, each once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional, type = "number"))]
+    #[cfg_attr(test, ts(optional))]
     pub cost_with_parts_usd: Option<Dollars>,
     /// A project's two parts, which make its whole: its tasks with its weekly reviews, and what was said for it, which is
     /// each turn of a conversation that was attached to it when that turn began. A task that was started there is a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional, type = "number"))]
+    #[cfg_attr(test, ts(optional))]
     pub cost_tasks_usd: Option<Dollars>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional, type = "number"))]
+    #[cfg_attr(test, ts(optional))]
     pub cost_discussions_usd: Option<Dollars>,
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
 }
 
 /// An amount in dollars, as a record keeps it: a number in JSON.
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Dollars(pub f64);

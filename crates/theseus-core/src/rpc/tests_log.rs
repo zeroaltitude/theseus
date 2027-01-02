@@ -372,7 +372,7 @@ fn the_reads_meet_and_what_is_new_comes_alone() {
         since_ms: 0,
         until_ms: Some(r.now - DAY - 1),
         to: Some(row),
-        after: None,
+        ..Default::default()
     };
     let before = r.core.log_read(&p).unwrap();
     let two = [&ids["opened"], &ids["on before"]].map(String::clone);

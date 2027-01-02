@@ -113,6 +113,9 @@ impl Core {
         let execs: HashMap<String, _> = (self.kernel.tasks(None)?.into_iter())
             .map(|e| (e.id.clone(), e))
             .collect();
+        let launched: HashMap<&str, &String> = (execs.values())
+            .filter_map(|e| Some((e.session_id.as_str(), e.parent.as_ref()?)))
+            .collect();
         let run_of = |s: &str| {
             self.store
                 .get_session::<SessionRecord>(s)
@@ -134,13 +137,13 @@ impl Core {
             if let Some(micros) = session.and_then(of) {
                 sums.own.insert(&t.id, micros);
             }
-            let up = super::execution_of(t)
-                .and_then(|id| execs.get(&id)?.parent.clone())
-                .and_then(|id| match execs.get(&id) {
+            let up = (t.session.as_deref())
+                .and_then(|s| launched.get(s).copied())
+                .and_then(|id| match execs.get(id) {
                     Some(e) if e.kind == SessionKind::Task => {
                         by.get(super::of_session(&e.session_id).as_str()).copied()
                     }
-                    _ => reviews.get(&id).copied(),
+                    _ => reviews.get(id).copied(),
                 })
                 .or_else(|| by.get(t.parent.as_deref()?).copied())
                 // Started for it, from a conversation that is attached to it.

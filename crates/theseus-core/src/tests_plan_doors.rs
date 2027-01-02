@@ -557,6 +557,10 @@ const WRITERS: &[(&str, &str)] = &[
         "a claim that lapsed: who holds it, and nothing of the plan",
     ),
     ("task_graph/mod.rs", "makes the record; writes none"),
+    (
+        "task_graph/costs.rs",
+        "what one cost, and nothing else of it",
+    ),
     ("task.rs", "a run's own record, as it opens"),
     ("rpc/retry.rs", "a run's own record, as it is tried again"),
     ("rpc/task_start.rs", "a run's own record, as he starts it"),
@@ -589,9 +593,9 @@ fn no_other_file_writes_a_tasks_record() {
                         .next();
                     matches!(word, Some("task_graph" | "graph" | "g"))
                 };
-                let calls = code.split("::record(").collect::<Vec<_>>();
+                let calls = code.split("::written(").collect::<Vec<_>>();
                 let made = calls[..calls.len() - 1].iter().filter(|w| named(w)).count();
-                let own = ["record(&rec)?", "record(&t)?", "record(&c.task)"];
+                let own = [" written(", "[written(", "as_it_is("];
                 let own = own.iter().map(|w| code.matches(w).count()).sum::<usize>();
                 let raw = code.matches("NewRecord::json(kinds::TASK").count();
                 let n = made + raw + if here { own } else { 0 };

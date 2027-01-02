@@ -506,6 +506,18 @@ impl CatalogEntry {
         ]
     }
 
+    /// What each part of a usage cost at `at_ms`, or at the row's own prices: what was new to the model, what its cache gave
+    /// and what was written to it, and what it wrote.
+    pub fn parts_usd(&self, u: &Usage, at_ms: Option<u64>) -> [(&'static str, f64); 4] {
+        let [new, out, read, wrote, wrote_1h] = self.terms_at(u, at_ms);
+        [
+            ("input", sum_usd(&[new])),
+            ("cache_read", sum_usd(&[read])),
+            ("cache_write", sum_usd(&[wrote, wrote_1h])),
+            ("output", sum_usd(&[out])),
+        ]
+    }
+
     /// What a call reserves before it runs: its output cap at the output
     /// price plus its input estimate at the highest input or cache-write price, at the tier
     /// the estimate picks (an estimate past a long tier's threshold reserves
