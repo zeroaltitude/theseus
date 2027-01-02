@@ -71,6 +71,8 @@ pub async fn register(
     const WHAT: &str = "the registration endpoint";
     let req = reach.client().post(endpoint.clone()).json(&json!({
         "client_name": CLIENT_NAME,
+        // A program on the owner's machine, whose redirect is on loopback.
+        "application_type": "native",
         "redirect_uris": [redirect],
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],

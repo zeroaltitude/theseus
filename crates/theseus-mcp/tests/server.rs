@@ -8,12 +8,15 @@ use reqwest::header::HeaderMap;
 use serde_json::{json, Value};
 use theseus_mcp::client::{Client, Error, HttpTarget, Options, Transport};
 use theseus_mcp::server::{Config, FakeCore, Server, Why};
-use theseus_mcp::LATEST_PROTOCOL_VERSION;
+use theseus_mcp::LATEST_HANDSHAKE_VERSION;
 
 const KEY: &str = "test-key-0123456789abcdef";
 
+/// A client that begins with the handshake, as today's do; the revision with
+/// none is `tests/server_alone.rs`.
 fn opts() -> Options {
     Options {
+        handshake: true,
         request_timeout: Duration::from_secs(10),
         call_timeout: Duration::from_secs(10),
         ..Options::default()
@@ -117,7 +120,7 @@ async fn the_handshake() {
     let client = client(&server).await;
     let info = client.server_info();
     assert_eq!(info.server.name, "theseus");
-    assert_eq!(info.protocol_version, LATEST_PROTOCOL_VERSION);
+    assert_eq!(info.protocol_version, LATEST_HANDSHAKE_VERSION);
     assert!(info.capabilities.tools.is_some());
     assert!(info
         .instructions
@@ -155,7 +158,7 @@ async fn the_handshake() {
     )
     .await;
     let body: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(body["result"]["protocolVersion"], LATEST_PROTOCOL_VERSION);
+    assert_eq!(body["result"]["protocolVersion"], LATEST_HANDSHAKE_VERSION);
     let stats = server.stats();
     assert_eq!(stats.clients, ["raw", "theseus"]);
     assert_eq!(
@@ -200,7 +203,7 @@ async fn a_foreign_origin_is_refused() {
             &server,
             reqwest::Method::POST,
             &[("authorization", &auth), ("origin", origin)],
-            Some(initialize(LATEST_PROTOCOL_VERSION)),
+            Some(initialize(LATEST_HANDSHAKE_VERSION)),
         )
         .await;
         assert_eq!(status, 403, "{origin}");
@@ -213,7 +216,7 @@ async fn a_foreign_origin_is_refused() {
             ("authorization", &auth),
             ("origin", "http://localhost:6274"),
         ],
-        Some(initialize(LATEST_PROTOCOL_VERSION)),
+        Some(initialize(LATEST_HANDSHAKE_VERSION)),
     )
     .await;
     assert_eq!(status, 200);
@@ -223,13 +226,13 @@ async fn a_foreign_origin_is_refused() {
         &server,
         reqwest::Method::POST,
         &[("authorization", &auth), ("host", &host)],
-        Some(initialize(LATEST_PROTOCOL_VERSION)),
+        Some(initialize(LATEST_HANDSHAKE_VERSION)),
     )
     .await;
     assert_eq!(status, 403);
     // So does an absolute-form target's authority, whatever the Host says.
     let port = server.addr().port();
-    let body = initialize(LATEST_PROTOCOL_VERSION).to_string();
+    let body = initialize(LATEST_HANDSHAKE_VERSION).to_string();
     let request = format!(
         "POST http://evil.example:{port}/mcp HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\n\
          authorization: {auth}\r\ncontent-type: application/json\r\n\
@@ -399,7 +402,7 @@ async fn a_conversation_round_trip() {
     // The core saw who called, and the connection's two ends.
     for c in core.callers() {
         assert_eq!(c.client_name, "theseus");
-        assert_eq!(c.mcp_session, client.session_id().unwrap());
+        assert_eq!(c.mcp_session, client.session_id());
         assert_eq!(c.ends.server, Some(server.addr()));
         assert!(c.ends.client.ip().is_loopback());
     }
