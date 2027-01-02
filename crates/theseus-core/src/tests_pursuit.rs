@@ -256,7 +256,7 @@ pub(crate) fn pursuits(r: &Rig) -> Vec<Pursuit> {
 }
 
 /// The lines the pursuit posted to its conversation's place.
-fn lines(r: &Rig) -> Vec<Value> {
+pub(crate) fn lines(r: &Rig) -> Vec<Value> {
     (r.core.kernel.outbox_actions().unwrap().into_iter())
         .filter(|a| crate::outbox::kind_of(a) == "notice")
         .map(|a| crate::outbox::body_of(&a).clone())
