@@ -422,7 +422,7 @@ fn a_key_that_waits_for_its_page_is_held() {
     // The next run has them, and asks for no paste.
     std::fs::write(dir.path().join("secrets/jev-api-key"), "good-by-now").unwrap();
     // A bot with a switch off is held the same way; it is an addition, and nothing waits for it.
-    let mut s = script(&["", "", "", "good-closed", "", ""]);
+    let mut s = script(&["", "", "discord", "good-closed", "", ""]);
     assert_eq!(
         mine::asks(&args, &at, "", &mut s).unwrap(),
         NONE,

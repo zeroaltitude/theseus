@@ -85,6 +85,10 @@ fn it_works_in_the_terminal_and_on_the_page_alone() {
         .lines()
         .filter(|l| l.to_lowercase().contains("discord"));
     assert_eq!(named.count(), 1, "one quiet line: {shown}");
+    assert!(
+        !shown.contains("brave"),
+        "nothing of a key nobody gave: {shown}"
+    );
 
     // One turn.
     let (good, said) = theseus(&d, &["ask", "--plain", "Are you awake?"]);
