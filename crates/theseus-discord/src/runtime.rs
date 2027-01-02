@@ -388,6 +388,12 @@ fn http_client(token: &str, cfg: &DiscordConfig) -> Http {
 /// limiter, so a busy lane's rate-limit wait never delays a three-second
 /// deadline (theseus-a5uds).
 fn client_with(token: &str, cfg: &DiscordConfig, limited: bool) -> Http {
+    // Both rustls providers are compiled into this workspace; pick one for the process.
+    #[expect(
+        deprecated,
+        reason = "ring has no post-quantum algorithms; these connections need none of their own"
+    )]
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let b = Http::builder().token(token.to_string());
     let b = if limited { b } else { b.ratelimiter(None) };
     match cfg.rest_proxy.as_deref().filter(|p| !p.is_empty()) {
@@ -431,12 +437,6 @@ async fn connect(
     Vec<Id<GuildMarker>>,
     twilight_model::user::CurrentUser,
 )> {
-    // Both rustls providers are compiled into this workspace; pick one for the process.
-    #[expect(
-        deprecated,
-        reason = "ring has no post-quantum algorithms; these connections need none of their own"
-    )]
-    let _ = rustls::crypto::ring::default_provider().install_default();
     board.state("connecting", None);
     let http = Arc::new(http_client(token, cfg));
     let guilds = guilds::guild_ids(bindings)?;
